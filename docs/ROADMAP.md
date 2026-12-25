@@ -14,10 +14,7 @@ new ones. Pushing and releasing is left to the owner.
 
 ## Where to go on (25 December 2026)
 
-**1.4.2 has been published** on 25 December, with the crash fix alone.
-
-**1.5.0 is ready on `towards-the-goal`**, without the three branches below: the owner decided that they come later. 287 tests, all lints, the fuzzer, the self-test of the app, the test of the installer, and the tests of the engine on Linux pass (there in WSL, 226 of 227; the last one needs 7-Zip installed).
-`build.ps1` makes the installer, the ZIP file and the package for Linux. The numbers in `docs/BENCHMARKS.md` and in the README are those of 1.5.0. The owner publishes it: `git merge towards-the-goal` in the main folder, then `.\release.ps1 -Publish`.
+**1.4.2 and 1.5.0 have been published** on 25 December: 1.4.2 with the crash fix alone, 1.5.0 with everything that was on `towards-the-goal` (2d3c70f). `main` and `towards-the-goal` are the same since then.
 
 **The version after that** takes the three branches, in this order:
 
@@ -41,9 +38,9 @@ new ones. Pushing and releasing is left to the owner.
 **They need version 5 of the format.** With 1.5.0 version 4 is out and must stay as it is, `frozen-samples.bin` and `frozen-photos.bin` included. The branches still call what they add version 4. So `LATEST_VERSION` becomes 5, whatever asks for `version >= LATEST_VERSION` today because 1.5.0 has it
 asks for 4 from then on, and changed codecs get another `Vintage` (`index.rs`). `released_archives` has examples made by 1.5.0 and finds out if that goes wrong.
 
-**Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from an audit of 1.4.1. Nothing of their code has been taken; whether to merge any of it is up to the owner. What has been checked against this branch:
+**Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from an audit of 1.4.1. Nothing of their code has been taken; whether to merge any of it is up to the owner. #1 is closed, the others are open. What has been checked against 1.5.0:
 
-- #1 is right about the crash, which 1.4.2 has fixed, and about streams of DEFLATE with more than 16 MB in a block, which made archives that could not be unpacked. That is corrected here in another way, with a test (`blocks_with_too_much_in_them`).
+- #1 is right about the crash, which 1.4.2 has fixed, and about streams of DEFLATE with more than 16 MB in a block, which made archives that could not be unpacked. That is corrected in 1.5.0 in another way, with a test (`blocks_with_too_much_in_them`). A file with the name of a folder that is in the archive already loses nothing: it is unpacked under another name, while in ZIP files it gets that name at once.
 - #8 is right that `-y` let a self-extracting archive open a file without asking, and that `furl d` forgot a password that was typed. Both are corrected here. The rest of it has not been checked.
 - #4 says that links could lead out of the folder when extracting. Six hostile archives did not get out, neither on Windows nor on Linux (there only as ZIP; TAR goes through the same code). The rest has not been checked.
 - #6 lists reads beyond buffers. `exceed` has its limit already, behind the list of `expand_rests` there are zeros for that very case, and the two bytes that `learn` reads too many are masked out. The rest has not been checked by hand; the fuzzer runs all decoders between guarded pages.
