@@ -8,11 +8,13 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use super::classify::{PARTY_OF_PICTURES, TrialSpace, Undone, is_better_without_filters};
 use super::earlier::{Knife, Piece};
 use super::group::{FilePart, RawBytes};
 use super::index::{BETWEEN, MOST_CONTENT, Picture, Remake, Repeat};
 use super::older::NewPrint;
 use crate::base::heap::{self, Roomy};
+use crate::base::memory::Stock;
 use crate::base::pool::{Pool, Priority, lock};
 use crate::base::{Apart, Buffer, Res, load, trace};
 use crate::codec::lines::{self, Lines, MOST_STEP};
@@ -512,24 +514,47 @@ fn by_stream<'a>(all: &'a [(usize, usize)], answers: &'a [bool]) -> impl Iterato
     let mut rest = answers;
     all.chunk_by(|a, b| a.0 == b.0).map(move |x| rest.split_off(..x.len()).unwrap())
 }
-/// Undoes the line filters of pictures, which are the contents of some streams. Those that have none any more stay as they are.
-fn undo_lines(streams: &[Stream], pictures: &mut [(usize, Option<Lines>)], to: &Apart<u8>, hands: &Hands) -> Res {
-    let mut tasks: Vec<&mut (usize, Option<Lines>)> = heap::gather(pictures.iter_mut());
-    tasks.sort_by_key(|x| core::cmp::Reverse(streams[x.0].size()));
-    hands.pool.each_of(&mut tasks, hands.priority, |_, (i, lines)| {
+/// Undoes the line filters of pictures, which are the contents of some streams, where that makes them smaller. The others have no lines any more.
+fn undo_lines(streams: &[Stream], mut pictures: &mut [(usize, Option<Lines>)], to: &Apart<u8>, hands: &Hands) -> Res {
+    let size = |x: &(usize, Option<Lines>)| streams[x.0].size();
+    let mut parties: Vec<&mut [(usize, Option<Lines>)]> = Vec::new();
+    while let Some(first) = pictures.first() {
+        let mut all = size(first);
+        let more = pictures[1..].iter().take_while(|x| {
+            all += size(x);
+            all <= PARTY_OF_PICTURES as u64
+        });
+        let count = 1 + more.count();
+        let party;
+        (party, pictures) = pictures.split_at_mut(count);
+        parties.add(party);
+    }
+    parties.sort_by_key(|p| core::cmp::Reverse(p.iter().map(size).sum::<u64>()));
+    let spaces = Stock::<TrialSpace>::new();
+    spaces.expect(parties.len());
+    hands.pool.each_of(&mut parties, hands.priority, |_, party| {
         (hands.check)()?;
         let _span = trace::span("undo lines");
-        let s = &streams[*i];
-        let Some(l) = lines else { return Ok(()) };
         // every stream has its own place
-        let content = unsafe { to.part(s.content as usize, l.whole()) };
-        // If all lines only have what differs from the dot before, LZ makes more of it as it is.
-        let only_left = content.iter().step_by(l.size + 1).all(|filter| *filter == 1);
-        let mut undone = Buffer::<u8>::with_size(l.whole());
-        if !only_left && lines::undo(content, l, &mut undone) {
-            content.copy_from_slice(&undone);
-        } else {
-            *lines = None;
+        let content = |i: usize| unsafe { to.part(streams[i].content as usize, streams[i].size() as usize) };
+        let mut all: Vec<(usize, Lines, Buffer<u8>)> = heap::list(party.len());
+        for (i, lines) in party.iter_mut() {
+            let l = lines.take().unwrap_or_default();
+            let mut undone = Buffer::with_size(l.whole());
+            if lines::undo(content(*i), &l, &mut undone) {
+                all.add((*i, l, undone));
+            }
+        }
+        let pictures: Vec<Undone> =
+            heap::gather(all.iter().map(|(i, l, undone)| Undone { content: content(*i), undone, lines: *l }));
+        if pictures.is_empty() || !is_better_without_filters(&pictures, &mut spaces.take()) {
+            return Ok(());
+        }
+        drop(pictures);
+        for (i, l, undone) in all {
+            content(i).copy_from_slice(&undone);
+            let k = party.partition_point(|x| x.0 < i);
+            party[k].1 = Some(l);
         }
         Ok(())
     })
@@ -803,7 +828,8 @@ impl Found {
     fn parts(&self) -> Vec<FilePart> {
         heap::gather(self.streams.iter().map(|s| FilePart { offset: s.content, size: s.size(), file_offset: 0 }))
     }
-    /// Nothing but the contents, to see what of them is known already. That takes far less time than notes.
+    /// Nothing but the contents, to see what of them is known already. That takes far less time than notes. Pictures keep the filters of their lines here,
+    /// so the archive may know a little more than it seems.
     pub fn contents(&self, raw: RawBytes, files: &[FilePart], hands: &Hands) -> Res<Batch> {
         let _span = trace::span("(see contents)");
         let mut contents = Buffer::<u8>::with_size(self.content as usize);
@@ -825,11 +851,6 @@ impl Found {
             }
             Ok(())
         })?;
-        // they are compared with those of pictures that were opened
-        let file = |s: &Stream| unsafe { raw.part(files[s.file].offset as usize, files[s.file].size as usize) };
-        let all = self.streams.iter().enumerate().filter(|_| !self.in_a_hurry).map(|(i, s)| (i, s.picture(file(s))));
-        let mut pictures: Vec<(usize, Option<Lines>)> = heap::gather(all.filter(|x| x.1.is_some()));
-        undo_lines(&self.streams, &mut pictures, &Apart::new(&mut contents), hands)?;
         let streams = self.parts();
         Ok(Batch {
             contents: RawBytes::new(contents.ptr(), contents.len()),

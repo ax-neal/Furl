@@ -1,15 +1,20 @@
 //! Tells what kind of data something is, to pick the way it is compressed.
 use core::arch::x86_64::*;
+use core::ops::Range;
 use core::sync::atomic::{AtomicU8, Ordering};
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use super::group::FilePart;
 use super::index::{Lane, LiveMap};
 use super::repeats::chosen;
-use crate::base::heap::{self, Roomy};
+use super::sounds::LEAST_DOTS;
+use crate::base::hash::hash_bytes;
+use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::per_thread::PerThread;
 use crate::base::pool::{Pool, Priority};
 use crate::base::{Buffer, Res, SLACK, load, trace};
+use crate::codec::lines::Lines;
 use crate::codec::text::{wide, words};
 use crate::codec::{bwt, lz, quick, runs, samples};
 
@@ -569,6 +574,71 @@ pub fn try_matches(data: &[u8], packed: bool, ws: &mut TrialSpace) -> u64 {
     or(coded, n) as u64
 }
 
+/// A picture whose lines may lose their filters: its content as it is, and as `lines::undo()` has left it.
+pub struct Undone<'a> {
+    pub content: &'a [u8],
+    pub undone: &'a [u8],
+    pub lines: Lines,
+}
+impl Undone<'_> {
+    /// Some lines of it: as they are, their filters, and their dots.
+    fn part(&self, lines: Range<usize>) -> [&[u8]; 3] {
+        let (l, n) = (&self.lines, lines.len());
+        let dots = l.count + lines.start * l.size;
+        [
+            &self.content[lines.start * (l.size + 1)..][..n * (l.size + 1)],
+            &self.undone[lines],
+            &self.undone[dots..][..n * l.size],
+        ]
+    }
+}
+/// Pictures that have no more than this together get one answer ...
+pub const PARTY_OF_PICTURES: usize = 1 << 20;
+/// ... for which so much of them is tried.
+const TRIED_OF_PARTY: usize = 256 << 10;
+/// Whether neighbouring pictures take less without the filters of their lines. All of them together, as there are often variants of the same picture, and
+/// LZ only finds what they have in common if either all of them have lost their filters or none. Of larger ones it is the middle.
+pub fn is_better_without_filters(party: &[Undone], ws: &mut TrialSpace) -> bool {
+    let (mut together, mut others): (Vec<u8>, Vec<u8>) = (heap::list(TRIED_OF_PARTY), heap::list(TRIED_OF_PARTY));
+    let mut numbers = 0;
+    let share = TRIED_OF_PARTY / party.len();
+    let mut seen: HashSet<u64> = HashSet::new();
+    for p in party {
+        // the same one again is a copy, whatever it looks like
+        seen.make_room();
+        if !seen.insert(hash_bytes(p.content)) {
+            continue;
+        }
+        let l = &p.lines;
+        let count = l.count.min((share / (l.size + 1)).max(1));
+        let first = (l.count - count) / 2;
+        let [as_it_is, filters, dots] = p.part(first..first + count);
+        together.add_all(as_it_is);
+        others.add_all(filters);
+        // the dots go where they are going to go later
+        let (n, shape) = (dots.len() as u64, l.shape());
+        if shape.valid() && (l.count * l.size) as u64 >= LEAST_DOTS {
+            ws.take_sample(dots);
+            let matched = ws.find_matches(dots.len());
+            let matched = numbers_as_with(lz::Effort::Thorough, if matched == 0 { n } else { matched.min(n) }, n);
+            let predicted = code_numbers(dots, &shape, ws);
+            if predicted * 100 < matched * 98 {
+                numbers += predicted;
+                continue;
+            }
+        }
+        others.add_all(dots);
+    }
+    let [as_they_are, others] = [together, others].map(|b| {
+        ws.take_sample(&b);
+        ws.out.resize(lz::bound(b.len()) + SLACK);
+        let (from, out) = (ws.sample.ptr(), ws.out.mut_ptr());
+        or(unsafe { lz::encode(from, 0, b.len(), &[], lz::Effort::Normal, out, &mut ws.lz) }, b.len()) as u64
+    });
+    // In the archive LZ knows a lot more that such a picture can have something in common with, and the models for samples do not. So only a clear gain is one.
+    (numbers + others) * 100 < as_they_are * 97
+}
+
 /// Whether samples that were only guessed at stand a trial against LZ. Debug information and many tables look like samples of three or four bytes at first,
 /// and a piece that has a shape goes its own way from there on. `sample`: from many places, because there may only be a table in the
 /// middle of something else. `sees_all`: with all other data in one window LZ makes far more of what repeats itself than can be seen here,
@@ -663,6 +733,31 @@ mod tests {
                     assert!(if again { (40..60).contains(&x) } else { x == 0 }, "{percent:?}");
                 }
             }
+        }
+    }
+
+    /// A smooth picture with some noise is better off without filters. Lines that repeat others only do that as long as nobody touches their filters.
+    #[test]
+    fn lines_with_and_without_filters() {
+        let l = Lines { count: 120, size: 900, step: 3 };
+        let noise = random(l.whole(), 5);
+        let dot = |y: usize, x: usize| ((x / 9 + y + x % 3 * 50) as u8).wrapping_add(noise[y * l.size + x] % 7);
+        let dots = (0..l.count).flat_map(|y| (0..l.size).map(move |x| (y, x))).map(|(y, x)| dot(y, x));
+        let smooth: Vec<u8> = (0..l.count).map(|y| 1 + (y % 4) as u8).chain(dots).collect();
+        // what the filter has left of every line is the same, whatever lies above
+        let line: Vec<u8> = [4].into_iter().chain(random(l.size, 6)).collect();
+        let again = line.repeat(l.count);
+        let mut ws = TrialSpace::default();
+        for is_smooth in [true, false] {
+            let (mut content, mut undone) = (again.clone(), smooth.clone());
+            if is_smooth {
+                assert!(crate::codec::lines::redo(&undone, &l, 0..l.count, &mut content));
+            } else {
+                assert!(crate::codec::lines::undo(&content, &l, &mut undone));
+            }
+            let one = || Undone { content: &content, undone: &undone, lines: l };
+            assert_eq!(is_better_without_filters(&[one()], &mut ws), is_smooth);
+            assert_eq!(is_better_without_filters(&[one(), one(), one()], &mut ws), is_smooth);
         }
     }
 

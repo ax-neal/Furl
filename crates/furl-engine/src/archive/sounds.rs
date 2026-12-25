@@ -113,14 +113,15 @@ fn add(shape: Shape, all: Range<u64>, least: u64, live: &LiveMap, out: &mut Vec<
         at = from + size;
     }
 }
-/// The dots of all pictures whose lines have been undone, unless they are small: these share pieces with others.
+/// Pictures with less share pieces with others.
+pub const LEAST_DOTS: u64 = 8 << 10;
+/// The dots of all pictures whose lines have been undone, unless they are small.
 pub fn dots(remakes: &[Remake], live: &LiveMap) -> Vec<Known> {
-    const LEAST: u64 = 8 << 10;
     let mut out = Vec::new();
     let mut last = 0;
     for p in remakes.iter().filter_map(|x| x.picture).filter(|p| p.lines.shape().valid()) {
         if core::mem::replace(&mut last, p.at) != p.at {
-            add(p.lines.shape(), p.at + p.lines.count as u64..p.end(), LEAST, live, &mut out);
+            add(p.lines.shape(), p.at + p.lines.count as u64..p.end(), LEAST_DOTS, live, &mut out);
         }
     }
     out

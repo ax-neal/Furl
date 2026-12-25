@@ -255,33 +255,32 @@ program of 56 MB with the same files in it once more, and another program, packe
   4,096 places with the same three bytes, one after the other. A longer match also has the same four or six bytes, so it is enough to look at places with those, and the numbers that all places have in zlib's chain tell whether
   it would have come so far. The chains for all of that are made in advance, 4 KB at a time in one tight loop; done byte by byte in between, they cost more than they save. 1.3 to 4 times as fast as zlib's way, with the same result.
 - **How long to search.** Most streams take less than five places for every byte of content then, some pictures and packages 30. More than 48 is refused, or a small archive could keep a reader busy for minutes.
-- **Lines of pictures.** PNG subtracts neighbours from each other before it packs. To undo that as well would save another 9 % of pictures (7.50 to 6.83 MB in a trial with 10.7 MB). Not done yet: it takes another field in the format.
 
 ### Line filters of PNG pictures
 
-Not in yet, but on the branch `png-lines`. PNG takes from every byte what its neighbours suggest, with one of five filters for each line. That helps DEFLATE and hides from
-Furl's models what the picture looks like. There the filters are undone when a stream has been opened (all filters first, then the dots), and applied again before it is packed. Two halves of the pictures that programs
-bring along, 840 to try things out and 1,413 to check them, and sets that have pictures in them, all in MB at `-3`:
+PNG takes from every byte what its neighbours suggest, with one of five filters for each line. That helps DEFLATE and hides from Furl's models what the picture looks like. So `-3` undoes the filters when it has
+opened a stream (the filters of all lines first, then the dots), and applies them again before the stream is made again. The dots are samples of a known shape. Two halves of the pictures that programs bring
+along, 840 to choose with and 1,413 to check, and sets with pictures in them:
 
-| | to try | to check | `go` | `py` |
-|---|---:|---:|---:|---:|
-| as now | 30.75 | 33.72 | 19.864 | 17.544 |
-| undone | 28.61 | 32.46 | | |
-| and pictures from 64 KB on are samples of a known shape, without a guess | 28.15 | 31.74 | | |
-| and lines that all have the filter "sub" stay as they are | 28.11 | 31.73 | | |
-| and known from 8 KB on | 28.09 | 31.66 | 19.919 | 17.390 |
-| and LZ blocks of their own from 128 KB on | 28.08 | 31.65 | 19.902 | 17.390 |
-| the same, only pictures with 64 KB and more | 28.12 | 31.71 | 19.901 | 17.396 |
-| ... with 200 KB and more | 28.22 | 31.98 | 19.873 | 17.400 |
-| ... with 300 KB and more | 28.48 | 32.53 | 19.864 | 17.484 |
+| `-3` | to choose | to check | `py` | `go` | `go.tar` |
+|---|---:|---:|---:|---:|---:|
+| with their filters, MB | 30.75 | 33.72 | 17.544 | 19.864 | 20.328 |
+| all undone | -8.7 % | -6.1 % | -0.88 % | +0.19 % | +0.19 % |
+| what a trial of each picture says | -8.6 % | -6.2 % | -0.91 % | +0.25 % | |
+| a trial of neighbours together, up to 1 MB | -8.4 % | -6.3 % | -0.96 % | 0 | +0.10 % |
+| the same, but only if that is 3 % better | -8.1 % | -6.2 % | -0.94 % | 0 | 0 |
 
-- **What is in the way** is `go`: its test pictures are the same few again and again, saved in different ways, and LZ finds more in them with their filters than without. No limit leaves all of the gain and nothing of the loss. 200 KB is
-  the best compromise: 8.2 and 5.2 % less for pictures, 0.8 % for `py`, 0.04 % more for `go`.
-- **At `-2`** it gives 0.4 and 0.3 %, for the time that it takes to undo and redo all of it. Not worth it there.
-- **Did not pay:** to try each picture both ways with a quick LZ (16 KB to 1 MB of it, with samples and without) chose no better than to undo all of them; a perfect choice would give 0.7 % more. To leave pictures alone that
-  come in several variants, told by the words of their contents, lost most of the gain (28.59 and 32.35). Undoing lines that all have "sub" costs 5.2 and 2.0 %.
-- **Next:** bring the branch up to date, undo from 200 KB on and only at `-3`, finish the attacks of the fuzzer for the new fields (`a_picture`, 11 of them, not compiled yet), and measure the time in both directions, which nobody has done yet. The test
-  `drawings` passes, 40 times out of 40.
+`py.tar` gets 1.5 % smaller, `mozilla` 0.05 %, and nothing larger. Packing takes 3 % longer if there is nothing but PNG pictures, and as long as before otherwise; unpacking is no slower.
+
+- **Variants of a picture** made `go` larger: its test pictures are the same few in other formats, sizes and brightnesses. A filter leaves differences, and these stay the same when a picture gets brighter; the dots do not.
+  A third of all strings of 7 bytes in one of them is in others as well, and 6 % when both are undone. So all pictures that lie together have to go the same way. For each of them alone the answer is wrong even with the thorough
+  search, and `go` gets larger than with all of them undone. What has something in common can also be farther away, which no trial sees: that is what the 3 % are for.
+- **How much to try:** all of a party or half of it gives the same archives, a quarter (256 KB) 0.2 % larger ones for half the time. With the quick search in place of the usual one the gain is 6.7 and 5.3 %.
+- **Only once.** When a group gets too full, the packer looks into its streams before it opens them. To undo lines there, too, took 17 % more time for a folder of pictures and gave nothing.
+- **Rules that a good trial has made unnecessary:** to leave lines alone that all have the filter "sub", LZ blocks for pictures alone, and limits for the size of a picture.
+- **At `-2`** it would give 0.4 and 0.3 %. Not worth it there.
+- **What it does not do:** a folder of nothing but PNG files (38 MB) takes `-3` 9 s, and 7-Zip 4.4 (39.2 MB instead of 31.6). Finding out how each of them was packed takes most of that.
+
 ## Versions of a folder
 
 The folder of a Python installation, 4,498 files, 101 MB, at `-2`. The first version takes what an ordinary archive takes, 18.1 MB, and 40 KB more: 12 KB for the header and the two pages, the rest mostly for fingerprints.

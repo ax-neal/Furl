@@ -53,7 +53,7 @@ another order, allows larger groups, and packs long metadata in parts. Version 3
 was packed in a file had been opened, see "Streams that are made again". Everything else is the same in these three.
 
 Version 4 has all that version 3 has, and in front of the position of its payload every group has a byte that says for which *vintage* of the codecs
-its blocks were made: 0 for those of Furl up to 1.4, 1 for the current ones. Behind the size of its payload stands how many cuts that has: none but in
+its blocks were made: 0 for those of Furl up to 1.4, 1 for the current ones; 128 more if the group has pictures whose lines have lost their filters, see "Streams that are made again". Behind the size of its payload stands how many cuts that has: none but in
 archives that keep versions. Groups of an older archive stay as they are when it is changed, so
 both can stand next to each other.
 
@@ -273,6 +273,18 @@ A group lists its streams behind its copies, sorted by place. First how many the
 
 Then come the sizes of all slices but the last one of each, as differences to the one before. Slices are for PNG files: 12 bytes
 lie between two of them that are not part of the stream (checksum, size and name).
+
+**Lines of pictures** (version 4). In a PNG picture every line begins with a byte that names one of five filters, and what follows is only what the
+filter has left: the difference to bytes to the left and above. Models for pictures do better without. So the content of such a stream can lie in the group in another way: first the filters of all lines,
+one byte each, then the bytes of all lines as they were before (`codec/lines.rs`). Position and size of the content stay the same, and count as if the filters had been applied; whoever makes the packed bytes again applies them
+first, to the lines that are needed. Only if the group says that it has pictures (+ 128 to its vintage) there is one more entry for every stream here. It is
+
+- 0 if the content is no picture or lies there as it is,
+- 255 if it belongs to the same picture as the last unit that has one,
+- or the distance from a byte to the same one of the next dot, 1 to 8, and three numbers: how many bytes a line has without its filter (a megabyte at most), how many lines there are, and how far
+  the content of this unit is from the beginning of the picture.
+
+All that a unit needs, with the bytes in front of its content, has to lie in its picture, and the picture in front of all notes.
 
 The packed bytes themselves are holes that the list of copies does not mention. They are made when everything else in the group has
 been restored. Nobody copies from there. Content that turned out to be of no use is a hole as well.

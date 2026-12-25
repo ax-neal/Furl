@@ -118,7 +118,10 @@ mapped from a smaller size on, or half of the ways would never be seen.
 are found as copies or packed like anything else; the packed bytes become holes and are made again in the end (`Decoder::make_again`). `foresight.rs` does what the packer would have done (`MANNERS`: zlib, zlib-ng, .NET, ...), and the notes only say where that
 was wrong. `opened::find` follows the streams and decides, `Found::open` takes the notes. `-2` only opens what is worth its time (`the_best_of`, `Thrift`; the limits
 are in `group::PATIENCE`): streams with the least content for a packed byte come first, their sizes come from headers, and contents go right behind the files. A group has two sizes then: `raw_size` is what belongs to files, `whole()` all it has in memory; `start` counts the first, `held` the second, and far copies
-count in `held`. For files of made-up packers in tests there are `Kind::Packed`, `Packer` and `Wrap`.
+count in `held`. For files of made-up packers in tests there are `Kind::Packed`, `Packer` and `Wrap`, for PNG pictures `Drawing`.
+At `-3` pictures from PNG files lose the filters of their lines (`codec/lines.rs`) if that makes them smaller: `undo_lines` gives up to 1 MB of neighbours one answer (`classify::is_better_without_filters`), because variants of a picture have to
+go the same way. Then the filters of all lines lie there first and the dots behind them, which are samples of a known shape (`Known` in `sounds.rs`, like sounds). `Remake::picture` says so; positions count as if the filters were still there, and `Remake::needs`
+tells what of the group it takes to make a stream again. A group without such pictures is written as before.
 
 **Photographs** (`photos.rs`, `codec/jpeg`). `-3` looks for JPEG pictures, also inside of other files, and undoes their Huffman code. `jpeg::find` cuts a scan into parts of some rows that can be made again by themselves; each is a
 piece of the lane for photos. `jpeg::encode` makes every part again while it codes it and compares: a block that does not come out the same is stored as it is. `bits.rs` reads and writes the code, `head.rs` has the tables, `scans.rs` pictures that come in several scans
