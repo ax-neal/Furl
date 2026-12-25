@@ -11,7 +11,7 @@ use crate::base::Buffer;
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::heap::{self, Roomy};
 pub use crate::codec::Vintage;
-use crate::codec::{bwt, jpeg, lz, quick, replay, samples};
+use crate::codec::{bwt, jpeg, lz, mix, quick, replay, samples};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[repr(u8)]
@@ -44,10 +44,20 @@ pub enum Codec {
     Quick,
     /// Parts of JPEG pictures, each a piece. From the latest version on.
     Photos,
+    /// Text foretold by many contexts; every block stands alone. From the latest version on.
+    Mixed,
 }
 impl Codec {
-    pub const ALL: [Codec; 7] =
-        [Codec::Stored, Codec::Sorted, Codec::Lz, Codec::Dictionary, Codec::Samples, Codec::Quick, Codec::Photos];
+    pub const ALL: [Codec; 8] = [
+        Codec::Stored,
+        Codec::Sorted,
+        Codec::Lz,
+        Codec::Dictionary,
+        Codec::Samples,
+        Codec::Quick,
+        Codec::Photos,
+        Codec::Mixed,
+    ];
 }
 
 // Transforms of a piece. When encoding, text is first made narrow, then its words are replaced, then repeats are removed;
@@ -679,9 +689,11 @@ impl Index {
                 // blocks that restore nothing, or that no lane would look at
                 check(b.pieces.is_empty() == (b.codec == Codec::Dictionary))?;
                 check(b.codec != Codec::Lz || matches!(b.lane, Lane::Text | Lane::Code))?;
+                check(b.codec != Codec::Mixed || b.lane == Lane::Text)?;
                 let allowed = match b.codec {
                     Codec::Sorted => REVERSED | WORDS | REPEATS | NARROW,
                     Codec::Lz | Codec::Quick => CODE | WORDS | NARROW,
+                    Codec::Mixed => WORDS | NARROW,
                     _ => 0,
                 };
                 let mut content = 0;
@@ -706,6 +718,7 @@ impl Index {
                     Codec::Dictionary => true,
                     Codec::Samples => b.pieces.len() == 1 && content != 0 && content <= samples::MAX_BLOCK,
                     Codec::Photos => version >= LATEST_VERSION && content <= jpeg::MAX_BLOCK,
+                    Codec::Mixed => version >= LATEST_VERSION && content <= mix::MAX_BLOCK,
                 })?;
             }
             check(dictionaries <= 1)?;

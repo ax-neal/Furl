@@ -711,7 +711,7 @@ impl<'a> Direct<'a> {
         const SCATTERED: Slot = Slot::Stored;
         for slot in Slot::ALL {
             if !matches!(slot, Slot::Dictionary | Slot::Text | TRIED | CERTAIN | SCATTERED)
-                && (slot != Slot::MatchedText || !little)
+                && !(little && matches!(slot, Slot::MatchedText | Slot::MixedText))
             {
                 p.sequence.expect(slot, 0)?;
             }

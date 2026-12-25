@@ -11,7 +11,7 @@ use crate::base::per_thread::PerThread;
 use crate::base::pool::{Pool, Priority};
 use crate::base::{Buffer, Res, SLACK, load, trace};
 use crate::codec::text::{wide, words};
-use crate::codec::{bwt, lz, quick, runs, samples};
+use crate::codec::{bwt, lz, mix, quick, runs, samples};
 
 /// Unit of the first look.
 pub const CELL: u64 = 64 * 1024;
@@ -478,6 +478,7 @@ pub struct TrialSpace {
     sort: bwt::Workspace,
     runs: runs::Workspace,
     lz: lz::Workspace,
+    mix: mix::Workspace,
     samples: samples::Workspace,
     quick: quick::Workspace,
     sample: Buffer<u8>,
@@ -520,6 +521,11 @@ impl TrialSpace {
     fn find_matches(&mut self, n: usize) -> u64 {
         self.out.resize(lz::bound(n) + SLACK);
         unsafe { lz::encode(self.sample.ptr(), 0, n, &[], lz::Effort::Fast, self.out.mut_ptr(), &mut self.lz) as u64 }
+    }
+    /// The same foretold by many contexts.
+    fn mix(&mut self, n: usize) -> u64 {
+        self.out.resize(n + SLACK);
+        or(unsafe { mix::encode(self.sample.ptr(), n, self.out.mut_ptr(), &mut self.mix) }, n) as u64
     }
 }
 const fn or(coded: usize, size: usize) -> usize {
@@ -588,13 +594,16 @@ fn numbers_as_with(effort: lz::Effort, coded: u64, size: u64) -> u64 {
     let most = as_with(effort, coded);
     most + (coded - most) * (2 * coded).saturating_sub(size) / size.max(1)
 }
-/// Tries text sorted and with LZ: `size` bytes of it, from as many places as there are `parts`, because a piece can hold files that
-/// have little in common. Returns what is left of a byte in both ways.
-pub fn try_text(data: &[u8], size: usize, parts: usize, effort: lz::Effort, ws: &mut TrialSpace) -> [f32; 2] {
+/// Tries text sorted, with LZ and, if somebody has the time, foretold by many contexts: `size` bytes of it, from as many places as there are
+/// `parts`, because a piece can hold files that have little in common. Returns what is left of a byte in each way.
+pub fn try_text(
+    data: &[u8], size: usize, parts: usize, effort: lz::Effort, mixes: bool, ws: &mut TrialSpace,
+) -> [f32; 3] {
     let n = ws.take_samples(data, size, parts);
     let (sorted, coded) = (ws.sort(n), ws.find_matches(n));
     let matched = if coded != 0 { as_with(effort, coded) } else { n as u64 };
-    [sorted, matched].map(|x| x as f32 / n.max(1) as f32)
+    let mixed = if mixes { ws.mix(n) } else { n as u64 };
+    [sorted, matched, mixed].map(|x| x as f32 / n.max(1) as f32)
 }
 
 /// Tries `most` bytes from the middle of `data`. `shape` is none unless the data looks like numbers. `effort`: with which LZ
@@ -685,7 +694,7 @@ mod tests {
         let mut mixed = vec![b' '; 300_000];
         mixed[..100_000].copy_from_slice(&random(100_000, 1));
         mixed[250_000..].copy_from_slice(&random(50_000, 2));
-        for left in try_text(&mixed, 64_000, 16, lz::Effort::Fast, &mut ws) {
+        for left in try_text(&mixed, 64_000, 16, lz::Effort::Fast, true, &mut ws) {
             assert!((0.4..0.6).contains(&left), "{left}");
         }
     }

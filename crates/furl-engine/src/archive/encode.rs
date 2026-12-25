@@ -1,5 +1,6 @@
 //! How a group is packed: what repeats itself is taken out first, then one of the two ways takes over.
 use core::ops::Range;
+use std::sync::Mutex;
 
 use super::classify::Survey;
 use super::direct::encode_directly;
@@ -51,7 +52,7 @@ pub fn encode_group(
     }
     closed.sort_unstable_by_key(|r| r.to);
     let closed = &closed[..];
-    let copies = std::thread::scope(|scope| -> Res<Vec<Repeat>> {
+    let (mut copies, live, late) = std::thread::scope(|scope| -> Res<(Vec<Repeat>, LiveMap, Vec<Repeat>)> {
         // Nothing depends on both, so they share the time. Whoever counts keeps the data: after an error elsewhere nobody
         // else might need them any more.
         let kept = owner.clone();
@@ -71,6 +72,7 @@ pub fn encode_group(
         let ways = Ways {
             text: if one_stream { Reach::ONE_STREAM } else { Reach::SMALL_BLOCKS },
             other: if from.thorough { Reach::EVERYTHING } else { Reach::ALONE },
+            apart: from.thorough && level == Level::Maximum,
         };
         // Only the highest level has time for photos.
         let mut photos = if level == Level::Maximum { photos::find(raw, files, &job)? } else { Vec::new() };
@@ -111,8 +113,11 @@ pub fn encode_group(
             Level::Store => Vec::new(),
             _ => sounds::find(raw, files, &members, &live, from.thorough, &job)?,
         };
-        let (left, photos, sounds, borders) = (&found.left[..], &photos[..], &sounds[..], &borders[..]);
-        let pieces = Pieces { raw, files, live, job, sequence: &sequence, left, photos, sounds, borders };
+        let (left, between) = (&found.left[..], &found.between[..]);
+        let (photos, sounds, borders) = (&photos[..], &sounds[..], &borders[..]);
+        let late = Mutex::default();
+        let pieces =
+            Pieces { raw, files, live, job, sequence: &sequence, left, between, late, photos, sounds, borders };
         if level == Level::Store {
             store_all(&pieces, from.scratch, owner)?;
         } else if from.thorough {
@@ -120,9 +125,18 @@ pub fn encode_group(
         } else {
             encode_directly(&pieces, from, owner, view, survey, level, words)?;
         }
-        Ok(copies)
+        Ok((copies, pieces.live, pieces.late.into_inner().unwrap_or_else(|e| e.into_inner())))
     })?;
-    let (blocks, packed) = sequence.into_blocks();
+    let (mut blocks, packed) = sequence.into_blocks();
+    if !late.is_empty() {
+        // these are no live bytes any more, so everything behind them moves up
+        copies.add_all(&late);
+        copies.sort_unstable_by_key(|r| r.to);
+        let now = LiveMap::new(&copies, size);
+        for p in blocks.iter_mut().flat_map(|b| &mut b.pieces) {
+            p.offset = now.live_at(live.raw_at(p.offset));
+        }
+    }
     let (raw_size, opened) = (size - from.opened, from.opened);
     Ok(Group { raw_size, opened, size: packed, blocks, repeats: copies, remakes, ..Default::default() })
 }
