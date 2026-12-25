@@ -2,8 +2,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
@@ -15,8 +13,8 @@ use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::*;
+use furl_tests::system::{LOCKS_FILES, open_to_write, set_attributes, write_at};
 use furl_tests::*;
-use windows_sys::Win32::Storage::FileSystem::*;
 
 /// One test at a time: they use all processors as it is, and some change how the engine goes about its work.
 fn alone() -> MutexGuard<'static, ()> {
@@ -26,8 +24,8 @@ fn alone() -> MutexGuard<'static, ()> {
     guard
 }
 
-/// All ways to pack. What the standard level does depends on how large the files are and how much text there is, so that one
-/// comes three times.
+/// All ways to pack. What the standard level does depends on how large the files are, how much there is of them, and how much text, so that
+/// one comes four times.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Way {
     Store,
@@ -37,10 +35,12 @@ enum Way {
     Little,
     /// As for much text.
     Much,
+    /// As for a large folder, if there are several groups.
+    Folder,
     Maximum,
 }
 use Way::*;
-const WAYS: [Way; 6] = [Store, Fast, Balanced, Little, Much, Maximum];
+const WAYS: [Way; 7] = [Store, Fast, Balanced, Little, Much, Folder, Maximum];
 impl Way {
     fn level(self) -> Level {
         match self {
@@ -51,7 +51,14 @@ impl Way {
         }
     }
     fn options(self) -> CreateOptions {
-        PATIENCE.file.store(if matches!(self, Little | Much) { 0 } else { 48 << 10 }, Relaxed);
+        let (file, folder) = match self {
+            Little | Much => (0, 0),
+            Folder => (0, u64::MAX),
+            _ => (48 << 10, 2 << 20),
+        };
+        PATIENCE.file.store(file, Relaxed);
+        PATIENCE.folder.store(folder, Relaxed);
+        PATIENCE.random.store(if self == Folder { 101 } else { 15 }, Relaxed);
         PATIENCE.text.store(if self == Much { 0 } else { 64 << 20 }, Relaxed);
         PATIENCE.packed.store(if self == Much { 0 } else { 64 << 20 }, Relaxed);
         // as usual, or as if it took no time to open what is packed
@@ -61,11 +68,6 @@ impl Way {
         PATIENCE.ratio.store(ratio, Relaxed);
         at_level(self.level())
     }
-}
-
-fn set_attributes(path: &Path, attributes: u32) {
-    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    assert_ne!(unsafe { SetFileAttributesW(name.as_ptr(), attributes) }, 0);
 }
 
 #[test]
@@ -80,7 +82,7 @@ fn a_folder_with_everything() {
     save(folder.join("docs/same.bin"), &same);
     save(folder.join("src/same again.bin"), &same);
     save(folder.join("locked.txt"), c.make(Kind::Text, 5000));
-    set_attributes(&folder.join("locked.txt"), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
+    set_attributes(&folder.join("locked.txt"), true, true);
     let deep =
         (0..12).fold(folder.clone(), |deep, _| deep.join("a rather long folder name to get beyond the old limit"));
     save(deep.join("at the bottom.txt"), c.make(Kind::Text, 2000));
@@ -94,8 +96,15 @@ fn a_folder_with_everything() {
 
 #[test]
 fn every_size() {
+    every_size_with("sizes", &[Store, Fast, Balanced, Little]);
+}
+#[test]
+fn every_size_for_much_text_and_large_folders() {
+    every_size_with("more sizes", &[Much, Folder, Maximum]);
+}
+fn every_size_with(name: &str, ways: &[Way]) {
     let _alone = alone();
-    let (s, mut c) = (Scratch::new("sizes"), Content::new("sizes"));
+    let (s, mut c) = (Scratch::new(name), Content::new(name));
     let mut sizes: BTreeSet<usize> = (0..70).collect();
     for p in [128, 256, 512, 1024, 4096, 16384, 32768, 40960, 65536, 262144, 1 << 20, 3 << 19, 1 << 21, 1 << 22] {
         sizes.extend([-65, -64, -63, -1, 0, 1, 63, 64, 65].map(|d| (p + d) as usize));
@@ -107,7 +116,7 @@ fn every_size() {
     // beyond the largest pieces and blocks
     sizes.extend([5_900_000, 9_000_001, 17_000_000]);
     let (file, archive) = (s.join("one"), s.join("one.furl"));
-    for way in WAYS {
+    for &way in ways {
         if way == Store && quick() {
             continue;
         }
@@ -273,7 +282,7 @@ fn groups_that_copy_from_others() {
     for (n, b) in &first {
         save(s.join("first").join(n), b);
     }
-    for (round, way) in [Fast, Balanced, Little, Much, Maximum].into_iter().enumerate() {
+    for (round, way) in [Fast, Balanced, Little, Much, Folder, Maximum].into_iter().enumerate() {
         let what = format!("{way:?}");
         let password = if round % 2 == 0 { "" } else { "secret" };
         let options = CreateOptions { password: password.into(), ..way.options() };
@@ -340,7 +349,7 @@ fn lists_of_keys() {
         }
         if !numbered {
             let _small = SmallGroups::of(2);
-            for way in [Balanced, Maximum] {
+            for way in [Little, Folder, Maximum] {
                 round_trip(&s, &folder, &way.options(), &format!("{way:?}, {width} bytes, small groups"));
             }
         }
@@ -384,6 +393,33 @@ fn variants_of_a_photo() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
+/// Two previews in every file, each behind the same words, which all files have. The second one repeats the words of another file and the preview of its own,
+/// and what is copied has to come from the right one.
+#[test]
+fn photos_with_previews() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("previews"), Content::new("previews"));
+    let folder = s.join("in");
+    let words = c.make(Kind::Random, 526);
+    for i in 0..6 {
+        let camera = Camera {
+            width: 160,
+            height: 120,
+            shape: vec![(1, 1)],
+            detail: 30,
+            restart: 0,
+            progressive: false,
+            together: true,
+            usual: true,
+            ones: true,
+        };
+        let (preview, large) = (camera.shoot(&mut c.rng), Camera::any(&mut c.rng).shoot(&mut c.rng));
+        save(folder.join(format!("{i}.jpg")), with_previews(&large, &words, &preview));
+    }
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
 /// If the first files of a group have too much content, it takes fewer of them. Files below a megabyte are never cut, so half of
 /// these two is both of them once more.
 #[test]
@@ -396,7 +432,7 @@ fn small_files_with_much_in_them() {
         let text = c.make(Kind::Text, size);
         save(folder.join(name), Wrap::Gzip.around(&Packer::usual(0).pack(&text, &mut c.rng), &text, &mut c.rng));
     }
-    for way in [Balanced, Little, Maximum] {
+    for way in [Balanced, Little, Folder, Maximum] {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
@@ -454,6 +490,16 @@ fn groups_that_others_need() {
     save(folder.join("5.dat"), load(folder.join("0.dat")));
     good(pack(&archive, &folder, &Balanced.options()), "create");
     assert!((4 << 20..4_300_000).contains(&size()), "a file that comes twice");
+    // It is made right in a mapping of the file, which has to stay as long as somebody copies from it, also when the file is complete.
+    // Then once more with a file that has several parts.
+    let usual = part_size();
+    for part in [usual, 256 << 10] {
+        set_part_size(part);
+        let out = s.join(format!("out {part}"));
+        good(good(open_with(&archive, ""), "open").extract_all(&out), "extract");
+        same_files(&files_in(&out), &files_in(&folder), &format!("extracted in parts of {part}"));
+    }
+    set_part_size(usual);
     // the group of the first one has to stay as long as the other one is there
     remove(&["0.dat"]);
     assert!(size() > 4 << 20, "without the first one");
@@ -462,12 +508,10 @@ fn groups_that_others_need() {
     assert!(size() < 3_300_000, "what nobody needs any more is still there");
 }
 
-/// What is packed in files is opened: what lies beside it as well is only there once, and the rest is packed better.
-#[test]
-fn files_that_are_packed_already() {
-    let _alone = alone();
-    let (s, mut c) = (Scratch::new("packed"), Content::new("packed"));
-    let (plain, folder, archive) = (s.join("plain"), s.join("in"), s.join("a.furl"));
+/// Files of a few kinds in the folder `plain`, and in the folder `in` the same once more with all kinds of files that have them inside, packed.
+/// Returns how many bytes are packed and how many come out of them.
+fn packed_and_plain(s: &Scratch, c: &mut Content) -> (u64, usize) {
+    let (plain, folder) = (s.join("plain"), s.join("in"));
     let kinds = [Kind::Code, Kind::Text, Kind::Table, Kind::Program, Kind::Foreign, Kind::Picture];
     let contents: Vec<Vec<u8>> = kinds.iter().map(|k| c.make(*k, 300_000)).collect();
     for (i, b) in contents.iter().enumerate() {
@@ -484,8 +528,24 @@ fn files_that_are_packed_already() {
         }
         save(folder.join(format!("packed {i}.dat")), file);
     }
+    (streams, 4 * contents.iter().map(Vec::len).sum::<usize>())
+}
+/// What is packed in files is opened: what lies beside it as well is only there once, and the rest is packed better.
+#[test]
+fn files_that_are_packed_already() {
+    packed_files("packed", &[Balanced, Little]);
+}
+#[test]
+fn files_that_are_packed_already_in_large_folders() {
+    packed_files("more packed", &[Folder, Maximum]);
+}
+fn packed_files(name: &str, ways: &[Way]) {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new(name), Content::new(name));
+    let (plain, folder, archive) = (s.join("plain"), s.join("in"), s.join("a.furl"));
+    let (streams, _) = packed_and_plain(&s, &mut c);
     let all = files_in(&folder);
-    for way in [Balanced, Little, Maximum] {
+    for &way in ways {
         // files are cut at whole megabytes, so there is not much choice in groups of one
         for (megabytes, password) in [(0, ""), (1, "secret"), (4, "")] {
             let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
@@ -515,8 +575,14 @@ fn files_that_are_packed_already() {
             KEEP_AT_MOST.store(u64::MAX, Relaxed);
         }
     }
-    // The standard level opens no more than it has time for, and first what has the least content for its packed bytes.
-    let content: usize = 4 * contents.iter().map(Vec::len).sum::<usize>();
+}
+/// The standard level opens no more than it has time for, and first what has the least content for its packed bytes.
+#[test]
+fn only_what_is_worth_its_time() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("worth"), Content::new("worth"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let (_, content) = packed_and_plain(&s, &mut c);
     let options = Much.options();
     let mut before = 0;
     for part in [0, content / 5, content / 2, content] {
@@ -587,6 +653,24 @@ fn drawings() {
                 assert!(good(a.read(i as u32, n as u64), &what) == want[..n], "{what}: {n} bytes of {}", e.path);
             }
         }
+    }
+}
+/// Sounds can be anywhere in what was packed in files: before a picture and behind it, and the dots of a picture can look like one.
+#[test]
+fn drawings_and_sounds() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("both"), Content::new("both"));
+    let folder = s.join("in");
+    for i in 0..8 {
+        // about every other one has a head
+        let sound = c.make(Kind::Sound, 100_000);
+        let drawing = Drawing::new((1000, 100, 8, 0), &mut |y, x| sound[y * 1000 + x], &mut |_| 2);
+        let [packed, lines] = [&sound, &drawing.content].map(|b| Packer::usual(2).pack(b, &mut c.rng));
+        save(folder.join(format!("{i} sound.zip")), Wrap::Zip.around(&packed, &sound, &mut c.rng));
+        save(folder.join(format!("{i} drawing.png")), drawing.file(&lines, &mut c.rng));
+    }
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
 /// Streams that are longer than a group, some with a thousand times as much content.
@@ -876,8 +960,7 @@ fn moving_targets() {
     save(&log, c.make(Kind::Text, 500_000));
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
-            let mut log = fs::File::options().append(true).share_mode(share).open(&log).unwrap();
+            let mut log = open_to_write(&log, true, false).unwrap();
             while !done.load(Relaxed) {
                 log.write_all(b"another line in the log\r\n").unwrap();
             }
@@ -913,11 +996,10 @@ fn a_file_that_somebody_wants_to_change() {
                         std::thread::yield_now(); // a file that others have open is copied first, and nobody has to wait
                         continue;
                     }
-                    let open = fs::File::options().write(true).share_mode(7).open(&file);
-                    match open {
+                    match open_to_write(&file, false, true) {
                         Ok(f) => {
                             for at in (1_000_000..data.len() as u64).step_by(1_000_000) {
-                                f.seek_write(b"SOMETHING ELSE", at).unwrap();
+                                write_at(&f, at, b"SOMETHING ELSE");
                             }
                             break;
                         }
@@ -934,7 +1016,7 @@ fn a_file_that_somebody_wants_to_change() {
             good(made, &format!("{way:?}: create"));
             waiting.join().unwrap()
         });
-        assert!(was_refused || way != Maximum, "{way:?}: nobody was refused, so this says nothing");
+        assert!(was_refused || way != Maximum || !LOCKS_FILES, "{way:?}: nobody was refused, so this says nothing");
         good(good(open_with(&archive, ""), "open").check(), &format!("{way:?}: test"));
     }
 }
@@ -1030,6 +1112,13 @@ fn with_a_graphics_card() {
             good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
             same(&all, &look(&to), &what);
             remove_all(&to).unwrap();
+        }
+        // on a busy PC it can come too late now and then, as any card can
+        for _ in 0..100 {
+            if how != Some(None) || Pretended::blocks() > 5 {
+                break;
+            }
+            good(a.check(), &what);
         }
         assert!(how != Some(None) || Pretended::blocks() > 5, "the card has not been asked");
         let fails = matches!(how, Some(NotThere | Begin | Finish | End | Letter));
@@ -1237,9 +1326,20 @@ fn big_files() {
     }
 }
 
-/// The archive is the same whatever the number of threads.
+/// The archive is the same whatever the number of threads. In three parts, because they take long and need nothing of each other.
 #[test]
 fn any_number_of_threads() {
+    with_any_number_of_threads(&[(Fast, false), (Balanced, false), (Little, false)]);
+}
+#[test]
+fn any_number_of_threads_for_much_text() {
+    with_any_number_of_threads(&[(Much, false), (Maximum, false)]);
+}
+#[test]
+fn any_number_of_threads_in_small_groups() {
+    with_any_number_of_threads(&[Fast, Little, Folder, Maximum].map(|way| (way, true)));
+}
+fn with_any_number_of_threads(ways: &[(Way, bool)]) {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("threads"), Content::new("threads"));
     let (folder, archive) = (s.join("in"), s.join("t.furl"));
@@ -1248,10 +1348,8 @@ fn any_number_of_threads() {
     some_files(&folder, &mut c, 40, 3_000_000);
     save_versions(&folder.join("again"), &mut c);
     let (all, mut first) = (look(&folder), BTreeMap::new());
-    let ways = [Fast, Balanced, Little, Much, Maximum];
-    let ways = ways.map(|way| (way, false)).into_iter().chain([Fast, Balanced, Maximum].map(|way| (way, true)));
     for threads in [1, 2, 5, 32, 100] {
-        for (way, small) in ways.clone() {
+        for &(way, small) in ways {
             let _small = small.then(|| SmallGroups::of(4));
             let what = format!("{way:?}{}, {threads} threads", if small { ", small groups" } else { "" });
             good(pack(&archive, &folder, &CreateOptions { threads, ..way.options() }), &what);

@@ -10,17 +10,17 @@
 //! `NoMemory`, as `memory::take()` does. The fuzzer finds those that forget it.
 use core::cell::Cell;
 use core::hash::{BuildHasher, Hash};
-use core::ptr::{null, null_mut};
+use core::ptr::null_mut;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use std::alloc::{GlobalAlloc, Layout, System};
+#[cfg(not(feature = "testing"))]
+use std::alloc::System as Below;
+use std::alloc::{GlobalAlloc, Layout};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree,
-};
-
+#[cfg(feature = "testing")]
+use super::guard::Guarded as Below;
 use super::memory::{self, no_memory};
-use super::{Fault, Res, likely};
+use super::{Fault, Res, likely, system};
 
 /// What the threads may still need until all of them have noticed.
 const RESERVE: usize = 8 << 20;
@@ -49,7 +49,7 @@ pub fn lay_in() -> Res {
     if !short() && !RESERVED.load(Ordering::Relaxed).is_null() {
         return Ok(());
     }
-    let p: *mut u8 = unsafe { VirtualAlloc(null(), RESERVE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE).cast() };
+    let (p, _) = system::big_block(RESERVE, RESERVE);
     if p.is_null() {
         return Err(Fault::NoMemory);
     }
@@ -59,7 +59,7 @@ pub fn lay_in() -> Res {
 }
 fn free_reserve(p: *mut u8) {
     if !p.is_null() {
-        unsafe { VirtualFree(p.cast(), 0, MEM_RELEASE) };
+        unsafe { system::give_back(p, RESERVE) };
     }
 }
 
@@ -92,16 +92,16 @@ fn use_reserve(ask: &dyn Fn() -> *mut u8) -> *mut u8 {
 
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        get(l.size(), || unsafe { System.alloc(l) })
+        get(l.size(), || unsafe { Below.alloc(l) })
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-        get(l.size(), || unsafe { System.alloc_zeroed(l) })
+        get(l.size(), || unsafe { Below.alloc_zeroed(l) })
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
-        get(size, || unsafe { System.realloc(p, l, size) })
+        get(size, || unsafe { Below.realloc(p, l, size) })
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        unsafe { System.dealloc(p, l) }
+        unsafe { Below.dealloc(p, l) }
     }
 }
 

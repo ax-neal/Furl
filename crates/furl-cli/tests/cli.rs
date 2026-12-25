@@ -53,7 +53,10 @@ fn exit_codes() {
     assert!(version.1.contains(env!("CARGO_PKG_VERSION")), "{}", version.1);
     let help = run(&["--help"]);
     assert!(help.0 == 0 && help.1.contains("furl x <archive>"));
-    assert_eq!(help.1.matches('\n').count(), help.1.matches("\r\n").count(), "lines end as Windows expects it");
+    let ends = help.1.matches("\r\n").count();
+    assert_eq!(ends, if cfg!(windows) { help.1.lines().count() } else { 0 }, "lines end as the system expects it");
+    assert!(help.1.lines().all(|line| line.chars().count() <= 120), "{}", help.1);
+    assert_eq!(help.1.contains("-sfx"), cfg!(windows), "{}", help.1);
     assert_eq!(run(&["fold", "a.furl"]).0, 2, "a command that does not exist");
     assert_eq!(run(&["a", "a.furl", "--wrong"]).0, 2, "an option that does not exist");
     let (code, out, complaint) = run(&["t", "missing.furl"]);
@@ -203,6 +206,33 @@ fn snapshots() {
     assert_eq!((run(&["a", "plain.furl", "in"]).0, run(&["v", "plain.furl"]).0), (0, 1));
     assert_eq!((run(&["s", "plain.furl", "more.txt"]).0, run(&["v", "plain.furl"]).0), (0, 0));
     assert!(run(&["l", "plain.furl", "-v", "1"]).1.contains("in/three.txt"));
+}
+
+/// Images of disks that lie in files. Real drives are for people.
+#[test]
+fn images() {
+    let s = Scratch::new("cli-images");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let volumes = concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl");
+    assert_eq!(run(&["x", volumes]).0, 0);
+    let (code, out, _) = run(&["m", "backup", "small clusters.img", "large sectors.img"]);
+    assert!(code == 0 && out.contains("small clusters.vhdx: 6.29 MB, of which 2."), "{out}");
+    assert!(out.contains("pagefile.sys (358.4 KB)") && out.contains("backup.furl: version 1: 2 files"), "{out}");
+    let (code, out, _) = run(&["image", "backup.furl", "large sectors.img"]);
+    assert!(code == 0 && out.contains("backup.furl: version 2: 1 files"), "{out}");
+    assert_eq!((run(&["t", "backup.furl"]).0, run(&["x", "backup.furl", "-v", "1", "-o", "first"]).0), (0, 0));
+    let names: Vec<String> = files_in(&s.join("first")).into_keys().collect();
+    assert_eq!(names, ["large sectors.vhdx", "small clusters.vhdx"]);
+    std::fs::create_dir_all(s.join("folder")).unwrap();
+    for (args, code) in [
+        (&["m", "backup.furl"][..], 2),
+        (&["m", "backup.furl", "folder"], 1),
+        (&["m", "backup.furl", "missing.vhdx"], 1),
+        (&["m", "backup.zip", "large sectors.img"], 1),
+    ] {
+        assert_eq!(run(args).0, code, "{args:?}");
+    }
+    assert_eq!(run(&["v", "backup.furl"]).1.lines().count(), 3, "what did not work is no version");
 }
 
 /// Somebody ends the program at any moment. All versions that were there before are still there and complete, and it can go on.

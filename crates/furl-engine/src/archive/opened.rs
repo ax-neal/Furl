@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use super::earlier::{Knife, Piece};
 use super::group::{FilePart, RawBytes};
 use super::index::{BETWEEN, MOST_CONTENT, Picture, Remake, Repeat};
+use super::older::NewPrint;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::{Pool, Priority, lock};
 use crate::base::{Apart, Buffer, Res, load, trace};
@@ -147,8 +148,14 @@ pub struct Batch {
     units: Vec<(Remake, Vec<u8>)>,
     /// Content that nobody needs, because its bytes stay as they are.
     unused: Vec<Range<u64>>,
+    /// What an archive that keeps versions has to remember of the contents. Places are those in `contents`.
+    pub prints: Vec<NewPrint>,
 }
 impl Batch {
+    /// Valid for as long as this is.
+    pub fn contents(&self) -> RawBytes {
+        self.contents
+    }
     pub fn is_empty(&self) -> bool {
         self.units.is_empty()
     }
@@ -640,34 +647,30 @@ pub fn find(
             });
         }
     }
-    const HANDFUL: usize = 8;
-    let mut handfuls: Vec<&mut [Option<Stream>]> = heap::gather(found.chunks_mut(HANDFUL));
-    pool.each_of(&mut handfuls, priority, |k, found| {
+    // One by one: long ones often come one after the other, and whoever got several of them would make all others wait.
+    pool.each_of(&mut found, priority, |k, found| {
         check()?;
         let _span = trace::span("follow streams");
-        for (&Spot { file: i, at, .. }, found) in places[k * HANDFUL..].iter().zip(found.iter_mut()) {
-            let slices = slices_of_png(file(i), at);
-            let mut together = Vec::new();
-            slices.iter().for_each(|s| together.add_all(&file(i)[s.clone()]));
-            let (units, manner) = (Vec::new(), AtomicUsize::new(0));
-            let before = Vec::new();
-            let mut stream = Stream { file: i, at, slices, together, units, content: 0, before, manner };
-            let (units, more) = replay::follow([stream.data(file(i)), &[]], 0, &[], unit, room);
-            // nobody can know after a few bytes
-            if let Some(more) = more.filter(|x| stream.slices.is_empty() && (x.at != 0 || file(i).len() - at < 1 << 20))
-            {
-                offer(i, at, Unfinished::new(more, files[i].file_offset + at as u64));
-            }
-            stream.units = units;
-            let packed = stream.packed();
-            // what hardly got smaller will not do so now
-            if packed >= LEAST && packed < stream.size() / 100 * 97 {
-                *found = Some(stream);
-            }
+        let Spot { file: i, at, .. } = places[k];
+        let slices = slices_of_png(file(i), at);
+        let mut together = Vec::new();
+        slices.iter().for_each(|s| together.add_all(&file(i)[s.clone()]));
+        let (units, manner) = (Vec::new(), AtomicUsize::new(0));
+        let before = Vec::new();
+        let mut stream = Stream { file: i, at, slices, together, units, content: 0, before, manner };
+        let (units, more) = replay::follow([stream.data(file(i)), &[]], 0, &[], unit, room);
+        // nobody can know after a few bytes
+        if let Some(more) = more.filter(|x| stream.slices.is_empty() && (x.at != 0 || file(i).len() - at < 1 << 20)) {
+            offer(i, at, Unfinished::new(more, files[i].file_offset + at as u64));
+        }
+        stream.units = units;
+        let packed = stream.packed();
+        // what hardly got smaller will not do so now
+        if packed >= LEAST && packed < stream.size() / 100 * 97 {
+            *found = Some(stream);
         }
         Ok(())
     })?;
-    drop(handfuls);
     let (mut streams, mut end, mut content): (Vec<Stream>, _, u64) = (Vec::new(), (0, 0), 0);
     let mut enough = true;
     for mut s in first.into_iter().chain(found.into_iter().flatten()) {
@@ -824,7 +827,7 @@ impl Found {
         })?;
         // they are compared with those of pictures that were opened
         let file = |s: &Stream| unsafe { raw.part(files[s.file].offset as usize, files[s.file].size as usize) };
-        let all = self.streams.iter().enumerate().map(|(i, s)| (i, s.picture(file(s))));
+        let all = self.streams.iter().enumerate().filter(|_| !self.in_a_hurry).map(|(i, s)| (i, s.picture(file(s))));
         let mut pictures: Vec<(usize, Option<Lines>)> = heap::gather(all.filter(|x| x.1.is_some()));
         undo_lines(&self.streams, &mut pictures, &Apart::new(&mut contents), hands)?;
         let streams = self.parts();
@@ -918,7 +921,7 @@ impl Found {
         let mut pictures: Vec<(usize, Option<Lines>)> = Vec::new();
         for (mine, opened) in all.chunk_by(|a, b| a.0 == b.0).zip(by_stream(&all, &is_opened)) {
             let i = mine[0].0;
-            if opened.iter().all(|x| *x) {
+            if !in_a_hurry && opened.iter().all(|x| *x) {
                 pictures.add((i, streams[i].picture(file(streams[i].file))));
             }
         }

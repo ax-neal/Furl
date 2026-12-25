@@ -126,6 +126,13 @@ pub fn dots(remakes: &[Remake], live: &LiveMap) -> Vec<Known> {
     out
 }
 
+/// What looks like a sound within a picture is none.
+pub fn leave_to_pictures(sounds: &mut Vec<Known>, pictures: &[Known]) {
+    sounds.retain(|s| {
+        pictures.get(pictures.partition_point(|p| p.end() <= s.offset)).is_none_or(|p| p.offset >= s.end())
+    });
+}
+
 /// All sounds in the files of a group. The bytes of the group stay for as long as this takes. `members`: where the files begin and end that others
 /// have inside. `everywhere`: not only at the beginning of all these.
 pub fn find(
@@ -197,6 +204,17 @@ mod tests {
         let own =
             [b"WAVE".to_vec(), chunk(b"fmt ", &[&head, more].concat(), false), chunk(b"data", &vec![7; data], false)];
         chunk(b"RIFF", &own.concat(), false)
+    }
+    #[test]
+    fn what_a_picture_has_inside() {
+        let some = |places: &[(u64, u64)]| -> Vec<Known> {
+            places.iter().map(|&(offset, size)| Known { offset, size, shape: Shape::default() }).collect()
+        };
+        let mut sounds = some(&[(0, 100), (100, 50), (150, 50), (250, 50), (380, 30), (500, 9)]);
+        leave_to_pictures(&mut sounds, &some(&[(100, 100), (200, 50), (400, 100)]));
+        assert_eq!(sounds.iter().map(|x| x.offset).collect::<Vec<_>>(), [0, 250, 500]);
+        leave_to_pictures(&mut sounds, &[]);
+        assert_eq!(sounds.len(), 3);
     }
     #[test]
     fn heads() {

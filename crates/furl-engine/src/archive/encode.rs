@@ -4,7 +4,7 @@ use core::ops::Range;
 use super::classify::Survey;
 use super::direct::encode_directly;
 use super::group::{BlockSink, FilePart, Job, PATIENCE, RawGroup, Repeats};
-use super::index::{Group, LiveMap, Repeat};
+use super::index::{Group, LiveMap, Repeat, pieces_fit};
 use super::photos;
 use super::pieces::{Border, Pieces, Sequence, Slot, choose_words, least_count};
 use super::repeats::{Reach, RepeatFinder, Ways};
@@ -37,10 +37,18 @@ pub fn encode_group(
     // a little of it is ready later than the rest
     let order = if !from.thorough && text < size / 4 { Slot::TEXT_LAST } else { Slot::ALL };
     let sequence = Sequence::new(sink, job.pool, order);
-    // nobody else copies to or from there
+    // Nobody else copies to or from there. What lies between files and belongs to none of them becomes a hole, whatever stands there in memory:
+    // that may be all of a file that an earlier version has already.
     let mut closed: Vec<Repeat> = heap::list(far.len() + from.holes.len());
     closed.extend_from_slice(far);
     closed.extend_from_slice(from.holes);
+    let mut at = 0;
+    for f in files.iter().copied().chain([FilePart { offset: size, ..Default::default() }]) {
+        if f.offset > at {
+            closed.add(Repeat { to: at, from: at as i64, size: f.offset - at });
+        }
+        at = at.max(f.offset + f.size);
+    }
     closed.sort_unstable_by_key(|r| r.to);
     let closed = &closed[..];
     let copies = std::thread::scope(|scope| -> Res<Vec<Repeat>> {
@@ -71,7 +79,7 @@ pub fn encode_group(
             None => Repeats::default(),
         };
         if !photos.is_empty() {
-            photos::leave_to_copies(&mut photos, &mut found, files);
+            photos::leave_to_copies(raw, &mut photos, &mut found, files);
             photos::keep_whole(&mut found.taken, &photos);
         }
         if !closed.is_empty() {
@@ -80,25 +88,7 @@ pub fn encode_group(
         }
         job.done(found.taken.iter().map(|r| r.size).sum());
 
-        // Whatever is neither a file nor a copy was left empty and becomes a hole.
-        let covered = LiveMap::new(&found.taken, size);
-        let mut copies = found.taken;
-        let mut hole = |at: u64, end: u64| {
-            if end > at {
-                let live = covered.live_at(at);
-                covered.each(live, covered.live_at(end) - live, |to, n| {
-                    copies.push(Repeat { to, from: to as i64, size: n })
-                });
-            }
-        };
-        let mut at = 0;
-        for f in files {
-            hole(at, f.offset);
-            at = at.max(f.offset + f.size);
-        }
-        hole(at, size);
-        copies.sort_unstable_by_key(|r| r.to);
-
+        let copies = found.taken;
         let live = LiveMap::new(&copies, size);
         // some are copies of others, and what earlier groups have can end anywhere
         photos.retain(|x| live.in_one_piece(live.live_at(x.at), x.size) == Some(x.at));
@@ -117,18 +107,19 @@ pub fn encode_group(
         });
         let mut borders: Vec<Border> = heap::gather(ends);
         borders.sort_unstable();
-        let sounds = match level {
+        let mut sounds = match level {
             Level::Store => Vec::new(),
             _ => sounds::find(raw, files, &members, &live, from.thorough, &job)?,
         };
         let pictures = if level == Level::Store { Vec::new() } else { sounds::dots(&remakes, &live) };
+        sounds::leave_to_pictures(&mut sounds, &pictures);
         let (left, photos, borders) = (&found.left[..], &photos[..], &borders[..]);
         let (sounds, pictures) = (&sounds[..], &pictures[..]);
         let pieces = Pieces { raw, files, live, job, sequence: &sequence, left, photos, sounds, pictures, borders };
         if level == Level::Store {
             store_all(&pieces, from.scratch, owner)?;
         } else if from.thorough {
-            encode_thoroughly(&pieces, from.scratch, survey, level, &words.get()?, owner)?;
+            encode_thoroughly(&pieces, from.scratch, survey, level, from.much, &words.get()?, owner)?;
         } else {
             encode_directly(&pieces, from, owner, view, survey, level, words)?;
         }
@@ -136,5 +127,8 @@ pub fn encode_group(
     })?;
     let (blocks, packed) = sequence.into_blocks();
     let (raw_size, opened) = (size - from.opened, from.opened);
-    Ok(Group { raw_size, opened, size: packed, blocks, repeats: copies, remakes, ..Default::default() })
+    let g = Group { raw_size, opened, size: packed, blocks, repeats: copies, remakes, ..Default::default() };
+    // nobody could open the archive otherwise
+    assert!(pieces_fit(&g), "something is missing in a group, or is in there twice");
+    Ok(g)
 }

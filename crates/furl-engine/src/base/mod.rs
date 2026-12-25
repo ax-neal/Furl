@@ -5,6 +5,8 @@ pub mod aside;
 pub mod bytes;
 pub mod capture;
 pub mod disk;
+#[cfg(feature = "testing")]
+pub mod guard;
 pub mod hash;
 pub mod heap;
 pub mod memory;
@@ -12,6 +14,7 @@ pub mod per_thread;
 pub mod pool;
 pub mod processor;
 pub mod sha256;
+pub mod system;
 pub mod topology;
 pub mod trace;
 

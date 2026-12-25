@@ -9,13 +9,14 @@ pub mod handmade;
 pub mod packers;
 pub mod photos;
 pub mod pretended;
+pub mod system;
 
 pub use content::*;
 pub use folders::*;
 pub use guarded::Guarded;
 pub use handmade::in_old_letters;
 pub use packers::{Drawing, Packer, Wrap};
-pub use photos::{Camera, photo};
+pub use photos::{Camera, photo, with_previews};
 pub use pretended::{Mistake, Pretended};
 
 use std::env::var;

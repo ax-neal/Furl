@@ -326,6 +326,9 @@ impl Group {
     pub fn end(&self) -> u64 {
         self.start + self.raw_size
     }
+    fn has_pictures(&self) -> bool {
+        self.remakes.iter().any(|x| x.picture.is_some())
+    }
     /// Everything it has in memory.
     pub fn whole(&self) -> u64 {
         self.raw_size + self.opened
@@ -392,9 +395,11 @@ pub const WITH_FAR_COPIES: u8 = 2;
 pub const WITH_REMAKES: u8 = 3;
 /// From Furl 1.5 on. Groups say of which vintage the codecs were.
 pub const LATEST_VERSION: u8 = 4;
+/// Together with the vintage of a group: some of what has been opened are pictures whose lines have lost their filters.
+const WITH_PICTURES: u8 = 0x80;
 /// The oldest one in which these groups can be written down, for tests: Furl made such archives up to version 1.4.
 pub fn oldest_version_for(groups: &[Group]) -> u8 {
-    if groups.iter().any(|g| g.vintage != Vintage::First) {
+    if groups.iter().any(|g| g.vintage != Vintage::First || g.has_pictures()) {
         LATEST_VERSION
     } else if groups.iter().any(|g| g.opened != 0 || g.held != g.start) {
         WITH_REMAKES
@@ -466,7 +471,7 @@ impl Index {
                 held = g.held.wrapping_add(g.raw_size).wrapping_add(g.opened);
             }
             if version >= LATEST_VERSION {
-                out.byte(g.vintage as u32);
+                out.byte(g.vintage as u32 | if g.has_pictures() { WITH_PICTURES.into() } else { 0 });
             }
             out.number(g.at);
             out.number(g.size);
@@ -557,7 +562,7 @@ impl Index {
                 out.number_signed(i64::from(s) - i64::from(last));
                 last = s;
             }
-            if version < LATEST_VERSION {
+            if version < LATEST_VERSION || !g.has_pictures() {
                 continue;
             }
             let mut last = None;
@@ -657,8 +662,11 @@ impl Index {
                 check(g.held <= MOST_RAW && g.held >= *held_end)?;
             }
             g.vintage = Vintage::First;
+            let mut with_pictures = false;
             if version >= LATEST_VERSION {
-                g.vintage = *Vintage::ALL.get(usize::from(r.byte()))?;
+                let x = r.byte();
+                with_pictures = x & WITH_PICTURES != 0;
+                g.vintage = *Vintage::ALL.get(usize::from(x & !WITH_PICTURES))?;
             }
             *held_end = g.held_end();
             let whole = g.whole();
@@ -773,8 +781,9 @@ impl Index {
             if version >= WITH_REMAKES {
                 parse_remakes(&mut r, &mut g)?;
             }
-            if version >= LATEST_VERSION {
+            if with_pictures {
                 parse_pictures(&mut r, &mut g)?;
+                check(g.has_pictures())?;
             }
             // Nobody may refer to what is made again: `far` is what copies in here must not begin in.
             let mut far: Vec<(u64, u64)> =
@@ -969,7 +978,7 @@ fn parse_pictures(r: &mut ByteReader, g: &mut Group) -> Option<()> {
 }
 
 /// The pieces of a group must cover its live bytes exactly once.
-fn pieces_fit(g: &Group) -> bool {
+pub fn pieces_fit(g: &Group) -> bool {
     let pieces = g.blocks.iter().flat_map(|b| &b.pieces);
     let mut all: Vec<(u64, u64)> = heap::gather(pieces.map(|p| (p.offset, p.offset + u64::from(p.size))));
     all.sort_unstable();

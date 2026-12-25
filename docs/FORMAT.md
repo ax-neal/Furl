@@ -90,6 +90,18 @@ the other ways. All parts but the last hold 1 MB.
 *First half:* level, time of creation, comment, then the groups. *Second half:* the items (files and folders): paths
 as differences from the previous one, attributes, times, sizes, positions in the stream, checksums.
 
+**Attributes** (`archive/attributes.rs`). The lower 16 bits are those of Windows. If bit 15 (`8000`) is set and the upper 16 bits are the mode that Linux has
+for a file, a folder or a link (octal 100000, 040000 or 120000 under the mask 170000), these say who may do what with it. The usual ones, 644 for files and
+755 for folders, are left out, so that the same files make the same archive on every system. The content of a link is the path it leads to. A reader makes
+links when everything else is done and does not go through any that it finds on its way, so nothing gets to another place through them. On Windows they
+are left out, and the reader says so.
+
+**Names** are in UTF-8, with `/` between the parts of a path and without what Windows does not take in them: `\ : * ? " < > |` and characters below 32. Linux
+takes every byte but `/` and zero, so what does not fit is moved to a place that Unicode leaves to everybody: byte `NN` becomes `U+F0NN`, as Cygwin
+and the Linux in Windows (WSL) do it on disks of Windows. So do bytes that are no UTF-8, and those of characters that are in that place already. On
+Linux `U+F0NN` becomes the byte again if it is one of these or 128 and more. Everything else in that place stays as it is: `U+F02E` must not
+become a dot. Files stand in an archive in the order that NTFS lists them in, on every system.
+
 **Stream and groups.** The contents of all files, one after the other, form one long stream. Files are ordered by type and
 name so that alike data comes together. The stream is cut into groups of up to 256 MB. They are packed on their own, except
 that a group may copy stretches from earlier ones. An update keeps the groups that somebody still needs, if only another
@@ -148,7 +160,7 @@ to that page while it is being written. If the newer page is right but what it t
 - *Groups:* like the first half of an index, without what stands there in front of the groups. The first group of a sheet counts its place in memory from 0.
 - *Fingerprints:* how many, the gaps between them, their sizes, and of each the first 24 bytes of SHA-256. A fingerprint stands for a piece of a group, 64 KB on average, that is the
   group's own from the first byte to the last, so that a later group can copy it. Pieces are cut at places that depend on the content alone, and at every multiple of
-  4 MB in a file (`cut_by()` in `earlier.rs`). Files below 64 KB have none.
+  4 MB in a file (`cut_by()` in `earlier.rs`). Files below 64 KB have none. The contents of packed files count as files here.
 
 Whoever adds something writes it on a sheet of its own, together with what stands on the last sheets of that shelf if they have at most twice as much on them. So there are never many.
 
@@ -160,6 +172,9 @@ say from which byte of its payload on, as it is stored, it goes on at which posi
 hole. Far copies from there that nobody needs any more become holes as well. What lies at the end of the file then moves to where others have gone.
 
 Encryption seals payloads as always, sheets with their number and pages with their count as authenticated context.
+
+**Images of drives** are nothing special for the format: files called "C.vhdx", which happen to be virtual disks as Windows has them (`image/vhdx.rs`). Blocks of 1 MB in which there is nothing are not in them, and what else is free on
+the drive is zeros.
 
 ## Blocks
 
@@ -297,7 +312,7 @@ divided by a power of two that follows from how large the errors nearby were; th
 that size, the remainder is noise and goes out as it is.
 
 Sound in groups of vintage 1 has another filter in front of that (`samples/learn.rs`). Its 24 inputs are the latest samples of the channel, or 16 of them and eight of the channel before, up to two places
-ahead. The weights are what would have foretold the samples so far best, by least squares: after every 128 samples the equations are solved once more, and what is older counts 0.3 times as much then. The
+ahead. The weights are what would have foretold the samples so far best, by least squares: after every 256 samples the equations are solved once more, and what is older counts 0.2 times as much then. The
 LMS filter gets what the first one has left of the latest samples. Of samples with three and four bytes the upper 24 bits are predicted, of floats the whole number that they are made into; the bits below
 go out as they are. All of this is IEEE arithmetic in a fixed order.
 

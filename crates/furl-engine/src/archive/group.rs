@@ -97,6 +97,14 @@ impl RawBytes {
     pub unsafe fn all<'a>(self) -> &'a [u8] {
         self.part(0, self.size)
     }
+    /// Ends the job if a repeat does not have the bytes that it is supposed to repeat: better no archive than one that has lost a file.
+    ///
+    /// # Safety
+    /// As for `part()`.
+    pub unsafe fn check(self, c: &Repeat) {
+        let [from, to] = [c.from as usize, c.to as usize].map(|at| self.part(at, c.size as usize));
+        assert!(from == to, "what stands at {} is no copy of {} bytes at {}", c.to, c.size, c.from);
+    }
 }
 
 /// Copies bytes of a group, from a position on.
@@ -128,8 +136,12 @@ pub struct RawGroup<'a> {
     pub last: bool,
     /// ... nor before.
     pub alone: bool,
+    /// Files are so small that to open them takes longer than all else, see `Patience::file`.
+    pub small: bool,
     /// How to pack it, see `Patience`.
     pub thorough: bool,
+    /// There are many files, and so much in them that time counts in the thorough way as well. Not at the highest level.
+    pub much: bool,
     /// Called once, by any thread: there is hardly more left to begin than the threads can do at a time, so the next group
     /// should make its preparations.
     pub nearly_done: &'a (dyn Fn() + Sync),
@@ -143,6 +155,11 @@ pub struct Patience {
     /// For everything, if files are no larger than this on average. To open them takes longer than all else then, as a
     /// virus scanner looks at each of them. Most of them are source code and the like, which gains the most.
     pub file: AtomicU64,
+    /// The same for what takes several groups, where the thorough way has to be quicker ...
+    pub folder: AtomicU64,
+    /// ... but not for a group if so many percent of it look as if they were packed already: they take the better search three times as long, for next
+    /// to nothing.
+    pub random: AtomicU64,
     /// To open what is packed in a big file, if that is no larger. Files that are packed as a whole and many small ones are always opened.
     pub packed: AtomicU64,
     /// How much content may come out of what is opened, in bytes ...
@@ -163,6 +180,8 @@ impl Patience {
 pub static PATIENCE: Patience = Patience {
     text: AtomicU64::new(64 << 20),
     file: AtomicU64::new(48 << 10),
+    folder: AtomicU64::new(2 << 20),
+    random: AtomicU64::new(15),
     packed: AtomicU64::new(64 << 20),
     content: AtomicU64::new(16 << 20),
     share: AtomicU64::new(8),
