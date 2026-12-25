@@ -11,6 +11,7 @@ use crate::base::Buffer;
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::heap::{self, Roomy};
 pub use crate::codec::Vintage;
+use crate::codec::lines::{Lines, MOST_STEP};
 use crate::codec::{bwt, jpeg, lz, quick, replay, samples};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -143,6 +144,22 @@ pub struct Remake {
     /// Where the notes about the packer lie in the group.
     pub notes: u64,
     pub notes_size: u64,
+    /// If the stream is a PNG picture whose line filters have been undone. The positions of the content are those from before.
+    pub picture: Option<Picture>,
+}
+/// All of the content of a stream that is a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Picture {
+    /// Where it lies in the group: the filters of all lines, then the dots.
+    pub at: u64,
+    pub lines: Lines,
+}
+impl Picture {
+    /// Longer lines are left as they are: whoever makes a unit again needs memory for whole ones.
+    pub const MOST_LINE: u64 = 1 << 20;
+    pub fn end(&self) -> u64 {
+        self.at + self.lines.whole() as u64
+    }
 }
 /// Bytes of content that one of them may have. To make them again can take hundreds of times as long as to unpack anything else.
 pub const MOST_CONTENT: u64 = 16 << 20;
@@ -164,6 +181,14 @@ impl Remake {
     }
     pub fn holes(&self) -> impl Iterator<Item = Repeat> {
         self.places().map(|(to, size)| Repeat { to, from: to as i64, size })
+    }
+    /// What it takes of the contents in the group to make it again: positions and sizes, which can be zero.
+    pub fn needs(&self) -> [(u64, u64); 2] {
+        let begin = self.from - self.window;
+        let size = self.window + self.content;
+        let Some(p) = &self.picture else { return [(begin, size), (begin, 0)] };
+        let lines = p.lines.with((begin - p.at) as usize..(begin - p.at + size) as usize);
+        p.lines.needed(&lines).map(|r| (p.at + r.start as u64, r.len() as u64))
     }
 }
 
@@ -532,6 +557,25 @@ impl Index {
                 out.number_signed(i64::from(s) - i64::from(last));
                 last = s;
             }
+            if version < LATEST_VERSION {
+                continue;
+            }
+            let mut last = None;
+            for r in &g.remakes {
+                let Some(p) = &r.picture else {
+                    out.byte(0);
+                    continue;
+                };
+                if last == r.picture {
+                    out.byte(SAME_PICTURE.into());
+                    continue;
+                }
+                last = r.picture;
+                out.byte(p.lines.step as u32);
+                out.number(p.lines.size as u64);
+                out.number(p.lines.count as u64);
+                out.number(r.from.wrapping_sub(p.at));
+            }
         }
     }
 
@@ -729,6 +773,9 @@ impl Index {
             if version >= WITH_REMAKES {
                 parse_remakes(&mut r, &mut g)?;
             }
+            if version >= LATEST_VERSION {
+                parse_pictures(&mut r, &mut g)?;
+            }
             // Nobody may refer to what is made again: `far` is what copies in here must not begin in.
             let mut far: Vec<(u64, u64)> =
                 heap::gather(g.remakes.iter().flat_map(|x| x.holes()).map(|x| (x.to, x.end())));
@@ -890,6 +937,35 @@ fn parse_remakes(r: &mut ByteReader, g: &mut Group) -> Option<()> {
         (to, from, notes) = (x.end(), x.from + x.content, notes + x.notes_size);
     }
     Some(())
+}
+
+/// In place of the step of the lines: the same picture as that of the last unit that has one.
+const SAME_PICTURE: u8 = 255;
+
+/// Which of the streams have pictures in them whose filters have been undone.
+fn parse_pictures(r: &mut ByteReader, g: &mut Group) -> Option<()> {
+    let check = |b: bool| b.then_some(());
+    let (begin, end) = (g.raw_size, g.remakes.first().map_or(g.raw_size, |x| x.notes));
+    let mut last: Option<Picture> = None;
+    for x in &mut g.remakes {
+        x.picture = match r.byte() {
+            0 => continue,
+            SAME_PICTURE => last,
+            step => {
+                check(usize::from(step) <= MOST_STEP)?;
+                let size = r.number_up_to(Picture::MOST_LINE);
+                let count = r.number_up_to(end - begin);
+                check(size != 0 && count != 0 && count.checked_mul(size + 1)? <= end - begin)?;
+                let lines = Lines { count: count as usize, size: size as usize, step: step.into() };
+                Some(Picture { at: x.from - r.number_up_to(x.from - begin), lines })
+            }
+        };
+        last = x.picture;
+        // everything that this unit is made of belongs to the picture
+        let p = x.picture?;
+        check(p.at <= x.from - x.window && x.from + x.content <= p.end() && p.end() <= end)?;
+    }
+    check(r.ok())
 }
 
 /// The pieces of a group must cover its live bytes exactly once.

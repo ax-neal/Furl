@@ -153,6 +153,31 @@ struct Binaries {
     stored: Vec<Work>,
 }
 
+/// Behind which pieces a block has to end, because dots of pictures come after something else or the other way round. The models of a block have to
+/// fit all that is in it. A few of either kind do no harm.
+fn ends_of_pictures(works: &[Work]) -> Vec<bool> {
+    const MANY: u64 = 128 << 10;
+    let mut ends: Vec<bool> = heap::filled(false, works.len());
+    // of the stretch before, and of the one that goes on: whether it has pictures, where it begins, and how much it has
+    let mut now: Option<(bool, usize, u64)> = None;
+    let mut before = None;
+    for (i, w) in works.iter().enumerate() {
+        let size = u64::from(w.piece.size);
+        match &mut now {
+            Some((kind, _, all)) if *kind == w.is_picture => *all += size,
+            _ => now = Some((w.is_picture, i, size)),
+        }
+        let (kind, begin, all) = now.unwrap();
+        if all >= MANY && before != Some(kind) {
+            if before.is_some() {
+                ends[begin - 1] = true;
+            }
+            before = Some(kind);
+        }
+    }
+    ends
+}
+
 impl<'a> Coder<'a> {
     fn new(p: &'a Pieces<'a>, t: &'static Tuning, scratch: bool, bring: Option<Bring<'a>>) -> Self {
         Self {
@@ -520,12 +545,13 @@ impl<'a> Coder<'a> {
         // unpack. Smaller blocks cost it nothing.
         let block = (total / 64).clamp(self.t.least_lz_block, self.t.lz_block);
         let most = |i: usize| if works[i].percent > 80 { block.min(M) } else { block };
+        let ends = ends_of_pictures(&works);
         let (mut borders, mut first) = (vec![0], vec![0]);
         for i in 0..works.len() {
             let size = starts[i + 1] - borders.last().unwrap();
             let last = i + 1 == works.len();
             let next = if last { 0 } else { starts[i + 2] - starts[i + 1] };
-            if last || size + next / 2 > most(i).min(most(i + 1)) || size + next > lz::MAX_BLOCK {
+            if last || ends[i] || size + next / 2 > most(i).min(most(i + 1)) || size + next > lz::MAX_BLOCK {
                 borders.add(starts[i + 1]);
                 first.add(i + 1);
             }
@@ -675,9 +701,10 @@ impl<'a> Coder<'a> {
         arenas.expect(works.len());
         p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
             self.open(w);
-            w.shape = p.shape_of(&w.piece);
-            w.is_sound = w.shape.is_some();
-            if w.look == Look::Random || w.is_sound {
+            if let Some((shape, is_sound)) = p.shape_of(&w.piece) {
+                (w.shape, w.is_sound, w.is_picture) = (Some(shape), is_sound, !is_sound);
+            }
+            if w.look == Look::Random || w.shape.is_some() {
                 return Ok(());
             }
             p.job.check()?;

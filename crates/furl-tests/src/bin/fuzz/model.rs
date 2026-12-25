@@ -415,7 +415,8 @@ fn inside(k: &Block, payload: &[u8], stream: &mut Bytes) -> Bytes {
 /// Something that `create()` would never make but that is right: pieces all over the place, blocks that refer to each other
 /// in every way, copies of copies. It has to come out as the plainest reading of the format says, whole or in parts.
 pub mod unlikely {
-    use furl_engine::archive::index::{BETWEEN, REPEATS, REVERSED, Remake, Repeat};
+    use furl_engine::archive::index::{BETWEEN, Picture, REPEATS, REVERSED, Remake, Repeat};
+    use furl_engine::codec::lines::{Lines, MOST_STEP, redo};
     use furl_engine::codec::quick::odd::odd_block;
     use furl_engine::codec::replay::{follow, note as take_notes};
     use furl_engine::codec::text::lzp;
@@ -639,6 +640,19 @@ pub mod unlikely {
                     (from, data) = (Some(at), raw[at..at + n].to_vec());
                 }
             }
+            // the content of a picture lies there without its filters
+            let mut lines = None;
+            if from.is_none() && rng.one_in(3) {
+                let l = Lines { size: 1 + rng.size(2000), step: 1 + rng.below(MOST_STEP), count: 0 };
+                let l = Lines { count: (data.len() / (l.size + 1)).max(1), ..l };
+                data.resize(l.whole(), 7);
+                data[..l.count].fill_with(|| rng.below(5) as u8);
+                lines = Some(l);
+            }
+            let stored = data.clone();
+            if let Some(l) = &lines {
+                assert!(redo(&stored, l, 0..l.count, &mut data));
+            }
             let stream = Packer::any(rng).pack(&data, rng);
             let size = *rng.pick(&[2000, 20_000, u64::MAX]);
             let (units, _) = follow([&stream, &[]], 0, &[], size, u64::MAX);
@@ -661,6 +675,7 @@ pub mod unlikely {
                     content: u.size,
                     window: u.window.len() as u64,
                     notes_size: made.len() as u64,
+                    picture: lines.map(|lines| Picture { at, lines }),
                     ..Default::default()
                 };
                 let mut left = bytes;
@@ -678,9 +693,9 @@ pub mod unlikely {
             }
             match from {
                 Some(from) => copies.push(Repeat { to: at, from: from as i64, size: data.len() as u64 }),
-                None => own_contents.extend(&data),
+                None => own_contents.extend(&stored),
             }
-            contents.extend(data);
+            contents.extend(stored);
         }
         if g.remakes.is_empty() {
             // nothing but bytes that lie behind the others
@@ -690,7 +705,10 @@ pub mod unlikely {
         }
         g.raw_size = raw.len() as u64;
         g.opened = (contents.len() + notes.len()) as u64;
-        g.remakes.iter_mut().for_each(|x| x.from += g.raw_size);
+        for x in &mut g.remakes {
+            x.from += g.raw_size;
+            x.picture.iter_mut().for_each(|p| p.at += g.raw_size);
+        }
         g.repeats.extend(copies.iter().map(|c| Repeat { to: c.to + g.raw_size, ..*c }));
         raw.extend(contents);
         raw.extend(&notes);

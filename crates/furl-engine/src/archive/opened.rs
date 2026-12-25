@@ -10,10 +10,11 @@ use std::sync::{Mutex, OnceLock};
 
 use super::earlier::{Knife, Piece};
 use super::group::{FilePart, RawBytes};
-use super::index::{BETWEEN, MOST_CONTENT, Remake, Repeat};
+use super::index::{BETWEEN, MOST_CONTENT, Picture, Remake, Repeat};
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::{Pool, Priority, lock};
 use crate::base::{Apart, Buffer, Res, load, trace};
+use crate::codec::lines::{self, Lines, MOST_STEP};
 use crate::codec::replay::{self, Rest, Unit};
 
 /// Content that is made and unmade at a time. Larger units take fewer notes, smaller ones more threads.
@@ -73,6 +74,12 @@ impl Stream {
             sizes.add(here as u32);
         }
         (begin, sizes)
+    }
+    /// If its content is a picture, complete and nothing else.
+    fn picture(&self, file: &[u8]) -> Option<Lines> {
+        let complete = self.before.is_empty() && self.units.last().is_some_and(|u| u.last);
+        let lines = lines_of_png(file, self.at).filter(|_| complete)?;
+        (lines.whole() as u64 == self.size() && lines.size as u64 <= Picture::MOST_LINE).then_some(lines)
     }
     /// Where the last of its bytes is in the file, and one more.
     fn end(&self) -> usize {
@@ -276,7 +283,8 @@ impl Opened {
             placed.files.add_each(b.streams.iter().map(|f| FilePart { offset: f.offset + begin, ..*f }));
             for (x, own) in &b.units {
                 let size = own.len() as u64;
-                placed.remakes.add(Remake { from: x.from + begin, notes, notes_size: size, ..x.clone() });
+                let picture = x.picture.map(|p| Picture { at: p.at + begin, ..p });
+                placed.remakes.add(Remake { from: x.from + begin, notes, notes_size: size, picture, ..x.clone() });
                 notes += size;
             }
             placed.holes.add_each(b.unused.iter().map(|r| {
@@ -406,9 +414,9 @@ fn members_of_zip(file: &[u8]) -> Vec<(usize, u64, u64)> {
     all.sort_unstable();
     all
 }
-/// Packed bytes and content of the picture whose first data begin at `at`, as its header has them.
-fn sizes_of_png(file: &[u8], at: usize) -> Option<(u64, u64)> {
-    let first = at.checked_sub(6)?;
+/// The lines of the picture whose first data begin at `at`, as its header has them.
+fn lines_of_png(file: &[u8], at: usize) -> Option<Lines> {
+    let first = at.checked_sub(6).filter(|n| file[*n..].starts_with(b"IDAT"))?;
     let from = first.saturating_sub(16 << 10); // colours, descriptions and the like come before
     let begin = file[from..first].windows(8).rposition(|w| w == b"\x89PNG\r\n\x1a\n")? + from;
     let field = |i: usize| file.get(begin + i).copied().map(u64::from);
@@ -421,15 +429,26 @@ fn sizes_of_png(file: &[u8], at: usize) -> Option<(u64, u64)> {
         6 => 4,
         _ => return None,
     };
-    if field(28)? != 0 {
-        return None; // several pictures, one finer than the other
+    if field(28)? != 0 || width == 0 || height == 0 {
+        return None; // several pictures, one finer than the other, or none at all
     }
+    let size = (width * colours * depth).div_ceil(8) as usize;
+    let step = (colours * depth).div_ceil(8) as usize;
+    (step <= MOST_STEP && size < 1 << 40).then_some(Lines { count: height as usize, size, step })
+}
+/// Packed bytes and content of that picture.
+fn sizes_of_png(file: &[u8], at: usize) -> Option<(u64, u64)> {
+    let lines = lines_of_png(file, at)?;
+    let first = at - 6;
     let slices = slices_of_png(file, at);
     let packed: usize = match &slices[..] {
-        [] => (long(first - begin - 4)? as usize).min(file.len() - first).saturating_sub(6),
+        [] => {
+            let size = u32::from_be_bytes(file.get(first - 4..first)?.try_into().ok()?) as usize;
+            size.min(file.len() - first).saturating_sub(6)
+        }
         all => all.iter().map(|s| s.len()).sum::<usize>().saturating_sub(4),
     };
-    Some((packed as u64, height.checked_mul(1 + (width * colours * depth).div_ceil(8))?))
+    Some((packed as u64, (lines.count as u64).checked_mul(lines.size as u64 + 1)?))
 }
 /// The same for any stream that says how much it has. `header`: where it begins with that.
 fn sizes_of(file: &[u8], header: usize, at: usize, zip: &OnceLock<Vec<(usize, u64, u64)>>) -> Option<(u64, u64)> {
@@ -479,6 +498,34 @@ fn guides_of(streams: &[Stream]) -> Vec<usize> {
         begin += count;
     }
     guides
+}
+
+/// The answers for the units of each stream.
+fn by_stream<'a>(all: &'a [(usize, usize)], answers: &'a [bool]) -> impl Iterator<Item = &'a [bool]> {
+    let mut rest = answers;
+    all.chunk_by(|a, b| a.0 == b.0).map(move |x| rest.split_off(..x.len()).unwrap())
+}
+/// Undoes the line filters of pictures, which are the contents of some streams. Those that have none any more stay as they are.
+fn undo_lines(streams: &[Stream], pictures: &mut [(usize, Option<Lines>)], to: &Apart<u8>, hands: &Hands) -> Res {
+    let mut tasks: Vec<&mut (usize, Option<Lines>)> = heap::gather(pictures.iter_mut());
+    tasks.sort_by_key(|x| core::cmp::Reverse(streams[x.0].size()));
+    hands.pool.each_of(&mut tasks, hands.priority, |_, (i, lines)| {
+        (hands.check)()?;
+        let _span = trace::span("undo lines");
+        let s = &streams[*i];
+        let Some(l) = lines else { return Ok(()) };
+        // every stream has its own place
+        let content = unsafe { to.part(s.content as usize, l.whole()) };
+        // If all lines only have what differs from the dot before, LZ makes more of it as it is.
+        let only_left = content.iter().step_by(l.size + 1).all(|filter| *filter == 1);
+        let mut undone = Buffer::<u8>::with_size(l.whole());
+        if !only_left && lines::undo(content, l, &mut undone) {
+            content.copy_from_slice(&undone);
+        } else {
+            *lines = None;
+        }
+        Ok(())
+    })
 }
 
 /// Who does the work.
@@ -775,6 +822,11 @@ impl Found {
             }
             Ok(())
         })?;
+        // they are compared with those of pictures that were opened
+        let file = |s: &Stream| unsafe { raw.part(files[s.file].offset as usize, files[s.file].size as usize) };
+        let all = self.streams.iter().enumerate().map(|(i, s)| (i, s.picture(file(s))));
+        let mut pictures: Vec<(usize, Option<Lines>)> = heap::gather(all.filter(|x| x.1.is_some()));
+        undo_lines(&self.streams, &mut pictures, &Apart::new(&mut contents), hands)?;
         let streams = self.parts();
         Ok(Batch {
             contents: RawBytes::new(contents.ptr(), contents.len()),
@@ -862,6 +914,20 @@ impl Found {
         }
         let mut batch = Batch::default();
         let is_opened: Vec<bool> = heap::gather(notes.iter().map(Option::is_some));
+        // Nobody needs the lines of pictures as they were any more: all notes are there.
+        let mut pictures: Vec<(usize, Option<Lines>)> = Vec::new();
+        for (mine, opened) in all.chunk_by(|a, b| a.0 == b.0).zip(by_stream(&all, &is_opened)) {
+            let i = mine[0].0;
+            if opened.iter().all(|x| *x) {
+                pictures.add((i, streams[i].picture(file(streams[i].file))));
+            }
+        }
+        pictures.retain(|x| x.1.is_some());
+        undo_lines(&streams, &mut pictures, &to, hands)?;
+        let undone = |i: usize| -> Option<Picture> {
+            let k = pictures.binary_search_by_key(&i, |x| x.0).ok()?;
+            Some(Picture { at: streams[i].content, lines: pictures[k].1? })
+        };
         for (n, (&(i, k), notes)) in all.iter().zip(notes).enumerate() {
             let (s, u) = (&streams[i], &streams[i].units[k]);
             let from = s.content + u.at;
@@ -884,11 +950,20 @@ impl Found {
                 from,
                 content: u.size,
                 window: u.window.len() as u64,
+                picture: undone(i),
                 ..Default::default()
             };
             batch.units.add((x, notes));
         }
-        (batch.contents, batch.own, batch.streams) = (place, own, parts);
+        // filters and dots have nothing in common
+        for (i, x) in parts.into_iter().enumerate() {
+            let filters = undone(i).map_or(0, |p| p.lines.count as u64);
+            if filters != 0 {
+                batch.streams.add(FilePart { size: filters, ..x });
+            }
+            batch.streams.add(FilePart { offset: x.offset + filters, size: x.size - filters, ..x });
+        }
+        (batch.contents, batch.own) = (place, own);
         Ok(if batch.is_empty() { Batch::default() } else { batch })
     }
 }

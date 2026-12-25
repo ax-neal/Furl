@@ -8,7 +8,7 @@ use std::{panic, ptr, thread};
 
 use furl_engine::archive::container::Header;
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::index::{CODE, Codec, Group, Index, Item, Lane, REPEATS, Remake, Repeat, WORDS};
+use furl_engine::archive::index::{CODE, Codec, Group, Index, Item, Lane, Picture, REPEATS, Remake, Repeat, WORDS};
 use furl_engine::archive::io::{self, Mapping};
 use furl_engine::archive::program::{MARK as MARK_OF_FURL, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
@@ -17,6 +17,7 @@ use furl_engine::base::hash::{HASH_LEAF, hash_bytes, hash_combine, hash_leaf};
 use furl_engine::base::pool::{Pool, Priority, attempt as attempt_to};
 use furl_engine::base::{SLACK, memory};
 use furl_engine::card::Program;
+use furl_engine::codec::lines::{Lines, redo};
 use furl_engine::codec::lz::Sequence;
 use furl_engine::codec::{bwt, lz, replay};
 use furl_engine::*;
@@ -323,6 +324,22 @@ fn copy_of_made_again(from: u64, in_next: bool, expected: Expected) -> Attack {
         g.remakes[0].from += 100;
         m.index.items.push(file_item("copied", first.raw_size, copied));
     }
+    attack(m, expected)
+}
+/// The content of the first stream is a picture, stored without its filters.
+fn a_picture(lie: fn(&mut Picture, &mut [u8]), expected: Expected) -> Attack {
+    let lines = Lines { count: 50, size: 99, step: 3 };
+    let mut undone = pattern(lines.whole());
+    (0..50).for_each(|i| undone[i] = i as u8 % 5);
+    let mut content = vec![0; undone.len()];
+    assert!(redo(&undone, &lines, 0..50, &mut content));
+    let mut m = made_again(&content, 0);
+    let x = &mut m.index.groups[0].remakes[0];
+    let mut p = Picture { at: x.from, lines };
+    lie(&mut p, &mut undone);
+    x.picture = Some(p);
+    // behind a hundred bytes of another file
+    m.payloads[0][0][100..][..undone.len()].copy_from_slice(&undone);
     attack(m, expected)
 }
 /// The window of the first stream would begin in front of all contents, or it has more content than there is.
@@ -1588,6 +1605,17 @@ const ATTACKS: [(&str, How, bool); 64] = [
     ("a stream with more notes than there are", A(|| stream_out_of_bounds(|x| x.notes_size += 1 << 20)), false),
     ("a stream in slices that are longer than itself", A(|| stream_out_of_bounds(|x| x.slices = vec![1 << 20])), false),
     ("a stream that takes as long as it may", A(slow_stream), false),
+    ("a picture as it should be", A(|| a_picture(|_, _| (), GOOD)), false),
+    ("a picture that begins before all contents", A(|| a_picture(|p, _| p.at -= 1, REFUSED)), false),
+    ("a picture that begins behind its stream", A(|| a_picture(|p, _| p.at += 1, REFUSED)), false),
+    ("a picture with more lines than there are", A(|| a_picture(|p, _| p.lines.count = 1 << 40, REFUSED)), false),
+    ("a picture with too few lines", A(|| a_picture(|p, _| p.lines.count -= 1, REFUSED)), false),
+    ("a picture without lines", A(|| a_picture(|p, _| p.lines.count = 0, REFUSED)), false),
+    ("a picture with lines of nothing", A(|| a_picture(|p, _| p.lines.size = 0, REFUSED)), false),
+    ("a picture with lines beyond the end", A(|| a_picture(|p, _| p.lines.size = 1 << 20, REFUSED)), false),
+    ("a picture with lines without end", A(|| a_picture(|p, _| p.lines.size = usize::MAX, REFUSED)), false),
+    ("a picture with dots of nine bytes", A(|| a_picture(|p, _| p.lines.step = 9, REFUSED)), false),
+    ("a picture with a filter that nobody knows", A(|| a_picture(|_, undone| undone[49] = 5, ANYTHING)), false),
     ("a broken program in front", H(broken_programs), false),
     ("the power fails while a version is made", H(crate::versions::power), false),
     ("a system that fails while a version is made", H(crate::versions::failing_system), false),

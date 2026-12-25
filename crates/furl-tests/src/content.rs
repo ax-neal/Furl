@@ -1,7 +1,7 @@
 //! Made-up contents of all kinds.
 use furl_engine::codec::samples::{self, Shape};
 
-use crate::{Packer, Rng, Wrap, photo};
+use crate::{Drawing, Packer, Rng, Wrap, photo};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -208,6 +208,13 @@ impl Content {
             // streams of DEFLATE as in ZIP files, pictures and the like, and some bytes in between
             Kind::Packed => {
                 while b.len() < n {
+                    if self.rng.one_in(4) {
+                        let size = 1 + self.rng.below((3 * n).min(1 << 20));
+                        let drawing = Drawing::any(self, size);
+                        let stream = Packer::any(&mut self.rng).pack(&drawing.content, &mut self.rng);
+                        b.extend(drawing.file(&stream, &mut self.rng));
+                        continue;
+                    }
                     let kind = Kind::ALL[self.rng.below(Kind::ALL.len() - 1)];
                     let size = 1 + self.rng.below((3 * n).min(2 << 20));
                     let content = self.make(kind, size);

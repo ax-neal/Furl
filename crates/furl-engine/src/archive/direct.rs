@@ -239,9 +239,10 @@ impl<'a> Direct<'a> {
             p.live.view(p.raw, w.piece.offset + u64::from(place), size, room)
         }
         p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
-            w.shape = p.shape_of(&w.piece).map(|s| s.moved(place(w) as usize));
-            w.is_sound = w.shape.is_some();
-            if w.look == Look::Random || w.is_sound {
+            if let Some((shape, is_sound)) = p.shape_of(&w.piece) {
+                (w.shape, w.is_sound, w.is_picture) = (Some(shape.moved(place(w) as usize)), is_sound, !is_sound);
+            }
+            if w.look == Look::Random || w.shape.is_some() {
                 return Ok(());
             }
             p.job.check()?;
@@ -572,7 +573,7 @@ impl<'a> Direct<'a> {
         // The sample was taken somewhere in the middle: where the first number begins shows here. What the pieces have agreed
         // on stays.
         let mut shape = w.shape.unwrap();
-        if let Some(known) = self.p.shape_of(&w.piece) {
+        if let Some((known, _)) = self.p.shape_of(&w.piece) {
             shape = known;
         } else if let Some(here) = samples::guess(bytes).all().find(|x| x.is_like(&shape)) {
             shape.skip = here.skip;

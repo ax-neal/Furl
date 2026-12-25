@@ -2,9 +2,10 @@
 use furl_engine::archive::container::Header;
 use furl_engine::archive::group::pack_small;
 use furl_engine::archive::index::{
-    Block, CODE, Codec, Group, Index, Item, LATEST_VERSION, Lane, NARROW, Piece, REPEATS, REVERSED, Repeat, Vintage,
-    WORDS,
+    Block, CODE, Codec, Group, Index, Item, LATEST_VERSION, Lane, NARROW, Picture, Piece, REPEATS, REVERSED, Repeat,
+    Vintage, WORDS,
 };
+use furl_engine::codec::lines::{Lines, MOST_STEP};
 use furl_engine::codec::quick::odd::odd_block;
 use furl_engine::codec::{bwt, lz, quick};
 use furl_tests::Rng;
@@ -611,7 +612,32 @@ fn spoil_remake(g: &mut Group, rng: &mut Rng) {
     let other = rng.pick(&g.remakes).clone();
     let (raw_size, whole) = (g.raw_size, g.raw_size.wrapping_add(g.opened));
     let x = &mut g.remakes[i];
-    match rng.below(12) {
+    let which = rng.below(5);
+    if let Some(p) = x.picture.as_mut().filter(|_| rng.one_in(2)) {
+        let mut number = |name: &str, v: &mut usize| {
+            let mut n = *v as u64;
+            odd_u64(name, &mut n, rng);
+            *v = n as usize;
+        };
+        match which {
+            0 => number("lines", &mut p.lines.count),
+            1 => number("size of a line", &mut p.lines.size),
+            2 => number("step of a line", &mut p.lines.step),
+            3 => odd_u64("beginning of a picture", &mut p.at, rng),
+            _ => {
+                x.picture = None;
+                note("a picture with its filters");
+            }
+        }
+        return;
+    }
+    match rng.below(13) {
+        12 => {
+            // everything as if it was a picture
+            let lines = Lines { count: 1 + rng.below(9), size: x.content as usize, step: 1 + rng.below(MOST_STEP) };
+            x.picture = Some(Picture { at: x.from, lines });
+            note("a picture that is none");
+        }
         0 => odd_u64("to", &mut x.to, rng),
         1 => odd_u64("size", &mut x.size, rng),
         2 => odd_u64("from", &mut x.from, rng),

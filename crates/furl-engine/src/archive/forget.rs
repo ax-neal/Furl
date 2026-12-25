@@ -250,7 +250,7 @@ impl Work<'_> {
         let mut all = live.wanted.clone();
         let remakes: Vec<&Remake> =
             heap::gather(old.remakes.iter().filter(|m| live.wanted.touches(m.to, m.end() - m.to)));
-        remakes.iter().for_each(|m| all.add(m.from - m.window, m.window + m.content));
+        remakes.iter().flat_map(|m| m.needs()).for_each(|(at, size)| all.add(at, size));
         let contents_end = all.iter().last().map_or(0, |s| s.offset + s.size).max(old.raw_size);
         let notes: u64 = remakes.iter().map(|m| m.notes_size).sum();
         let whole = contents_end + notes;

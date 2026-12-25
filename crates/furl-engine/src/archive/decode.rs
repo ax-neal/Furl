@@ -21,7 +21,7 @@ use crate::card::{self, Help, Helper, LIMITS};
 use crate::codec::text::lzp::histogram;
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, exe, jpeg, lz, quick, replay, runs, samples};
+use crate::codec::{bwt, exe, jpeg, lines, lz, quick, replay, runs, samples};
 
 /// A part of a group that somebody wants.
 #[derive(Clone, Copy, Debug)]
@@ -61,7 +61,7 @@ impl<'a> Copies<'a> {
         let remakes: Vec<&Remake> = heap::gather(group.remakes.iter().filter(is_wanted));
         if let Some(wanted) = &mut wanted {
             for x in &remakes {
-                wanted.add(x.from - x.window, x.window + x.content);
+                x.needs().into_iter().for_each(|(at, size)| wanted.add(at, size));
                 wanted.add(x.notes, x.notes_size);
             }
         }
@@ -635,7 +635,22 @@ impl Decoder<'_> {
             // all of that has been restored, and nobody else writes where this goes
             let there = |at: u64, n: u64| unsafe { core::slice::from_raw_parts(raw.add(at as usize), n as usize) };
             let to = |at: u64, n: u64| unsafe { core::slice::from_raw_parts_mut(raw.add(at as usize), n as usize) };
-            let (notes, bytes) = (there(x.notes, x.notes_size), there(x.from - x.window, x.window + x.content));
+            let notes = there(x.notes, x.notes_size);
+            let mut lines = Buffer::<u8>::new();
+            let bytes = match &x.picture {
+                None => there(x.from - x.window, x.window + x.content),
+                Some(p) => {
+                    // the lines that have it, with their filters
+                    let _span = trace::span("filter lines");
+                    let begin = (x.from - x.window - p.at) as usize;
+                    let size = (x.window + x.content) as usize;
+                    let some = p.lines.with(begin..begin + size);
+                    let line = p.lines.size + 1;
+                    lines.resize(some.len() * line);
+                    good(lines::redo(there(p.at, p.lines.whole() as u64), &p.lines, some.clone(), &mut lines))?;
+                    &lines[begin - some.start * line..][..size]
+                }
+            };
             if x.slices.is_empty() {
                 good(replay::play(notes, bytes, x.window as usize, to(x.to, x.size)))?;
             } else {

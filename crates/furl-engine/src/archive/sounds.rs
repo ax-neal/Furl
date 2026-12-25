@@ -3,21 +3,21 @@
 use core::ops::Range;
 
 use super::group::{FilePart, Job, RawBytes};
-use super::index::LiveMap;
+use super::index::{LiveMap, Remake};
 use super::photos::candidates;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::Priority;
 use crate::base::{Res, trace};
 use crate::codec::samples::{MAX_CHANNELS, Shape};
 
-/// Samples that lie in one piece in the group, in live bytes.
+/// Samples that lie in one piece in the group, in live bytes: sounds, or the dots of pictures.
 #[derive(Clone, Copy, Debug)]
-pub struct Sound {
+pub struct Known {
     pub offset: u64,
     pub size: u64,
     shape: Shape,
 }
-impl Sound {
+impl Known {
     pub fn end(&self) -> u64 {
         self.offset + self.size
     }
@@ -102,11 +102,35 @@ fn of(b: &[u8]) -> Option<(Shape, Range<usize>)> {
     (good && data.len() >= LEAST).then_some((shape, data))
 }
 
+/// Adds what is left of some samples when copies have been taken out of them.
+fn add(shape: Shape, all: Range<u64>, least: u64, live: &LiveMap, out: &mut Vec<Known>) {
+    let mut at = all.start;
+    while let Some((offset, from, size)) = live.stretch_from(at).filter(|x| x.1 < all.end) {
+        let size = size.min(all.end - from);
+        if size >= least {
+            out.add(Known { offset, size, shape: shape.moved((from - all.start) as usize) });
+        }
+        at = from + size;
+    }
+}
+/// The dots of all pictures whose lines have been undone, unless they are small: these share pieces with others.
+pub fn dots(remakes: &[Remake], live: &LiveMap) -> Vec<Known> {
+    const LEAST: u64 = 8 << 10;
+    let mut out = Vec::new();
+    let mut last = 0;
+    for p in remakes.iter().filter_map(|x| x.picture).filter(|p| p.lines.shape().valid()) {
+        if core::mem::replace(&mut last, p.at) != p.at {
+            add(p.lines.shape(), p.at + p.lines.count as u64..p.end(), LEAST, live, &mut out);
+        }
+    }
+    out
+}
+
 /// All sounds in the files of a group. The bytes of the group stay for as long as this takes. `members`: where the files begin and end that others
 /// have inside. `everywhere`: not only at the beginning of all these.
 pub fn find(
     raw: RawBytes, files: &[FilePart], members: &[Range<u64>], live: &LiveMap, everywhere: bool, job: &Job,
-) -> Res<Vec<Sound>> {
+) -> Res<Vec<Known>> {
     let _span = trace::span("(find sounds)");
     // everybody who calls this holds the owner of the group
     let file = |f: &FilePart| unsafe { raw.part(f.offset as usize, f.size as usize) };
@@ -137,26 +161,18 @@ pub fn find(
             places.add_each(own.map(|m| (i, (m.start - f.offset) as usize)));
         }
     }
-    let mut out: Vec<Sound> = Vec::new();
+    let mut out: Vec<Known> = Vec::new();
     let mut done = 0;
     for (i, at) in places {
         let Some((shape, data)) = of(&file(&files[i])[at..]) else { continue };
-        let mut raw = files[i].offset + (at + data.start) as u64;
+        let raw = files[i].offset + (at + data.start) as u64;
         let end = files[i].offset + (at + data.end) as u64;
         // what a sound has inside is no sound
         if raw < done {
             continue;
         }
         done = end;
-        let first = raw;
-        // copies may have been taken out of it
-        while let Some((offset, from, size)) = live.stretch_from(raw).filter(|x| x.1 < end) {
-            let size = size.min(end - from);
-            if size >= LEAST as u64 {
-                out.add(Sound { offset, size, shape: shape.moved((from - first) as usize) });
-            }
-            raw = from + size;
-        }
+        add(shape, raw..end, LEAST as u64, live, &mut out);
     }
     Ok(out)
 }

@@ -6,6 +6,7 @@ pub mod cdf;
 pub mod deflate;
 pub mod exe;
 pub mod jpeg;
+pub mod lines;
 pub mod lz;
 pub mod quick;
 pub mod replay;

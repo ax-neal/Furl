@@ -12,7 +12,7 @@ use super::classify::{
 use super::group::{BlockSink, FilePart, Job, Owner, RawBytes, pack_small};
 use super::index::{Block, Codec, Lane, LiveMap, Piece, Repeat};
 use super::photos::Photo;
-use super::sounds::Sound;
+use super::sounds::Known;
 use crate::base::bytes::ByteWriter;
 use crate::base::capture;
 use crate::base::hash::hash_leaf;
@@ -67,8 +67,9 @@ pub struct Work {
     pub leaf: Option<usize>,
     /// When it could be a picture or sound.
     pub shape: Option<samples::Shape>,
-    /// It is one: whoever has made it says so.
+    /// Whoever has made it says so: it is sound, or it is a picture.
     pub is_sound: bool,
+    pub is_picture: bool,
 }
 impl Default for Work {
     fn default() -> Self {
@@ -86,6 +87,7 @@ impl Default for Work {
             leaf: None,
             shape: None,
             is_sound: false,
+            is_picture: false,
         }
     }
 }
@@ -256,8 +258,9 @@ pub struct Pieces<'a> {
     pub left: &'a [Repeat],
     /// They have a lane of their own. All of them are live.
     pub photos: &'a [Photo],
-    /// What is known to be sound. Every one is an extent by itself.
-    pub sounds: &'a [Sound],
+    /// What is known to be sound, and after that the dots of pictures. Every one is an extent by itself.
+    pub sounds: &'a [Known],
+    pub pictures: &'a [Known],
     /// Where big files begin and end in the group, also those that lie in others. In order.
     pub borders: &'a [Border],
 }
@@ -343,11 +346,13 @@ impl<'a> Pieces<'a> {
                 }
             }
         }
-        if self.sounds.is_empty() { out } else { self.set_sounds_apart(out) }
+        let known: Vec<Known> = heap::gather(self.sounds.iter().chain(self.pictures).copied());
+        if known.is_empty() { out } else { Self::set_apart(&known, out) }
     }
-    fn set_sounds_apart(&self, extents: Vec<Extent>) -> Vec<Extent> {
+    /// `known`: in order, as contents come after files.
+    fn set_apart(known: &[Known], extents: Vec<Extent>) -> Vec<Extent> {
         let mut out = Vec::new();
-        let mut sounds = self.sounds.iter().peekable();
+        let mut sounds = known.iter().peekable();
         for e in extents {
             let (mut at, end) = (e.offset, e.offset + e.size);
             while at < end {
@@ -360,15 +365,18 @@ impl<'a> Pieces<'a> {
                 at = next.1.max(next.0);
             }
         }
-        let sound = |x: &Sound| Extent { offset: x.offset, size: x.size, look: Look::Binary, prose: 0 };
-        out.add_each(self.sounds.iter().map(sound));
+        let own = |x: &Known| Extent { offset: x.offset, size: x.size, look: Look::Binary, prose: 0 };
+        out.add_each(known.iter().map(own));
         out.sort_unstable_by_key(|e| e.offset);
         out
     }
-    /// How the samples of a piece lie, if it is known to be sound.
-    pub fn shape_of(&self, p: &Piece) -> Option<samples::Shape> {
-        let i = self.sounds.partition_point(|x| x.end() <= p.offset);
-        self.sounds.get(i).filter(|x| x.offset <= p.offset).map(|x| x.shape_at(p.offset))
+    /// How the samples of a piece lie, if that is known, and whether they are sound.
+    pub fn shape_of(&self, p: &Piece) -> Option<(samples::Shape, bool)> {
+        let of = |all: &[Known], is_sound: bool| {
+            let i = all.partition_point(|x| x.end() <= p.offset);
+            all.get(i).filter(|x| x.offset <= p.offset).map(|x| (x.shape_at(p.offset), is_sound))
+        };
+        of(self.sounds, true).or_else(|| of(self.pictures, false))
     }
 
     /// Tells what kind of text every piece is, and which binary ones are dense: neighbours of all kinds have been joined.
@@ -535,8 +543,9 @@ impl<'a> Pieces<'a> {
             while let Some(w) = works.get(i) {
                 let n = u64::from(w.piece.size);
                 let alike = w.look == look && w.shape.is_some() == shaped && w.dense == dense;
-                // no two sounds are alike, and hardly two parts of one
-                let alone = w.is_sound || works[p.first].is_sound;
+                // no two sounds or pictures are alike, and hardly two parts of one
+                let is_known = |w: &Work| w.is_sound || w.is_picture;
+                let alone = is_known(w) || is_known(&works[p.first]);
                 if !alike || (size != 0 && (alone || size + n > most || region(w) != here)) {
                     break;
                 }

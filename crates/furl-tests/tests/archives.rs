@@ -537,6 +537,58 @@ fn files_that_are_packed_already() {
         assert_eq!(good(open_with(&archive, ""), "ratio").info().bytes_opened != 0, opens);
     }
 }
+/// The lines of PNG pictures lose their filters in the archive, which makes it smaller, and get them back.
+#[test]
+fn drawings() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("drawings"), Content::new("drawings"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    // Tiles, which look different every time that their lines have other filters. In the second one nobody knows the filter of the last line,
+    // so it has to stay as it is.
+    let tile = c.make(Kind::Random, 32 * 128);
+    let mut dots = |y: usize, x: usize| tile[y % 32 * 128 + x % 128];
+    let mut filters = Rng::from(4);
+    let known = Drawing::new((500, 700, 8, 6), &mut dots, &mut |_| 1 + filters.below(4) as u8);
+    let mut strange = known.clone();
+    let last = strange.content.len() - 2001;
+    strange.content[last] = 5;
+    let mut sizes = [0; 2];
+    for (drawing, size) in [&known, &strange].into_iter().zip(&mut sizes) {
+        let stream = Packer::usual(2).pack(&drawing.content, &mut c.rng);
+        save(folder.join("a.png"), drawing.file(&stream, &mut c.rng));
+        *size = good(pack(&archive, &folder, &Maximum.options()), "one").bytes_packed;
+        let info = good(open_with(&archive, ""), "one").info().bytes_opened;
+        assert!(info * 100 > stream.len() as u64 * 95, "{info} bytes opened of {}", stream.len());
+        round_trip(&s, &folder, &Maximum.options(), "one");
+    }
+    assert!(sizes[0] * 2 < sizes[1], "{sizes:?}");
+    // all kinds of them, large ones in several units, and the same one twice
+    for i in 0..12 {
+        let size = c.rng.below(if i == 0 { 4 << 20 } else { 300_000 }) + 1000;
+        let drawing = Drawing::any(&mut c, size);
+        let stream = Packer::any(&mut c.rng).pack(&drawing.content, &mut c.rng);
+        let file = drawing.file(&stream, &mut c.rng);
+        save(folder.join(format!("{i}.png")), &file);
+        if i % 5 == 0 {
+            save(folder.join(format!("again/{i}.png")), &file);
+        }
+    }
+    let all = files_in(&folder);
+    for way in [Balanced, Little, Maximum] {
+        for megabytes in [0, 1] {
+            let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
+            let what = format!("{way:?}, groups of {megabytes} MB");
+            round_trip(&s, &folder, &way.options(), &what);
+            good(pack(&archive, &folder, &way.options()), &what);
+            let a = good(open_with(&archive, ""), &what);
+            for (i, e) in a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder()) {
+                let (want, n) = (&all[&e.path], c.rng.below(e.size as usize + 1));
+                assert!(good(a.whole(i), &what) == *want, "{what}: {} differs", e.path);
+                assert!(good(a.read(i as u32, n as u64), &what) == want[..n], "{what}: {n} bytes of {}", e.path);
+            }
+        }
+    }
+}
 /// Streams that are longer than a group, some with a thousand times as much content.
 #[test]
 fn long_streams() {

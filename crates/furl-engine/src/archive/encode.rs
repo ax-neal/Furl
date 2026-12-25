@@ -121,8 +121,10 @@ pub fn encode_group(
             Level::Store => Vec::new(),
             _ => sounds::find(raw, files, &members, &live, from.thorough, &job)?,
         };
-        let (left, photos, sounds, borders) = (&found.left[..], &photos[..], &sounds[..], &borders[..]);
-        let pieces = Pieces { raw, files, live, job, sequence: &sequence, left, photos, sounds, borders };
+        let pictures = if level == Level::Store { Vec::new() } else { sounds::dots(&remakes, &live) };
+        let (left, photos, borders) = (&found.left[..], &photos[..], &borders[..]);
+        let (sounds, pictures) = (&sounds[..], &pictures[..]);
+        let pieces = Pieces { raw, files, live, job, sequence: &sequence, left, photos, sounds, pictures, borders };
         if level == Level::Store {
             store_all(&pieces, from.scratch, owner)?;
         } else if from.thorough {

@@ -14,7 +14,7 @@ pub use content::*;
 pub use folders::*;
 pub use guarded::Guarded;
 pub use handmade::in_old_letters;
-pub use packers::{Packer, Wrap};
+pub use packers::{Drawing, Packer, Wrap};
 pub use photos::{Camera, photo};
 pub use pretended::{Mistake, Pretended};
 
