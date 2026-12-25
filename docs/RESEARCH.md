@@ -177,7 +177,7 @@ takes the streams with the least content for a packed byte first and stops when 
 | archive in MB (7-Zip 228.3) | 232.2 | 225.2 | 216.9 | 209.7 | 202.0 | 183.5 | 136.5 |
 | packing in s (zstd 0.5 to 0.65) | 0.41 | 0.62 | 0.74 | 0.90 | 1.05 | 1.73 | 3.52 |
 
-An eighth and 16 MB on top it is now. In `py` it is pictures with 65 MB of content in 2.1 MB that nobody wants to open: they save 0.28 MB. With no more than 0, 6, 12, 20, 40 times the content, and all: 19.79, 18.34, 18.28,
+An eighth and 16 MB on top it is now. (Streams are handed out one by one to be cut into units: in handfuls of eight a thread could get five long ones in a row, and all others waited for 40 ms.) In `py` it is pictures with 65 MB of content in 2.1 MB that nobody wants to open: they save 0.28 MB. With no more than 0, 6, 12, 20, 40 times the content, and all: 19.79, 18.34, 18.28,
 18.18, 18.12 and 17.67 MB. The limit is 64. The sizes come from headers and directories; only streams without any are looked at.
 
 **Around the work** there was more to be gained than in it, as such a job is over after 80 to 600 ms: to map a file once instead of twice, not to search a TAR file whose members do not say that they are packed,
@@ -293,6 +293,71 @@ program of 56 MB with the same files in it once more, and another program, packe
 - **How long to search.** Most streams take less than five places for every byte of content then, some pictures and packages 30. More than 48 is refused, or a small archive could keep a reader busy for minutes.
 - **Lines of pictures.** PNG subtracts neighbours from each other before it packs. To undo that as well would save another 9 % of pictures (7.50 to 6.83 MB in a trial with 10.7 MB). Not done yet: it takes another field in the format.
 
+### Line filters of PNG pictures
+
+Not in yet, but on the branch `png-lines`. PNG takes from every byte what its neighbours suggest, with one of five filters for each line. That helps DEFLATE and hides from
+Furl's models what the picture looks like. There the filters are undone when a stream has been opened (all filters first, then the dots), and applied again before it is packed. Two halves of the pictures that programs
+bring along, 840 to try things out and 1,413 to check them, and sets that have pictures in them, all in MB at `-3`:
+
+| | to try | to check | `go` | `py` |
+|---|---:|---:|---:|---:|
+| as now | 30.75 | 33.72 | 19.864 | 17.544 |
+| undone | 28.61 | 32.46 | | |
+| and pictures from 64 KB on are samples of a known shape, without a guess | 28.15 | 31.74 | | |
+| and lines that all have the filter "sub" stay as they are | 28.11 | 31.73 | | |
+| and known from 8 KB on | 28.09 | 31.66 | 19.919 | 17.390 |
+| and LZ blocks of their own from 128 KB on | 28.08 | 31.65 | 19.902 | 17.390 |
+| the same, only pictures with 64 KB and more | 28.12 | 31.71 | 19.901 | 17.396 |
+| ... with 200 KB and more | 28.22 | 31.98 | 19.873 | 17.400 |
+| ... with 300 KB and more | 28.48 | 32.53 | 19.864 | 17.484 |
+
+- **What is in the way** is `go`: its test pictures are the same few again and again, saved in different ways, and LZ finds more in them with their filters than without. No limit leaves all of the gain and nothing of the loss. 200 KB is
+  the best compromise: 8.2 and 5.2 % less for pictures, 0.8 % for `py`, 0.04 % more for `go`.
+- **At `-2`** it gives 0.4 and 0.3 %, for the time that it takes to undo and redo all of it. Not worth it there.
+- **Did not pay:** to try each picture both ways with a quick LZ (16 KB to 1 MB of it, with samples and without) chose no better than to undo all of them; a perfect choice would give 0.7 % more. To leave pictures alone that
+  come in several variants, told by the words of their contents, lost most of the gain (28.59 and 32.35). Undoing lines that all have "sub" costs 5.2 and 2.0 %.
+- **Next:** bring the branch up to date, undo from 200 KB on and only at `-3`, finish the attacks of the fuzzer for the new fields (`a_picture`, 11 of them, not compiled yet), and measure the time in both directions, which nobody has done yet. The test
+  `drawings` passes, 40 times out of 40.
+## Versions of a folder
+
+The folder of a Python installation, 4,498 files, 101 MB, at `-2`. The first version takes what an ordinary archive takes, 18.1 MB, and 40 KB more: 12 KB for the header and the two pages, the rest mostly for fingerprints.
+
+| | adds | takes |
+|---|---:|---:|
+| nothing has changed | 4 bytes | 0.05 s |
+| 50 files with one line more or less, 1 MB in all | 3.4 KB | 0.76 s |
+| all files are read again, none has changed | 3.1 KB | 1.1 s |
+| the whole folder has another name | 86 KB | |
+
+Without versions a second archive takes another 18.1 MB, and one that has both folders in it from the start is 341 KB larger than with one of them. The 86 KB are the list of files alone, 19 bytes for each.
+
+- **Changed files.** Large pieces, cut where the content says so and 64 KB on average, are known by their fingerprints. With nothing but these the 50 files took 32 KB, because most files are smaller than a piece. To unpack the older self of a
+  file and compare byte by byte: 6 KB. To count words for the dictionary only in what is left then, and to see that a changed file is the same as another old one: 3.2 KB.
+- **Parts of an old file in a new one** begin and end in the middle of large pieces. Followed beyond the last piece that is known, up to 1 MB: from 1.26 MB to less than 60 KB for a file put together from parts of an old one.
+- **Fingerprints** are the first 24 bytes of SHA-256. Nobody compares the contents behind them, because they would have to be unpacked for that, so two different ones must never look the same, not even if somebody wants them to. Files below 64 KB
+  have none: they are found by their size and the checksum in the list, and then unpacked and compared.
+- **What an earlier version has** is left out of the group, but its bytes were still in memory while that was packed. A copy that was made one byte longer at its front began in there, and a file came out wrong, without a word: in 3 of 96 runs of
+  the test that ends the program at any moment, which found it by its many rounds alone. The same could happen to a file that stays when versions are deleted. Now nobody copies from there, what is new is read back before it counts, and the fuzzer has a disk that puts down
+  something else than it was given.
+- **Bytes between the slices of a picture** made whole groups useless for comparing: to restore these 12 bytes somebody tried to make the whole packed stream again, for which contents of other groups were needed. Such a failure is silent, it only takes room. So it is
+  worth a look why something is stored that should be known.
+- **Packed files** are opened if they are the best of all that a group has. When a snapshot looked at 64 MB at a time instead of the whole group, it was 3 % larger.
+- **What is in packed files** has fingerprints as well, from 64 KB on, and is looked up like a file of its own. 60 packages of .NET (110.0 MB) in one version, and in the next one beside them all that is packed in there, as 313.5 MB in files: with `-3` that adds
+  1.46 instead of 53.4 MB, and 3.55 instead of 52.4 MB if the files come first. `-2` leaves most of these packages closed, so there it is 56.1 instead of 64.5 and 87.2 instead of 95.3 MB. The first version of a folder with nothing but packages takes
+  2.49 instead of 2.38 s with `-3`, 0.65 instead of 0.59 s with `-2`.
+
+## Images of drives
+
+A volume of 8.59 GB with NTFS, made by Linux, with 5,715 files (1.12 GB) and a page file of 333 MB. 7.07 GB are free. As an archive the files take 360 MB.
+
+- **The image** is a virtual disk of 1.62 GB, without free blocks and the contents of the page file, and takes 473.8 MB. The files lie on the disk as they came, and not sorted by what is in them. It takes 1.9 s.
+- **The next one**, for which all of it is read again: 89 KB, in 4.5 s. In a smaller volume with some 25 changes (files with a line more, a new folder, a copy) it was 12 KB.
+- **Opening what is packed** makes the first image smaller, 434.1 MB, but the next one adds 22.6 MB: what is made again cannot be copied, and whether a stream is opened depends on what else is in the group. So images stay as they are. To
+  open them like files would take a way to copy from what is made again.
+- **Free space.** Blocks of a virtual disk have 1 MB at least. What is free within one is zeros, which take no room, whatever was there before: noise in all free clusters makes the archive at most 100 bytes larger (`volumes_come_back`).
+- **Who says that it is right.** 7-Zip finds 612 of 612 files and folders in the virtual disk as they were, with clusters of 512, 4,096 and 65,536 bytes. With sectors of 4,096 bytes, which it cannot read in the original either, ntfs-3g does. Windows opens the disk, says the
+  same about its size and its sectors, and copies it into another one with the same contents.
+
 ## Photographs
 
 Measured on the 36 photographs of `media` (29.08 MB, 28 baseline with a mark after every row of units and 1 bit per dot, 8 progressive; two of them twice) and,
@@ -304,6 +369,9 @@ the heads of the files.
 | 7-Zip -mx9, Furl 1.4 -3 | 25.54, 25.57 MB | | | |
 | Lepton | 21.65 | 59.97 | 7 / 6 MB/s | 55 / 60 |
 | Furl's own coder, every picture by itself | 20.38 of the scan | 57.44 of the scan | 7 / 8 MB/s | 138 / 156 |
+
+Whole archives at `-3` against 7-Zip `-mx9`, each unpacked again: the 36 photographs 18.72 instead of 25.54 MB (26.7 % less; two of them come twice), the 765 others 57.92 instead of 71.45 (18.9 %), and `photos2`,
+which nothing was tuned with, 30.12 instead of 37.98 (20.7 %).
 
 - **What it is made of.** Lepton's contexts with single adaptive bits, or symbols of four bits whose models are mixed? The first try with the latter, and three simple contexts for each, was
   already within 2.5 % of Lepton. What made the difference, in percent of the first 28: to know that the last number of a block is not zero 1.2; the size and sign of the edges
@@ -318,8 +386,73 @@ the heads of the files.
 - **Progressive pictures.** All 89 were written exactly as libjpeg does it: runs of ended blocks as long as possible, and nothing else has to be remembered.
 - **In step.** Silesia has four small JPEG pictures inside of `mozilla`. Taking them out made the archive 1.4 % larger at first, because all numbers of 16 bits behind them moved by an odd
   number of bytes. With other bytes behind a picture that fill it up to a multiple of 16 nothing is lost.
+- **Pictures that are nearly copies.** `go` has 26 small variants of the same few pictures. No lane sees a photo, so whatever repeats one was stored twice, and the archive grew: `go`
+  by 12,280 bytes (0.06 %), `go.tar` by 26,263 (0.13 %). The search for repeats knows all of these places already, also those that it leaves to LZ. A photo of which copies fill more than about a fifth
+  is left to them now, and the copies are taken: `go` -15,008 bytes against no models for photos at all, `go.tar` -14,160, and `photos2` 74 KB smaller than before. Photos of less than 1 KB are
+  left alone; with 3 KB as the limit `go` and `py` lose some kilobytes, with 256 bytes `silesia.tar`.
 - **What slows it down.** 350 ns for a block of 2.5 bytes, one third of it in models that are not in the first cache. Four times the memory for the rows above, or half of it, made no
   difference; to swap 16 KB for every unit made it a third slower.
+
+## Sound
+
+Up to version 1.4 a filter that tunes itself predicted samples of 8 and 16 bits; everything else was no sound. The 17 longer stereo sounds of `media` (10.8 MB, 16 bits), as they are and
+turned into other formats, and the sets with most sound in them:
+
+| MB | 1.4, -2 | now | 1.4, -3 | now | thought possible |
+|---|---:|---:|---:|---:|---:|
+| 16 bits | 3.53 | 2.75 | 3.49 | 2.74 | |
+| 24 bits, the lowest 8 noise | 12.03 | 8.22 | 11.74 | 8.21 | 8.89 |
+| 24 bits, the lowest 8 zero | 6.41 | 2.73 | 5.20 | 2.70 | |
+| floats made of the 16 bits | 5.79 | 2.71 | 5.52 | 2.70 | 3.49 |
+| floats made of the 24 bits | 11.87 | 8.23 | 11.40 | 8.21 | |
+| floats made of the 16 bits, at another volume | 7.52 | 2.71 | 6.75 | 2.70 | |
+| `media` | 31.50 | 30.19 | 24.48 | 23.24 | |
+| `media.tar` | 32.67 | 30.29 | 24.87 | 23.24 | |
+| `wav`, 196 sounds of programs, not used for tuning | 32.79 | 25.44 | 31.09 | 25.29 | |
+
+- **A quicker step.** The filter for pictures learns too slowly for sound: with a step of 0.08 instead of 0.04 the 16 bits took 1.4 to 1.6 % less, `media` 0.26 %. The next point has replaced that.
+- **Least squares.** Sounds of programs are full of clean tones, which a filter that tunes itself follows badly: neighbouring samples are so alike that most of what tells them apart gets hardly any weight. To
+  solve for the best 24 weights again and again, from the products of all inputs, made the 16 bits 14 % (-2) and 18 % (-3) smaller at once. Good constants made 3.7 % more of the sounds in `media`: what is older has to be
+  forgotten much sooner than simulations had said (0.6 instead of 0.88 for every 64 samples), 100 on the diagonal instead of 0.5, and a step of 0.05 for the small filter behind it, which gets what the
+  first one leaves.
+- **How often to solve.** After every 128 samples instead of every 64 archives are 0.04 % (`media`) and 0.11 % (`wav`) larger, and packed 6 to 9 % and unpacked 7 to 10 % quicker. After every
+  256, as it is now, `media` gets another 0.15 % larger and `wav` 0.05 % smaller, and both unpack 5 % quicker, which `media.tar` needed to keep up with zstd at `-2`. From 512 on nothing gets quicker any more. What is older counts 0.2 times as much then; 0.1, 0.3 and 0.45 make 0.04 to 0.2 % more in all.
+- **What that costs.** With a solution every 128 samples one thread packs 66 MB of 16 bits in a second and unpacks 75, of 24 bits 76 and 93, of floats 106 and 129. A sample took 104 cycles to pack and 84 to unpack before; with a solution every 64 samples it was 145 and 129. Most of the sums need not be added up: the products of two inputs are nearly those of
+  their predecessors, but for the first and the last. That is only quick when the sums lie along the diagonals, so that nothing has to be read again right after it was written. To solve for both
+  lanes at the same time, row by row in turns, brought nothing; to move the equations around instead of building them where they are used took 1.6 times as long.
+- **Did not pay:** more on the diagonal for sounds with larger errors (-0.03 % on noise, +0.05 % on others). In a simulation 48 inputs instead of 24 gave 0.1 %, and a second filter with 256 inputs 1.1 % for
+  about 70 more cycles per sample. Contexts relative to the usual size of errors: 0.04 to 0.1 % for sound, but `mr` 0.2 to 0.3 % larger, so pictures do without.
+- **24 bits and floats.** Of larger samples the upper 24 bits are predicted. Floats become whole numbers when they are doubled often enough; where they are not, all of them are often multiples of one number, because somebody
+  has changed the volume or divided by 32,767. The smallest distance between two of 8,192 sorted samples gives a first idea of it, and every sample narrows it down. What does not fit goes into a list: without that, the
+  44 bytes in front of a sound were enough to spoil it (227 KB instead of 87 for one of 425).
+- **Heads instead of guesses.** What a WAV or AIFF file says about its samples is right, and where they end nobody could guess. That made `wav` 11 % (-2) and 7 % (-3) smaller, `media.tar` 4.9 % at -3, where several sounds
+  had shared a piece. At `-2` known sounds are packed as such without a trial: to ask for every piece took time and gave 0.8 % more. At `-3` LZ has to
+  need less than a quarter of what the numbers do in the sample, which a pure sine wave in `py` does; before, `wav` was 0.8 % larger at `-3` than at `-2`.
+- **Guesses are dangerous.** `bigfolder2`, a toolchain with its object files, became 0.33 % larger at `-2` and 0.24 % at `-3`: tables and debug information look like samples of three bytes, 40 KB from the middle of a megabyte even prove it, and
+  the rest of the megabyte is something else. A guess at larger samples now has to beat LZ on a sample made of eight stretches of 8 KB from all over the piece. It loses none of 52 sounds without heads
+  (60.1 MB before all of this, 37.5 now), and hardly anything is left of the growth. Three stretches of 16 KB were not enough, neither for the one nor for the other.
+- **A cheap look first.** To try 22 layouts on every piece took 0.5 ms each time. The highest byte of a sample differs much less from the one before than a lower byte does. That rules out nearly everything in two microseconds.
+
+### Borders and ties
+
+Found on the way, while asking why some sets grew:
+
+- **Files inside of TAR files** have borders as well. Pieces end there now if they are 256 KB or larger, as they do at files in folders: `silesia.tar` 0.16 % smaller at `-3`.
+- **No trial across files.** One trial decides about 4 MB of neighbours. When it was half of `osdb` and some crumbs of `samba`, both went the wrong way. At `-2` no trial goes beyond the border of a file of 1 MB or more: `silesia.tar`
+  -1.1 %, `e-dll` -2.4 %, `packages2` +0.06 %, `bigfolder2` +0.04 %. With 2 MB as the limit `bigfolder` was 0.1 % larger, with 8 MB `silesia.tar` 0.4 %. At `-3` it does harm (`packages` +0.16 %), because LZ sees everything there
+  and loses what goes elsewhere.
+- **A sample says little about data that repeats itself.** Import libraries shrink to 3 % in 128 KB, sorted a little better than with LZ, but LZ has all of them in its window at `-3`. If less than a tenth is left, sorting has to be ahead by 20 % there instead of
+  3: `packages2` -0.55 %, `packages` -0.09 %, `wav` -0.30 %, `bigfolder2` -0.07 %, `py.tar` +0.03 %. With 40 % `py` lost 0.2 %.
+
+## Looking for mistakes
+
+- **Sizes say nothing about archives.** Copies of previews in photographs came from the wrong place for a day, in every archive of the 36 photos of `media`. Tests, fuzzer and all comparisons of sizes passed: test photos
+  had no previews, and `tools/sizes.py` never tested what it had made. It does now.
+- **Pages that nobody may touch** behind every block of memory (`tools/fuzz.py --guard`) take 1.5 to 4 times as long. Not with an allocation of its own for every block: 130,000 of them kept Windows busy for minutes after the program had ended. All
+  blocks lie in one reserved range of a terabyte instead, and no place is used twice.
+- **`cdb` makes up crashes.** With the debugger of the Windows SDK (10.0.22621.755) on Windows 10.0.26300, one run in 64 to one in 8 died while it packed a single picture, whatever the build, the released 1.4.1 as well, always with contents in memory that belong to another thread. A program
+  of 60 lines without any of Furl, in which every thread fills memory of its own and looks at it, is right 160 times out of 160 by itself, and never in 160 runs with `cdb`: the upper halves of AVX registers of new threads get mixed up. With a
+  debugger of 60 lines in Python that only passes events on, 1,072 of 1,072 runs were good. What only dies there is no mistake of Furl.
 
 ## The program in front of self-extracting archives
 

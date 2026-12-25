@@ -19,10 +19,10 @@ new ones. Pushing and releasing is left to the owner.
 | 0 | Version 4 of the format as common ground, archives of released versions as tests, `tools/suite.py` | done |
 | 1 | A faster and more accurate test loop | done, but for the reference results of 7-Zip and zstd on the new sets (need a quiet PC) |
 | 2 | Gaps in the packer at `-3`: lists of GUIDs and hashes, shorter trials | done |
-| 3 | `-2` towards the goal: py, packages, py.tar, media.tar, bigfolder | done but for `py.tar`, see below; final numbers need a quiet PC |
-| 4 | New kinds of data: JPEG, sound with 24 bits and floats, lines of PNG, then tuning of the models | JPEG done and merged, the rest under way on branch `new-kinds` |
+| 3 | `-2` towards the goal: py, packages, py.tar, media.tar, bigfolder | done but for `py.tar`, see below. With the virus scanner off zstd gets quicker as well: `packages` and `media.tar` are level with it then, all others ahead |
+| 4 | New kinds of data: JPEG, sound with 24 bits and floats, lines of PNG, then tuning of the models | JPEG and sound done and merged: photos 19 to 27 % smaller than with 7-Zip at `-3`, sound with 24 bits and floats smaller than the research file thought possible. Lines of PNG pictures are parked on branch `png-lines`: 5 to 8 % for pictures at `-3`, see `RESEARCH.md` |
 | 5 | Snapshots: many versions of a folder in one archive | done and merged |
-| 6 | Drive images | under way, branch `snapshots` |
+| 6 | Drive images | done and merged, experimental for now (the owner on 25 December): no more work or tests go into it before somebody uses it. Tried with administrator rights on a virtual disk of 3 GB that was in use, with a locked file: 4,604 of 4,604 files are the same in both versions, Windows mounts the VHDX and finds no errors (`tools/image-test.ps1`) |
 | 7 | Vulkan as an experiment | done and merged: unpacking 1 GB of text 1.3 to 1.5 times as fast, 3 GB 1.7 to 1.8 times, so it stays |
 | 8 | A release for Linux (added by the owner while the others were under way) | done and merged: engine, command line tool, tests, fuzzer and package. Never tried on a PC that runs Linux itself, only in WSL |
 
@@ -31,7 +31,8 @@ What the goals for the other levels leave to do, after the tasks above:
 | | | state |
 |---|---|---|
 | 9 | `-1` always ahead of zstd | done as far as it is up to Furl: smaller on all 34 sets that were measured, by 0.4 to 49 %, and two to five times as quick to pack. Unpacking is quicker, too, twice as quick for folders of thousands of small files. But there the virus scanner of Windows holds up programs that nobody has signed: with it Furl takes as long as tar and zstd, or longer (see `RESEARCH.md` and "For the owner") |
-| 10 | `-3` much smaller than 7-Zip everywhere | against `-mx9`: 11 to 52 % smaller on eleven sets, but no better on source code of Go (-0.3 %, as a tar file +1.2 %) and on `bigfolder2` (-0.3 %). There is a lot of time to spend: `-3` packs six to sixty times as fast. Under way on branch `mixing`, see the research list |
+| 10 | `-3` much smaller than 7-Zip everywhere | under way on branch `mixing`: a codec that mixes contexts, for text at `-3`. The scratch program says 10 to 12 % less for whole archives of go, go.tar, py and py.tar, 11 to 22 % less than 7-Zip, packing in a second or two. Being built into the engine |
+| 11 | A quicker way to work on Furl (added by the owner on 25 December: within reason) | done: the usual round of format, lints and tests takes a minute and a half instead of five, with one command (`tools/check.py`). Tests and fuzzer are built incrementally and without optimisation across crates (8 seconds instead of 112 after a change in the engine), and the longest tests come first, each in a process of its own (55 seconds instead of 100) |
 
 ## Research list
 
@@ -62,6 +63,9 @@ What the goals for the other levels leave to do, after the tasks above:
 - **A crash of released versions came up on the way:** extracting folders of several groups with version 1.4 can end with an access violation. Archives are not damaged. The fix is in this branch and, alone,
   ready to be released as 1.4.2 on branch `fix-1.4.2`, which begins at `main`.
 
+- **Mixing contexts at `-3`** (task 10) takes as long to unpack as to pack. With 16 cores the text of a 100 MB tar file takes 0.5 s, and 7-Zip needs 0.7 for that file, `-3` until now 0.25. With 16, 8 and 4 threads it is 1.0, 1.3 and 2.8 s, so a small
+  PC unpacks source code more slowly than with 7-Zip. That is accepted, because `-3` is for the smallest size and packs many times as fast as 7-Zip everywhere; but text only goes there if that saves 5 % or more. Whoever wants to unpack often takes `-2`.
+
 ## For the owner
 
 - **A signature for the programs** would make Furl quicker for many small files. The virus scanner of Windows looks longer at files from programs that nobody has signed: 0.6 ms for each file from Furl and 0.63 from 7-Zip, 0.38 from Python and
@@ -70,6 +74,10 @@ What the goals for the other levels leave to do, after the tasks above:
   for Linux, which has never run, as nothing has been pushed.
 
 ## Left out so far
+
+- **Images of drives:** never tried on a physical drive or on one of many hundred gigabytes; no restore that a PC could start from; partitions with FAT, exFAT or ReFS are taken as a whole, with their free space; the drive is read as a whole every time; shadow copies that are on it already come along; the image of an unlocked BitLocker drive is only
+  protected with `-p`; they are not in the app, and a single file only comes out after the whole disk has been extracted. On Linux only files with the contents of a disk work.
+- **Versions:** `-2` does not look whether the contents of packed files are known already before it decides what to open. Self-extracting archives cannot keep versions.
 
 - **Linux:** the app; making self-extracting archives without `Furl.sfx` from the package for Windows; owners, access lists, extended attributes and hard links; the graphics card (WSL has none to try it with); Alpine, ARM, and packages for
   distributions. In WSL packing takes 1.5 to 1.9 times as long as on Windows, zstd as well; nobody has looked closer.

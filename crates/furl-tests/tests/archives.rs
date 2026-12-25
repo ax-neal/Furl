@@ -96,8 +96,15 @@ fn a_folder_with_everything() {
 
 #[test]
 fn every_size() {
+    every_size_with("sizes", &[Store, Fast, Balanced, Little]);
+}
+#[test]
+fn every_size_for_much_text_and_large_folders() {
+    every_size_with("more sizes", &[Much, Folder, Maximum]);
+}
+fn every_size_with(name: &str, ways: &[Way]) {
     let _alone = alone();
-    let (s, mut c) = (Scratch::new("sizes"), Content::new("sizes"));
+    let (s, mut c) = (Scratch::new(name), Content::new(name));
     let mut sizes: BTreeSet<usize> = (0..70).collect();
     for p in [128, 256, 512, 1024, 4096, 16384, 32768, 40960, 65536, 262144, 1 << 20, 3 << 19, 1 << 21, 1 << 22] {
         sizes.extend([-65, -64, -63, -1, 0, 1, 63, 64, 65].map(|d| (p + d) as usize));
@@ -109,7 +116,7 @@ fn every_size() {
     // beyond the largest pieces and blocks
     sizes.extend([5_900_000, 9_000_001, 17_000_000]);
     let (file, archive) = (s.join("one"), s.join("one.furl"));
-    for way in WAYS {
+    for &way in ways {
         if way == Store && quick() {
             continue;
         }
@@ -348,6 +355,71 @@ fn lists_of_keys() {
         }
     }
 }
+/// The models of photos see nothing of what lies outside, and no other lane sees a photo. What a picture has in common with another one
+/// must not be stored twice for that.
+#[test]
+fn variants_of_a_photo() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("variants"), Content::new("variants"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    // the smaller ones are the upper part of the first one
+    let picture = |height| {
+        let shape = vec![(1, 1)];
+        let camera = Camera {
+            width: 640,
+            height,
+            shape,
+            detail: 40,
+            restart: 0,
+            progressive: false,
+            together: true,
+            usual: true,
+            ones: true,
+        };
+        camera.shoot(&mut Rng::from(5))
+    };
+    let [first, second, third] = [900, 700, 500].map(picture);
+    let middle = &second[second.len() / 2..][..2000];
+    assert!(first.windows(2000).any(|x| x == middle), "they have nothing in common");
+    save(folder.join("a.jpg"), &first);
+    save(folder.join("other.jpg"), photo(&mut c.rng));
+    let before = good(pack(&archive, &folder, &Maximum.options()), "one of them").bytes_packed as usize;
+    save(folder.join("b.jpg"), &second);
+    save(folder.join("c.jpg"), &third);
+    let all = good(pack(&archive, &folder, &Maximum.options()), "all of them").bytes_packed as usize;
+    let (more, size) = (all.saturating_sub(before), second.len() + third.len());
+    assert!(more < size / 20, "{size} bytes that are there already take {more}");
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
+/// Two previews in every file, each behind the same words, which all files have. The second one repeats the words of another file and the preview of its own,
+/// and what is copied has to come from the right one.
+#[test]
+fn photos_with_previews() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("previews"), Content::new("previews"));
+    let folder = s.join("in");
+    let words = c.make(Kind::Random, 526);
+    for i in 0..6 {
+        let camera = Camera {
+            width: 160,
+            height: 120,
+            shape: vec![(1, 1)],
+            detail: 30,
+            restart: 0,
+            progressive: false,
+            together: true,
+            usual: true,
+            ones: true,
+        };
+        let (preview, large) = (camera.shoot(&mut c.rng), Camera::any(&mut c.rng).shoot(&mut c.rng));
+        save(folder.join(format!("{i}.jpg")), with_previews(&large, &words, &preview));
+    }
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
 /// If the first files of a group have too much content, it takes fewer of them. Files below a megabyte are never cut, so half of
 /// these two is both of them once more.
 #[test]
@@ -436,12 +508,10 @@ fn groups_that_others_need() {
     assert!(size() < 3_300_000, "what nobody needs any more is still there");
 }
 
-/// What is packed in files is opened: what lies beside it as well is only there once, and the rest is packed better.
-#[test]
-fn files_that_are_packed_already() {
-    let _alone = alone();
-    let (s, mut c) = (Scratch::new("packed"), Content::new("packed"));
-    let (plain, folder, archive) = (s.join("plain"), s.join("in"), s.join("a.furl"));
+/// Files of a few kinds in the folder `plain`, and in the folder `in` the same once more with all kinds of files that have them inside, packed.
+/// Returns how many bytes are packed and how many come out of them.
+fn packed_and_plain(s: &Scratch, c: &mut Content) -> (u64, usize) {
+    let (plain, folder) = (s.join("plain"), s.join("in"));
     let kinds = [Kind::Code, Kind::Text, Kind::Table, Kind::Program, Kind::Foreign, Kind::Picture];
     let contents: Vec<Vec<u8>> = kinds.iter().map(|k| c.make(*k, 300_000)).collect();
     for (i, b) in contents.iter().enumerate() {
@@ -458,8 +528,24 @@ fn files_that_are_packed_already() {
         }
         save(folder.join(format!("packed {i}.dat")), file);
     }
+    (streams, 4 * contents.iter().map(Vec::len).sum::<usize>())
+}
+/// What is packed in files is opened: what lies beside it as well is only there once, and the rest is packed better.
+#[test]
+fn files_that_are_packed_already() {
+    packed_files("packed", &[Balanced, Little]);
+}
+#[test]
+fn files_that_are_packed_already_in_large_folders() {
+    packed_files("more packed", &[Folder, Maximum]);
+}
+fn packed_files(name: &str, ways: &[Way]) {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new(name), Content::new(name));
+    let (plain, folder, archive) = (s.join("plain"), s.join("in"), s.join("a.furl"));
+    let (streams, _) = packed_and_plain(&s, &mut c);
     let all = files_in(&folder);
-    for way in [Balanced, Little, Folder, Maximum] {
+    for &way in ways {
         // files are cut at whole megabytes, so there is not much choice in groups of one
         for (megabytes, password) in [(0, ""), (1, "secret"), (4, "")] {
             let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
@@ -489,8 +575,14 @@ fn files_that_are_packed_already() {
             KEEP_AT_MOST.store(u64::MAX, Relaxed);
         }
     }
-    // The standard level opens no more than it has time for, and first what has the least content for its packed bytes.
-    let content: usize = 4 * contents.iter().map(Vec::len).sum::<usize>();
+}
+/// The standard level opens no more than it has time for, and first what has the least content for its packed bytes.
+#[test]
+fn only_what_is_worth_its_time() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("worth"), Content::new("worth"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let (_, content) = packed_and_plain(&s, &mut c);
     let options = Much.options();
     let mut before = 0;
     for part in [0, content / 5, content / 2, content] {
@@ -1164,9 +1256,20 @@ fn big_files() {
     }
 }
 
-/// The archive is the same whatever the number of threads.
+/// The archive is the same whatever the number of threads. In three parts, because they take long and need nothing of each other.
 #[test]
 fn any_number_of_threads() {
+    with_any_number_of_threads(&[(Fast, false), (Balanced, false), (Little, false)]);
+}
+#[test]
+fn any_number_of_threads_for_much_text() {
+    with_any_number_of_threads(&[(Much, false), (Maximum, false)]);
+}
+#[test]
+fn any_number_of_threads_in_small_groups() {
+    with_any_number_of_threads(&[Fast, Little, Folder, Maximum].map(|way| (way, true)));
+}
+fn with_any_number_of_threads(ways: &[(Way, bool)]) {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("threads"), Content::new("threads"));
     let (folder, archive) = (s.join("in"), s.join("t.furl"));
@@ -1175,10 +1278,8 @@ fn any_number_of_threads() {
     some_files(&folder, &mut c, 40, 3_000_000);
     save_versions(&folder.join("again"), &mut c);
     let (all, mut first) = (look(&folder), BTreeMap::new());
-    let ways = [Fast, Balanced, Little, Much, Maximum];
-    let ways = ways.map(|way| (way, false)).into_iter().chain([Fast, Little, Folder, Maximum].map(|way| (way, true)));
     for threads in [1, 2, 5, 32, 100] {
-        for (way, small) in ways.clone() {
+        for &(way, small) in ways {
             let _small = small.then(|| SmallGroups::of(4));
             let what = format!("{way:?}{}, {threads} threads", if small { ", small groups" } else { "" });
             good(pack(&archive, &folder, &CreateOptions { threads, ..way.options() }), &what);

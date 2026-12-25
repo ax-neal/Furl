@@ -160,7 +160,7 @@ to that page while it is being written. If the newer page is right but what it t
 - *Groups:* like the first half of an index, without what stands there in front of the groups. The first group of a sheet counts its place in memory from 0.
 - *Fingerprints:* how many, the gaps between them, their sizes, and of each the first 24 bytes of SHA-256. A fingerprint stands for a piece of a group, 64 KB on average, that is the
   group's own from the first byte to the last, so that a later group can copy it. Pieces are cut at places that depend on the content alone, and at every multiple of
-  4 MB in a file (`cut_by()` in `earlier.rs`). Files below 64 KB have none.
+  4 MB in a file (`cut_by()` in `earlier.rs`). Files below 64 KB have none. The contents of packed files count as files here.
 
 Whoever adds something writes it on a sheet of its own, together with what stands on the last sheets of that shelf if they have at most twice as much on them. So there are never many.
 
@@ -172,6 +172,9 @@ say from which byte of its payload on, as it is stored, it goes on at which posi
 hole. Far copies from there that nobody needs any more become holes as well. What lies at the end of the file then moves to where others have gone.
 
 Encryption seals payloads as always, sheets with their number and pages with their count as authenticated context.
+
+**Images of drives** are nothing special for the format: files called "C.vhdx", which happen to be virtual disks as Windows has them (`image/vhdx.rs`). Blocks of 1 MB in which there is nothing are not in them, and what else is free on
+the drive is zeros.
 
 ## Blocks
 
@@ -190,8 +193,14 @@ first pass.
 
 **Dictionary** (codec 3). The words of the group, packed like half an index. Restores nothing itself.
 
-**Samples** (codec 4). One byte with the shape (bytes per sample - 1, big endian, signed, channels - 1), length of a row (0 for
-sound), bytes before the first sample, then the coded samples (`codec/samples`).
+**Samples** (codec 4). The shape, length of a row (0 for sound), bytes before the first sample, then the coded samples (`codec/samples`).
+
+- In groups of vintage 0 the shape is one byte: bytes per sample - 1 (one bit), + 2 if big endian, + 4 if signed, + 8 for every channel but the first.
+- In those of vintage 1: bytes per sample - 1 (two bits), + 4 if big endian, + 8 if signed, + 16 for every channel but the first. If a sample has three or four bytes, two
+  more follow. The first: 1 floats, 2 they have something behind the point even when they are doubled as often as the second byte says, 4 all of them are multiples of a number, which follows
+  as an `f64`. The second, signed: how many of the lowest bits are zero, or how often floats are doubled to become whole numbers. Samples of three and four bytes have no rows.
+- The coded samples begin with the bytes before the first sample and those behind the last one as they are. With three or four bytes comes a list of the samples that do not fit into all this, such as the
+  head of a file: how many there are, and for each how many lie between it and the one before, and its bytes.
 
 **Quick** (codec 5; everything at level -1, dense data at the others). Laid out like an LZ block, but it stands alone and holds at most 1 MB
 (`codec/quick`). It is cut into segments of 256 KB. A segment begins with six numbers (tokens, literals, new
@@ -301,6 +310,11 @@ frequencies and from the bytes of the last two runs, then the length, predicted 
 **Samples.** A normalised LMS filter with sixteen inputs (left, above, other channel) predicts each sample. The error is
 divided by a power of two that follows from how large the errors nearby were; the quotient is coded with models chosen by
 that size, the remainder is noise and goes out as it is.
+
+Sound in groups of vintage 1 has another filter in front of that (`samples/learn.rs`). Its 24 inputs are the latest samples of the channel, or 16 of them and eight of the channel before, up to two places
+ahead. The weights are what would have foretold the samples so far best, by least squares: after every 256 samples the equations are solved once more, and what is older counts 0.2 times as much then. The
+LMS filter gets what the first one has left of the latest samples. Of samples with three and four bytes the upper 24 bits are predicted, of floats the whole number that they are made into; the bits below
+go out as they are. All of this is IEEE arithmetic in a fixed order.
 
 ## Limits
 
