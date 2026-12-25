@@ -137,7 +137,7 @@ const STEP_BEHIND: f32 = 0.05;
 const LEVELS: usize = 128;
 #[repr(C)]
 struct OurModels {
-    by_level: [Cdf16; LEVELS * 4],   // error size expected from all neighbours
+    by_level: [Cdf16; LEVELS],   // error size expected from all neighbours
     by_pair: [Cdf16; 256],       // sizes of the errors to the left and above
     by_average: [Cdf16; LEVELS], // average over a longer time
     escape: [Cdf16; 2],          // how many more bits an error needs that does not fit its symbol
@@ -355,9 +355,7 @@ unsafe fn code<const L: u8, I: Io, E: Size>(
     let (lowest, most) = if E::WIDE { (-highest, highest as f32) } else { (0, 65536.0) };
     let least = if E::WIDE { -most } else { -1.0 };
     let within = _mm_min_ss(_mm_max_ss(_mm_set_ss(guess), _mm_set_ss(least)), _mm_set_ss(most));
-    let fine = _mm_cvtss_si32(_mm_mul_ss(within, _mm_set_ss(4.0))) + 2;
-    let predicted = (fine >> 2).max(lowest).min(highest);
-    let fraction = (fine & 3) as usize;
+    let predicted = _mm_cvtss_si32(within).max(lowest).min(highest);
 
     let (near, second) = nearby::<L, E>(f, r, i, row);
     let (l1, k);
@@ -380,8 +378,7 @@ unsafe fn code<const L: u8, I: Io, E: Size>(
         let n = if relative { (bits(x) + 8).saturating_sub(bits(f.average >> 4)) } else { bits(x) };
         n.min(15) as usize
     };
-    let place = if k <= 1 { fraction } else { 0 };
-    let c1: *mut Cdf16 = (&raw mut (*m).by_level).cast::<Cdf16>().add(l1 * 4 + place);
+    let c1: *mut Cdf16 = (&raw mut (*m).by_level).cast::<Cdf16>().add(l1);
     let c2: *mut Cdf16 = (&raw mut (*m).by_pair).cast::<Cdf16>().add(width(f.before[0]) << 4 | width(second));
     let c3: *mut Cdf16 = (&raw mut (*m).by_average).cast::<Cdf16>().add(l3);
     let models: [*const Cdf16; 3] = [c1, c2, c3];
