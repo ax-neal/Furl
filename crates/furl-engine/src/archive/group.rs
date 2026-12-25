@@ -292,7 +292,7 @@ pub fn pack_small(data: &[u8]) -> Vec<u8> {
         }
         let mut out = Buffer::<u8>::with_size(lz::bound(n) + SLACK);
         let mut ws = lz::Workspace::default();
-        let size = lz::encode(input.ptr(), 0, n, &[], lz::Effort::Normal, out.mut_ptr(), &mut ws);
+        let size = lz::encode(input.ptr(), 0, n, lz::Contents::Other, &[], lz::Effort::Normal, out.mut_ptr(), &mut ws);
         finish(2, None, &out[..size])
     };
     // the longer it is, the longer somebody waits for it

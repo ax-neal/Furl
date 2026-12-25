@@ -5,7 +5,7 @@
 //! cache, need no hashing, and make starting a block cheap.
 use core::arch::x86_64::*;
 
-use crate::base::{load, log2_floor};
+use crate::base::{load, log2_floor, unlikely};
 use crate::codec::cdf::{Cdf16, Models, PROB_ONE, WEIGHT_SUM};
 
 // rANS states: one per kind of symbol, so that the symbols of a sequence overlap in the processor.
@@ -22,21 +22,34 @@ pub struct LiteralModels {
     pub expected_high: [Cdf16; 4 * 16], // place in the literal run (up to 3), expected high nibble
     pub expected_low: [Cdf16; 2 * 64],  // first of the run or not; expected low nibble, or the high one if that differs
     pub before_high: [Cdf16; 256],      // previous byte
-    pub before_low: [Cdf16; 16 * 16],   // high nibble, high nibble of the previous byte
-    pub above_high: [Cdf16; 4 * 16],    // alignment, high nibble above
-    pub above_low: [Cdf16; 4 * 32],     // alignment; low nibble above, or the high one if that differs
+    pub before_low: [Cdf16; 16 * 256],  // high nibble, previous byte (at first only its high nibble)
+    pub above_high: [Cdf16; PLACES * 16], // place, high nibble above
+    pub above_low: [Cdf16; PLACES * 32], // place; low nibble above, or the high one if that differs
+}
+
+impl LiteralModels {
+    /// What of the previous byte counts for a low nibble, before the models have been split and afterwards.
+    pub const COARSE: u32 = 0xf0;
+    pub const FINE: u32 = 0xff;
+    /// From now on all of the previous byte counts. Each of the models that knew its high nibble goes on as sixteen, with what it has learned.
+    pub fn split(&mut self) {
+        for x in self.before_low.as_chunks_mut::<16>().0 {
+            let coarse = x[0];
+            x[1..].fill(coarse);
+        }
+    }
 }
 
 /// Every symbol of a sequence has two models, whose average counts.
 #[repr(C)]
 pub struct TokenModels {
     pub head_length: [Cdf16; 16 * 8], // literals (up to 3) and kind of match: last length, last run
-    pub head_kind: [Cdf16; 8 * 4],    //   last kind, alignment
+    pub head_kind: [Cdf16; PLACES * 8], //   place, last kind
     pub run_length: [Cdf16; 8 * 4],   // three literals and more: last length, kind
-    pub run_run: [Cdf16; 8 * 4],      //   last run, alignment
+    pub run_run: [Cdf16; PLACES * 8], //   place, last run
     pub older: [Cdf16; 1],            // third or fourth last distance
-    pub len_length: [Cdf16; 4 * 8 * 4], // match length: kind, last length, alignment
-    pub len_run: [Cdf16; 4 * 8 * 4],  //   kind, run, alignment
+    pub len_length: [Cdf16; PLACES * 32], // match length: place, kind, last length
+    pub len_run: [Cdf16; PLACES * 32], //   place, kind, run
     pub slot_class: [Cdf16; 8],       // distance, coarse: length class
     pub slot_length: [Cdf16; 32],     //   length
     pub fine_slot: [Cdf16; 16],       // distance, finer: coarse part
@@ -45,6 +58,66 @@ pub struct TokenModels {
     pub align_place: [Cdf16; 8],      //   position in the block, modulo eight
     pub rest: [Cdf16; 4 * 4],         // short remainders: how many bits, alignment
     pub more: [Cdf16; 3],             // logarithm of what exceeds a table: run, length of a new match, of a repeat
+}
+
+/// Numbers of four bytes, records of up to `MAX_STRIDE` bytes: the place in them tells a lot about what comes. In text it means nothing, and would
+/// only spread what is learned over more models.
+#[derive(Clone, Copy)]
+pub struct Period {
+    from: u32, // where its places begin among all of them
+    size: u32,
+    mask: u32,    // for positions, if the size is a power of two ...
+    inverse: u32, // ... and else 2^32 / size, rounded up
+    /// Of the bits of a position that the lowest ones of a distance depend on.
+    pub low: u32,
+}
+/// All that there are: those in four bytes come first, then those in records.
+pub const PLACES: usize = 4 + MAX_STRIDE as usize;
+impl Period {
+    pub const NONE: Self = Self { from: 0, size: 1, mask: 0, inverse: 0, low: 0 };
+    pub const FOUR: Self = Self { from: 0, size: 4, mask: 3, inverse: 0, low: 7 };
+    pub fn record(size: u32) -> Self {
+        let inverse = if size == 1 { 0 } else { u32::MAX / size + 1 };
+        Self { from: 4, size, mask: 0, inverse, low: 7 }
+    }
+    /// Right for all positions in a block.
+    #[inline(always)]
+    pub fn place(&self, at: u32) -> u32 {
+        const { assert!(super::MAX_BLOCK * MAX_STRIDE as usize <= 1 << 32) };
+        if !unlikely(self.is_record()) {
+            return at & self.mask;
+        }
+        let whole = if self.inverse == 0 { at } else { (u64::from(at) * u64::from(self.inverse) >> 32) as u32 };
+        self.from + at - whole * self.size
+    }
+    #[inline(always)]
+    pub fn is_record(&self) -> bool {
+        self.from != 0
+    }
+    /// The one after a place. `RECORD`: what `is_record()` says, for those who have many in a row.
+    #[inline(always)]
+    pub fn next<const RECORD: bool>(&self, place: u32) -> u32 {
+        if !RECORD {
+            (place + 1) & self.mask
+        } else if place + 1 == self.from + self.size {
+            self.from
+        } else {
+            place + 1
+        }
+    }
+}
+#[test]
+fn places() {
+    for period in (1..=MAX_STRIDE).map(Period::record).chain([Period::NONE, Period::FOUR]) {
+        for begin in [0, super::MAX_BLOCK as u32 - 9999] {
+            let mut place = period.from + begin % period.size;
+            for at in begin..begin + 9999 {
+                assert!(period.place(at) == place && (place as usize) < PLACES, "{at}, {} bytes", period.size);
+                place = if period.is_record() { period.next::<true>(place) } else { period.next::<false>(place) };
+            }
+        }
+        assert_eq!(period.place(period.size * 1000 + 3 % period.size), period.from + 3 % period.size);
+    }
 }
 
 /// Lane 0 of a model is always zero here, and the lane behind the last one belongs to the next model. That makes the
@@ -205,11 +278,23 @@ pub unsafe fn factors(w: __m128) -> __m128i {
 // ---- a block is a series of segments
 //
 // Every segment has a rANS stream of its own:
-//   size of the stream (3 bytes), number of sequences (2), literals that follow them (2), stride (1), stream
+//   size of the stream (3 bytes, see SPLIT), number of sequences (2), literals that follow them (2), stride and mode (1), stream
 // A sequence is a literal run, the literals and a match. Runs that do not fit are continued in the next segment.
 pub const SEGMENT_HEAD: usize = 8;
 pub const SEGMENT_EVENTS: usize = 48 * 1024; // symbols in a segment, at most
 pub const SEQUENCE_EVENTS: usize = 24; // symbols a sequence takes at most, apart from its literals
 pub const MAX_STRIDE: u32 = 32;
+/// Added to the size: before this segment the models for low nibbles are split.
+pub const SPLIT: u32 = 1 << 23;
+const _: () = assert!(2 * (SEGMENT_EVENTS + 4 * STATES) < SPLIT as usize);
+/// So many literals a block has to have before that. Then there is enough of it left, as a rule.
+pub const SPLIT_FROM: u32 = 4096;
+/// Which period literals and sequences have: the upper two bits of the byte with the stride. Up to version 1.4 of Furl everything was `BY_FOUR`.
+pub const BY_FOUR: u32 = 0;
+pub const BY_NOTHING: u32 = 1;
+/// Literals: the stride is that of records.
+pub const BY_RECORD: u32 = 2;
+/// Sequences as well, but by the stride of the segment before, because that of their own is only known when all of them have been coded.
+pub const ALL_BY_RECORD: u32 = 3;
 
 pub const MIN_MATCH: u32 = 2;

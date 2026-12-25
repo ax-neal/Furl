@@ -3,7 +3,7 @@ use core::arch::x86_64::*;
 
 use super::models::*;
 use super::parse::{BIT, SequenceSink, log2_16, parse};
-use super::{Effort, FarMatch, Parsing, Sequence, Workspace, bound};
+use super::{Contents, Effort, FarMatch, Parsing, Sequence, Workspace, bound};
 use crate::base::heap::Roomy;
 use crate::base::{Buffer, SLACK, likely, load, log2_floor, store, unlikely};
 use crate::codec::cdf::{Cdf16, Coded, Collector, FLOOR, Models, PROB_ONE, RansReader, WEIGHT_SUM, ramp};
@@ -145,7 +145,8 @@ static COST: [u8; 1024] = {
 #[inline(never)]
 unsafe fn code_literals<const PRICED: bool>(
     m: *mut LiteralModels, weights: &mut [EncoderWeights; 4], known: *const u8, list: LiteralList, begin: usize,
-    end: usize, mut count: u32, step: u32, stride: usize, events: *mut Coded, prices: *mut u8,
+    end: usize, mut count: u32, step: u32, (stride, period, known_before): (usize, Period, u32), events: *mut Coded,
+    prices: *mut u8,
 ) {
     let (move_expected, mover) = (Mover::new(expected_rate(step)), Mover::new(literal_rate(step)));
     let (expected_high, expected_low): (*mut Cdf16, *mut Cdf16) =
@@ -157,8 +158,9 @@ unsafe fn code_literals<const PRICED: bool>(
     let weights = weights.as_mut_ptr();
     for i in begin..end {
         let at = *list.at.add(i);
-        let (place, al) = (at >> 24, at & 3);
-        let p = known.add((at & 0xff_ffff) as usize);
+        let (place, at) = (at >> 24, at & 0xff_ffff);
+        let column = period.place(at);
+        let p = known.add(at as usize);
         let byte = u32::from(*p);
         let before = u32::from(*p.sub(1));
         let above = u32::from(*p.sub(stride));
@@ -187,7 +189,7 @@ unsafe fn code_literals<const PRICED: bool>(
             HIGH,
             expected_high.add((place << 4 | expected >> 4) as usize),
             before_high.add(before as usize),
-            above_high.add((al << 4 | above >> 4) as usize),
+            above_high.add((column << 4 | above >> 4) as usize),
             weights.add(first as usize),
             hi,
         );
@@ -198,8 +200,8 @@ unsafe fn code_literals<const PRICED: bool>(
             + nibble(
                 LOW,
                 expected_low.add((first << 6 | expected_context) as usize),
-                before_low.add((hi << 4 | before >> 4) as usize),
-                above_low.add((al << 5 | above_context) as usize),
+                before_low.add((hi << 8 | before & known_before) as usize),
+                above_low.add((column << 5 | above_context) as usize),
                 weights.add(2 + usize::from(fits)),
                 lo,
             );
@@ -210,8 +212,8 @@ unsafe fn code_literals<const PRICED: bool>(
     }
 }
 
-/// The distance at which bytes agree with the literals most often, whole or in their upper half.
-unsafe fn choose_stride(known: *const u8, at: *const u32, n: usize) -> usize {
+/// The distance at which bytes agree with the literals most often, whole or in their upper half, and how much more often than at others, in percent.
+unsafe fn choose_stride(known: *const u8, at: *const u32, n: usize) -> (u32, u64) {
     const { assert!(MAX_STRIDE == 32) };
     let mut sums = [0u16; 32];
     let every = if n > 8192 { 3 } else { 1 };
@@ -239,7 +241,8 @@ unsafe fn choose_stride(known: *const u8, at: *const u32, n: usize) -> usize {
             best = k;
         }
     }
-    32 - best
+    let all = sums.iter().map(|x| u64::from(*x)).sum::<u64>();
+    (32 - best as u32, u64::from(sums[best]) * 32 * 100 / all.max(1))
 }
 
 struct BlockEncoder {
@@ -268,6 +271,12 @@ struct BlockEncoder {
     literal_step: u32,
     sequence_count: u32,
     token_step: u32,
+    is_text: bool,
+    /// Of a byte before a literal.
+    known_before: u32,
+    /// Of the sequences in this segment, and whether that is a record.
+    period: Period,
+    by_record: bool,
 }
 
 impl SequenceSink for BlockEncoder {
@@ -410,12 +419,12 @@ impl BlockEncoder {
             }
         }
         let shown = kind.min(3);
-        let al = self.pos as u32 & 3;
-        let (a, b) = (model!(head_length, h.last_step * 8 + h.last_run), model!(head_kind, h.last_kind * 4 + al));
+        let place = self.period.place(self.pos as u32);
+        let (a, b) = (model!(head_length, h.last_step * 8 + h.last_run), model!(head_kind, place * 8 + h.last_kind));
         self.put(TOKEN_A, a, b, run.min(3) << 2 | shown);
         if run >= 3 {
             let s = (run - 3).min(15);
-            let (a, b) = (model!(run_length, h.last_len * 4 + shown), model!(run_run, h.last_run * 4 + al));
+            let (a, b) = (model!(run_length, h.last_len * 4 + shown), model!(run_run, place * 8 + h.last_run));
             self.put(TOKEN_B, a, b, s);
             if unlikely(s == 15) {
                 self.exceed(model!(more, 0), run - 18);
@@ -426,7 +435,7 @@ impl BlockEncoder {
         }
         let length = len as usize;
         self.reveal(self.pos + length);
-        let here = self.pos as u32 & 3;
+        let here = self.period.place(self.pos as u32);
         if shown == 3 {
             self.put_alone(TOKEN_B, model!(older, 0), kind - 3);
         }
@@ -434,8 +443,8 @@ impl BlockEncoder {
             let repeats = kind.min(2);
             let s = (len - MIN_MATCH).min(15);
             let (a, b) = (
-                model!(len_length, (repeats * 8 + h.last_len) * 4 + here),
-                model!(len_run, (repeats * 8 + size_class(run)) * 4 + here),
+                model!(len_length, here * 32 + repeats * 8 + h.last_len),
+                model!(len_run, here * 32 + repeats * 8 + size_class(run)),
             );
             self.put(TOKEN_A, a, b, s);
             if unlikely(s == 15) {
@@ -475,7 +484,7 @@ impl BlockEncoder {
         self.put(TOKEN_A, model!(fine_slot, top), model!(fine_class, top * 8 + lc), fine);
         let left = bits - early;
         let low = rest & ((1 << left) - 1);
-        let place = self.pos as u32;
+        let place = self.pos as u32 & self.period.low;
         if left >= 4 {
             let mut mid = left - 4;
             if unlikely(mid > 15) {
@@ -485,7 +494,7 @@ impl BlockEncoder {
             if mid != 0 {
                 self.raw(low >> 4 & ((1 << mid) - 1), mid);
             }
-            self.put(TOKEN_B, model!(align_class, lc), model!(align_place, place & 7), low & 15);
+            self.put(TOKEN_B, model!(align_class, lc), model!(align_place, place), low & 15);
         } else if left != 0 {
             self.put_alone(TOKEN_B, model!(rest, left * 4 + (place & 3)), low);
         }
@@ -493,7 +502,29 @@ impl BlockEncoder {
 
     /// Codes the literals of the segment, writes it and begins the next one. `tail` literals follow its last sequence.
     unsafe fn close(&mut self, tail: usize) {
-        let stride = choose_stride(self.known, self.lit_at, self.literals);
+        let (stride, lead) = choose_stride(self.known, self.lit_at, self.literals);
+        // Every place has models of its own, which have to learn first. In a small block only very clear records are worth that. Percent for literals, and
+        // for sequences.
+        let clear: [u64; 2] = if self.n < 1 << 20 { [600, 600] } else { [175, 400] };
+        let mode = if self.is_text {
+            BY_NOTHING
+        } else if self.by_record {
+            ALL_BY_RECORD
+        } else if lead > clear[0] {
+            BY_RECORD
+        } else {
+            BY_FOUR
+        };
+        let period = match mode {
+            BY_NOTHING => Period::NONE,
+            BY_FOUR => Period::FOUR,
+            _ => Period::record(stride),
+        };
+        let mut split = 0;
+        if self.known_before != LiteralModels::FINE && self.literal_count >= SPLIT_FROM {
+            (*self.m).lit.split();
+            (split, self.known_before) = (SPLIT, LiteralModels::FINE);
+        }
         let list = LiteralList { at: self.lit_at, expected: self.lit_expected, event: self.lit_event };
         let mut i = 0;
         while i < self.literals {
@@ -512,7 +543,7 @@ impl BlockEncoder {
                 stop,
                 self.literal_count,
                 self.literal_step,
-                stride,
+                (stride as usize, period, self.known_before),
                 self.events,
                 self.prices,
             );
@@ -523,14 +554,21 @@ impl BlockEncoder {
         let size = self.stream_end.offset_from(first) as usize;
         if !self.out.is_null() && self.out_end.offset_from(self.out) as usize >= size + SEGMENT_HEAD {
             let out = self.out;
-            store(out, size as u32);
+            store(out, size as u32 | split);
             store(out.add(3), self.sequences as u16);
             store(out.add(5), tail as u16);
-            *out.add(7) = stride as u8;
+            *out.add(7) = (stride | mode << 6) as u8;
             core::ptr::copy_nonoverlapping(first, out.add(SEGMENT_HEAD), size);
             self.out = out.add(SEGMENT_HEAD + size);
         } else {
             self.out = core::ptr::null_mut();
+        }
+        // the next sequences are most likely in the same records
+        self.by_record = !self.is_text && lead > clear[1];
+        if self.by_record {
+            self.period = Period::record(stride);
+        } else if !self.is_text {
+            self.period = Period::FOUR;
         }
         self.next = self.events;
         self.literals = 0;
@@ -581,6 +619,7 @@ struct Decoder {
     p: *mut u8,
     h: History,
     weights: [DecoderWeights; 4],
+    known_before: u32,
     literal_count: u32,
     literal_step: u32,
     move_token: Mover,
@@ -591,7 +630,15 @@ struct Decoder {
 impl Decoder {
     /// `run` has been checked against the room in the block.
     #[inline(always)]
-    unsafe fn literals(&mut self, mut run: u32, stride: usize) -> bool {
+    unsafe fn literals(&mut self, run: u32, stride: usize, period: &Period) -> bool {
+        if unlikely(period.is_record()) {
+            self.literals_in::<true>(run, stride, period)
+        } else {
+            self.literals_in::<false>(run, stride, period)
+        }
+    }
+    #[inline(always)]
+    unsafe fn literals_in<const RECORD: bool>(&mut self, mut run: u32, stride: usize, period: &Period) -> bool {
         static NOTHING: u8 = 0;
         let m = self.lit;
         let (expected_high, expected_low): (*mut Cdf16, *mut Cdf16) =
@@ -601,6 +648,7 @@ impl Decoder {
         let (above_high, above_low): (*mut Cdf16, *mut Cdf16) =
             ((&raw mut (*m).above_high).cast(), (&raw mut (*m).above_low).cast());
         let floor = ramp();
+        let known_before = self.known_before;
         let mut p = self.p;
         let rep = self.h.rep[0] as usize;
         let done = p.offset_from(self.known) as usize;
@@ -608,7 +656,7 @@ impl Decoder {
         let mut expect: *const u8 = if step != 0 { p.sub(rep) } else { &raw const NOTHING };
         let mut place = 0u32;
         let mut before = u32::from(*p.sub(1));
-        let mut al = done as u32 & 3;
+        let mut column = period.place(done as u32);
         while run != 0 {
             if unlikely(self.literal_count >= SCHEDULE[self.literal_step as usize + 1]) {
                 self.literal_step += 1;
@@ -651,7 +699,7 @@ impl Decoder {
                     HIGH,
                     expected_high.add((place << 4 | expected >> 4) as usize),
                     before_high.add(before as usize),
-                    above_high.add((al << 4 | above >> 4) as usize),
+                    above_high.add((column << 4 | above >> 4) as usize),
                     first as usize
                 );
                 let fits = expected >> 4 == hi;
@@ -660,15 +708,15 @@ impl Decoder {
                 let lo = nibble!(
                     LOW,
                     expected_low.add((first << 6 | expected_context) as usize),
-                    before_low.add((hi << 4 | before >> 4) as usize),
-                    above_low.add((al << 5 | above_context) as usize),
+                    before_low.add((hi << 8 | before & known_before) as usize),
+                    above_low.add((column << 5 | above_context) as usize),
                     2 + usize::from(fits)
                 );
                 before = hi << 4 | lo;
                 *p = before as u8;
                 p = p.add(1);
                 place = (place + 1).min(3);
-                al = (al + 1) & 3;
+                column = period.next::<RECORD>(column);
                 if unlikely(self.source.overrun()) {
                     return false;
                 }
@@ -727,6 +775,7 @@ unsafe fn decode_block(
         p: known,
         h: History::new(),
         weights: [DecoderWeights::new(equal_weights()); 4],
+        known_before: LiteralModels::COARSE,
         literal_count: 0,
         literal_step: 0,
         move_token: Mover::new(0),
@@ -736,20 +785,33 @@ unsafe fn decode_block(
     };
     let end = known.add(n);
     let (mut sequence_count, mut token_step, mut pending) = (0u32, 0u32, 0u32);
+    let mut last_stride = 4;
     while d.p != end {
         let left = end_of_input.offset_from(input) as usize;
         if left < SEGMENT_HEAD {
             return false;
         }
-        let size = (load::<u32>(input) & 0xff_ffff) as usize;
+        let size = load::<u32>(input) & 0xff_ffff;
+        if size & SPLIT != 0 {
+            (*d.lit).split();
+            d.known_before = LiteralModels::FINE;
+        }
+        let size = (size & !SPLIT) as usize;
         let sequences = load::<u16>(input.add(3));
         let tail = u32::from(load::<u16>(input.add(5)));
-        let stride = u32::from(*input.add(7));
+        let (stride, mode) = (u32::from(*input.add(7)) & 63, u32::from(*input.add(7)) >> 6);
         input = input.add(SEGMENT_HEAD);
         if stride.wrapping_sub(1) >= MAX_STRIDE || left - SEGMENT_HEAD < size || !d.source.init(input, input.add(size))
         {
             return false;
         }
+        let (period, tokens) = match mode {
+            BY_NOTHING => (Period::NONE, Period::NONE),
+            BY_RECORD => (Period::record(stride), Period::FOUR),
+            ALL_BY_RECORD => (Period::record(stride), Period::record(last_stride)),
+            _ => (Period::FOUR, Period::FOUR),
+        };
+        last_stride = stride;
         let stride = stride as usize;
         input = input.add(size);
         for _ in 0..sequences {
@@ -759,16 +821,16 @@ unsafe fn decode_block(
             }
             sequence_count += 1;
             let mut pos = d.p.offset_from(known) as u32;
-            let al = pos & 3;
+            let place = tokens.place(pos);
             let (last_run, last_len, last_kind) = (d.h.last_run, d.h.last_len, d.h.last_kind);
             let head = d.pair(
                 TOKEN_A,
                 model!(head_length, d.h.last_step * 8 + last_run),
-                model!(head_kind, last_kind * 4 + al),
+                model!(head_kind, place * 8 + last_kind),
             );
             let (mut run, mut kind) = (head >> 2, head & 3);
             if run == 3 {
-                let s = d.pair(TOKEN_B, model!(run_length, last_len * 4 + kind), model!(run_run, last_run * 4 + al));
+                let s = d.pair(TOKEN_B, model!(run_length, last_len * 4 + kind), model!(run_run, place * 8 + last_run));
                 run += s;
                 if unlikely(s == 15) {
                     run += d.exceed(model!(more, 0));
@@ -777,11 +839,11 @@ unsafe fn decode_block(
             if unlikely(run as usize > end.offset_from(d.p) as usize) {
                 return false;
             }
-            if run != 0 && !d.literals(run, stride) {
+            if run != 0 && !d.literals(run, stride, &period) {
                 return false;
             }
             pos = d.p.offset_from(known) as u32;
-            let here = pos & 3;
+            let here = tokens.place(pos);
             if kind == 3 {
                 kind += d.single(TOKEN_B, model!(older, 0));
                 if unlikely(kind > 4) {
@@ -791,8 +853,8 @@ unsafe fn decode_block(
             let repeats = kind.min(2);
             let mut len = d.pair(
                 TOKEN_A,
-                model!(len_length, (repeats * 8 + last_len) * 4 + here),
-                model!(len_run, (repeats * 8 + size_class(run)) * 4 + here),
+                model!(len_length, here * 32 + repeats * 8 + last_len),
+                model!(len_run, here * 32 + repeats * 8 + size_class(run)),
             );
             if unlikely(len == 15) {
                 len += d.exceed(model!(more, 1 + u32::from(kind > 0)));
@@ -826,9 +888,9 @@ unsafe fn decode_block(
                         if mid != 0 {
                             v = v << mid | d.source.bits_in(TOKEN_B, mid);
                         }
-                        v = v << 4 | d.pair(TOKEN_B, model!(align_class, lc), model!(align_place, pos & 7));
+                        v = v << 4 | d.pair(TOKEN_B, model!(align_class, lc), model!(align_place, pos & tokens.low));
                     } else if left != 0 {
-                        let low = d.single(TOKEN_B, model!(rest, left * 4 + here));
+                        let low = d.single(TOKEN_B, model!(rest, left * 4 + (pos & tokens.low & 3)));
                         v = v << left | (low & ((1 << left) - 1));
                     }
                     distance = v.wrapping_add(1);
@@ -854,7 +916,7 @@ unsafe fn decode_block(
             d.h.add(kind, run, len, distance);
         }
         if tail != 0 {
-            if tail as usize > end.offset_from(d.p) as usize || !d.literals(tail, stride) {
+            if tail as usize > end.offset_from(d.p) as usize || !d.literals(tail, stride, &period) {
                 return false;
             }
             pending += tail;
@@ -882,10 +944,11 @@ unsafe fn known_in(known: &mut Buffer<u8>, n: usize) -> *mut u8 {
 /// # Safety
 /// The stream can be read SLACK bytes past `end`, and `out` has bound() bytes.
 pub unsafe fn encode(
-    stream: *const u8, begin: usize, end: usize, far: &[FarMatch], effort: Effort, out: *mut u8, ws: &mut Workspace,
+    stream: *const u8, begin: usize, end: usize, of: Contents, far: &[FarMatch], effort: Effort, out: *mut u8,
+    ws: &mut Workspace,
 ) -> usize {
     let (block, n) = (stream.add(begin), end - begin);
-    encode_with(block, n, effort, out, ws, |encoder, prices, room| {
+    encode_with(block, n, of, effort, out, ws, |encoder, prices, room| {
         parse(block, n as u32, begin, far, effort, encoder, prices, room)
     })
 }
@@ -897,10 +960,10 @@ pub unsafe fn encode(
 /// As for `encode()`. The sequences cover n bytes.
 #[cfg(feature = "testing")]
 pub unsafe fn encode_sequences(
-    block: *const u8, n: usize, list: &[Sequence], out: *mut u8, ws: &mut Workspace,
+    block: *const u8, n: usize, of: Contents, list: &[Sequence], out: *mut u8, ws: &mut Workspace,
 ) -> usize {
     let (last, list) = list.split_last().unwrap();
-    encode_with(block, n, Effort::Fast, out, ws, |encoder, _, _| {
+    encode_with(block, n, of, Effort::Fast, out, ws, |encoder, _, _| {
         encoder.take(list);
         last.literals
     })
@@ -909,7 +972,7 @@ pub unsafe fn encode_sequences(
 /// `parse` hands the sequences to the encoder and returns how many literals are left behind them.
 #[inline(always)]
 unsafe fn encode_with(
-    block: *const u8, n: usize, effort: Effort, out: *mut u8, ws: &mut Workspace,
+    block: *const u8, n: usize, of: Contents, effort: Effort, out: *mut u8, ws: &mut Workspace,
     parse: impl FnOnce(&mut BlockEncoder, *mut u8, &mut Parsing) -> u32,
 ) -> usize {
     if n == 0 {
@@ -954,6 +1017,10 @@ unsafe fn encode_with(
         literal_step: 0,
         sequence_count: 0,
         token_step: 0,
+        is_text: of == Contents::Text,
+        known_before: LiteralModels::COARSE,
+        period: if of == Contents::Text { Period::NONE } else { Period::FOUR },
+        by_record: false,
     };
     let rest = parse(&mut encoder, prices, &mut ws.parsing);
     let stop = encoder.finish(rest as usize);

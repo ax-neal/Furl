@@ -191,6 +191,14 @@ yet blocks are decoded independently: first every block restores all it can on i
 earlier blocks, then those copies are repeated in order. The encoder predicts literals from what the decoder knows in the
 first pass.
 
+A block is a series of segments of up to 48,000 symbols. A segment begins with 8 bytes: its size (23 bits), a bit that is explained below, the number of sequences and that of the literals behind the last one (2 bytes each), and a byte with the *stride*
+(6 bits, 1 to 32) and the *mode* (2 bits). A literal is predicted from the byte before it, from the one that the last match would go on with, and from the one a stride earlier. Two things have come with version 4; in blocks of older versions the bits for them are 0.
+
+- **Mode.** The place of a byte in a number or a record tells something about it, and about sequences that begin or end there. 0: the position in the block modulo 4 counts. 1: no place, for text. 2: for literals, the position modulo
+  the stride, for sequences modulo 4. 3: as 2, and for sequences the position modulo the stride of the segment before (4 for the first one). Places in records have models of their own.
+- **Split** (the bit). At first only the upper half of the byte before counts for the lower half of a literal. Before the segment with this bit, each of these models becomes sixteen, one for every byte before that has this upper half, and all of them go on
+  with what the one has learned. From then on the whole byte counts.
+
 **Dictionary** (codec 3). The words of the group, packed like half an index. Restores nothing itself.
 
 **Samples** (codec 4). The shape, length of a row (0 for sound), bytes before the first sample, then the coded samples (`codec/samples`).

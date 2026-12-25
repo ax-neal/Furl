@@ -234,7 +234,16 @@ impl Codec for Lz {
     unsafe fn pack(&mut self, block: &[u8]) -> Option<usize> {
         let n = block.len();
         self.out.resize(lz::bound(n));
-        self.size = lz::encode(block.as_ptr(), 0, n, &[], self.effort, self.out.mut_ptr(), &mut self.space);
+        self.size = lz::encode(
+            block.as_ptr(),
+            0,
+            n,
+            lz::Contents::Other,
+            &[],
+            self.effort,
+            self.out.mut_ptr(),
+            &mut self.space,
+        );
         (self.size != 0).then_some(self.size)
     }
     fn unpack(&mut self, out: &mut Buffer<u8>) -> bool {

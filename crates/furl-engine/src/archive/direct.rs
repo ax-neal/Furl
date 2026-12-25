@@ -521,7 +521,8 @@ impl<'a> Direct<'a> {
         let (from, to) = (plain.ptr(), coded.mut_ptr());
         let packed = unsafe {
             if strong {
-                lz::encode(from, 0, n, &[], lz::Effort::Quick, to, &mut lz::Workspace::default())
+                let of = if t.lane == Lane::Text { lz::Contents::Text } else { lz::Contents::Other };
+                lz::encode(from, 0, n, of, &[], lz::Effort::Quick, to, &mut lz::Workspace::default())
             } else {
                 quick::encode(from, n, to, &mut quick::Workspace::default())
             }

@@ -41,19 +41,20 @@ enum Test {
     Runs,
     Sorted,
     /// How the blocks are searched, and the whole stream.
-    Lz(lz::Effort, lz::Effort),
+    Lz(lz::Effort, lz::Effort, lz::Contents),
     Quick,
     Samples,
 }
 fn test_of(name: &str) -> Test {
+    let of = if name.ends_with(".text") { lz::Contents::Text } else { lz::Contents::Other };
     match name.split('.').next().unwrap() {
         "runs" => Test::Runs,
         "sorted" => Test::Sorted,
-        "lz1" => Test::Lz(lz::Effort::Quick, lz::Effort::Quick),
-        "lz2" => Test::Lz(lz::Effort::Normal, lz::Effort::Normal),
-        "lz3" => Test::Lz(lz::Effort::Thorough, lz::Effort::Thorough),
-        "lz-much" => Test::Lz(lz::Effort::Normal, lz::Effort::Quick),
-        "lz-scattered" => Test::Lz(lz::Effort::Fast, lz::Effort::Fast),
+        "lz1" => Test::Lz(lz::Effort::Quick, lz::Effort::Quick, of),
+        "lz2" => Test::Lz(lz::Effort::Normal, lz::Effort::Normal, of),
+        "lz3" => Test::Lz(lz::Effort::Thorough, lz::Effort::Thorough, of),
+        "lz-much" => Test::Lz(lz::Effort::Normal, lz::Effort::Quick, of),
+        "lz-scattered" => Test::Lz(lz::Effort::Fast, lz::Effort::Fast, of),
         "quick" => Test::Quick,
         "samples" => Test::Samples,
         _ => stop(&format!("there is no test for {name}")),
@@ -159,11 +160,11 @@ fn pack(r: &Record, block: usize, far: Option<&lz::FarIndex>, s: &mut Space) -> 
                 };
                 (0..r.parts).map(part).sum()
             }
-            Test::Lz(effort, _) => {
+            Test::Lz(effort, _, of) => {
                 s.out.resize(lz::bound(n));
                 let mut room = core::mem::take(&mut s.lz.hints);
                 let hints = far.map_or(&[][..], |far| far.matches(block, &mut room));
-                let size = lz::encode(r.bytes.ptr(), begin, end, hints, effort, s.out.mut_ptr(), &mut s.lz);
+                let size = lz::encode(r.bytes.ptr(), begin, end, of, hints, effort, s.out.mut_ptr(), &mut s.lz);
                 s.lz.hints = room;
                 if size == 0 { n } else { size }
             }
@@ -251,7 +252,7 @@ fn sizes(a: &Args) {
     let pool = Pool::new(a.threads as u32).unwrap_or_else(|_| stop("there are no threads"));
     let far: Vec<Option<lz::FarIndex>> = (records.iter())
         .map(|(_, r)| match r.test {
-            Test::Lz(search, effort) if search != lz::Effort::Quick => {
+            Test::Lz(search, effort, _) if search != lz::Effort::Quick => {
                 let borders: Vec<usize> = [0].into_iter().chain(r.blocks.iter().map(|b| b.1)).collect();
                 unsafe { lz::FarIndex::new(&r.bytes, &borders, effort, &pool, Priority::Urgent) }.ok()
             }

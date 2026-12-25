@@ -54,11 +54,12 @@ fn round_trip(
     let far =
         (!alone).then(|| unsafe { FarIndex::new(&input[..n], &borders, effort, pool, Priority::Normal) }.unwrap());
     let (mut total, mut packed, mut hints) = (0, Vec::new(), Buffer::new());
+    let of = if rng.one_in(3) { Contents::Text } else { Contents::Other };
     for (i, (begin, end)) in blocks.iter().enumerate() {
         let most = bound(end - begin);
         let mut out = Guarded::new(most, 0);
         let hints = far.as_ref().map_or(&[][..], |f| f.matches(i, &mut hints));
-        let size = unsafe { encode(input.as_ptr(), *begin, *end, hints, effort, out.mut_ptr(), space) };
+        let size = unsafe { encode(input.as_ptr(), *begin, *end, of, hints, effort, out.mut_ptr(), space) };
         assert!(size <= most, "{what}");
         total += if size == 0 { end - begin } else { size };
         packed.push(out.intact(&what)[..size].to_vec());
@@ -208,12 +209,39 @@ fn always_the_same() {
                 for (k, w) in borders.windows(2).enumerate() {
                     let mut out = Guarded::new(bound(w[1] - w[0]), 0);
                     let hints = if effort == Effort::Quick { &[] } else { far.matches(k, &mut hints) };
-                    let size = unsafe { encode(input.as_ptr(), w[0], w[1], hints, effort, out.mut_ptr(), space) };
+                    let of = if i % 3 == 0 { Contents::Text } else { Contents::Other };
+                    let size = unsafe { encode(input.as_ptr(), w[0], w[1], of, hints, effort, out.mut_ptr(), space) };
                     all.push(out.intact("encoder")[..size].to_vec());
                 }
                 assert!(*first.get_or_insert_with(|| all.clone()) == all, "round {i}, {n} bytes, {effort:?}");
             }
         }
+    }
+}
+
+/// What the place in a record tells about its bytes: every column has numbers of its own, and nothing ever repeats as a whole. As text nobody looks at that.
+#[test]
+fn places_in_records() {
+    let mut x = Bench::new("places");
+    let size = |b: &[u8], of: Contents| {
+        let mut input = Buffer::copy_of(b);
+        input.clear_slack();
+        let mut out = Buffer::<u8>::with_size(bound(b.len()));
+        let size = unsafe {
+            encode(input.ptr(), 0, b.len(), of, &[], Effort::Normal, out.mut_ptr(), &mut Workspace::default())
+        };
+        let (mut back, mut copies, mut open) = (Buffer::<u8>::with_size(b.len()), Vec::new(), false);
+        let to = back.mut_ptr();
+        let good =
+            unsafe { decode(out.ptr(), size, to, b.len(), 0, &mut copies, &mut open, &mut Workspace::default()) };
+        assert!(good && !open && back[..] == *b, "{of:?}");
+        size
+    };
+    for length in [3, 8, 28, 32] {
+        let base: Vec<u8> = (0..length).map(|_| x.rng.number() as u8).collect();
+        let b: Vec<u8> = (0..1_200_000).map(|i| base[i % length].wrapping_add(x.rng.below(9) as u8)).collect();
+        let [text, other] = [Contents::Text, Contents::Other].map(|of| size(&b, of));
+        assert!(length == 3 || other * 100 < text * 99, "{length} bytes: {other}, and {text} as text");
     }
 }
 

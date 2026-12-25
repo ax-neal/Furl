@@ -316,7 +316,8 @@ impl Codecs {
             let mut out = Buffer::<u8>::with_size(lz::bound(n));
             use lz::Effort::*;
             let effort = *rng.pick(&[Quick, Fast, Normal, Thorough]);
-            let size = lz::encode(input.ptr(), before, data.len(), &[], effort, out.mut_ptr(), &mut space);
+            let of = *rng.pick(&[lz::Contents::Text, lz::Contents::Other]);
+            let size = lz::encode(input.ptr(), before, data.len(), of, &[], effort, out.mut_ptr(), &mut space);
             coded = out[..size].to_vec();
             spoiled = spoil(&mut coded, rng);
         }

@@ -522,9 +522,11 @@ impl TrialSpace {
         }
     }
     /// The same with a fast search for matches; 0: it does not shrink.
-    fn find_matches(&mut self, n: usize) -> u64 {
+    fn find_matches(&mut self, n: usize, of: lz::Contents) -> u64 {
         self.out.resize(lz::bound(n) + SLACK);
-        unsafe { lz::encode(self.sample.ptr(), 0, n, &[], lz::Effort::Fast, self.out.mut_ptr(), &mut self.lz) as u64 }
+        unsafe {
+            lz::encode(self.sample.ptr(), 0, n, of, &[], lz::Effort::Fast, self.out.mut_ptr(), &mut self.lz) as u64
+        }
     }
 }
 const fn or(coded: usize, size: usize) -> usize {
@@ -568,7 +570,7 @@ pub fn try_matches(data: &[u8], packed: bool, ws: &mut TrialSpace) -> u64 {
         if packed {
             quick::encode(sample, n, out, &mut ws.quick)
         } else {
-            lz::encode(sample, 0, n, &[], lz::Effort::Quick, out, &mut ws.lz)
+            lz::encode(sample, 0, n, lz::Contents::Other, &[], lz::Effort::Quick, out, &mut ws.lz)
         }
     };
     or(coded, n) as u64
@@ -619,7 +621,7 @@ pub fn is_better_without_filters(party: &[Undone], ws: &mut TrialSpace) -> bool 
         let (n, shape) = (dots.len() as u64, l.shape());
         if shape.valid() && (l.count * l.size) as u64 >= LEAST_DOTS {
             ws.take_sample(dots);
-            let matched = ws.find_matches(dots.len());
+            let matched = ws.find_matches(dots.len(), lz::Contents::Other);
             let matched = numbers_as_with(lz::Effort::Thorough, if matched == 0 { n } else { matched.min(n) }, n);
             let predicted = code_numbers(dots, &shape, ws);
             if predicted * 100 < matched * 98 {
@@ -633,7 +635,10 @@ pub fn is_better_without_filters(party: &[Undone], ws: &mut TrialSpace) -> bool 
         ws.take_sample(&b);
         ws.out.resize(lz::bound(b.len()) + SLACK);
         let (from, out) = (ws.sample.ptr(), ws.out.mut_ptr());
-        or(unsafe { lz::encode(from, 0, b.len(), &[], lz::Effort::Normal, out, &mut ws.lz) }, b.len()) as u64
+        or(
+            unsafe { lz::encode(from, 0, b.len(), lz::Contents::Other, &[], lz::Effort::Normal, out, &mut ws.lz) },
+            b.len(),
+        ) as u64
     });
     // In the archive LZ knows a lot more that such a picture can have something in common with, and the models for samples do not. So only a clear gain is one.
     (numbers + others) * 100 < as_they_are * 97
@@ -662,7 +667,7 @@ fn numbers_as_with(effort: lz::Effort, coded: u64, size: u64) -> u64 {
 /// have little in common. Returns what is left of a byte in both ways.
 pub fn try_text(data: &[u8], size: usize, parts: usize, effort: lz::Effort, ws: &mut TrialSpace) -> [f32; 2] {
     let n = ws.take_samples(data, size, parts);
-    let (sorted, coded) = (ws.sort(n), ws.find_matches(n));
+    let (sorted, coded) = (ws.sort(n), ws.find_matches(n, lz::Contents::Text));
     let matched = if coded != 0 { as_with(effort, coded) } else { n as u64 };
     [sorted, matched].map(|x| x as f32 / n.max(1) as f32)
 }
@@ -676,7 +681,7 @@ pub fn try_middle(
     let middle = &data[(data.len() - size) / 2..][..size];
     let n = size as u64;
     let mut t = Trial { raw: n, sorted: try_sorting(middle, ws), matched: n, predicted: n, hopeless: false };
-    let coded = ws.find_matches(size);
+    let coded = ws.find_matches(size, lz::Contents::Other);
     if coded != 0 {
         t.matched =
             if shape.is_some() { numbers_as_with(effort, coded.min(n), n) } else { as_with(effort, coded).min(n) };

@@ -166,7 +166,8 @@ pub fn write_sequences(content: &[u8], list: &[Sequence]) -> Bytes {
     }
     let n = content.len();
     let mut out = Buffer::<u8>::with_size(lz::bound(n));
-    let size = unsafe { lz::encode_sequences(block.ptr(), n, list, out.mut_ptr(), &mut Default::default()) };
+    let of = if list.len() % 2 == 0 { lz::Contents::Text } else { lz::Contents::Other };
+    let size = unsafe { lz::encode_sequences(block.ptr(), n, of, list, out.mut_ptr(), &mut Default::default()) };
     out[..size].to_vec()
 }
 

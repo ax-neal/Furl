@@ -46,6 +46,12 @@ pub struct Sequence {
 }
 unsafe impl Plain for Sequence {}
 
+/// What a block is made of, as far as that matters here: whether numbers and records can be in it, whose bytes have their places.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Contents {
+    Text,
+    Other,
+}
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Debug)]
 pub enum Effort {
     /// The search of the quick codec, only within a block and without far matches; for blocks up to `quick::MAX_BLOCK`.
@@ -138,7 +144,8 @@ mod tests {
             each!(fill(&mut ws));
             let effort = [Effort::Quick, Effort::Fast, Effort::Normal, Effort::Thorough][round % 4 ^ round / 4 % 4];
             let (mut out, mut back) = (Buffer::<u8>::with_size(bound(n)), Buffer::<u8>::with_size(n));
-            let size = unsafe { encode(b.as_ptr(), 0, n, &[], effort, out.mut_ptr(), &mut ws) };
+            let of = if round % 3 == 0 { Contents::Text } else { Contents::Other };
+            let size = unsafe { encode(b.as_ptr(), 0, n, of, &[], effort, out.mut_ptr(), &mut ws) };
             each!(look(&mut ws));
             if size != 0 {
                 let (mut copies, mut open) = (Vec::new(), false);

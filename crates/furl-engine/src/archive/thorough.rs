@@ -548,6 +548,7 @@ impl<'a> Coder<'a> {
             let _span = trace::span("(far, wall)");
             unsafe { lz::FarIndex::new(&stream, &borders, self.t.index, job.pool, Priority::Urgent) }?
         };
+        let of = if lane == Lane::Text { lz::Contents::Text } else { lz::Contents::Other };
         let n = borders.len() - 1;
         sequence.expect(slot, n)?;
         self.lz_space.expect(n);
@@ -564,7 +565,7 @@ impl<'a> Coder<'a> {
             let mut room = core::mem::take(&mut space.hints);
             let hints = far.matches(b, &mut room);
             let packed =
-                unsafe { lz::encode(stream.ptr(), begin, end, hints, self.t.search, coded.mut_ptr(), &mut space) };
+                unsafe { lz::encode(stream.ptr(), begin, end, of, hints, self.t.search, coded.mut_ptr(), &mut space) };
             space.hints = room;
             if capture::wanted() {
                 sizes[b].store(if packed == 0 { end - begin } else { packed } as u32, Ordering::Relaxed);
