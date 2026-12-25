@@ -44,7 +44,8 @@ Written while Furl was in C++ (up to version 1.1.1). The Rust version works the 
 ## Mixing contexts for text
 
 At `-3` text is 71 % of the archive of go and 86 % of py's, and there LZ is no better than 7-Zip. Can every byte be foretold by a dozen contexts at once, at a speed that keeps unpacking ahead of
-7-Zip? Tried in a program of its own, on the blocks that the lab has recorded of `-3`, words already replaced. Percentages compare with what `-3` made of the same text. Tuned on py, samba and parts of go.
+7-Zip? Tried in a program of its own, on the blocks that the lab has recorded of `-3`, words already replaced. Percentages compare with what `-3` made of the same text. All
+decisions were made on samba, a quarter of go and a sixth of py and of go.tar, so only the last two rows had no part in them.
 
 | | text | in one piece per 4 MB | in up to 32 parts | packs / unpacks, 32 threads |
 |---|---:|---:|---:|---:|
@@ -56,8 +57,8 @@ At `-3` text is 71 % of the archive of go and 86 % of py's, and there LZ is no b
 | headers, HTML, JSON, Python, CSS | 3 to 32 MB each | -25, -19, -20, -19, -19 % | -24, -18, -20, -18, -19 % | |
 | documents, C# and scripts, JavaScript, SVG | 4 to 16 MB each | -13, -8, -5, -5 % | -12, -2, -3, **+7** % | |
 
-At that moment other programs kept half of the PC busy, and 7-Zip took 0.68 to 0.74 s to unpack py.tar. One thread needs 95 to 160 ns for a byte in either direction, 3 MB of memory, and keeps 63 % of its speed when
-the other half of its core does the same.
+These times are for the text alone, in memory. At that moment other programs kept half of the PC busy, and 7-Zip took 0.68 to 0.74 s to unpack all of py.tar to the disk. One thread needs 95 to 160 ns for a byte in either direction, 3 MB of memory, and keeps 63 % of its speed when
+the other half of its core does the same. The text of py.tar takes 0.96 s with 16 threads, 1.34 with 8 and 2.80 with 4, so on a small PC 7-Zip, which hardly uses more than one, unpacks sooner.
 
 - **How it works.** Twelve contexts (two to five bytes, the word, the shape of the line, the column, what stands above, and pairs of these) remember the last two bytes that came after them, and how often the last one came in a
   row. First question: is it the byte that has come most often in a row? 67 to 77 % yes, in 0.35 bits each. If not, the byte comes in two halves, foretold by eight tables of logarithms that only learn from such bytes. Their weights learn, and so do bonuses
