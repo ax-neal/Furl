@@ -16,6 +16,13 @@ new ones. Pushing and releasing is left to the owner.
 
 **1.4.2 and 1.5.0 have been published** on 25 December: 1.4.2 with the crash fix alone, 1.5.0 with everything that was on `towards-the-goal` (2d3c70f). `main` and `towards-the-goal` are the same since then.
 
+**Next: branch `audit`**, which begins at `towards-the-goal`. It has the corrections that came out of the pull requests (see below), and could go out alone, as 1.5.1. 292 tests and all lints pass. Still to be done:
+
+1. `python tools/check.py --fuzz 25`, the self-test of the app, and `cargo test -p furl-app -- --ignored --nocapture online`: the connection of the updater is new, and it must never break.
+2. After `build.ps1`: `furl.exe` and `FurlApp.exe` have to start with a file called `bcrypt.dll` beside them that is no library. With 1.5.0 they do not. Then `installer\test.ps1`, and the tests on Linux.
+3. The version in `Cargo.toml`, and lines in `CHANGELOG.md`: split archives with more than 999 parts can be opened, and a missing part is named; files of a ZIP archive with another password are not called damaged; `furl x` no longer replaces files when nobody can be asked, `-y` does that;
+   programs take libraries from Windows' own folder only; cancelling the search for updates is safe.
+
 **The version after that** takes the three branches, in this order:
 
 1. **Merge `png-lines`** (d1f50b5, a finished step). At `-3` pictures get 8.1 % (the half to choose with) and 6.2 % (the half to check) smaller, `py` 0.9 % and `py.tar` 1.5 %; no set gets larger, and `-1` and `-2` make the same archives to the byte. Still to be written: its line in
@@ -38,15 +45,36 @@ new ones. Pushing and releasing is left to the owner.
 **They need version 5 of the format.** With 1.5.0 version 4 is out and must stay as it is, `frozen-samples.bin` and `frozen-photos.bin` included. The branches still call what they add version 4. So `LATEST_VERSION` becomes 5, whatever asks for `version >= LATEST_VERSION` today because 1.5.0 has it
 asks for 4 from then on, and changed codecs get another `Vintage` (`index.rs`). `released_archives` has examples made by 1.5.0 and finds out if that goes wrong.
 
-**Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from an audit of 1.4.1. Nothing of their code has been taken; whether to merge any of it is up to the owner. #1 is closed, the others are open. What has been checked against 1.5.0:
+**Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from audits of 1.4.1. The owner wants every claim checked, also for whether it fits the project; valid improvements are welcome. All have been checked by now, by reading and where possible by trying. Nothing of their code has been taken or run.
+#1 and #9 are closed. What is right has been corrected, in 1.5.0 or on `audit`:
 
-- #1 is right about the crash, which 1.4.2 has fixed, and about streams of DEFLATE with more than 16 MB in a block, which made archives that could not be unpacked. That is corrected in 1.5.0 in another way, with a test (`blocks_with_too_much_in_them`). A file with the name of a folder that is in the archive already loses nothing: it is unpacked under another name, while in ZIP files it gets that name at once.
-- #8 is right that `-y` let a self-extracting archive open a file without asking, and that `furl d` forgot a password that was typed. Both are corrected here. The rest of it has not been checked.
-- #4 says that links could lead out of the folder when extracting. Six hostile archives did not get out, neither on Windows nor on Linux (there only as ZIP; TAR goes through the same code). The rest has not been checked.
-- #6 lists reads beyond buffers. `exceed` has its limit already, behind the list of `expand_rests` there are zeros for that very case, and the two bytes that `learn` reads too many are masked out. The rest has not been checked by hand; the fuzzer runs all decoders between guarded pages.
-- #3 says that working memory is used after a disk has failed. It is lost then, but nobody else gets it. The rest has not been checked.
-- #2, #5, #7 and #10 have only been read. They make things stricter; no way to do harm with them is known.
-- #9 proposes other numbers to tie encrypted blocks to their places, as two places could have the same. In archives that Furl makes a group has more bytes than blocks, so that does not happen. If the format changes anyway, a longer one costs nothing.
+| | What was right |
+|---|---|
+| #1 | a crash (1.4.2), and archives that could not be unpacked (1.5.0) |
+| #2 | the updater closed a request from another thread, which WinHTTP forbids |
+| #3 | memory of a task that is full to the last byte (Linux only), and sizes that overflow |
+| #4 | a write that writes nothing would go on for ever |
+| #5 | more than 999 parts, a missing part, two passwords in one ZIP archive, contradicting checksums, `7z.dll` loaded without need |
+| #6 | a list that was sorted without being prepared for a lack of memory, and empty blocks of DEFLATE that could not be cancelled |
+| #7 | libraries beside the program, and fields that are switched off but could be changed by a screen reader |
+| #8 | `-y` that opened files, typed passwords (1.5.0); replacing without asking, `-t`, an empty `-o`, one temporary file for the settings of all windows, half a symbol in a hidden password, clearing up while the window waits |
+
+What is not taken, and why:
+
+- **#10 as a whole:** it leaves out every file with a reparse point. Links are only one kind of those: on a volume with deduplication nearly all files would be missing. Links as links, as on Linux, would be another thing.
+- **#4:** links in the folder that things go to are the owner's own, and cloud folders have the same mark. Equal names in the index may come from Furl 1.1, which could not write some names as they were. Payloads that overlap are refused already, a drive can be packed from its root, and the search among the entries goes by the order that they have.
+- **#5:** `7z.dll` beside the program comes first, because that is the one it was tested with.
+- **#6:** no more than 1,024 sections or 4,096 empty blocks: object files and valid GZIP files have more. Checks in the innermost loops cost time and change nothing. Searching the same code again and again does not happen, and a picture that is too wide is packed in another way. Prices that overflow: no difference on 36 sets.
+  Functions by binary search and relocations in portions save memory for odd files only.
+- **#2:** 200 lines for what takes 60. Checking the installer's path would stop updates for profiles that lie on a network path.
+- **#7:** `--below` stays in the released program, `installer/test.ps1` needs it.
+- **#8:** settings that cannot be read would never be saved again. The loop that is said never to end does end.
+- **#3:** what is said about a disk that fails is right, but costs nothing except memory.
+
+Not decided: a mistake in a job of the app leaves its window working for ever (#8), and devices in 7z archives become empty files (#5).
+
+**For version 5 of the format** (#9): a longer context for encrypted blocks (kind, start of the group, number of the block), and the header as part of the context of the index. Neither is a hole: a group would need 65,537 blocks for every byte, blocks have checksums in the encrypted index, and whoever changes the header without the password
+can only keep the archive from opening, or lead to an earlier index that is still in the file.
 
 ## Tasks
 
