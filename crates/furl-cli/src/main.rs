@@ -41,7 +41,7 @@ Options
   -p <password>   encrypt (.furl, .furl.exe, .zip, .7z), or open an encrypted archive
   -o <folder>     where to extract to (default: current folder)
   -t <threads>    how many threads to use (default: all)
-  -x <pattern>    leave out matching names, e.g. -x *.tmp
+  -x <pattern>    leave out matching names, also of files named here, e.g. -x *.tmp
   -c <text>       comment
   -v <number>     another version than the latest one, for x, l, t and i
   --keep <n>      forget all but the last n versions, for s, m and f
@@ -338,7 +338,17 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
     if !o.quiet {
         tell_version(archive, &r);
     }
-    let kept = if o.keep.is_some() { forget_some(o, archive, &[]) } else { 0 };
+    // A source that is missing altogether, like a drive that is not plugged in: the new version has it as it was, but this is not the time to throw
+    // away backups.
+    let is_missing = |s: &&Skipped| paths.iter().any(|p| p.components().eq(s.path.components()));
+    let kept = match (o.keep, r.skipped.iter().find(is_missing)) {
+        (None, _) => 0,
+        (_, None) => forget_some(o, archive, &[]),
+        (_, Some(s)) => {
+            complain!("furl: all versions are kept this time, because {} could not be read", path_of(&s.path));
+            1
+        }
+    };
     kept.max(Code::from(!r.skipped.is_empty()))
 }
 /// These versions, or all but the last ones.
@@ -696,6 +706,12 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
         let help = console::IN_HELP.iter().fold(HELP.replace("{version}", VERSION), here);
         show!("{help}");
         return Some(if matches!(&o.command[..], "" | "help") { 0 } else { 2 });
+    }
+    let reads = ["x", "extract", "unfurl", "l", "list", "t", "test", "i", "info"];
+    if o.version.is_some() && !reads.contains(&&o.command[..]) {
+        // earlier versions stay as they are: whoever wants to delete from one would lose something in the latest
+        complain!("furl: -v is only for x, l, t and i");
+        return Some(2);
     }
     None
 }

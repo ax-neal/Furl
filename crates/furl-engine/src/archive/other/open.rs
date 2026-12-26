@@ -1,5 +1,5 @@
 //! Finds out who can read an archive.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::catalog::{Belongs, Catalog};
 use super::seven_zip::SevenZip;
@@ -67,6 +67,12 @@ impl Kind for Other {
     }
     fn sizes_are_certain(&self) -> bool {
         self.kind().sizes_are_certain()
+    }
+    fn more_files(&self) -> Vec<PathBuf> {
+        self.kind().more_files()
+    }
+    fn tells_in_the_end(&self) -> bool {
+        self.kind().tells_in_the_end()
     }
 }
 fn other<K>(c: Contents<K>, which: fn(K) -> Other) -> Contents<Other> {

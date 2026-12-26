@@ -1,12 +1,12 @@
 //! Creating and changing archives: which files go in, under which names, and what happens to those that are there already.
 use core::sync::atomic::Ordering;
 use std::collections::hash_map::Entry as Place;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::container::{Container, SIGNATURE};
-use super::contents::thread_count;
+use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
 use super::io::{self, File, Found};
 use super::other;
@@ -115,42 +115,45 @@ fn leave_out_unreadable(
 
 /// Tells what an update takes out of an archive: what it is asked to remove, with everything below it, and what new files
 /// replace.
+#[derive(Default)]
 pub struct Going {
-    /// In lower case, and whether what is below goes as well.
-    gone: HashMap<String, bool>,
-    /// Of what goes with everything below it: paths can have thousands of levels.
-    lengths: BTreeSet<usize>,
+    /// Folders with everything below them.
+    removed: Family,
+    /// Files, exactly as they are called: for Windows "a.txt" and "A.txt" are one name, but an archive can have both.
+    alone: HashSet<String>,
+    /// What new files take the place of, as the system compares names ...
+    replaced: HashSet<String>,
+    /// ... or exactly.
     same: HashSet<String>,
 }
 impl Going {
-    /// `names`: all there are in an archive of another kind, where they may differ in case or from the paths. Then a new file
-    /// replaces the one with exactly its name, or else the one whose path is the same for Windows.
-    pub fn new(request: &UpdateRequest, found: &[Found], names: &HashSet<String>) -> Self {
-        let mut gone: HashMap<String, bool> = request.remove.iter().map(|p| (io::key_of(p), true)).collect();
-        let lengths = gone.keys().map(String::len).collect();
-        let mut same = HashSet::new();
-        for f in found {
-            if names.contains(&f.name) {
-                same.make_room();
-                same.insert(f.name.clone());
-            } else {
-                gone.make_room();
-                gone.entry(io::key_of(&f.name)).or_insert(false); // but not what is below
-            }
+    /// `items`: what is in the archive. `names`: all there are in an archive of another kind, where they may differ in case or from the
+    /// paths. Then a new file replaces the one with exactly its name, or else the one whose path is the same for Windows.
+    pub fn new(request: &UpdateRequest, found: &[Found], items: &[Item], names: &HashSet<String>) -> Self {
+        let mut going = Self::default();
+        let asked: HashSet<&str> = request.remove.iter().map(String::as_str).collect();
+        for x in items.iter().filter(|x| !x.folder && asked.contains(&x.path[..])) {
+            going.alone.make_room();
+            going.alone.insert(x.path.clone());
         }
-        Self { gone, lengths, same }
+        request.remove.iter().filter(|p| !going.alone.contains(*p)).for_each(|p| going.removed.add(p));
+        for f in found {
+            let (to, name) = match names.contains(&f.name) {
+                true => (&mut going.same, f.name.clone()),
+                false => (&mut going.replaced, io::key_of(&f.name)), // but not what is below
+            };
+            to.make_room();
+            to.insert(name);
+        }
+        going
     }
     /// `name`: as it stands in the archive, see `Originals`.
     pub fn takes(&self, path: &str, name: &str) -> bool {
-        if self.same.contains(name) {
+        if self.same.contains(name) || self.alone.contains(path) {
             return true;
         }
-        let p = io::key_of(path);
-        self.gone.contains_key(&p)
-            || self
-                .lengths
-                .iter()
-                .any(|&n| p.as_bytes().get(n) == Some(&b'/') && self.gone.get(&p[..n]).is_some_and(|below| *below))
+        let key = io::key_of(path);
+        self.replaced.contains(&key) || self.removed.has(&key)
     }
 }
 
@@ -279,8 +282,8 @@ impl Work<'_> {
                 Some(comment) => comment.clone(),
                 None => core::mem::take(&mut old.index.comment),
             };
-            let going = Going::new(request, &found, &HashSet::new());
             let mut items: Vec<Item> = core::mem::take(&mut old.index.items);
+            let going = Going::new(request, &found, &items, &HashSet::new());
             items.retain(|i| !going.takes(&i.path, &i.path));
             // groups and files are both in the order of the stream
             let groups = &old.index.groups;
@@ -325,7 +328,8 @@ impl Work<'_> {
         let mut format = kind;
         // of the old archive: as they stand there; in lower case
         let (mut names, mut used) = (HashSet::new(), HashSet::new());
-        if request.is_some() {
+        let mut asked: Vec<Item> = Vec::new();
+        if let Some(request) = request {
             let old = other::open(target, &options.password, stop)?;
             let (list, info) = (&old.list, &old.list.info);
             if !info.can_change {
@@ -341,13 +345,15 @@ impl Work<'_> {
                     used.insert(io::key_of(name));
                 }
             }
+            let remove: HashSet<&str> = request.remove.iter().map(String::as_str).collect();
+            asked = heap::gather(list.items.iter().filter(|x| remove.contains(&x.path[..])).cloned());
             status.bytes_total.fetch_add(info.bytes_unpacked, Ordering::Relaxed);
         }
         make_unique(&mut found, &used);
         let (mut replacing, mut going) = (HashSet::new(), None);
         if let Some(request) = request {
             replacing = leave_out_unreadable(&mut found, &used, pool, &mut stats.skipped)?;
-            going = Some(Going::new(request, &found, &names));
+            going = Some(Going::new(request, &found, &asked, &names));
         }
         self.complain(&stats.skipped)?;
         // Nobody must believe that something is locked which is not.
@@ -451,14 +457,16 @@ mod tests {
         let request = UpdateRequest { remove: vec!["Docs".into(), "x/y.txt".into()], ..Default::default() };
         let new = [found("new/A.txt", "", false), found("Exact", "", false)];
         let names = HashSet::from(["Exact".to_string(), "exact".to_string()]);
-        let going = Going::new(&request, &new, &names);
+        let item = |path: &str, folder| Item { path: path.into(), folder, ..Default::default() };
+        let items = [item("Docs", true), item("x/y.txt", false), item("X/Y.txt", false)];
+        let going = Going::new(&request, &new, &items, &names);
         for (path, takes) in [
             ("Docs", true),
             ("Docs/a/b", true),
             ("DOCS/a/b", !io::CASE_MATTERS),
             ("docs2", false),
             ("x/y.txt", true),
-            ("x/y.txt/z", true),
+            ("X/Y.txt", false), // another file, although Windows would call it the same
             ("new/A.txt", true),
             ("new/a.txt", !io::CASE_MATTERS),
             ("new/A.txt/z", false),

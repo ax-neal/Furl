@@ -226,6 +226,93 @@ fn snapshots() {
     assert!(run(&["l", "plain.furl", "-v", "1"]).1.contains("in/three.txt"));
 }
 
+/// A source that is not there, like a drive that is not plugged in, is no reason to forget what it had. Found by the audit of 1.5.1, where `--keep 1` left
+/// nothing.
+#[test]
+fn a_source_that_is_missing() {
+    let s = Scratch::new("cli-missing");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let latest = || {
+        let to = s.fresh();
+        assert_eq!(run(&["x", "h.furl", "-o", to.to_str().unwrap()]).0, 0);
+        files_in(&to).into_iter().map(|(name, data)| (name, String::from_utf8(data).unwrap())).collect::<Vec<_>>()
+    };
+    let is = |have: Vec<(String, String)>, want: &[(&str, &str)]| {
+        let want: Vec<_> = want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        assert_eq!(have, want);
+    };
+    save(s.join("data/deep/main.txt"), "the last good copy");
+    save(s.join("notes.txt"), "notes");
+    assert_eq!(run(&["s", "h.furl", "data", "notes.txt"]).0, 0);
+    std::fs::rename(s.join("data"), s.join("offline")).unwrap();
+    save(s.join("notes.txt"), "new notes");
+    let (code, _, complaint) = run(&["s", "h.furl", "data", "notes.txt", "--keep", "1"]);
+    assert!(
+        code == 1 && complaint.contains("skipped: data") && complaint.contains("all versions are kept"),
+        "{complaint}"
+    );
+    is(latest(), &[("data/deep/main.txt", "the last good copy"), ("notes.txt", "new notes")]);
+    assert_eq!(run(&["l", "h.furl", "-v", "1"]).0, 0, "the version before has been forgotten");
+    // all of it missing
+    std::fs::remove_file(s.join("notes.txt")).unwrap();
+    assert_eq!(run(&["s", "h.furl", "data", "notes.txt", "--keep", "1"]).0, 1);
+    is(latest(), &[("data/deep/main.txt", "the last good copy"), ("notes.txt", "new notes")]);
+    // it is there again, and what has been deleted in it is gone; then old versions go as usual
+    std::fs::rename(s.join("offline"), s.join("data")).unwrap();
+    std::fs::remove_dir_all(s.join("data/deep")).unwrap();
+    save(s.join("data/other.txt"), "other");
+    save(s.join("notes.txt"), "newer");
+    let (code, out, complaint) = run(&["s", "h.furl", "data", "notes.txt", "--keep", "1"]);
+    assert!(code == 0 && out.contains("1 versions left"), "{out}{complaint}");
+    is(latest(), &[("data/other.txt", "other"), ("notes.txt", "newer")]);
+    // who no longer names something wants it gone
+    assert_eq!(run(&["s", "h.furl", "notes.txt"]).0, 0);
+    is(latest(), &[("notes.txt", "newer")]);
+}
+
+/// Names from an old version say nothing about the latest one, which is what deleting changes.
+#[test]
+fn versions_can_only_be_read() {
+    let s = Scratch::new("cli-old");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("in/first.txt"), "1");
+    assert_eq!(run(&["s", "h.furl", "in"]).0, 0);
+    std::fs::rename(s.join("in/first.txt"), s.join("in/second.txt")).unwrap();
+    assert_eq!(run(&["s", "h.furl", "in"]).0, 0);
+    let before = load(s.join("h.furl"));
+    for args in [
+        &["d", "h.furl", "in"][..],
+        &["a", "h.furl", "in"],
+        &["s", "h.furl", "in"],
+        &["f", "h.furl", "2"],
+        &["v", "h.furl"],
+    ] {
+        let (code, _, complaint) = run(&[args, &["-v", "1"]].concat());
+        assert!(code == 2 && complaint.contains("-v is only for"), "{args:?}: {code}, {complaint}");
+        assert!(load(s.join("h.furl")) == before, "{args:?} has changed the archive");
+    }
+    for command in ["x", "l", "t", "i"] {
+        assert_eq!(run(&[command, "h.furl", "-v", "1"]).0, 0, "{command}");
+    }
+}
+
+/// Whether a file was named or found in a folder makes no difference.
+#[test]
+fn what_is_left_out() {
+    let s = Scratch::new("cli-exclude");
+    let run = |args: &[&str]| furl(s.path(), args);
+    for name in ["root.tmp", "keep.txt", "sub/child.tmp", "sub/keep.txt", "build/out.txt"] {
+        save(s.join(name), name);
+    }
+    let all = ["root.tmp", "keep.txt", "sub", "build", "-x", "*.tmp", "-x", "build"];
+    for (command, archive) in [("a", "a.furl"), ("a", "a.zip"), ("s", "h.furl")] {
+        assert_eq!(run(&[&[command, archive][..], &all].concat()).0, 0, "{archive}");
+        let to = s.fresh();
+        assert_eq!(run(&["x", archive, "-o", to.to_str().unwrap()]).0, 0, "{archive}");
+        assert_eq!(files_in(&to).into_keys().collect::<Vec<_>>(), ["keep.txt", "sub/keep.txt"], "{archive}");
+    }
+}
+
 /// Images of disks that lie in files. Real drives are for people.
 #[test]
 fn images() {

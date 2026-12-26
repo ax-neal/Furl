@@ -141,6 +141,13 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Those that are kept for later versions (`older.rs`) are of pieces that are their group's own from the first byte to the last. How `cut_by()` cuts must not change: old
   ones would find nothing any more.
 
+**What somebody has already**
+- A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
+  a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
+- Extracting never replaces a file that the archive lies in (`is_own`), whatever somebody has answered. A kind that opens more files than the first one names them (`more_files`).
+- What cannot be read stays in the next version as it was in the one before (`keep_unread`), and that goes for a source that is missing altogether. An empty version looks like a backup and is none.
+- What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one.
+
 **Files**
 - A file that has lost a part must never pass for complete. `Source::is_complete` compares what has been read of it with what should have been, at every part and in the end,
   and ends the job if there is no known reason. Whoever brings contents into a group in a new way has to count them there.

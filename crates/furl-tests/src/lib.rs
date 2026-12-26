@@ -35,6 +35,11 @@ pub fn or_long<T>(quick: T, long: T) -> T {
 pub fn with_7zip() -> bool {
     furl_engine::archive::other::SevenZip::get().is_some()
 }
+/// Whether the system has a library for TAR archives. Windows always does.
+pub fn with_library() -> bool {
+    let s = Scratch::new("library");
+    make(s.join("a.tar"), &[], &Default::default()).is_ok()
+}
 /// Before anything else.
 fn start() {
     if var("FURL_WITHOUT_7ZIP").is_ok() {

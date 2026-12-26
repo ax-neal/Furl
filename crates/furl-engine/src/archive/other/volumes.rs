@@ -19,6 +19,10 @@ fn is_first(path: &Path) -> bool {
 fn part(first: &Path, number: u32) -> PathBuf {
     first.with_extension(format!("{number:03}"))
 }
+/// All that belong to the first one.
+pub fn other_parts(first: &Path) -> Vec<PathBuf> {
+    if is_first(first) { (2..).map(|n| part(first, n)).take_while(|p| p.exists()).collect() } else { Vec::new() }
+}
 /// The one that is not there although a later one is.
 pub fn missing(first: &Path) -> Option<PathBuf> {
     let n = (2..).find(|&n| !part(first, n).exists()).filter(|_| is_first(first))?;
