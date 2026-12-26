@@ -32,6 +32,8 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
   ends the job. The fuzzer reports every request of 128 KB or more that nobody is prepared to see refused.
 - Cancelling has to work within a fifth of a second. Tasks ask `Job::check()`, loops in codecs that take longer call `cancel_point()`, and what goes to somebody else's
   library goes there in small steps.
+- A pause works in the same places: `StopToken::stopped()` does not come back before it is over. So whoever asks it must not hold a lock that the window or the thread that reports needs, and
+  whoever must not wait asks `cancelled()`. What measures the time of a job uses `Status::seconds()`, which leaves pauses out.
 
 **Buffers**
 - They are readable `SLACK` bytes past their end, never more. Code that reads there does so on purpose.

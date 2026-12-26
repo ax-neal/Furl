@@ -189,13 +189,16 @@ Images of drives are for the command line only so far (`furl m`). In the app suc
 
 ### Job
 Centre: the roll at work, with the percentage. Under it a small throughput graph (area, last 30 s), then four facts:
-speed, elapsed, left, "212 MB to 43 MB". The current file name on one line, shortened in the middle. `Cancel`.
+speed, elapsed, left, "212 MB to 43 MB". The current file name on one line, shortened in the middle. `Pause` and `Cancel`.
 Finished, same place: **Furled in 0.31 s** and "212 MB became 43 MB, 80% smaller", or **Unfurled in 0.31 s** and
 "1,284 files, 212 MB, extracted to Harbour", then `Open archive`, `Show in folder`, `Done`. For another version the line says "Version 15. 882 KB were new or had changed and take up 3.1 KB". Skipped files and errors
 list below when there are any. Taskbar shows progress; the window flashes if it finished in the background after more
 than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and is done a moment later: it brings back the view
 before, filled in as it was, with the message "Cancelled. No archive was left behind." Escape asks first once a job has run for
 more than 5 s.
+
+`Pause` becomes `Resume` and keeps its size. Meanwhile "Paused" stands where the file name was, there is no speed, and the clock stops, so that what is left stays right.
+The taskbar shows its yellow bar, and the title says "Paused, 42% Harbour.furl". A pause ends with `Resume` or when the job is cancelled, never by itself. Pauses do not count in "Furled in 0.31 s".
 
 A new archive only replaces a file when somebody has said so. If another one with its name has appeared in the meantime, that one stays and the
 new archive gets a number; the result says which.
@@ -215,7 +218,7 @@ Jobs from the right-click menu do not need all of that. "Furl here", "Unfurl her
 not remembered. When it has something to ask (a password, a file that exists) it grows for as long as that takes.
 
 Running: the roll on the left, beside it what is being done ("Unfurling Harbour.zip"), "42%, 90 MB of 212 MB", the current file and a
-bar; below, "0:12 left, 320 MB/s" and `Cancel`, which closes the window. Before that, while the archive is read or files are still
+bar; below, "0:12 left, 320 MB/s", `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
 coming in, "Looking inside..." or "Looking at the files...".
 
 Finished: the same headline and summary as in the job view, `Show in folder` and `Done`. Then the window closes by itself, after a

@@ -2,6 +2,11 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.4
+
+- New: a pause. While Furl packs, extracts or tests, `Pause` stands beside `Cancel`, in the small window as well. The disk and the processor are free until you press `Resume`, and the time that is
+  left stays right. What Windows has already taken over may still go to the disk for a few seconds.
+
 ## 1.5.3
 
 - Archives that keep versions: deleting old versions could fail, also with `--keep`, and in rare cases adding a new one. Furl said that what was written could not be read, or that it had made

@@ -1,10 +1,12 @@
 //! What the engine offers to the programs around it.
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::archive::io::IN_USE;
+use crate::base::pool::{lock, wait};
 use crate::base::system::message_of;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -105,23 +107,94 @@ impl fmt::Display for Error {
         }
     }
 }
-// ---- cancelling
+// ---- cancelling and pausing
 
-/// Asks a job to stop. All clones belong together.
+/// Asks a job to stop, or to wait for a while. All clones belong together.
+///
+/// Whoever works for the job asks `stopped()` again and again, and that is where the threads wait while it is paused.
 #[derive(Clone, Default, Debug)]
-pub struct StopToken(Arc<AtomicBool>);
+pub struct StopToken(Arc<Signal>);
 impl StopToken {
     pub fn new() -> Self {
         Self::default()
     }
+    /// For good, also if it is paused. A signal handler may call this for a job that nobody pauses.
     pub fn stop(&self) {
-        self.0.store(true, Ordering::Release);
+        if self.0.wish.fetch_or(STOP, Ordering::AcqRel) & PAUSE != 0 {
+            self.resume();
+        }
     }
+    /// For those who work: they go on until this says true. It does not come back while the job is paused, so whoever must not wait,
+    /// like the thread of a window, or holds what that needs, asks `cancelled()` instead.
     pub fn stopped(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.0.stopped()
     }
-    pub(crate) fn flag(&self) -> *const AtomicBool {
+    /// Whether somebody has called `stop()`. Answers at once.
+    pub fn cancelled(&self) -> bool {
+        self.0.wish.load(Ordering::Acquire) & STOP != 0
+    }
+    /// The job stands still within a fifth of a second. It keeps its memory and its open files, and its clock stops.
+    pub fn pause(&self) {
+        let mut pauses = lock(&self.0.pauses);
+        if self.0.wish.fetch_or(PAUSE, Ordering::AcqRel) & PAUSE == 0 {
+            pauses.since = Some(Instant::now());
+        }
+        drop(pauses);
+        if self.cancelled() {
+            self.resume(); // there is nothing to wait for any more
+        }
+    }
+    pub fn resume(&self) {
+        let mut pauses = lock(&self.0.pauses);
+        self.0.wish.fetch_and(!PAUSE, Ordering::AcqRel);
+        if let Some(since) = pauses.since.take() {
+            pauses.over += since.elapsed();
+        }
+        drop(pauses);
+        self.0.changed.notify_all();
+    }
+    pub fn paused(&self) -> bool {
+        self.0.wish.load(Ordering::Acquire) & PAUSE != 0
+    }
+    /// How long it has been paused until then, all in all.
+    pub(crate) fn pauses_until(&self, now: Instant) -> Duration {
+        let pauses = lock(&self.0.pauses);
+        pauses.over + pauses.since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
+    }
+    pub(crate) fn signal(&self) -> *const Signal {
         Arc::as_ptr(&self.0)
+    }
+}
+const STOP: u32 = 1;
+const PAUSE: u32 = 2;
+/// What all clones of a token share.
+#[derive(Default, Debug)]
+pub(crate) struct Signal {
+    /// `STOP`, `PAUSE`, or 0 as nearly always: threads look at it in the middle of their work.
+    wish: AtomicU32,
+    pauses: Mutex<Pauses>,
+    changed: Condvar,
+}
+#[derive(Default, Debug)]
+struct Pauses {
+    since: Option<Instant>,
+    /// Those that are over, together.
+    over: Duration,
+}
+impl Signal {
+    #[inline(always)]
+    pub fn stopped(&self) -> bool {
+        self.wish.load(Ordering::Acquire) != 0 && self.wait()
+    }
+    #[cold]
+    fn wait(&self) -> bool {
+        let mut pauses = lock(&self.pauses);
+        loop {
+            match self.wish.load(Ordering::Acquire) {
+                PAUSE => pauses = wait(&self.changed, pauses),
+                wish => return wish & STOP != 0,
+            }
+        }
     }
 }
 

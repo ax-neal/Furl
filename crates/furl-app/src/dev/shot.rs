@@ -709,6 +709,11 @@ const SCENES: &[(&str, Scene)] = &[
     }),
     ("job-0", |s| _ = play(s, JobKind::Create, 0.004)),
     ("job-35", |s| _ = play(s, JobKind::Create, 0.35)),
+    ("job-paused", |s| {
+        play(s, JobKind::Create, 0.6);
+        s.click("pause");
+        s.advance(0.3);
+    }),
     ("job-80", |s| _ = play(s, JobKind::Create, 0.80)),
     ("job-long", |s| _ = play_for(s, JobKind::Create, 0.62, 90.0)),
     ("job-done", |s| {
@@ -973,6 +978,12 @@ const SCENES: &[(&str, Scene)] = &[
     ("small-extract-35", |s| {
         small(s);
         play(s, JobKind::Extract, 0.35);
+    }),
+    ("small-paused", |s| {
+        small(s);
+        play(s, JobKind::Extract, 0.6);
+        s.click("pause");
+        s.advance(0.3);
     }),
     ("small-create-80", |s| {
         small(s);

@@ -1204,6 +1204,36 @@ fn cancelling() {
     }
 }
 
+/// Those who read ahead, write behind or belong to somebody else's library wait as well, and nobody for one who waits.
+#[test]
+fn pausing() {
+    let s = Scratch::new("pausing");
+    let mut content = Content::new("pausing");
+    let folder = s.join("in");
+    some_files(&folder, &mut content, 30, or_long(60_000, 400_000));
+    save(folder.join("large"), content.make(Kind::Text, or_long(1_000_000, 6_000_000)));
+    let all = files_in(&folder);
+    for k in &KINDS {
+        let archive = s.join(k.name);
+        for password in if k.format == Format::Zip || k.format == Format::SevenZip { &["", "x"][..] } else { &[""] } {
+            let options = CreateOptions { password: password.to_string(), ..Default::default() };
+            let what = |doing: &str| format!("{}, password {password:?}: {doing} with pauses", k.name);
+            let make = |stop: &StopToken| create(&archive, &inputs_in(&folder), &options, NO_PROGRESS, stop);
+            good(with_pauses(make).0, &what("creating"));
+            let u = UpdateRequest { add: vec![input(folder.join("large"), "large again")], ..Default::default() };
+            good(with_pauses(|stop| update(&archive, &u, &options, NO_PROGRESS, stop)).0, &what("changing"));
+            let (a, to) = (good(open_with(&archive, password), &what("opening")), s.fresh());
+            good(with_pauses(|stop| a.test(NO_PROGRESS, stop)).0, &what("testing"));
+            let extract = |stop: &StopToken| a.extract(&[], &to, &ExtractOptions::default(), NO_PROGRESS, stop);
+            good(with_pauses(extract).0, &what("extracting"));
+            let mut there = files_in(&to);
+            assert!(there.remove("large again").is_some_and(|data| data == all["large"]), "{}", what("changing"));
+            same_files(&there, &all, &what("extracting"));
+            remove_all(&to).unwrap();
+        }
+    }
+}
+
 /// Files that are no archives at all, or only look like some.
 #[test]
 fn strangers() {

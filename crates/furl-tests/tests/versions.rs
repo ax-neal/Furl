@@ -509,6 +509,34 @@ fn what_does_not_work() {
     assert!(load(&archive) == before);
 }
 
+/// Whoever makes or deletes a version can be paused at any moment.
+#[test]
+fn pausing() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("pause-versions"), Content::new("pause-versions"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let _small = SmallGroups::of(2);
+    let o = at_level(Level::Balanced);
+    some_files(&folder, &mut c, 30, 400_000);
+    let mut was = BTreeMap::new();
+    for number in 1..=5 {
+        save(folder.join(format!("new {number}")), c.make(Kind::Text, 900_000));
+        save(folder.join("changes"), c.make(Kind::Mixed, 700_000));
+        was.insert(number, files_in(&folder));
+        let make = |stop: &StopToken| snapshot(&archive, &inputs_in(&folder), &o, NO_PROGRESS, stop);
+        good(with_pauses(make).0, "a version with pauses");
+    }
+    for gone in [&[2][..], &[1, 4]] {
+        good(with_pauses(|stop| forget(&archive, gone, &o, NO_PROGRESS, stop)).0, "forget with pauses");
+        was.retain(|number, _| !gone.contains(number));
+        for (number, files) in &was {
+            let (a, to) = (good(open_at(&archive, *number, ""), "open"), s.fresh());
+            good(a.extract_all(&to), "extract");
+            same_files(&files_in(&to), files, &format!("version {number} without {gone:?}"));
+        }
+    }
+}
+
 /// Rights, links and names that Windows does not know.
 #[test]
 fn peculiar_files() {

@@ -151,7 +151,19 @@ impl Job {
         self.shared.answered.notify_all();
     }
     pub fn cancelled(&self) -> bool {
-        self.stop.stopped()
+        self.stop.cancelled()
+    }
+    /// It stands still until it is told to go on, or cancelled.
+    pub fn pause(&self, on: bool) {
+        if on { self.stop.pause() } else { self.stop.resume() }
+    }
+    pub fn paused(&self) -> bool {
+        self.stop.paused()
+    }
+    /// Whether the window gets what it has in common with the job, or would have to wait for it.
+    #[cfg(feature = "mock")]
+    pub fn is_free(&self) -> bool {
+        !matches!(self.shared.state.try_lock(), Err(std::sync::TryLockError::WouldBlock))
     }
     pub fn answer(&self, choice: Conflict, same_for_the_rest: bool) {
         let mut state = self.shared.lock();
@@ -233,7 +245,8 @@ impl Runner {
             incoming_modified: c.incoming.modified,
         });
         loop {
-            if self.stop.stopped() {
+            // not `stopped()`, which waits during a pause: the window needs the lock
+            if self.stop.cancelled() {
                 return Conflict::Abort;
             }
             if let Some(answer) = state.answer {
@@ -247,7 +260,7 @@ impl Runner {
         // A listing that is still running may hold the old archive for a moment longer.
         let start = Instant::now();
         while w.wait_for.strong_count() != 0 {
-            if stop.stopped() {
+            if stop.cancelled() {
                 return Err(Errc::Cancelled.into());
             }
             if start.elapsed() > Duration::from_secs(10) {

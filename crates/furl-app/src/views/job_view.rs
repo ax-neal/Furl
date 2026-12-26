@@ -35,6 +35,7 @@ const ROLL: f32 = 220.0;
 const SMALL_ROLL: f32 = 76.0;
 const RIPPLE: f32 = 3.2;
 const GRAPH_SECONDS: f64 = 30.0;
+const PAUSE: &str = "Leaves the disk and the processor to others until you resume";
 
 // ---- skipped files
 
@@ -181,12 +182,14 @@ pub struct JobView {
     flat: Cell<Fade>,
     finish_from: Cell<f32>,
     cancelling: Cell<bool>,
+    paused: Cell<bool>,
     /// Until the window closes, from 1 to 0.
     closing: Cell<Fade>,
     /// Somebody wants to read on or to press a button.
     held: Cell<bool>,
     last_mouse: Cell<Option<Point>>,
 
+    pause: Rc<Button>,
     cancel: Rc<Button>,
     buttons: RefCell<Vec<Rc<Button>>>,
     skipped: Rc<SkippedList>,
@@ -237,15 +240,20 @@ impl JobView {
             flat: Cell::default(),
             finish_from: Cell::default(),
             cancelling: Cell::default(),
+            paused: Cell::default(),
             closing: Cell::default(),
             held: Cell::default(),
             last_mouse: Cell::default(),
+            pause: Button::plain("Pause"),
             cancel: Button::plain("Cancel"),
             buttons: RefCell::default(),
             skipped: SkippedList::new(),
             details: RefCell::default(),
             places: Cell::default(),
         });
+        view.add(view.pause.clone()).set_tag("pause");
+        view.pause.set_tooltip(PAUSE);
+        view.pause.on_click(when(&view.me, |view: &Self| view.set_paused(!view.paused.get())));
         view.add(view.cancel.clone()).set_tag("cancel");
         view.cancel.on_click(when(&view.me, Self::cancel));
         view.add(view.skipped.clone()).show(false);
@@ -271,8 +279,30 @@ impl JobView {
         if self.running() && !self.cancelling.replace(true) {
             self.cancel.set_text("Cancelling...");
             self.cancel.enable(false);
+            self.pause.enable(false);
+            if self.paused.replace(false) {
+                self.entitle();
+            }
             self.app().cancel_job();
+            self.repaint();
         }
+    }
+    fn set_paused(&self, on: bool) {
+        if !self.running() || self.cancelling.get() || self.paused.replace(on) == on {
+            return;
+        }
+        self.app().pause_job(on, self.roll.get().target());
+        self.pause.set_text(if on { "Resume" } else { "Pause" });
+        self.pause.set_tooltip(if on { "" } else { PAUSE });
+        self.texts.borrow_mut().facts[0] = "-".into(); // the speed, until there are news
+        self.entitle();
+        self.ui().announce(if on { "Paused" } else { "Resumed" });
+        self.repaint();
+    }
+    /// For the taskbar and Alt+Tab.
+    fn entitle(&self) {
+        let paused = if self.paused.get() { "Paused, " } else { "" };
+        self.app().host().set_title(&format!("{paused}{} {} - Furl", self.headline(), self.subject));
     }
     fn leave(&self) {
         let app = self.app();
@@ -306,9 +336,14 @@ impl JobView {
         self.glide(&self.roll, |roll| roll.to(share));
         self.seconds.set(p.seconds);
         let headline = format!("{}%", (share * 100.0) as u32);
-        if self.texts.borrow().headline != headline {
-            // for the taskbar and Alt+Tab
-            self.app().host().set_title(&format!("{headline} {} - Furl", self.subject));
+        if self.headline() != headline {
+            self.texts.borrow_mut().headline = headline;
+            self.entitle();
+        }
+        if self.paused.get() {
+            // What the threads have just completed took them no time by the clock of the job. It must not count as speed later.
+            self.last_seconds.set(p.seconds);
+            self.last_bytes.set(p.bytes_done);
         }
 
         // Speed over the last tenth of a second or more, smoothed; single callbacks are far too jumpy.
@@ -339,9 +374,8 @@ impl JobView {
         let (done, total, packed) =
             (format::size_round(p.bytes_done), format::size_round(p.bytes_total), format::size_round(p.bytes_packed));
         let mut t = self.texts.borrow_mut();
-        t.headline = headline;
         t.facts = [
-            if self.speed.get() > 0.0 { format::speed(self.speed.get()) } else { "-".into() },
+            if self.speed.get() > 0.0 && !self.paused.get() { format::speed(self.speed.get()) } else { "-".into() },
             format::clock(p.seconds),
             if average > 0.0 && p.bytes_total != 0 { format::clock(left.ceil()) } else { "-".into() },
             match self.kind {
@@ -381,6 +415,7 @@ impl JobView {
         let at = self.roll.get().value();
         self.finish_from.set(at as f32);
         self.cancel.show(false);
+        self.pause.show(false);
         self.facts_out.go(1.0, self.now(), HOVER);
         match result {
             Err(e) => {
@@ -572,7 +607,8 @@ impl JobView {
             p.percent = words.cut_top(20.0, 4.0);
             p.file = words.cut_top(18.0, 8.0);
             p.bar = words.cut_top(6.0, 0.0);
-            self.cancel.place(row.cut_right(self.cancel.measure(0.0).w.max(96.0), 12.0));
+            self.cancel.place(row.cut_right(self.cancel.measure(0.0).w.max(96.0), 8.0));
+            self.pause.place(row.cut_right(self.pause.measure(0.0).w.max(96.0), 12.0));
             p.facts = row;
         } else {
             p.subject = words.cut_top(24.0, 4.0);
@@ -600,8 +636,10 @@ impl JobView {
             p.graph = col.cut_top(56.0, 14.0);
             p.facts = col.cut_top(40.0, 10.0);
             p.file = col.cut_top(22.0, 14.0);
-            let w = self.cancel.measure(0.0).w.max(104.0);
-            self.cancel.place(col.cut_top(32.0, 0.0).middle(w, 32.0));
+            let [left, right] = [&self.pause, &self.cancel].map(|b| b.measure(0.0).w.max(104.0));
+            let mut row = col.cut_top(32.0, 0.0).middle(left + 8.0 + right, 32.0);
+            self.pause.place(row.cut_left(left, 8.0));
+            self.cancel.place(row);
             return self.places.set(p);
         }
         p.percent.h = 42.0;
@@ -735,6 +773,7 @@ impl JobView {
     fn file_line(&self, c: &Canvas, width: f32) -> String {
         let t = self.texts.borrow();
         match t.phase {
+            _ if self.paused.get() => "Paused".into(),
             Phase::Scanning => "Looking at the files...".into(),
             Phase::Finishing => "Finishing...".into(),
             _ => c.text_engine.fit_middle(&t.file, Type::Caption, width),
@@ -756,7 +795,11 @@ impl JobView {
             if progress > 0.0 {
                 c.fill(rect(p.bar.x, p.bar.y, (p.bar.w * progress).max(6.0), p.bar.h), c[Tok::Accent], 3.0);
             }
-            let left = if t.facts[2] == "-" { String::new() } else { format!("{} left, {}", t.facts[2], t.facts[0]) };
+            let left = match &t.facts {
+                [_, _, left, _] if left == "-" => String::new(),
+                [speed, _, left, _] if speed == "-" => format!("{left} left"),
+                [speed, _, left, _] => format!("{left} left, {speed}"),
+            };
             c.text(p.facts, &left, Type::Caption.tabular(), c[Tok::Text2]);
             drop(t);
             c.text(p.file, &self.file_line(c, p.file.w), Type::Caption, c[Tok::Text2]);
@@ -935,6 +978,6 @@ impl Widget for JobView {
         }
     }
     fn value(&self) -> String {
-        self.headline()
+        if self.paused.get() { format!("{}, paused", self.headline()) } else { self.headline() }
     }
 }

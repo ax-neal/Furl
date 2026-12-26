@@ -3,6 +3,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use furl_engine::{CREATABLE_FORMATS, Format, Level};
 
@@ -16,6 +17,7 @@ use crate::core::settings::Settings;
 use crate::shell::explorer::pretend::Pretend;
 use crate::shell::explorer::{self, RegistryStore, RegistryValue};
 use crate::ui::controls::Button;
+use crate::ui::host::TaskbarState;
 use crate::ui::list::List;
 use crate::ui::menu::Menu;
 use crate::ui::text_field::TextField;
@@ -29,9 +31,10 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 9] = [
+pub const ALL: [(&str, fn(&Report)); 10] = [
     ("command-line", command_line),
     ("small-window", small_window),
+    ("pausing", pausing),
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
@@ -403,6 +406,92 @@ fn small_window(r: &Report) {
 
 /// Choosing what kind of archive to create.
 /// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
+fn pausing(r: &Report) {
+    r.section("Pausing");
+    // for long enough that something would have happened
+    let wait = |s: &Stage| {
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(10));
+            s.host.run_posted();
+            s.advance(0.01);
+        }
+    };
+    let stands = |s: &Stage| {
+        wait(s); // what was on its way
+        let before = (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()));
+        wait(s);
+        s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
+    };
+    for small in [false, true] {
+        let place = if small { "in the small window" } else { "in the large one" };
+        let s = if small {
+            command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"])
+        } else {
+            let s = stage();
+            open(&s, "D:\\Backups\\Harbour clean.furl");
+            s.app.test_archive();
+            s
+        };
+        let said = listen(&s);
+        s.wait_for(|| job_view(&s).is_some_and(|v| v.headline() > "2".into()));
+        s.advance(0.1);
+        let (pause, cancel) = (s.find("pause").unwrap().rect(), s.find("cancel").unwrap().rect());
+        r.check(
+            pause.right() < cancel.x && pause.y == cancel.y && pause.w > 90.0,
+            format!("the button stands beside Cancel {place}"),
+        );
+        s.click("pause");
+        r.check(
+            text_of(&s, "pause") == "Resume" && *said.borrow() == "Paused" && s.find("pause").unwrap().rect() == pause,
+            "it says what it will do next, and stays where it is",
+        );
+        r.check(stands(&s), "nothing goes on during a pause");
+        let value = job_view(&s).unwrap().value();
+        r.check(
+            s.host.title.borrow().starts_with("Paused, ")
+                && s.host.taskbar.get() == TaskbarState::Paused
+                && value.ends_with("%, paused"),
+            "the title, the taskbar and screen readers tell",
+        );
+        r.check(!s.app.may_close(), "closing asks first");
+        escape(&s);
+        r.check(s.app.working() && text_of(&s, "pause") == "Resume", "and does not end the pause");
+        s.click("pause");
+        r.check(text_of(&s, "pause") == "Pause" && *said.borrow() == "Resumed", "the same button lets it go on");
+        s.wait_for(|| job_view(&s).is_none_or(|v| v.value() != value.trim_end_matches(", paused")));
+        r.check(
+            s.host.taskbar.get() == TaskbarState::Normal && !s.host.title.borrow().starts_with("Paused"),
+            "which everything shows",
+        );
+        let good = if small { "Unfurled in" } else { "No problems found" };
+        r.check(finished(&s).starts_with(good) && !shows(&s, "pause"), "it ends as always");
+    }
+    {
+        let s = command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"]);
+        s.wait_for(|| job_view(&s).is_some_and(|v| v.headline() > "2".into()));
+        s.click("pause");
+        s.click("cancel");
+        r.check(!s.host.title.borrow().starts_with("Paused") && !enabled(&s, "pause"), "Cancel ends the pause");
+        s.wait_for(|| s.host.closed.get());
+        r.check(s.host.closed.get(), "a paused job can be cancelled");
+    }
+    {
+        // the job has just asked something when somebody pauses it
+        let s = stage();
+        open(&s, "D:\\Backups\\Harbour.furl");
+        s.app.extract_into(Vec::new(), String::new(), "D:\\Nowhere".into(), "Harbour.furl".into());
+        s.wait_for(|| s.app.ui.modal());
+        s.advance(0.3);
+        s.app.pause_job(true, 0.5);
+        s.click("rest");
+        s.click("both");
+        r.check(stands(&s) && !s.app.ui.modal(), "a question can be answered during a pause");
+        r.check(s.app.job_is_free(), "and the window never waits for a job that stands still");
+        s.app.pause_job(false, 0.5);
+        r.check(finished(&s).starts_with("Unfurled in"), "the answer counts afterwards");
+    }
+}
+
 fn self_extracting(r: &Report) {
     r.section("Self-extracting archives");
     let folder = std::env::temp_dir().join(format!("furl-selftest-self-{}", std::process::id()));

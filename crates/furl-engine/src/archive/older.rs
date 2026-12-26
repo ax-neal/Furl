@@ -289,7 +289,7 @@ impl<'a> Older<'a> {
             }
         }
         let compare = Compare(&files, heap::gather(files.iter().map(|_| AtomicBool::new(false))));
-        let status = Status::new(Phase::Testing);
+        let status = Status::new(Phase::Testing, hands.stop);
         let job = Job { pool: hands.pool, stop: hands.stop, bytes_done: &status.bytes_done };
         let all = heap::gather(0..items.len() as u32);
         let request = Request { items: all, target: &compare, job, status: &status, limit: None };
