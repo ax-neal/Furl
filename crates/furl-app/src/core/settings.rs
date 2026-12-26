@@ -52,6 +52,8 @@ const OLD_RECORDS: [&str; 4] = ["explorerOpen", "explorerMenu", "explorerOpenOth
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
     pub theme: ThemeChoice,
+    /// "system", or the code of a language in `locales/`; see `i18n`.
+    pub language: String,
     pub level: Level,
     /// Of new archives: what was used last.
     pub format: Format,
@@ -84,6 +86,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeChoice::System,
+            language: crate::i18n::SYSTEM.into(),
             level: Level::Balanced,
             format: Format::Furl,
             beside: true,
@@ -201,6 +204,7 @@ impl Settings {
         };
         let mut out = json!({
             "theme": THEMES[self.theme as usize],
+            "language": self.language,
             "level": LEVELS[self.level as usize],
             "format": find_format(self.format).map_or("", |f| f.extension),
             "besideFiles": self.beside,
@@ -249,6 +253,10 @@ impl Settings {
         let columns = items(&v["columns"]).iter().map(|w| w.as_f64().unwrap_or(100.0).clamp(40.0, 4000.0) as f32);
         Self {
             theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| themes[i]),
+            language: {
+                let language = text(&v["language"]);
+                if language.is_empty() { d.language.clone() } else { language }
+            },
             level: pick(&LEVELS, &v["level"]).map_or(d.level, |i| Level::ALL[i]),
             format: format_of(Path::new(&format!("new{}", text(&v["format"]))))
                 // 1.4.0 remembered that, too
@@ -335,6 +343,7 @@ mod tests {
         let record = OldRecord { values: vec![value], keys: vec!["a".into()] };
         Settings {
             theme: ThemeChoice::Dark,
+            language: "zh-CN".into(),
             level: Level::Fast,
             format: Format::TarZst,
             beside: false,

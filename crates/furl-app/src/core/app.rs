@@ -224,6 +224,7 @@ impl App {
     pub fn new(
         host: &Weak<dyn Host>, text: Rc<TextEngine>, settings: Settings, settings_file: Option<PathBuf>,
     ) -> Rc<Self> {
+        crate::i18n::set_language(&settings.language);
         let app = Rc::new_cyclic(|me: &Weak<Self>| Self {
             me: me.clone(),
             host: host.clone(),

@@ -9,6 +9,7 @@ mod dev;
 mod engine;
 mod extractor;
 mod gfx;
+mod i18n;
 mod shell;
 mod ui;
 #[cfg_attr(feature = "mock", allow(dead_code))]

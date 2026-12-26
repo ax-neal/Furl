@@ -10,6 +10,7 @@ use crate::gfx::icons::Icon;
 use crate::gfx::roll::{Roll, brand_bands};
 use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
+use crate::i18n::t;
 use crate::ui::controls::{Button, Look};
 use crate::ui::host::Command;
 use crate::ui::ui::Frame;
@@ -31,12 +32,12 @@ struct CaptionButton {
     base: Base,
     control: Control,
     part: CaptionPart,
-    label: &'static str,
+    label: String,
     /// For the middle one.
     maximized: Cell<bool>,
 }
 impl CaptionButton {
-    fn new(part: CaptionPart, label: &'static str) -> Rc<Self> {
+    fn new(part: CaptionPart, label: String) -> Rc<Self> {
         Rc::new_cyclic(|me| Self {
             base: Base::new(me),
             control: Control::default(),
@@ -79,7 +80,7 @@ impl Widget for CaptionButton {
         Role::Button
     }
     fn label(&self) -> String {
-        self.label.into()
+        self.label.clone()
     }
 }
 
@@ -106,20 +107,20 @@ impl TitleBar {
             base: Base::new(me),
             app: app.clone(),
             back: Button::new("", Icon::Back, Look::Ghost),
-            update: Button::new("Update", Icon::None, Look::Accent),
+            update: Button::new(t("common.update"), Icon::None, Look::Accent),
             settings: Button::new("", Icon::Settings, Look::Ghost),
-            minimize: CaptionButton::new(CaptionPart::Minimize, "Minimise"),
-            maximize: CaptionButton::new(CaptionPart::Maximize, "Maximise"),
-            close: CaptionButton::new(CaptionPart::Close, "Close"),
+            minimize: CaptionButton::new(CaptionPart::Minimize, t("titlebar.minimise")),
+            maximize: CaptionButton::new(CaptionPart::Maximize, t("titlebar.maximise")),
+            close: CaptionButton::new(CaptionPart::Close, t("common.close")),
             title: RefCell::new("Furl".into()),
             icon: Cell::default(),
             text: Cell::default(),
             small: Cell::default(),
         });
         for (button, tag, label, tip) in [
-            (&bar.back, "back", "Back", "Back  (Esc)"),
-            (&bar.update, "update", "", ""),
-            (&bar.settings, "settings", "Settings", "Settings  (Ctrl+,)"),
+            (&bar.back, "back", t("titlebar.back"), t("titlebar.back.tooltip")),
+            (&bar.update, "update", String::new(), String::new()),
+            (&bar.settings, "settings", t("titlebar.settings"), t("titlebar.settings.tooltip")),
         ] {
             bar.add(button.clone()).set_tag(tag);
             button.set_label(label);

@@ -324,6 +324,11 @@ Plain and short, sentence case, no exclamation marks. Say what happened and what
 "Notes.txt is open in another program. Close it and try again." "Archive" means any kind; "Furl archive" only a `.furl`
 file. What is switched off for a reason tells the reason, by a line beside it or a tooltip, and to screen readers as well.
 
+The window speaks the language of Windows when it can, and English otherwise; the settings can also choose one. The
+texts live in `locales/`, one file per language, so that anybody can translate Furl without touching the code (see
+`locales/README.md`). A text that a translation has not got yet shows in English. Furl and Unfurl keep their names in
+every language.
+
 The two main actions are called **Furl** and **Unfurl**, for archives of all kinds: on buttons, in menus, in Explorer, and
 in the job view ("Furling", "Unfurled in 0.31 s"). The other verbs are Open, Add, Delete, Test. Nobody should have to
 guess: wherever something is explained, asked or has gone wrong it is "create" and "extract". That goes for tooltips

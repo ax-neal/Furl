@@ -4,6 +4,9 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ## 1.5.2
 
+- The window can speak other languages: it follows Windows, and the settings can choose. Simplified Chinese is the
+  first, for the settings and the title bar; the rest follows piece by piece, and what is not translated yet shows in
+  English. Anybody can add a language in `locales/`, see the README there.
 - Files that are replaced stay until the new ones are complete and have been checked. Until now the old one was deleted first: after a damaged archive, a full disk or a click on
   Cancel it was gone. For a moment there has to be room for both.
 - Extracting never replaces the archive that is being extracted, if it has something in it with its own name. All other files come out as usual.

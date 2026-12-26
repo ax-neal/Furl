@@ -13,6 +13,7 @@ use crate::gfx::icons::Icon;
 use crate::gfx::roll::{Roll, brand_bands};
 use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
+use crate::i18n::{self, t, t_with};
 use crate::shell::explorer::{ExplorerWish, default_apps_page};
 use crate::ui::controls::{Button, Look, Segmented, Slider, Switch};
 use crate::ui::dialog::Dialog;
@@ -94,6 +95,7 @@ struct SettingsBody {
     app: Weak<App>,
     cores: i32,
     theme: Rc<Segmented>,
+    language: Rc<Segmented>,
     level: Rc<Segmented>,
     place: Rc<Segmented>,
     folder: Rc<TextField>,
@@ -113,29 +115,39 @@ struct SettingsBody {
 impl SettingsBody {
     fn new(app: &Rc<App>) -> Rc<Self> {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as i32;
-        let note = "Adds Furl to their menus. The program that opens them stays the same.";
+        let note = t("settings.explorer.othersNote");
         let body = Rc::new_cyclic(|me: &Weak<Self>| Self {
             base: Base::new(me),
             app: Rc::downgrade(app),
             cores,
-            theme: Segmented::new("Theme", &["System", "Light", "Dark"]),
-            level: Segmented::new("Level for new archives", &["Fast", "Balanced", "Maximum"]),
-            place: Segmented::new("New archives go", &["Next to the files", "In a folder"]),
-            folder: TextField::new("Folder for new archives", "Choose a folder"),
-            browse: Button::plain("Browse"),
-            threads: Slider::new("Processor cores to use", 1, cores),
-            open: Switch::new("Open .furl files with Furl", ""),
-            menu: Switch::new("Show Furl in the right-click menu", ""),
-            others: Switch::new("Also for ZIP, 7z, RAR, TAR and others", note),
-            defaults: Button::new("Default apps...", Icon::None, Look::Ghost),
-            close_after: Segmented::new(
-                "How long the small window of a job stays when it is done",
-                &["0 s", "1 s", "3 s", "5 s", "Never"],
+            theme: Segmented::new_owned(
+                t("settings.theme"),
+                vec![t("settings.theme.system"), t("settings.theme.light"), t("settings.theme.dark")],
+            ),
+            language: Segmented::new_owned(t("settings.language"), i18n::choices()),
+            level: Segmented::new_owned(
+                t("settings.level.name"),
+                vec![t("settings.level.fast"), t("settings.level.balanced"), t("settings.level.maximum")],
+            ),
+            place: Segmented::new_owned(
+                t("settings.place.name"),
+                vec![t("settings.place.beside"), t("settings.place.folder")],
+            ),
+            folder: TextField::new(t("settings.folder.name"), t("settings.folder.placeholder")),
+            browse: Button::plain(t("settings.browse")),
+            threads: Slider::new(t("settings.cores.name"), 1, cores),
+            open: Switch::new(t("settings.explorer.open"), ""),
+            menu: Switch::new(t("settings.explorer.menu"), ""),
+            others: Switch::new(t("settings.explorer.others"), note),
+            defaults: Button::new(t("settings.defaultApps"), Icon::None, Look::Ghost),
+            close_after: Segmented::new_owned(
+                t("settings.smallWindow.name"),
+                vec!["0 s".into(), "1 s".into(), "3 s".into(), "5 s".into(), t("settings.smallWindow.never")],
             ),
             state: SmallPrint::new("", 0.0),
-            check: Button::plain("Check for updates"),
-            get: Button::new("Update", Icon::None, Look::Accent),
-            look_for: Switch::new("Look for updates when Furl starts", ""),
+            check: Button::plain(t("settings.checkForUpdates")),
+            get: Button::new(t("common.update"), Icon::None, Look::Accent),
+            look_for: Switch::new(t("settings.lookForUpdates"), ""),
             places: Cell::default(),
         });
         body.set_tag("settings-body");
@@ -158,6 +170,16 @@ impl SettingsBody {
             app.settings.borrow_mut().theme = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark][i];
             app.apply_theme();
             app.save_settings();
+        }));
+
+        self.add(self.language.clone()).set_tag("language");
+        self.language.select(i18n::choice_index(&s.language));
+        self.language.on_change.set_with(when_told(me, |body: &Self, &i: &usize| {
+            let app = body.app();
+            app.settings.borrow_mut().language = i18n::choice_of(i).into();
+            i18n::set_language(i18n::choice_of(i));
+            app.save_settings();
+            body.ui().toast(t("settings.language.restart"), Icon::None);
         }));
 
         self.add(self.level.clone()).set_tag("default-level");
@@ -185,7 +207,7 @@ impl SettingsBody {
         self.browse.on_click(when(me, |body: &Self| {
             let app = body.app();
             let start = app.settings.borrow().folder.clone();
-            if let Some(picked) = app.host().pick_folder("Put new archives in", &start) {
+            if let Some(picked) = app.host().pick_folder(&t("settings.folder.pick"), &start) {
                 body.folder.set_text(&picked.display().to_string());
                 app.settings.borrow_mut().folder = picked;
                 app.save_settings();
@@ -206,18 +228,18 @@ impl SettingsBody {
             switch.on_change.set_with(when_told(me, |body: &Self, _: &bool| body.explorer_changed()));
         }
         if app.host().explorer_is_shared() {
-            self.open.set_tooltip("For everybody who uses this PC. Windows asks for permission.");
-            self.menu.set_tooltip("For everybody who uses this PC. Windows asks for permission.");
+            self.open.set_tooltip(&t("settings.explorer.forEverybody"));
+            self.menu.set_tooltip(&t("settings.explorer.forEverybody"));
         }
         self.show_explorer(app, false);
         self.add(self.defaults.clone()).set_tag("default-apps");
-        self.defaults.set_tooltip("Windows only lets you say yourself what opens ZIP, 7z, RAR and others");
+        self.defaults.set_tooltip(&t("settings.defaultApps.tooltip"));
         self.defaults.on_click(when(&self.app, |app: &App| {
             app.host().open_page(default_apps_page(app.host().explorer_is_shared()))
         }));
         self.defaults.show(app.host().explorer_is_shared());
         self.add(self.close_after.clone()).set_tag("close-after");
-        self.close_after.set_tooltip("The window for jobs from the right-click menu, when everything went well");
+        self.close_after.set_tooltip(&t("settings.smallWindow.tooltip"));
         let after = |s: &Option<u32>| s.map_or(u32::MAX, |s| s);
         let i = CLOSE_AFTER.iter().rposition(|c| after(c) <= after(&s.close_after)).unwrap_or(0);
         self.close_after.select(i);
@@ -263,7 +285,7 @@ impl SettingsBody {
         let app = self.app();
         let wish = ExplorerWish { open: self.open.on(), menu: self.menu.on(), others: self.others.on() };
         if !app.host().set_explorer(wish) {
-            self.ui().toast("Windows did not allow that change.", Icon::Warning);
+            self.ui().toast(t("settings.explorer.refused"), Icon::Warning);
         }
         self.show_explorer(&app, true);
         // it stays where it was put as long as the other two are off
@@ -282,7 +304,11 @@ impl SettingsBody {
             }
         }
         self.others.enable(now.open || now.menu);
-        self.others.set_tooltip(if self.others.enabled() { "" } else { "Turn on one of the two above first" });
+        self.others.set_tooltip(if self.others.enabled() {
+            String::new()
+        } else {
+            t("settings.explorer.firstOneOfAbove")
+        });
     }
 }
 impl Widget for SettingsBody {
@@ -298,8 +324,8 @@ impl Widget for SettingsBody {
         let had = ui.as_ref().is_some_and(|ui| ui.has_focus(hidden.id()));
         self.state.set(match s.stage {
             _ if there => available_text(s.latest),
-            Stage::Checking => "Checking...".into(),
-            Stage::Current => "Furl is up to date".into(),
+            Stage::Checking => t("settings.checking"),
+            Stage::Current => t("settings.upToDate"),
             _ => app.update_failure(),
         });
         hidden.show(false);
@@ -310,7 +336,7 @@ impl Widget for SettingsBody {
         }
     }
     fn measure(&self, max_width: f32) -> Size {
-        let fixed = 3.0 * TITLE + 3.0 * GAP + 5.0 * ROW + self.explorer_height();
+        let fixed = 3.0 * TITLE + 3.0 * GAP + 6.0 * ROW + self.explorer_height();
         size(max_width, fixed + self.folder_height() + self.about_height(max_width))
     }
     fn layout(&self) {
@@ -320,8 +346,10 @@ impl Widget for SettingsBody {
             w.place(row.inset_by(PAD, 0.0).cut_right(width, 0.0).middle(width, 32.0));
         };
         // Right under the title of the sheet, which says it all.
-        p.look = r.cut_top(ROW, GAP);
-        control(p.look, &*self.theme, self.theme.measure(0.0).w);
+        p.look = r.cut_top(2.0 * ROW, GAP);
+        let mut inner = p.look;
+        control(inner.cut_top(ROW, 0.0), &*self.theme, self.theme.measure(0.0).w);
+        control(inner, &*self.language, self.language.measure(0.0).w);
 
         p.titles[0] = r.cut_top(TITLE, 0.0);
         let folder = self.folder_height();
@@ -375,8 +403,9 @@ impl Widget for SettingsBody {
     }
     fn paint(&self, c: &Canvas) {
         let p = self.places.get();
-        for (r, title) in p.titles.iter().zip(["New archives", "Explorer", "About"]) {
-            c.text_top(*r, title, Type::RowStrong, c[Tok::Text2]);
+        for (r, title) in p.titles.iter().zip([t("settings.newArchives"), t("settings.explorer"), t("settings.about")])
+        {
+            c.text_top(*r, &title, Type::RowStrong, c[Tok::Text2]);
         }
         let card = |r: Rect| {
             c.fill(r, c[if c.theme.dark { Tok::Surface2 } else { Tok::Surface1 }], 10.0);
@@ -386,17 +415,24 @@ impl Widget for SettingsBody {
         let rule = |r: Rect, y: f32| c.hline(r.x + PAD, r.right() - PAD, y, c[Tok::Line]);
 
         card(p.look);
-        name(p.look, "Theme");
+        let mut r = p.look;
+        name(r.cut_top(ROW, 0.0), &t("settings.theme"));
+        rule(p.look, r.y);
+        name(r, &t("settings.language"));
         card(p.packing);
         let mut r = p.packing;
-        name(r.cut_top(ROW, 0.0), "Level");
+        name(r.cut_top(ROW, 0.0), &t("settings.level"));
         rule(p.packing, r.y);
-        name(r.cut_top(ROW, 0.0), "Save in");
+        name(r.cut_top(ROW, 0.0), &t("settings.saveIn"));
         r.cut_top(self.folder_height(), 0.0);
         rule(p.packing, r.y);
         let (used, cores) = (self.threads.get(), self.cores);
-        let w = name(r, "Processor use");
-        let threads = if used >= cores { format!("all {cores} threads") } else { format!("{used} of {cores} threads") };
+        let w = name(r, &t("settings.processorUse"));
+        let threads = if used >= cores {
+            t_with("settings.cores.all", &[("cores", &cores.to_string())])
+        } else {
+            t_with("settings.cores.some", &[("used", &used.to_string()), ("cores", &cores.to_string())])
+        };
         c.text(rect(r.x + PAD + w + 10.0, r.y, 160.0, r.h), &threads, Type::Row.tabular(), c[Tok::Text2]);
 
         card(p.explorer);
@@ -404,7 +440,7 @@ impl Widget for SettingsBody {
         let e = p.explorer;
         c.hline(e.x + PAD + INDENT, e.right() - PAD, e.y + 2.0 * ROW, c[Tok::Line]);
         rule(e, p.window.y);
-        name(p.window, "Small window closes after");
+        name(p.window, &t("settings.smallWindow"));
 
         card(p.about);
         rule(p.about, p.about.bottom() - ROW);
@@ -415,12 +451,11 @@ impl Widget for SettingsBody {
 }
 
 pub fn settings_sheet(app: &Rc<App>) -> Rc<Dialog> {
-    let sheet = Dialog::new("Settings", "", 580.0);
+    let sheet = Dialog::new(t("settings.title"), "", 580.0);
     let scroll = sheet.set_body(ScrollView::new());
     scroll.set_bleed(16.0); // the bar lives in the sheet's margin
     scroll.set_content(SettingsBody::new(app));
-    sheet.add_button("Done", Look::Accent, || {}).set_tag("ok");
-    let credit = "Opens RAR, 7z and others with the library of 7-Zip (GNU LGPL, 7-zip.org).";
-    sheet.set_corner(SmallPrint::new(credit, 16.0));
+    sheet.add_button(&t("common.done"), Look::Accent, || {}).set_tag("ok");
+    sheet.set_corner(SmallPrint::new(&t("settings.credit"), 16.0));
     sheet
 }

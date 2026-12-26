@@ -437,11 +437,15 @@ pub struct Segmented {
 }
 impl Segmented {
     pub fn new(name: impl Into<String>, options: &[&str]) -> Rc<Self> {
+        Self::new_owned(name, options.iter().map(|o| o.to_string()).collect())
+    }
+    /// The same with texts that are made at run time, as translations are.
+    pub fn new_owned(name: impl Into<String>, options: Vec<String>) -> Rc<Self> {
         Rc::new_cyclic(|me| Self {
             base: Base::new(me),
             control: Control::default(),
             name: name.into(),
-            options: options.iter().map(|o| o.to_string()).collect(),
+            options,
             selected: Cell::default(),
             hot: Cell::default(),
             slide: Cell::default(),
