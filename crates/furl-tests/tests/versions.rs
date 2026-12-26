@@ -546,9 +546,14 @@ fn two_at_once() {
         for t in 0..4 {
             let (made, archive, folder) = (&made, &archive, s.join(format!("in{t}")));
             scope.spawn(move || {
-                for _ in 0..or_long(10, 60) {
+                // Until all have had their turn, however often others were quicker: with few processors a number of tries is over in no time.
+                let mut left = or_long(3, 15);
+                while left != 0 {
                     match keep(archive, &folder, &at_level(Level::Fast)) {
-                        Ok(r) => assert!(made.lock().unwrap().insert(r.version.unwrap().number, t).is_none()),
+                        Ok(r) => {
+                            left -= 1;
+                            assert!(made.lock().unwrap().insert(r.version.unwrap().number, t).is_none());
+                        }
                         Err(e) => assert_eq!((e.code, e.os_code), (Errc::AccessDenied, IN_USE[0]), "{e}"),
                     }
                 }
@@ -556,7 +561,9 @@ fn two_at_once() {
         }
     });
     let (made, a) = (made.into_inner().unwrap(), good(open_with(&archive, ""), "open"));
-    assert!(made.len() > 4 && a.info().versions.iter().map(|v| v.number).eq(made.keys().copied()));
+    assert_eq!(made.len(), 1 + 4 * or_long(3, 15));
+    let there: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
+    assert!(there.iter().eq(made.keys()), "there is {there:?}, but these have been made: {made:?}");
     for (n, t) in made {
         let a = good(open_at(&archive, n, ""), "open one");
         assert_eq!(good(a.whole(0), "read"), load(s.join(format!("in{t}/{t}.txt"))), "version {n}");
