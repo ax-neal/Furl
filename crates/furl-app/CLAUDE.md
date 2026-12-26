@@ -1,0 +1,56 @@
+# The app
+
+`FurlApp.exe`, for Windows alone, and in another build `Furl.sfx`, the program that self-extracting archives begin with. `docs/DESIGN.md` says how it looks, what it says and how it
+behaves; read section 7 before you write a text that people see.
+
+| Folder | What |
+|---|---|
+| `src/core` | `app.rs` holds the state; jobs, settings, drafts of new archives |
+| `src/views` | the screens |
+| `src/ui` | a small widget toolkit of its own; `src/gfx` draws, with Direct2D and DirectComposition |
+| `src/shell` | what concerns Windows: the window, Explorer, drag and drop, screen readers, moving away from an old copy |
+| `src/update` | the updater |
+| `src/dev` | tools for work on the app: the fake engine, the stage, self-tests, pictures |
+
+Views know the window only as a `Host` (`ui/host.rs`): `shell/window.rs` is the real one, `dev/stage.rs` that of tests and pictures. All of this lives in one thread; calls of the
+engine have threads of their own (`core/job.rs`, `worker.rs`) and report to it. A mistake inside leaves a line in `%LOCALAPPDATA%\Furl\crash.log`.
+
+## What people want from it
+
+- Easy to read, and no space wasted. Everything that can be pressed shows clearly when the mouse is over it and when it is pressed, also with a contrast theme.
+- One entry in the right-click menu of Explorer, "Furl", with everything else in its submenu. Never a second one.
+- "Furl here" asks nothing and makes an ordinary archive. The kind that was chosen last is remembered, but never the self-extracting one: that is for one archive only.
+- Nothing pops up by itself, nothing takes the focus, nothing is downloaded or installed without being told to.
+
+## Work on it
+
+```
+cargo run --profile quick -p furl-app --features mock -- --selftest [--only NAME]     drives the real window off screen, on a fake engine
+cargo run --profile quick -p furl-app --features mock -- --shot SCENE|all OUT         pictures of every state: look at them after a change
+cargo run --profile quick -p furl-app --features mock -- --monkey [SECONDS] [SEED]    clicks, types and drags at random, and says where that panics
+```
+
+`--features mock` replaces the engine with `dev/mock_engine.rs` and made-up archives, `--features dev` does the same on the real one. Give a copy that you start `--settings FILE`, or it
+takes the settings of whoever uses this PC.
+
+## Rules that are easy to break
+
+- No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.
+- Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
+- Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a
+  pretended registry; only `installer/test.ps1` uses the real one, in a part of its own (`--below`), and cleans up.
+- The programs' manifest (`crates/furl.manifest`) must not switch the character set of the process to UTF-8: old ZIP files and their passwords need the old ones.
+
+**The updater**
+- It looks at the newest release on GitHub at most once a day and sends nothing but Furl's own version. It trusts nothing but the signature of the manifest (`key.rs`), and downloads
+  and installs only when told to.
+- Never change the key in `update/key.rs`, the AppId in `update/installer.rs` and `installer/Furl.iss`, or the names and fields of the manifest: copies that people have installed
+  know no others and would never be updated again.
+
+**Self-extracting archives**
+- What one does on somebody's PC is decided by whoever starts it, never by the archive: it can suggest to open a file, and that is all.
+- `Furl.sfx` is started among downloads, so it must not take libraries from its own folder (`resources.rs` and the first line of `main()`). A new dependency on a library of
+  Windows other than kernel32, user32 and the like goes into the list there.
+- It is built with the feature `extractor` and the profile `small`. There `EXTRACTOR` is true, a constant, and cuts off every way to the rest of the app where it branches, so
+  that the compiler leaves it out. `extractor.rs` starts it, `views/unfurl_view.rs` is its page. The app has that page as well (`App::unpack_itself`), for tests and pictures.
+- Anything new in the app that the extractor can reach makes every such archive larger: look at the size of `Furl.sfx` (1.6 MB).
