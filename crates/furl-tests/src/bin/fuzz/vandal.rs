@@ -348,7 +348,7 @@ impl<'a> Vandal<'a> {
             }
         };
         match k.codec {
-            Codec::Stored | Codec::Samples | Codec::Photos => spoil_bytes(p, rng),
+            Codec::Stored | Codec::Samples | Codec::Photos | Codec::Mixed => spoil_bytes(p, rng),
             Codec::Dictionary => {
                 note("words");
                 spoil_inside(&mut inside, rng);

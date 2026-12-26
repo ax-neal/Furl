@@ -17,12 +17,12 @@ use crate::base::per_thread::PerThread;
 use crate::base::pool::{Priority, attempt, lock};
 use crate::base::system::raise_priority;
 use crate::base::topology::cache_groups;
-use crate::base::{Buffer, Fault, Handed, Res, SLACK, trace};
+use crate::base::{Buffer, Fault, Handed, Res, SLACK, Sent, trace};
 use crate::card::{self, Help, Helper, LIMITS};
 use crate::codec::text::lzp::histogram;
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, exe, jpeg, lines, lz, quick, replay, runs, samples};
+use crate::codec::{bwt, exe, jpeg, lines, lz, mix, quick, replay, runs, samples};
 
 /// A part of a group that somebody wants.
 #[derive(Clone, Copy, Debug)]
@@ -125,6 +125,7 @@ pub fn decode_group(
         words: OnceLock::new(),
         samples_space: Stock::new(),
         photos_space: Stock::new(),
+        mix_space: Stock::new(),
         sort_space: Stock::new(),
         help,
     };
@@ -219,6 +220,7 @@ struct Decoder<'a> {
     words: OnceLock<Res<Dictionary>>,
     samples_space: Stock<samples::Workspace>,
     photos_space: Stock<jpeg::Workspace>,
+    mix_space: Stock<mix::Workspace>,
     sort_space: Stock<bwt::Workspace>,
     help: Option<&'a Help>,
 }
@@ -514,6 +516,49 @@ impl Decoder<'_> {
     fn restore_here(&self, p: &Piece, main: &[u8], side: &[u8]) -> Res {
         PerThread::with(&SPACE, |space| self.restore_matched(p, main, side, &mut space.room, &mut space.filter))
     }
+    /// It takes a while to restore such a block, so others get its first pieces while the last ones are still to come.
+    fn restore_mixed<'t>(&'t self, index: usize, agenda: &Agenda<'t>) -> Res {
+        let data = self.checked(index)?;
+        let b = &self.group.blocks[index];
+        let content = b.content() as usize;
+        let mut r = ByteReader::new(&data);
+        let size = r.number_up_to(data.len() as u64) as usize;
+        let body = r.bytes(if size != 0 { size } else { content } as u64);
+        good(r.ok() && r.at_end())?;
+        // those that are wanted, and where each of them lies
+        let mut at = 0;
+        let places = b.pieces.iter().map(|p| {
+            at += p.coded as usize;
+            (p, at - p.coded as usize..at)
+        });
+        let wanted: Vec<(&Piece, Range<usize>)> = heap::gather(places.filter(|(p, _)| self.needed(p)));
+        let Some((last, rest)) = wanted.split_last() else { return Ok(()) };
+        let plain = Arc::new(Handed::new(Buffer::<u8>::with_size(content)));
+        let to = unsafe { plain.get() }.mut_ptr();
+        // nobody writes there any more once it is said to be ready
+        let part = move |x: &Range<usize>| unsafe { core::slice::from_raw_parts(to.add(x.start), x.len()) };
+        let mut waiting = rest.iter();
+        let mut ready = |done: usize| {
+            while let Some((p, place)) = waiting.as_slice().first().filter(|x| x.1.end <= done) {
+                waiting.next();
+                let (kept, bytes) = (plain.clone(), Sent(part(place)));
+                let p: &'t Piece = p;
+                agenda.add(move |_| {
+                    let _kept = kept;
+                    self.restore_here(p, bytes.get(), &[])
+                });
+            }
+        };
+        if size != 0 {
+            let _span = trace::span("mix");
+            let space = &mut self.mix_space.take();
+            good(unsafe { mix::decode(body.as_ptr(), size, to, content, last.1.end, space, &mut ready) })?;
+        } else {
+            unsafe { core::ptr::copy_nonoverlapping(body.as_ptr(), to, content) };
+        }
+        ready(last.1.end);
+        self.restore_here(last.0, part(&last.1), &[])
+    }
     fn restore_alone(&self, index: usize) -> Res {
         match self.group.blocks[index].codec {
             Codec::Samples => self.restore_samples(index),
@@ -703,6 +748,7 @@ impl Decoder<'_> {
             Part(usize, usize),
             Code(usize),
             Text(usize),
+            Mixed(usize),
             Other(usize),
         }
         let mut tasks: Vec<(u64, Task)> = Vec::new();
@@ -726,6 +772,8 @@ impl Decoder<'_> {
             let coded = match b.codec {
                 Codec::Stored => size / 32,
                 Codec::Photos => size * 10,
+                // nothing takes longer than these, whatever little they are coded in
+                Codec::Mixed => size * 16 + b.content() * 2,
                 _ => size,
             };
             coded + b.content() / 64
@@ -742,6 +790,10 @@ impl Decoder<'_> {
                 tasks.add((cost_of(b), Task::Other(i)));
             }
         }
+        let mixed = (0..blocks.len()).filter(|&i| blocks[i].codec == Codec::Mixed && self.needs(&blocks[i]));
+        let before = tasks.len();
+        tasks.add_each(mixed.map(|i| (cost_of(&blocks[i]), Task::Mixed(i))));
+        self.mix_space.expect(tasks.len() - before);
         tasks.sort_by_key(|t| core::cmp::Reverse(t.0));
         self.samples_space.expect(samples_blocks);
         self.photos_space.expect(photos_blocks);
@@ -767,6 +819,7 @@ impl Decoder<'_> {
                 Task::Part(i, part) => self.decode_part(sorted[i].1.get().unwrap(), part, &agenda, &away),
                 Task::Code(k) => code.decode(k, &agenda),
                 Task::Text(k) => text.decode(k, &agenda),
+                Task::Mixed(i) => self.restore_mixed(i, &agenda),
                 Task::Other(i) => self.restore_alone(i),
             });
             lock(&away.list).1 = true;

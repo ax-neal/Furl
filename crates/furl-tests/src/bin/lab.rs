@@ -18,6 +18,7 @@
 //! runs      what the run coder is given, part by part
 //! sorted    blocks before they are sorted: the block sort and the run coder
 //! lz1       LZ with the search of the quick codec      lz2   the normal one     lz3   the thorough one
+//! mix       text foretold by many contexts
 //! quick     the quick codec
 //! samples   pictures and sound
 //! ```
@@ -33,7 +34,7 @@ use furl_engine::archive::pieces::{lanes_for, part_begin, samples_payload};
 use furl_engine::base::Buffer;
 use furl_engine::base::pool::{Pool, Priority};
 use furl_engine::codec::samples::{self, Shape};
-use furl_engine::codec::{Vintage, bwt, lz, quick, runs};
+use furl_engine::codec::{Vintage, bwt, lz, mix, quick, runs};
 use furl_tests::system::stay_on;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -42,6 +43,7 @@ enum Test {
     Sorted,
     /// How the blocks are searched, and the whole stream.
     Lz(lz::Effort, lz::Effort, lz::Contents),
+    Mix,
     Quick,
     Samples,
 }
@@ -55,6 +57,7 @@ fn test_of(name: &str) -> Test {
         "lz3" => Test::Lz(lz::Effort::Thorough, lz::Effort::Thorough, of),
         "lz-much" => Test::Lz(lz::Effort::Normal, lz::Effort::Quick, of),
         "lz-scattered" => Test::Lz(lz::Effort::Fast, lz::Effort::Fast, of),
+        "mix" => Test::Mix,
         "quick" => Test::Quick,
         "samples" => Test::Samples,
         _ => stop(&format!("there is no test for {name}")),
@@ -84,7 +87,7 @@ impl Record {
         let whole = |size: usize| vec![(0, bytes.len(), size)];
         let mut r = Self { test, bytes: own, blocks: Vec::new(), parts: 1, shapes: Vec::new() };
         match test {
-            Test::Runs => r.blocks = whole(n(0)),
+            Test::Runs | Test::Mix => r.blocks = whole(n(0)),
             Test::Sorted => (r.parts, r.blocks) = (n(0), whole(n(1))),
             // borders of blocks, then their sizes
             Test::Lz(..) | Test::Quick => {
@@ -129,6 +132,7 @@ struct Space {
     sort: bwt::Workspace,
     runs: runs::Workspace,
     lz: lz::Workspace,
+    mix: mix::Workspace,
     quick: quick::Workspace,
     samples: samples::Workspace,
     sorted: Buffer<u8>,
@@ -167,6 +171,10 @@ fn pack(r: &Record, block: usize, far: Option<&lz::FarIndex>, s: &mut Space) -> 
                 let size = lz::encode(r.bytes.ptr(), begin, end, of, hints, effort, s.out.mut_ptr(), &mut s.lz);
                 s.lz.hints = room;
                 if size == 0 { n } else { size }
+            }
+            Test::Mix => {
+                s.out.resize(n);
+                or_plain(mix::encode(from, n, s.out.mut_ptr(), &mut s.mix), n)
             }
             Test::Quick => {
                 s.out.resize(quick::bound(n));
@@ -327,7 +335,7 @@ fn pick(a: &Args) {
                 *sum += end - begin;
                 let (n, size) = ((end - begin) as u32, size as u32);
                 let numbers: Vec<u32> = match r.test {
-                    Test::Runs => vec![size],
+                    Test::Runs | Test::Mix => vec![size],
                     Test::Sorted => vec![r.parts as u32, size],
                     Test::Lz(..) | Test::Quick => vec![0, n, size],
                     Test::Samples => {
@@ -441,6 +449,7 @@ fn unpack(r: &Record, input: &Buffer<u8>, starts: &[u32], to: &mut Buffer<u8>, s
                 s.copies.clear();
                 lz::decode(from, size, to, n, 0, &mut s.copies, &mut false, &mut s.lz)
             }
+            Test::Mix => mix::decode(from, size, to, n, n, &mut s.mix, &mut |_| ()),
             Test::Quick => quick::decode(from, size, to, n, &mut s.quick),
             Test::Samples => samples::decode(from, size, to, n, &r.shapes[0], Vintage::Latest, &mut s.samples),
         }

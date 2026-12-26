@@ -221,6 +221,8 @@ pub struct Repeats {
     pub taken: Vec<Repeat>,
     /// Repeats that are left to the lanes, because these make more of them; also sorted by target.
     pub left: Vec<Repeat>,
+    /// The same for text, and shorter ones, if somebody wants to know: blocks that know nothing of each other make nothing of them.
+    pub between: Vec<Repeat>,
 }
 
 /// The index of a large archive can be long. In parts it is packed by many threads, and there is no limit to it. This takes

@@ -162,7 +162,7 @@ pub fn find(raw: RawBytes, files: &[FilePart], job: &Job) -> Res<Vec<Photo>> {
 /// than models do. Also those copies are taken that were left to other lanes, because what they come from may be a photo, which no lane sees.
 pub fn leave_to_copies(raw: RawBytes, photos: &mut Vec<Photo>, found: &mut Repeats, files: &[FilePart]) {
     let mut more: Vec<Repeat> = Vec::new();
-    let Repeats { taken, left } = &*found;
+    let Repeats { taken, left, .. } = &*found;
     photos.retain(|x| {
         // the parts of copies that lie in [a, b)
         let within = |list: &'_ [Repeat], a: u64, b: u64| -> Vec<Repeat> {
@@ -266,7 +266,7 @@ mod tests {
         let after = |taken: &[(u64, u64)], left: &[(u64, u64)]| {
             let mut photos = vec![photo(60_000, 10_000), photo(70_000, 10_000)];
             let list = |x: &[(u64, u64)]| x.iter().copied().map(copy).collect::<Vec<_>>();
-            let mut found = Repeats { taken: list(taken), left: list(left) };
+            let mut found = Repeats { taken: list(taken), left: list(left), ..Default::default() };
             leave_to_copies(raw, &mut photos, &mut found, &[]);
             assert!(found.taken.iter().all(|c| c.from == c.to as i64 - 50_000));
             let copies: Vec<_> = found.taken.iter().map(|c| (c.to, c.size)).collect();
@@ -293,7 +293,8 @@ mod tests {
         let bytes: Vec<u8> = (0..20_000u32).map(|i| (i.wrapping_mul(0x9E37_79B1) >> 24) as u8).collect();
         let mut photos =
             vec![Photo { at: 10_000, size: 5000, head: Default::default(), part: Default::default(), scans: None }];
-        let mut found = Repeats { taken: Vec::new(), left: vec![Repeat { to: 10_000, from: 1000, size: 5000 }] };
+        let left = vec![Repeat { to: 10_000, from: 1000, size: 5000 }];
+        let mut found = Repeats { left, ..Default::default() };
         leave_to_copies(RawBytes::new(bytes.as_ptr(), bytes.len()), &mut photos, &mut found, &[]);
     }
     #[test]

@@ -128,6 +128,7 @@ pub enum Slot {
     Dictionary,
     Text,
     MatchedText,
+    MixedText,
     Table,
     Samples,
     Photos,
@@ -136,10 +137,11 @@ pub enum Slot {
     Stored,
 }
 impl Slot {
-    pub const ALL: [Slot; 9] = [
+    pub const ALL: [Slot; 10] = [
         Slot::Dictionary,
         Slot::Text,
         Slot::MatchedText,
+        Slot::MixedText,
         Slot::Table,
         Slot::Samples,
         Slot::Photos,
@@ -150,7 +152,7 @@ impl Slot {
 }
 impl Slot {
     /// With text at the end: the first blocks can go to the file while it is still being packed.
-    pub const TEXT_LAST: [Slot; 9] = [
+    pub const TEXT_LAST: [Slot; 10] = [
         Slot::Dictionary,
         Slot::Table,
         Slot::Samples,
@@ -160,6 +162,7 @@ impl Slot {
         Slot::Stored,
         Slot::Text,
         Slot::MatchedText,
+        Slot::MixedText,
     ];
 }
 /// What a block consists of in the archive.
@@ -256,6 +259,10 @@ pub struct Pieces<'a> {
     pub sequence: &'a Sequence<'a>,
     /// Repeats that were not taken out.
     pub left: &'a [Repeat],
+    /// The same for text and shorter ones, for blocks that know nothing of each other ...
+    pub between: &'a [Repeat],
+    /// ... and which of them became copies after all. No piece has these bytes, though they still count as live ones.
+    pub late: Mutex<Vec<Repeat>>,
     /// They have a lane of their own. All of them are live.
     pub photos: &'a [Photo],
     /// What is known to be sound, and after that the dots of pictures. Every one is an extent by itself.

@@ -8,6 +8,7 @@ pub mod exe;
 pub mod jpeg;
 pub mod lines;
 pub mod lz;
+pub mod mix;
 pub mod quick;
 pub mod replay;
 pub mod runs;

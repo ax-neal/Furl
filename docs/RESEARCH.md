@@ -41,6 +41,42 @@ Written while Furl was in C++ (up to version 1.1.1). The Rust version works the 
 - What single pieces really cost when they go the other way shows that LZ is better for headers than even the trial of the whole piece says, by 10 to 20 KB per megabyte: they repeat
   each other over many megabytes. Still, the choices were wrong for only 7 of 311 pieces in twelve sets, and only three of these cost more than 3 KB (3, 9 and 23), so that is not worth more effort.
 
+## Mixing contexts for text
+
+At `-3` text is 71 % of the archive of go and 86 % of py's, and there LZ is no better than 7-Zip. Can every byte be foretold by a dozen contexts at once, at a speed that keeps unpacking ahead of
+7-Zip? Tried in a program of its own, on the blocks that the lab has recorded of `-3`, words already replaced. Percentages compare with what `-3` made of the same text. All
+decisions were made on samba, a quarter of go and a sixth of py and of go.tar, so only the last two rows had no part in them.
+
+| | text | in one piece per 4 MB | in up to 32 parts | packs / unpacks, 32 threads |
+|---|---:|---:|---:|---:|
+| py | 68.6 MB | -15.3 % | -14.4 % | 0.51 / 0.53 s |
+| py.tar | 70.2 MB | -15.2 % | -14.7 % | 0.57 / 0.50 s |
+| go | 76.7 MB | -16.0 % | -15.3 % | 0.53 / 0.49 s |
+| go.tar | 74.8 MB | -16.9 % | -16.3 % | 0.51 / 0.48 s |
+| samba | 12.3 MB | -16.5 % | -14.7 % | 0.29 / 0.28 s |
+| headers, HTML, JSON, Python, CSS | 3 to 32 MB each | -25, -19, -20, -19, -19 % | -24, -18, -20, -18, -19 % | |
+| documents, C# and scripts, JavaScript, SVG | 4 to 16 MB each | -13, -8, -5, -5 % | -12, -2, -3, **+7** % | |
+
+These times are for the text alone, in memory. At that moment other programs kept half of the PC busy, and 7-Zip took 0.68 to 0.74 s to unpack all of py.tar to the disk. One thread needs 95 to 160 ns for a byte in either direction, 3 MB of memory, and keeps 63 % of its speed when
+the other half of its core does the same. The text of py.tar takes 0.96 s with 16 threads, 1.34 with 8 and 2.80 with 4, so on a small PC 7-Zip, which hardly uses more than one, unpacks sooner.
+
+- **How it works.** Twelve contexts (two to five bytes, the word, the shape of the line, the column, what stands above, and pairs of these) remember the last two bytes that came after them, and how often the last one came in a
+  row. First question: is it the byte that has come most often in a row? 67 to 77 % yes, in 0.35 bits each. If not, the byte comes in two halves, foretold by eight tables of logarithms that only learn from such bytes. Their weights learn, and so do bonuses
+  for bytes that contexts remember. A quarter of all bits are answers, three quarters halves. A mixer that goes bit by bit as in lpaq (six orders, word, column, match, 700 MB for a block) made 14 to 17 % of the same text, thousands of times slower.
+- **Lines known a byte early.** The hash of a context leaves out the last byte, which then chooses within the line. So lines can be fetched before they are needed, and all contexts are known at once in one vector. That costs 0.9 %, contexts
+  that suit it bring it back.
+- **What the parts are worth** (left out alone): the second remembered byte 0.9 %, four of the contexts together 0.8, weights of the question chosen by the kind of the last byte and of the guess 0.85, a second set chosen by the length of a match 0.3, the
+  guess that was wrong as a context for the halves 0.7 (nothing else was as cheap: a table without a hash), three more such tables 0.8, two bytes for what has come only once instead of a slot of its own 0.6, bonuses 2.0. Twice the memory for contexts brings 0.6 %
+  and takes 16 to 37 % longer when all threads are at work, half of it for contexts and tables costs 1.1 % and saves 2 to 12 %.
+- **What was not worth it.** Weights that have learned from other texts beforehand 0.1 %. A beginning that all blocks know, made of pieces from everywhere: 0.1 % for blocks of 4 MB, 0.6 % for blocks of 2 MB. Probabilities mixed as they are instead of their logarithms: 4 % worse. Weights that do not
+  learn: 1.2 % (bonuses) to 3 % (question) worse. A second question for the second guess: no better than bonuses. Copies from before the block, whose bytes are not known while it is being restored: 0.3 to 0.8 %.
+- **What takes the time.** 690 instructions for a byte, 40 % of them for the 22 to 30 % of bytes that the question does not find. Tables that always fit into the cache would save a fifth. Otherwise no single instruction waits for long, so nothing but fewer of them helps when all
+  threads are at work: what fits into one vector costs little, everything that is done one by one costs much. In matches of 64 bytes and more one question stands for 16 bytes, which saves 4 % of the time for 0.1 % of size.
+- **Blocks have to take equally long.** With parts of the same size the slowest one took 0.60 s and the average 0.34. Now a table of the last four bytes counts beforehand how often it is wrong, and each such byte counts as
+  much as 15 others: the whole py.tar went from 0.81 to 0.49 s.
+- **Against the block sort.** Prose stays with sorting: dickens +4.7 %, webster +4.0, reymont +16.8. All that has a structure does not: XML -23 and -11 %, headers -34, JSON -21, JavaScript -8, nci -0.6.
+- **Against LZ** it loses what comes from other blocks. SVG and minified JavaScript live from that, so somebody has to choose for them.
+
 ## Values that come again far away
 
 A table of 65,536 random values of 16 bytes, a million times one of them: `-3` left that at 100 % and `-2` at 93 (7-Zip 19.4 %), because nothing in 128 KB comes twice.
