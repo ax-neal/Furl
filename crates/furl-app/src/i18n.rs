@@ -111,7 +111,7 @@ pub fn t(key: &str) -> String {
 /// A count with its word: `counted(n, "info.files.one", "info.files.many")`. The number is written as it is;
 /// callers that want separators put them in themselves.
 pub fn counted(n: u64, one: &str, many: &str) -> String {
-    t_with(if n == 1 { one } else { many }, &[("count", &n.to_string())])
+    t_with(if n == 1 { one } else { many }, &[("count", &crate::base::format::count(n))])
 }
 
 /// The same, with `{name}` places filled in: `t_with("settings.cores.all", &[("cores", "8")])`.

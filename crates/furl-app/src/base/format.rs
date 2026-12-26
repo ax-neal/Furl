@@ -162,7 +162,7 @@ pub fn saved_percent(size: u64, packed: u64) -> u32 {
 pub fn saved_text(size: u64, packed: u64) -> String {
     match saved_percent(size, packed) {
         0 => String::new(),
-        percent => format!("{percent}% smaller"),
+        percent => crate::i18n::t_with("common.smaller", &[("percent", &percent.to_string())]),
     }
 }
 

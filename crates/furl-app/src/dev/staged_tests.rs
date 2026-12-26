@@ -27,7 +27,7 @@ use crate::views::home_view::HomeView;
 use crate::views::job_view::JobView;
 use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
-use crate::views::versions_sheet::{ONE_STAYS, VersionList};
+use crate::views::versions_sheet::{VersionList, one_stays};
 
 pub const ALL: [(&str, fn(&Report)); 9] = [
     ("command-line", command_line),
@@ -965,7 +965,7 @@ fn versions(r: &Report) {
         selected() == 14
             && !enabled(&s, "delete-versions")
             && !enabled(&s, "open-version")
-            && s.find("delete-versions").unwrap().tooltip() == ONE_STAYS,
+            && s.find("delete-versions").unwrap().tooltip() == one_stays(),
         "not all of them can go",
     );
     s.key(key::DELETE);
