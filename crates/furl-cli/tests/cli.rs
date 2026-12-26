@@ -273,7 +273,7 @@ fn a_source_that_is_missing() {
 /// Names from an old version say nothing about the latest one, which is what deleting changes.
 #[test]
 fn versions_can_only_be_read() {
-    let s = Scratch::new("cli-old");
+    let s = Scratch::new("cli-read-only");
     let run = |args: &[&str]| furl(s.path(), args);
     save(s.join("in/first.txt"), "1");
     assert_eq!(run(&["s", "h.furl", "in"]).0, 0);
