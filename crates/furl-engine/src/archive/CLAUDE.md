@@ -133,7 +133,9 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   `Index::parse` refuses everything else, and the packer must never make it: always the first place that has a piece.
 - What lies between the files of a group and belongs to none is a hole, whatever is in memory there while the group is packed: files that an earlier version has, or parts that
   were only restored as the source of a copy. `encode_group` closes these gaps before anybody looks for repeats (`nothing_is_copied_from_holes`).
-- Nobody copies from bytes that are made again, not even other groups (`Batch::sort_out`, `Index::parse`), as they come into being last.
+- Nobody copies from bytes that are made again, not even other groups (`Batch::sort_out`, `Index::parse`), as they come into being last. Nor from the notes about packers, which lie behind `notes_begin()`: they
+  have to be able to move when a group is packed again.
+- Whoever cuts copies around something leaves crumbs, as little as a single byte. Whatever makes copies shorter counts with that (`keep_in_step`): Furl 1.5.0 to 1.5.2 made some of size -1.
 - No lane sees a photo, and photos see nothing outside of them. Whatever one of them has in common with other data has to be a copy (`photos::leave_to_copies`), or it is
   stored twice.
 - What goes to a lane of its own from the middle of other data leaves a gap of a multiple of 16 bytes (`Part::more`), so that the numbers behind it stay in step with those
@@ -169,6 +171,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **Archives that keep versions**
 - Nobody writes to a place that one of the two pages knows of, or whose page may still be the one that counts. First everything new, then `flush()`, then the page, then
   `flush()`: that is `turn_page()`. Before something is overwritten that the current state no longer needs, both pages have to know the new state (`Book::rewrite`).
+- A group that is packed again (`renew`) keeps its place in the stream and must not get any longer, not by a byte, because the next one begins where it ends. Nothing of its own can be left of it: then it has copies only.
+- To ask `decode_group` for no part of a group means all of it, with everything that takes from other groups.
 - The end of the file is only cut by `Undo`, which looks at the pages itself, because the code may be unwinding, or behind what the current page knows of.
 - `torn_writes`, `killed_at_any_moment` and `cargo fuzz --only attacks` (from "the power fails" on) try all of that.
 

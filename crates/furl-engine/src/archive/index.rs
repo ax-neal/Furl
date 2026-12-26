@@ -346,6 +346,10 @@ impl Group {
     pub fn held_end(&self) -> u64 {
         self.held + self.whole()
     }
+    /// Where its files and contents end. Notes about packers follow, if there are any.
+    pub fn notes_begin(&self) -> u64 {
+        self.remakes.first().map_or(self.whole(), |m| m.notes)
+    }
     pub fn far_copies(&self) -> impl Iterator<Item = &Repeat> {
         self.repeats.iter().filter(|r| r.is_far())
     }

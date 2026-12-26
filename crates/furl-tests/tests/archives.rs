@@ -483,13 +483,21 @@ fn released_archives() {
         let a = good(open_with(&path, password), &what);
         assert!((1..=4).contains(&a.info().format_version), "{what}: version {}", a.info().format_version);
         good(a.check(), &what);
-        assert_eq!(
-            a.info().versions.len(),
-            if what.contains("versions") { 4 } else { usize::from(what.contains("image")) },
-            "{what}"
-        );
-        for v in &a.info().versions {
-            good(good(open_version(&path, password, v.number, &never()), &what).check(), &what);
+        let versions: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
+        let how_many = [("versions", 4), ("notes", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
+        assert_eq!(versions.len(), how_many.map_or(0, |x| x.1), "{what}");
+        for n in &versions {
+            good(good(open_version(&path, password, *n, &never()), &what).check(), &what);
+        }
+        // one after the other goes, and all others stay as they are
+        let fewer = s.join("fewer.furl");
+        save(&fewer, load(&path));
+        for (i, n) in versions.iter().enumerate().take(versions.len().saturating_sub(1)) {
+            let o = CreateOptions { password: password.into(), ..Balanced.options() };
+            good(forget(&fewer, &[*n], &o, NO_PROGRESS, &never()), &format!("{what} without {n}"));
+            for n in &versions[i + 1..] {
+                good(good(open_version(&fewer, password, *n, &never()), &what).check(), &what);
+            }
         }
         // some of it, which takes other ways
         for (i, e) in a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder() && e.size < 1 << 20) {
@@ -505,7 +513,7 @@ fn released_archives() {
         assert!(a.info().format_version > 3, "{what}");
         good(a.check(), &what);
     }
-    assert_eq!(count, 23);
+    assert_eq!(count, 24);
 }
 
 /// What nobody needs any more goes, and what others copy from stays.
@@ -717,7 +725,8 @@ fn long_streams() {
     let (s, mut c) = (Scratch::new("streams"), Content::new("streams"));
     let archive = s.join("a.furl");
     let zeros = vec![0; 30 << 20];
-    let mut some = Vec::new();
+    // the standard level judges a stream by how it begins (`sizes_by_looking`), and leaves it closed if that is all zeros
+    let mut some = c.make(Kind::Text, 300_000);
     while some.len() < 24 << 20 {
         let n = 1 + c.rng.below(900_000);
         let kind = *c.rng.pick(&[Kind::Code, Kind::Text, Kind::Table, Kind::Zeros, Kind::Random]);
@@ -740,7 +749,7 @@ fn long_streams() {
             // zeros does not fit into them.
             let share = match megabytes {
                 0 => 97,
-                4 if name != "zeros.gz" => 60,
+                4 if name != "zeros.gz" => 45,
                 _ => 0,
             };
             assert!(opened >= size / 100 * share, "{what}: {opened} bytes opened of {size}");

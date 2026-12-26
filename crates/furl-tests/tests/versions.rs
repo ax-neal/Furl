@@ -609,6 +609,62 @@ fn nothing_is_copied_from_holes() {
     }
 }
 
+/// All that is still needed of a group can be copies from earlier ones. Up to 1.5.2 nobody could take out such versions.
+#[test]
+fn groups_with_nothing_of_their_own() {
+    let _alone = alone();
+    let s = Scratch::new("nothing");
+    for level in Level::ALL {
+        let what = &format!("{level:?}")[..];
+        let (archive, mut desk) = (s.join(format!("{what}.furl")), Desk::new(s.join(what), "nothing"));
+        let o = at_level(level);
+        let [old, new, part] = ["old.dat", "new.dat", "part.dat"].map(|n| desk.folder.join(n));
+        let data = desk.c.make(Kind::Random, 1_000_000);
+        desk.write(&old, &data);
+        good(keep(&archive, &desk.folder, &o), what);
+        let more = desk.c.make(Kind::Random, 400_000);
+        desk.write(&new, more);
+        desk.write(&part, &data[300_000..]);
+        good(keep(&archive, &desk.folder, &o), what);
+        fs::remove_file(&new).unwrap();
+        let tree = desk.settle();
+        good(keep(&archive, &desk.folder, &o), what);
+        let size = good(drop_versions(&archive, &[2], &o), what).bytes_packed;
+        assert!(size < 1_020_000, "{what}: {size} bytes are left");
+        is_as_it_was(&s, &archive, 3, "", &tree, what);
+    }
+}
+
+/// Behind the contents of packed files lie notes about their packers. A file can go on with the same byte by chance, but nobody may copy from there:
+/// that would nail the notes to their place, and versions could not be taken out any more.
+#[test]
+fn notes_are_nobodys_neighbours() {
+    let _alone = alone();
+    let s = Scratch::new("notes");
+    for level in [Level::Balanced, Level::Maximum] {
+        let what = &format!("{level:?}")[..];
+        let (archive, mut desk) = (s.join(format!("{what}.furl")), Desk::new(s.join(what), "notes"));
+        let o = at_level(level);
+        // with that byte they are a multiple of four, or it would be cut off again
+        let digits: Vec<u8> = (0..150_003).map(|_| b"0123456789abcdef"[desk.c.rng.below(16)]).collect();
+        let packed = Wrap::Gzip.around(&Packer::usual(0).pack(&digits, &mut desk.c.rng), &digits, &mut desk.c.rng);
+        let noise = desk.c.make(Kind::Random, 300_000);
+        desk.write(&desk.folder.join("packed.gz"), packed);
+        desk.write(&desk.folder.join("noise.dat"), &noise);
+        good(keep(&archive, &desk.folder, &o), what);
+        // one of them is the first byte of the notes
+        for (b, more) in (0..=255u8).zip(noise.chunks(100)) {
+            desk.write(&desk.folder.join(format!("{b}.txt")), [&digits[..], &[b], more].concat());
+        }
+        fs::remove_file(desk.folder.join("noise.dat")).unwrap();
+        let tree = desk.settle();
+        let before = good(keep(&archive, &desk.folder, &o), what).bytes_packed;
+        let size = good(drop_versions(&archive, &[1], &o), what).bytes_packed;
+        assert!(size + 290_000 < before, "{what}: {before} bytes before, {size} now");
+        is_as_it_was(&s, &archive, 2, "", &tree, what);
+    }
+}
+
 /// What is packed inside of a file is remembered like a file, and looked up like one: whether it comes packed first or plain, and whoever has packed it.
 #[test]
 fn contents_of_packed_files_are_known() {

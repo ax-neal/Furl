@@ -23,6 +23,7 @@ which driver runs it.
 python tools/check.py            THE ROUND BEFORE EVERY COMMIT: format, all lints and all tests at the same time, one to two minutes; shows only what is wrong.
                                  --fuzz [SECONDS] and --sizes OLD.exe for more
 python tools/suite.py            all tests side by side, a minute; --only NAME,... for some. TEMP has to lie on an ordinary disk
+                                 --seeds 2-41 for the same with other contents, once for each of these numbers
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow
 python tools/fuzz.py             the stages of the fuzzer side by side, 40 seconds each; with --guard every block of memory ends at a page that nobody may touch
 cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|folders|versions|images|formats] [--guard]
@@ -33,12 +34,12 @@ cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|fo
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one
 ```
 
-Without Python: `cargo fmt --all --check`, `cargo test --profile quick`, and `cargo clippy --workspace --all-targets --features furl-app/mock,furl-tests/fuzz -- -D warnings`, and `cargo fuzz --quick`. GitHub runs these and a
+Without Python: `cargo fmt --all --check`, `cargo test --profile sizes`, and `cargo clippy --workspace --all-targets --features furl-app/mock,furl-tests/fuzz -- -D warnings`, and `cargo fuzz --quick`. GitHub runs these and a
 little more for every pull request.
 
 Unit tests stand beside what they test. `crates/furl-tests/tests` looks at the engine from outside: `archives` (whole archives through the public interface), `versions` (archives that keep them), `images` (of drives; Windows and Linux
 as witnesses), `codecs` (each by itself), `formats` (archives of other kinds: made here, by hand, old, hostile and damaged) and `inside` (pool, memory, mapped files). `FURL_TESTS=long` makes them thorough, `FURL_SEED=5` gives them
-other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\quick\furl.exe` and says so when it is
+other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\sizes\furl.exe` and says so when it is
 not there.
 
 ### What a test has to show
@@ -54,9 +55,16 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **The packer is checked with strict rules, whoever opens an archive may be lenient.** `can_be_opened()` in `archive/writer.rs` reads every new archive before it takes its place. Whatever old archives are forgiven must not be
   forgiven there.
 
+- **Many contents, not only the usual ones.** Contents are made up by chance, but always the same by default, so tests that pass every day say nothing about a folder in thirty. Furl 1.5.0 to 1.5.2 could not take some versions
+  out of an archive: 7 of 200 contents showed it, and nobody had tried them. Before a release, and after changes to versions, copies or what is packed in files: `python tools/suite.py --only versions --seeds 2-41` (six minutes), and the other
+  groups with a few numbers. What fails says with which one, and `FURL_SEED=number` shows it again. That takes the same test program: machine code in the contents comes from the program itself, so another build has other contents. A test
+  that fails on GitHub and not here is no matter of luck: look for it with `--seeds 2-200`.
+- **With checks for numbers that overflow.** The profile `sizes` has them and turns on every `debug_assert!`, the fuzzer as well; releases do not. A size of -1 went into the list of copies and was only noticed when the archive could not be
+  read. Where a codec is to wrap around it says so (`wrapping_add`): never turn the checks off for that.
+
 ### Linux
 
-Engine, tool, tests and fuzzer build there as well, the app does not: `cargo test --profile quick -p furl-engine -p furl-cli -p furl-tests`, `cargo fuzz --quick`, and clippy with the same three packages. That needs `gcc`, and for the
+Engine, tool, tests and fuzzer build there as well, the app does not: `cargo test --profile sizes -p furl-engine -p furl-cli -p furl-tests`, `cargo fuzz --quick`, and clippy with the same three packages. That needs `gcc`, and for the
 archives of others `libarchive13t64` and `7zip` (so they are called in Ubuntu 24.04). In WSL copy the sources to its own disk first (`rsync -a --delete --exclude /target /mnt/... ~/furl/`): the disks of Windows are slow there and never
 mapped, and `target\` of Windows stays as it is. On Windows
 
@@ -86,7 +94,7 @@ It also undoes the lowest disk and memory priority that programs started from a 
 | How fast is each codec by itself? | `cargo run --release -p furl-tests --bin bench -- files...` |
 | How does Furl compare with 7-Zip and zstd? | `python bench/compare.py input...`: size, time and memory, and whether `-2` reaches the goal; with `--quick` it takes the results of the others from `bench/others.json` |
 
-The profile `sizes` is up to 6 % off in speed: never time with it.
+The profile `sizes` checks every number for overflow and is not optimised across crates: never time with it.
 
 **Judging.** Changes are judged by every set, not by the sum. `bench/sets.json` lists the test data: `tune` for choosing, `check` only for confirming what was chosen. Whoever looks at the latter while choosing spoils them. The data lies in the
 folder `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py check` tells whether it is what it was, `restore` brings it back. It is not public, because other people have rights in some of it. What
