@@ -26,7 +26,7 @@ tables from projects whose licence does not allow it.
 ## Pull requests
 
 - **One problem each.** Two corrections that do not need each other are two pull requests.
-- **Begin at the newest `main`,** not at the source of a release: what you have found may be corrected already.
+- **Begin at the newest `dev`,** which is what the next release will be, and send your pull request there: what you have found in a released version may be corrected already.
 - **Show that it is real:** a command and its output with the released program, or a test. "This could overflow" is a question until there is an input that does it.
 - **A test that fails without your change** and passes with it. Try both.
 - **The smallest change that removes the cause.** Follow the rules in [CLAUDE.md](CLAUDE.md) and in the `CLAUDE.md` of every folder on the way to the files that you change.

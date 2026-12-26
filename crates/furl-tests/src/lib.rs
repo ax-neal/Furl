@@ -37,8 +37,11 @@ pub fn with_7zip() -> bool {
 }
 /// Whether the system has a library for TAR archives. Windows always does.
 pub fn with_library() -> bool {
-    let s = Scratch::new("library");
-    make(s.join("a.tar"), &[], &Default::default()).is_ok()
+    static THERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *THERE.get_or_init(|| {
+        let s = Scratch::new("library");
+        make(s.join("a.tar"), &[], &Default::default()).is_ok()
+    })
 }
 /// Before anything else.
 fn start() {

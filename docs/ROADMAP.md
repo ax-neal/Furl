@@ -17,13 +17,9 @@ new ones. Pushing and releasing is left to the owner.
 **Three branches** (the owner on 26 December 2026): `main` is what has been released, `dev` is what the next release will have, and `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version of the format begins on `experimental`.
 `dev` can be released at any time: nothing gets there without its tests, and `experimental` takes over what `dev` has.
 
-**1.5.1 has been published** on 26 December: archives that nobody could open, see task 13.
+**1.5.1 and 1.5.2 have been published** on 26 December: 1.5.1 because of archives that nobody could open, see task 13, and 1.5.2 with the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14.
 
-**Next: 1.5.2, from `dev`.** It has the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. All tests pass on Windows and Linux, and so do the lints, the fuzzer, the self-tests of the app and the updater against the real GitHub. Still to be done before the
-release:
-
-1. The version in `Cargo.toml`. The lines in `CHANGELOG.md` are there.
-2. After `build.ps1`: `furl.exe` and `FurlApp.exe` have to start with a file called `bcrypt.dll` beside them that is no library. With 1.5.1 they do not. Then `installer\test.ps1`, because the updater has another connection.
+**Next:** a pause and a speed limit, task 12, on `dev`.
 
 **The version after that** takes what is on `experimental`. The three parts of it were branches of their own, and what is said here of a branch goes for its part:
 
@@ -104,7 +100,7 @@ What the goals for the other levels leave to do, after the tasks above:
 | 11 | A quicker way to work on Furl (added by the owner on 25 December: within reason) | done: the usual round of format, lints and tests takes a minute and a half instead of five, with one command (`tools/check.py`). Tests and fuzzer are built incrementally and without optimisation across crates (8 seconds instead of 112 after a change in the engine), and the longest tests come first, each in a process of its own (55 seconds instead of 100) |
 | 12 | A pause and a speed limit for disks that get too much at once ([issue 11](https://github.com/rockenrooster/Furl/issues/11), added by the owner on 26 December) | not begun. *Pause first:* whoever works for a job asks its `StopToken` already, so that is where threads wait while it is paused, within a fifth of a second as for cancelling. The clock of `Status` stops, or speed and time left are wrong. A button beside "Cancel" in both windows; the taskbar has a state for it. What Windows has taken over already still goes to the disk for some seconds, and memory and open files stay taken. *Then the limit:* `File::read_at`, `write_at` and `read_overlapped` are the places where data goes to or comes from the disk, but for mapped files. With a limit nothing is mapped (`can_map`), a way that `without_mappings` tests. `--limit` for the tool, a row in Settings, off unless somebody wants it |
 | 13 | No archive that nobody can open | done, in 1.5.1: the mistake that pull request 12 has found, tests that have the same files in several places, and a look at every new archive before it takes its place. 1.5.1 also has shorter guides, and `CONTRIBUTING.md` |
-| 14 | The owner's audit of 1.5.1: seven ways to lose data or to get something else than one has asked for | done on `dev`, each with a test that fails without its correction. Older files stay until new ones are complete (also if somebody cancels, and for TAR.GZ until its checksum at the end agrees); an archive never replaces itself; a source that is missing stays as it was in the version before, and `--keep` waits; `furl x` in a script replaces nothing without `-y`; one definition of what belongs to a folder (`Family`); `-v` is for reading alone; `-x` goes for named files as well. On the way: the first arrow key in a text field went to the beginning, in all versions |
+| 14 | The owner's audit of 1.5.1: seven ways to lose data or to get something else than one has asked for | done, in 1.5.2, each with a test that fails without its correction. Older files stay until new ones are complete (also if somebody cancels, and for TAR.GZ until its checksum at the end agrees); an archive never replaces itself; a source that is missing stays as it was in the version before, and `--keep` waits; `furl x` in a script replaces nothing without `-y`; one definition of what belongs to a folder (`Family`); `-v` is for reading alone; `-x` goes for named files as well. On the way: the first arrow key in a text field went to the beginning, in all versions |
 
 ## Research list
 

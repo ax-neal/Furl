@@ -4,7 +4,7 @@ name: CI
 # the signing key.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
