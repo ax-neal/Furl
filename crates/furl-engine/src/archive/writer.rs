@@ -7,7 +7,9 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
 use super::classify::{Survey, count_words};
-use super::container::{Container, HEADER_SIZE, Header, INDEX_CONTEXT, cipher_context, corrupt, stored_size};
+use super::container::{
+    Container, HEADER_SIZE, Header, INDEX_CONTEXT, cipher_context, corrupt, read_index, stored_size,
+};
 use super::crypto::{Cipher, random};
 use super::earlier::{Earlier, Knife, Piece};
 use super::encode::encode_group;
@@ -760,6 +762,8 @@ impl<'a> Writer<'a> {
             let _span = trace::span("(pack index)");
             let mut plain = ByteWriter::new();
             header.version = LATEST_VERSION;
+            #[cfg(test)]
+            let index = tests::perhaps_wrong(index);
             index.serialize_groups(&mut plain, header.version);
             let groups = pack_in_parts(plain.data(), pool)?;
             packed.add_all(&(groups.len() as u32).to_le_bytes());
@@ -777,11 +781,13 @@ impl<'a> Writer<'a> {
         out.put_early(position, &packed)?;
         out.put_early(out.start, &header.pack())?;
         let total = position + packed.len() as u64;
+        let out_start = out.start;
         let Place::New(new) = out.settle()? else { unreachable!("an index goes into a new file") };
         new.file().set_size(total)?;
         if stop.stopped() {
             return Err(Fault::Cancelled);
         }
+        can_be_opened(&new, out_start, cipher.as_deref(), stop)?;
         let _span = trace::span("(close and rename)");
         // the old content comes from where it came from
         let mark = if updates { io::web_mark(new.target()) } else { Vec::new() };
@@ -789,6 +795,25 @@ impl<'a> Writer<'a> {
         status.bytes_packed.store(total, Ordering::Relaxed);
         pool.trim_memory();
         Ok((total, place))
+    }
+}
+
+/// Before an archive takes its place: reads what stands in the file as everybody will who opens it, but without any leniency. A mistake of the packer that makes that impossible
+/// must never look like success, nor cost an older archive.
+fn can_be_opened(new: &NewFile, start: u64, cipher: Option<&Cipher>, stop: &StopToken) -> Res {
+    let _span = trace::span("(read it again)");
+    let file = new.file();
+    let read = || {
+        let mut head = [0; HEADER_SIZE];
+        let got = file.read_at(start, &mut head)?;
+        read_index(file, start, &Header::unpack(&head[..got], file.path())?, cipher, false, stop)
+    };
+    match read() {
+        Err(Fault::Error(e)) if matches!(e.code, Errc::Corrupt | Errc::NotAnArchive | Errc::WrongPassword) => {
+            let detail = "Furl has made a mistake: nobody could have opened this archive again, so it was not kept. Another level may work.";
+            Err(Error::new(Errc::Io, detail, new.target()).into())
+        }
+        r => r.map(|_| ()),
     }
 }
 
@@ -1924,5 +1949,58 @@ impl Works<'_> {
             data.release();
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::cell::Cell;
+    use std::fs;
+
+    use super::*;
+
+    thread_local!(static WRONG: Cell<bool> = const { Cell::new(false) });
+    /// An index that is as wrong as somebody here wants it to be.
+    pub fn perhaps_wrong(mut index: Index) -> Index {
+        if WRONG.get() {
+            index.groups[0].raw_size += 1;
+        }
+        index
+    }
+
+    /// What nobody can open again is no success, and does not cost the archive that was there.
+    #[test]
+    fn what_cannot_be_opened_is_not_kept() {
+        let folder = std::env::temp_dir().join(format!("furl-not-kept-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (letter, archive) = (folder.join("letter.txt"), folder.join("a.furl"));
+        fs::write(&letter, "Dear all, ".repeat(500)).unwrap();
+        let input = |name: &str| vec![Input { source: letter.clone(), archive_path: name.into() }];
+        let names = || {
+            let mut all: Vec<_> = fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name()).collect();
+            all.sort();
+            all
+        };
+        for password in ["", "secret"] {
+            let options = CreateOptions { password: password.into(), ..Default::default() };
+            let make = |to: &Path| create(to, &input("one"), &options, NO_PROGRESS, &StopToken::new());
+            let add = || {
+                let u = UpdateRequest { add: input("two"), ..Default::default() };
+                update(&archive, &u, &options, NO_PROGRESS, &StopToken::new())
+            };
+            make(&archive).unwrap();
+            let before = fs::read(&archive).unwrap();
+            WRONG.set(true);
+            for e in [make(&folder.join("b.furl")).unwrap_err(), add().unwrap_err()] {
+                assert!(e.code == Errc::Io && e.to_string().contains("Furl has made a mistake"), "{e}");
+            }
+            WRONG.set(false);
+            assert!(fs::read(&archive).unwrap() == before, "the old one is not what it was");
+            assert_eq!(names(), ["a.furl", "letter.txt"], "something stays behind");
+            add().unwrap();
+            assert_eq!(open(&archive, password, &StopToken::new()).unwrap().entries().len(), 2);
+            fs::remove_file(&archive).unwrap();
+        }
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

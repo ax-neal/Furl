@@ -2,6 +2,14 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.1
+
+- Important if you use Maximum: Furl 1.5.0 could make an archive that nobody could open again, although it said that all went well. That could happen when the
+  same small pictures lay in several places, for example in a folder and in the image of a disc. It does not happen any more, and Furl 1.5.1 opens those archives:
+  nothing in them is lost.
+- Before Furl says that an archive is done it now reads its table of contents once more, like everybody who opens it. If that ever fails the new archive is not kept,
+  and the one that was there before stays as it was.
+
 ## 1.5.0
 
 - New: archives that keep versions. Choose "Keep versions" for a new archive, or "Versions" in an open one. Whenever you add the folder again, only what has changed is read and

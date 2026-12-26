@@ -420,6 +420,22 @@ fn photos_with_previews() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
+/// Folders as people have them, where the same files lie in several places, each time with other neighbours: in copies, backups, images of discs. Furl 1.5.0
+/// packed one in eight of these at the highest level so that nobody could open the archive again.
+#[test]
+fn files_in_several_places() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("places"), Content::new("places"));
+    for round in 0..or_long(80, 4000) {
+        let folder = s.fresh();
+        a_folder(&mut c).iter().for_each(|(name, data)| save(folder.join(name), data));
+        // photos are for the highest level alone; and sometimes there are several groups
+        let way = if round % 4 == 3 { *c.rng.pick(&WAYS) } else { Maximum };
+        let _small = (round % 8 == 0).then(|| SmallGroups::of(1));
+        round_trip(&s, &folder, &way.options(), &format!("folder {round}, {way:?}"));
+        remove_all(&folder).unwrap();
+    }
+}
 /// If the first files of a group have too much content, it takes fewer of them. Files below a megabyte are never cut, so half of
 /// these two is both of them once more.
 #[test]
@@ -489,7 +505,7 @@ fn released_archives() {
         assert!(a.info().format_version > 3, "{what}");
         good(a.check(), &what);
     }
-    assert_eq!(count, 22);
+    assert_eq!(count, 23);
 }
 
 /// What nobody needs any more goes, and what others copy from stays.

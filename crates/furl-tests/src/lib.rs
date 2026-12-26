@@ -9,6 +9,7 @@ pub mod handmade;
 pub mod packers;
 pub mod photos;
 pub mod pretended;
+pub mod relatives;
 pub mod system;
 
 pub use content::*;
@@ -18,6 +19,7 @@ pub use handmade::in_old_letters;
 pub use packers::{Packer, Wrap};
 pub use photos::{Camera, photo, with_previews};
 pub use pretended::{Mistake, Pretended};
+pub use relatives::{a_folder, with_relatives};
 
 use std::env::var;
 
