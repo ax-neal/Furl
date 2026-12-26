@@ -8,6 +8,7 @@ use crate::core::app::App;
 use crate::gfx::canvas::Canvas;
 use crate::gfx::text::{TextStyle, Type};
 use crate::gfx::theme::Tok;
+use crate::i18n::{t, t_with};
 use crate::ui::controls::{Button, Look};
 use crate::ui::dialog::Dialog;
 use crate::ui::scroll::ScrollView;
@@ -16,7 +17,7 @@ use crate::ui::widget::*;
 use crate::update::{Stage, UpdateStatus, Version, VersionNotes};
 
 pub fn available_text(version: Version) -> String {
-    format!("Furl {version} is available")
+    t_with("update.available", &[("version", &version.to_string())])
 }
 
 /// The sentences from the release, each with a dot in front. Versions are small headings when there are several.
@@ -83,7 +84,7 @@ impl Widget for Notes {
         Role::List
     }
     fn label(&self) -> String {
-        "What is new".into()
+        t("update.whatIsNew")
     }
     fn items(&self) -> Range<usize> {
         0..self.lines.len()
@@ -118,7 +119,8 @@ impl Progress {
         self.relayout();
     }
     fn percent(&self, share: f64) {
-        *self.text.borrow_mut() = format!("Downloading... {:.0}%", (share * 100.0).floor());
+        *self.text.borrow_mut() =
+            t_with("update.downloadingPercent", &[("percent", &format!("{:.0}", (share * 100.0).floor()))]);
         self.ink.set(Tok::Text2);
         if self.share.replace(Some(share.clamp(0.0, 1.0) as f32)).is_none() {
             self.relayout();
@@ -156,7 +158,7 @@ impl Widget for Progress {
         if self.share.get().is_some() { Role::Progress } else { Role::Text }
     }
     fn label(&self) -> String {
-        if self.share.get().is_some() { "Downloading".into() } else { self.text() }
+        if self.share.get().is_some() { t("update.downloading") } else { self.text() }
     }
     fn value(&self) -> String {
         self.share.get().map_or(String::new(), |share| format!("{:.0}%", (share * 100.0).floor()))
@@ -221,14 +223,14 @@ pub struct UpdateSheet {
 }
 impl UpdateSheet {
     pub fn new(app: &Rc<App>, s: &UpdateStatus, installed: bool) -> Rc<Self> {
-        let message = format!("You have {}.", Version::current());
+        let message = t_with("update.youHave", &[("version", &Version::current().to_string())]);
         let dialog = Dialog::new(available_text(s.latest), message, 460.0);
         let body = dialog.set_body(Body::new(&s.notes));
         let sheet = Rc::new_cyclic(|me: &Weak<Self>| Self {
             app: Rc::downgrade(app),
             installed,
-            main: dialog.add_staying_button("Update now", Look::Accent, when(me, Self::go)),
-            other: dialog.add_staying_button("Later", Look::Plain, when(me, Self::leave)),
+            main: dialog.add_staying_button(&t("update.now"), Look::Accent, when(me, Self::go)),
+            other: dialog.add_staying_button(&t("update.later"), Look::Plain, when(me, Self::leave)),
             dialog,
             body,
             show: Cell::new(Show::Offer),
@@ -309,38 +311,38 @@ impl Widget for UpdateSheet {
         let loading = now == Show::Loading;
         // What keeps us from starting. A download that was cancelled may need a moment to notice.
         let wait = match now {
-            Show::Offer | Show::Failed if app.working() => "Wait until Furl has finished what it is doing.",
-            Show::Offer | Show::Failed if s.stage == Stage::Downloading => "Stopping the download...",
-            _ => "",
+            Show::Offer | Show::Failed if app.working() => t("update.wait"),
+            Show::Offer | Show::Failed if s.stage == Stage::Downloading => t("update.stopping"),
+            _ => String::new(),
         };
         self.main.show(!loading && now != Show::Installing);
         self.main.set_text(match now {
-            Show::Page => "Open download page",
-            Show::Failed => "Try again",
-            _ => "Update now",
+            Show::Page => t("update.openPage"),
+            Show::Failed => t("update.tryAgain"),
+            _ => t("update.now"),
         });
         self.main.enable(wait.is_empty());
-        self.main.set_tooltip(wait);
-        self.other.set_text(if loading { "Cancel" } else { "Later" });
+        self.main.set_tooltip(&wait);
+        self.other.set_text(if loading { t("common.cancel") } else { t("update.later") });
 
         let line = &self.body.progress;
         let had = line.text();
         match now {
             Show::Loading => line.percent(s.progress),
-            _ if !wait.is_empty() => line.say(wait, Tok::Text2),
+            _ if !wait.is_empty() => line.say(&wait, Tok::Text2),
             Show::Failed => line.say(&app.update_failure(), Tok::Bad),
             Show::Page => {
-                line.say("This copy was not put here by the installer, so it cannot replace itself.", Tok::Text2);
+                line.say(&t("update.notInstalled"), Tok::Text2);
             }
             Show::Offer => {
-                line.say("Windows asks for permission. Then Furl closes for a moment and opens again.", Tok::Text2);
+                line.say(&t("update.offer"), Tok::Text2);
             }
-            Show::Installing => line.say("Installing...", Tok::Text2),
+            Show::Installing => line.say(&t("update.installing"), Tok::Text2),
         }
         let Some(ui) = self.try_ui().filter(|_| !self.overlay().closing()) else { return };
         // Percentages are there to be asked for; everything else is said once.
         if if loading { before != now } else { line.text() != had } {
-            ui.announce(&if loading { "Downloading".into() } else { line.text() });
+            ui.announce(&if loading { t("update.downloading") } else { line.text() });
         }
         if ui.top().is_none_or(|top| top.id() != self.id()) {
             return;

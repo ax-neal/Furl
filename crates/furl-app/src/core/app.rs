@@ -1258,7 +1258,7 @@ impl App {
         let s = self.update_status();
         match s.stage {
             _ if !trouble.is_empty() => trouble,
-            Stage::Failed if s.message.is_empty() => "That did not work. Try again later.".into(),
+            Stage::Failed if s.message.is_empty() => crate::i18n::t("update.failed"),
             Stage::Failed | Stage::Ready => s.message,
             _ => String::new(),
         }
