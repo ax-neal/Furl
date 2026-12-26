@@ -18,7 +18,7 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use scan::{Found, name_of, refresh_size, scan, source_of};
+pub use scan::{Followed, Found, name_of, refresh_size, scan, source_of};
 pub use system::*;
 
 use crate::base::Sent;

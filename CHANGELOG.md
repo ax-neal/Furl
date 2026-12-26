@@ -2,6 +2,13 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.5
+
+- Important if you pack folders with links to files in them (symbolic links): in `.furl` archives they came out as empty files, in all versions so far, and Furl did not say so. Now what they lead to
+  is packed, as it always was for ZIP and 7z. Archives that have been made before do not have these contents, so pack such folders again. Ordinary files were never affected, nor were
+  shortcuts and files in the cloud.
+- Links to folders are followed as well; until now they became empty folders. Those that would lead in circles stay empty, and links that lead to nothing are named as left out.
+
 ## 1.5.4
 
 - New: a pause. While Furl packs, extracts or tests, `Pause` stands beside `Cancel`, in the small window as well. The disk and the processor are free until you press `Resume`, and the time that is

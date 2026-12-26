@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use furl_engine::StopToken;
-use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+use furl_engine::archive::io::Followed;
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 
 use super::archive_model::{MOST_STRIPES, StripeBuilder};
 use crate::base::kinds::{KindTotals, kind_of};
@@ -58,20 +59,30 @@ pub fn scan(source: &Path, stop: &StopToken, news: &dyn Fn(&ScanTotals)) -> Scan
         return totals;
     }
     let mut last_news = Instant::now();
-    let mut open = vec![source.to_path_buf()];
+    let roots: Vec<_> = fs::canonicalize(source).into_iter().collect();
+    let mut open = vec![(source.to_path_buf(), Followed::begin(source))];
     totals.folders = 1;
-    while let Some(folder) = open.pop().filter(|_| !stop.stopped()) {
+    while let Some((folder, followed)) = open.pop().filter(|_| !stop.stopped()) {
         for (e, m) in inside(&folder) {
             if stop.stopped() {
                 break;
             }
             if !is_folder(&m) {
-                totals.count(&mut stripes, &e.file_name().to_string_lossy(), m.file_size());
-            } else if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
-                // Junctions and links could lead in circles or out of the folder.
-                totals.folders += 1;
-                open.push(e.path());
+                // a link has no size of its own
+                let real = if m.is_symlink() { fs::metadata(e.path()).ok() } else { None };
+                let size = real.map_or(m.file_size(), |real| real.file_size());
+                totals.count(&mut stripes, &e.file_name().to_string_lossy(), size);
+                continue;
             }
+            // as the engine does it
+            totals.folders += 1;
+            let path = e.path();
+            let inside = if !m.is_symlink() {
+                Some(followed.clone())
+            } else {
+                followed.by(&path, m.file_attributes(), &folder, &roots).ok().flatten()
+            };
+            open.extend(inside.map(|followed| (path, followed)));
         }
         if last_news.elapsed() > Duration::from_millis(120) {
             last_news = Instant::now();

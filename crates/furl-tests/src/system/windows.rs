@@ -82,3 +82,9 @@ pub fn busy_time() -> Duration {
     let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) + u64::from(t.dwLowDateTime);
     Duration::from_nanos(100 * (ticks(kernel) + ticks(user)))
 }
+
+/// Makes a link, to a folder if that is one. False if this user may not.
+pub fn link_to(there: &Path, link: &Path) -> bool {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    if there.is_dir() { symlink_dir(there, link).is_ok() } else { symlink_file(there, link).is_ok() }
+}

@@ -139,7 +139,8 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 - Links in archives of other kinds are not extracted; the list of files that were left out says so. Changing a TAR or ZIP archive
   keeps them, and everything else that Windows does not know, like owners and modes, as it was. 7z archives with links in them
   can only be read.
-- Links to folders are stored as empty folders and not followed. Other names of the same file (hard links) become files of
+- On Windows, links are followed: what they lead to goes into the archive. Links that lead to nothing are named as left out. A link to a folder stays an empty
+  folder if it leads back to one that it lies in, to a whole drive, or, behind another link, to what is packed anyway. Other names of the same file (hard links) become files of
   their own, which take next to no space in the archive.
 - A damaged archive loses the blocks that are damaged and what depends on them. There is no recovery record.
 

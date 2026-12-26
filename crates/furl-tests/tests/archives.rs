@@ -8,12 +8,12 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::io::{CASE_MATTERS, File, View, never_map, part_size, set_part_size};
+use furl_engine::archive::io::{CASE_MATTERS, File, HAS_LINKS, View, never_map, part_size, set_part_size};
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::*;
-use furl_tests::system::{LOCKS_FILES, busy_time, open_to_write, set_attributes, write_at};
+use furl_tests::system::{LOCKS_FILES, busy_time, link_to, open_to_write, set_attributes, write_at};
 use furl_tests::*;
 
 /// One test at a time: they use all processors as it is, and some change how the engine goes about its work.
@@ -837,6 +837,66 @@ fn cancelling() {
         }
     }
     assert!(cancelled > 0);
+}
+
+/// On Windows links are followed. Up to 1.5.4 those to files came out as empty files, and nobody was told.
+#[test]
+fn links_are_followed() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("links"), Content::new("links"));
+    let (folder, far) = (s.join("in"), s.join("far"));
+    let (inside, outside) = (c.make(Kind::Text, 300_000), c.make(Kind::Code, 200_000));
+    save(folder.join("sub/real"), &inside);
+    save(far.join("below/file"), &outside);
+    if HAS_LINKS || !link_to(&far.join("below/file"), &folder.join("to a file")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    save(s.join("gone"), "");
+    for (there, link) in [
+        (folder.join("sub/real"), folder.join("to one of ours")),
+        (far.clone(), folder.join("to a folder")),
+        (folder.join("sub"), folder.join("to a folder of ours")),
+        (folder.clone(), folder.join("sub/in circles")),
+        (folder.clone(), far.join("back")),
+        (far.clone(), far.join("below/up")),
+        (s.join("gone"), folder.join("to nothing")),
+    ] {
+        assert!(link_to(&there, &link), "{}", link.display());
+    }
+    fs::remove_file(s.join("gone")).unwrap();
+    let want = files([
+        ("sub/real", &inside),
+        ("to one of ours", &inside),
+        ("to a folder of ours/real", &inside),
+        ("to a file", &outside),
+        ("to a folder/below/file", &outside),
+    ]);
+    let look_at = |archive: &Path, r: Result<Stats>, want: &Files, what: &str| {
+        let r = good(r, what);
+        let left_out: Vec<_> = r.skipped.iter().map(|x| x.path.clone()).collect();
+        assert_eq!(left_out, [folder.join("to nothing")], "{what}");
+        let to = s.fresh();
+        good(open_with(archive, "").and_then(|a| a.extract_all(&to)), what);
+        same_files(&files_in(&to), want, what);
+    };
+    for name in ["a.furl", "a.zip", "a.7z"] {
+        for way in [Fast, Balanced, Maximum] {
+            let archive = s.join(name);
+            let r = pack(&archive, &folder, &way.options());
+            look_at(&archive, r, &want, &format!("{name}, {way:?}"));
+        }
+    }
+    // a link that is named itself, and a file that changes behind one
+    good(make(s.join("one.furl"), &[input(folder.join("to a file"), "x")], &Balanced.options()), "one");
+    assert!(good(open_with(s.join("one.furl"), ""), "one").whole(0).unwrap() == outside);
+    let versions = s.join("v.furl");
+    let keep = || snapshot(&versions, &inputs_in(&folder), &Balanced.options(), NO_PROGRESS, &never());
+    look_at(&versions, keep(), &want, "a version");
+    let (changed, mut want) = (c.make(Kind::Code, 200_000), want);
+    save(far.join("below/file"), &changed);
+    want.insert("to a file".into(), changed.clone());
+    want.insert("to a folder/below/file".into(), changed);
+    look_at(&versions, keep(), &want, "the next version");
 }
 
 /// Waits until the processors have nothing to do for this program any more. How long that took.

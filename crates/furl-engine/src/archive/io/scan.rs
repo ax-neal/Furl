@@ -1,11 +1,11 @@
 //! Lists what is on the disk.
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::names::{order_in_folder, wildcard_match};
-use super::{File, MadeUp, archive_name, facts_of, list_folder};
-use crate::archive::attributes::is_link;
+use super::{File, MadeUp, archive_name, error_of, facts_of, list_folder};
+use crate::archive::attributes::{HIDDEN, SYSTEM, is_link};
 use crate::base::agenda::Agenda;
 use crate::base::heap::Roomy;
 use crate::base::pool::{Pool, lock};
@@ -19,8 +19,10 @@ pub struct Facts {
     pub modified: u64,
     pub attributes: u32,
     pub folder: bool,
-    /// What is in the folder goes into the archive as well. Links to folders are not followed.
+    /// What is in the folder goes into the archive as well.
     pub go_inside: bool,
+    /// A link to a folder, on Windows: `Followed` says whether to go there. Links to files count as the files.
+    pub link: bool,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -67,11 +69,52 @@ pub fn refresh_size(file: &mut Found) {
     }
 }
 
+/// The links to folders that lead to where somebody is, as the places where they really lead.
+///
+/// They are followed, with three exceptions that stay empty folders. One that leads back to a folder in which it lies would never come to an
+/// end. Behind a link, others to what is packed anyway are left alone: in projects that have hundreds of links to each other there are
+/// more ways than anybody can go. And a whole drive is more than anybody expects of a folder.
+#[derive(Clone, Default, Debug)]
+pub struct Followed {
+    /// Where they lead.
+    to: Vec<PathBuf>,
+    /// Where they lie, and what is named by itself, which may be a link as well.
+    from: Vec<PathBuf>,
+}
+impl Followed {
+    /// None so far, for a folder that is named.
+    pub fn begin(folder: &Path) -> Self {
+        let full = std::path::absolute(folder).unwrap_or_default();
+        let from = full.parent().and_then(|p| std::fs::canonicalize(p).ok());
+        Self { to: Vec::new(), from: from.into_iter().collect() }
+    }
+    /// `folder`: where the link lies. `roots`: what is packed, as it is really called. None if it is not to be followed. An error if it leads
+    /// nowhere.
+    pub fn by(&self, link: &Path, attributes: u32, folder: &Path, roots: &[PathBuf]) -> std::io::Result<Option<Self>> {
+        // Windows has some in every profile that lead old programs to the new places, and lets nobody look through them
+        if attributes & (HIDDEN | SYSTEM) == HIDDEN | SYSTEM {
+            return Ok(None);
+        }
+        let (to, here) = (std::fs::canonicalize(link)?, std::fs::canonicalize(folder)?);
+        let is_drive = to.parent().is_none() || link.file_name().is_some_and(|leaf| to == here.join(leaf));
+        let is_back = self.to.iter().chain(&self.from).chain([&here]).any(|x| x.starts_with(&to));
+        let is_known = !self.to.is_empty() && roots.iter().chain(&self.to).any(|x| to.starts_with(x));
+        if is_drive || is_back || is_known {
+            return Ok(None);
+        }
+        let mut all = self.clone();
+        all.to.push(to);
+        all.from.push(here);
+        Ok(Some(all))
+    }
+}
+
 /// Folders are listed side by side, but everything ends up in the order one thread would have found it.
 struct Folder {
     path: PathBuf,
     /// In the archive.
     name: String,
+    followed: Followed,
     listing: OnceLock<Listing>,
 }
 #[derive(Default)]
@@ -82,6 +125,9 @@ struct Listing {
 }
 struct Scan<'a> {
     exclude: &'a [String],
+    inputs: &'a [Input],
+    /// What these are really called, as soon as there is a link.
+    roots: OnceLock<Vec<PathBuf>>,
     on_found: Mutex<&'a (dyn Fn(&Found) -> bool + Sync)>,
     cancelled: AtomicBool,
 }
@@ -110,9 +156,26 @@ impl Scan<'_> {
                 }
             };
             let name = if folder.name.is_empty() { shown } else { format!("{}/{shown}", folder.name) };
-            let x = Found::new(folder.path.join(&leaf), name, &facts);
+            let mut x = Found::new(folder.path.join(&leaf), name, &facts);
+            let mut inside = facts.go_inside.then(|| folder.followed.clone());
+            if facts.link {
+                let real = |input: &Input| std::fs::canonicalize(source_of(input)).ok();
+                let roots = self.roots.get_or_init(|| self.inputs.iter().filter_map(real).collect());
+                match folder.followed.by(&x.source, facts.attributes, &folder.path, roots) {
+                    Ok(followed) => inside = followed,
+                    Err(e) => {
+                        let reason = error_of(e.raw_os_error().unwrap_or_default() as u32, &x.source);
+                        l.problems.add(Skipped { path: x.source.clone(), reason });
+                    }
+                }
+                if inside.is_some()
+                    && let Ok(real) = facts_of(&x.source)
+                {
+                    x.modified = real.modified;
+                }
+            }
             let go_on = self.note(&x);
-            all.add((order, x, facts.go_inside));
+            all.add((order, x, inside));
             go_on
         });
         if let Err(reason) = done {
@@ -120,10 +183,12 @@ impl Scan<'_> {
         }
         // Not every disk lists its files in an order. An archive should not depend on that.
         all.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        for (_, x, go_inside) in all {
-            if go_inside && !self.cancelled.load(Ordering::Relaxed) {
+        for (_, x, inside) in all {
+            if let Some(followed) = inside
+                && !self.cancelled.load(Ordering::Relaxed)
+            {
                 let (path, name) = (x.source.clone(), x.name.clone());
-                l.folders.add(Arc::new(Folder { path, name, listing: OnceLock::new() }));
+                l.folders.add(Arc::new(Folder { path, name, followed, listing: OnceLock::new() }));
             }
             l.entries.add(x);
         }
@@ -175,7 +240,13 @@ pub fn scan(
     inputs: &[Input], exclude: &[String], pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
 ) -> Res<(Vec<Found>, Vec<Skipped>)> {
     let (mut found, mut skipped) = (Vec::new(), Vec::new());
-    let scan = Scan { exclude, on_found: Mutex::new(on_found), cancelled: AtomicBool::new(false) };
+    let scan = Scan {
+        exclude,
+        inputs,
+        roots: OnceLock::new(),
+        on_found: Mutex::new(on_found),
+        cancelled: AtomicBool::new(false),
+    };
     for input in inputs {
         let source = source_of(input);
         // What is named goes by the same rules as what lies in a folder: on Linux it is the shell that names everything there.
@@ -198,7 +269,8 @@ pub fn scan(
             found.push(f);
         }
         if facts.go_inside && !scan.cancelled.load(Ordering::Relaxed) {
-            let root = Arc::new(Folder { path: source, name, listing: OnceLock::new() });
+            let followed = Followed::begin(&source);
+            let root = Arc::new(Folder { path: source, name, followed, listing: OnceLock::new() });
             {
                 let agenda = Agenda::new(pool);
                 agenda.run(1, usize::MAX, |_| list(&scan, root.clone(), &agenda))?;
