@@ -44,6 +44,9 @@ release:
    It changes the same files as `tuning` (`classify.rs`, `direct.rs`, `group.rs`, `thorough.rs`), so merge `tuning` into it first. What each part of the model is worth stands in `RESEARCH.md` of that branch, "Mixing contexts for text"; `experiments/mix` is the scratch program it comes from (kernel: `src/lean.rs`) and
    goes in the end.
 
+**All three are together on `experimental`** since 26 December, with everything from `dev`. 314 tests and all lints pass there. What the merge has shown: the fuzzer knows the codec of `mixing` only by name now, and `fuzz --seed 3 --only versions --case 570` fails: when versions are forgotten in an archive that is damaged, the assertion
+in `encode_group` ends the job as a mistake of Furl instead of calling the archive damaged.
+
 **They need version 5 of the format.** With 1.5.0 version 4 is out and must stay as it is, `frozen-samples.bin` and `frozen-photos.bin` included. The branches still call what they add version 4. So `LATEST_VERSION` becomes 5, whatever asks for `version >= LATEST_VERSION` today because 1.5.0 has it
 asks for 4 from then on, and changed codecs get another `Vintage` (`index.rs`). `released_archives` has examples made by 1.5.0 and finds out if that goes wrong.
 
