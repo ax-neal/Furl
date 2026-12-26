@@ -4,6 +4,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
+use std::time::Duration;
 
 use furl_engine::archive::io::set_folder_times;
 
@@ -100,4 +101,11 @@ pub fn unlock(path: &Path, m: &Metadata) {
     if m.is_dir() && m.mode() & 0o700 != 0o700 {
         _ = fs::set_permissions(path, Permissions::from_mode(0o755));
     }
+}
+
+/// How long the processors have worked for this program.
+pub fn busy_time() -> Duration {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    assert!(unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut now) } == 0);
+    Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
 }

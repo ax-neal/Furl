@@ -666,7 +666,9 @@ impl App {
                     view.news(&p);
                 }
                 if p.bytes_total != 0 {
-                    app.host().taskbar(TaskbarState::Normal, p.bytes_done as f64 / p.bytes_total as f64);
+                    let paused = app.job.borrow().as_ref().is_some_and(|c| c.job.paused());
+                    let state = if paused { TaskbarState::Paused } else { TaskbarState::Normal };
+                    app.host().taskbar(state, p.bytes_done as f64 / p.bytes_total as f64);
                 }
             }),
             question: self.told(|app, q| {
@@ -716,6 +718,17 @@ impl App {
     pub fn cancel_job(&self) {
         if let Some(current) = &*self.job.borrow() {
             current.job.cancel();
+        }
+    }
+    #[cfg(feature = "mock")]
+    pub fn job_is_free(&self) -> bool {
+        self.job.borrow().as_ref().is_some_and(|c| c.job.is_free())
+    }
+    /// Or lets it go on. `done`: the share that is.
+    pub fn pause_job(&self, on: bool, done: f64) {
+        if let Some(current) = &*self.job.borrow() {
+            current.job.pause(on);
+            self.host().taskbar(if on { TaskbarState::Paused } else { TaskbarState::Normal }, done);
         }
     }
     fn show_job_view(&self) {

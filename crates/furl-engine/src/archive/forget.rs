@@ -566,7 +566,7 @@ impl Work<'_> {
 pub fn forget(
     archive: &Path, numbers: &[u32], options: &CreateOptions, progress: Option<ProgressFn<'_>>, stop: &StopToken,
 ) -> Result<Stats> {
-    let status = Status::new(Phase::Scanning);
+    let status = Status::new(Phase::Scanning, stop);
     let work = Work { options, status: &status, stop };
     reporting(&status, progress, || attempt(|| work.run(archive, numbers))).map_err(|e| e.into_error(archive))
 }

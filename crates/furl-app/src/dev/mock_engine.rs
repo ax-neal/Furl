@@ -444,10 +444,14 @@ impl Work<'_> {
     /// `name(i)` gives the i-th file; `at_file(i)` may stop the work by returning false.
     fn run(&self, name: impl Fn(u32) -> String, mut at_file: impl FnMut(u32) -> bool) -> bool {
         let (start, mut paused, mut last_file) = (Instant::now(), Duration::ZERO, 0);
+        let mut stood_still = Duration::ZERO; // which the real clock does not count either
         loop {
+            let before = Instant::now();
             if self.stop.stopped() {
                 return false;
             }
+            stood_still += before.elapsed();
+            paused += before.elapsed();
             let t = ((start.elapsed() - paused).as_secs_f64() / self.seconds).min(1.0);
             let wander = 0.035 * (t * 9.4248).sin() * (1.0 - t) + 0.02 * (t * 25.1327).sin() * (1.0 - t);
             let done = if t >= 1.0 { 1.0 } else { (t + wander).clamp(0.0, 1.0) };
@@ -469,7 +473,7 @@ impl Work<'_> {
                     bytes_packed: (bytes_done as f64 * self.ratio) as u64,
                     files_total: self.files,
                     files_done: file,
-                    seconds: start.elapsed().as_secs_f64(),
+                    seconds: (start.elapsed() - stood_still).as_secs_f64(),
                     current: if self.files > 0 { name(file.min(self.files - 1)) } else { String::new() },
                 });
             }

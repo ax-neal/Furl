@@ -173,12 +173,12 @@ impl<K: Kind> Archive for Contents<K> {
         &self, which: &[u32], destination: &Path, options: &ExtractOptions<'_>, progress: Option<ProgressFn<'_>>,
         stop: &StopToken,
     ) -> Result<Stats> {
-        let status = Status::new(Phase::Extracting);
+        let status = Status::new(Phase::Extracting, stop);
         let work = || attempt(|| self.extract_files(which, destination, options, &status, stop));
         reporting(&status, progress, work).map_err(|e| e.into_error(&self.list.path))
     }
     fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
-        let status = Status::new(Phase::Testing);
+        let status = Status::new(Phase::Testing, stop);
         let work = || attempt(|| self.test_files(&status, stop));
         reporting(&status, progress, work).map_err(|e| e.into_error(&self.list.path))
     }
@@ -420,8 +420,8 @@ impl<K: Kind> Contents<K> {
         let n = e.size.min(limit);
         let size = usize::try_from(n).map_err(|_| Fault::NoMemory)?;
         let memory = Memory(Handed::new(heap::filled(0, size)), n);
-        let status = Status::new(Phase::Extracting);
         let (pool, stop) = (Pool::new(thread_count(0))?, StopToken::new());
+        let status = Status::new(Phase::Extracting, &stop);
         let job = Job { pool: &pool, stop: &stop, bytes_done: &status.bytes_done };
         let items = vec![list.order[entry as usize]];
         let limit = (n < e.size).then_some(n);

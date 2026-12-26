@@ -1746,6 +1746,18 @@ impl<'a> Test<'a> {
         self.pause(0.3);
 
         write(from.join("more noise.bin"), 60_000_000, false);
+        pack("Paused.furl", ""); // the kind that was used last was another
+        self.click("pause");
+        self.pause(0.7);
+        let stood = self.working() && self.view::<JobView>().is_some_and(|v| v.value().ends_with(", paused"));
+        self.click("pause");
+        r.check(stood && self.finished(20.0).starts_with("Furled in"), "a pause holds it up until somebody resumes");
+        app.open_archive(&base.join("Paused.furl"));
+        r.check(self.until(10.0, || self.shows("Paused.furl")), "and the archive is good");
+        app.test_archive();
+        r.check(self.finished(20.0) == "No problems found", "to the last byte");
+        app.show_home();
+        self.pause(0.3);
         pack("Stopped", "");
         app.cancel_job();
         self.until(10.0, || !self.working());

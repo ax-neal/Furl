@@ -16,7 +16,7 @@ use crate::gfx::device::{Gfx, Image, draw_offscreen, render_offscreen};
 use crate::gfx::text::TextEngine;
 use crate::gfx::theme::{Color, SystemColors, Tok, high_contrast};
 use crate::shell::explorer::{self, ExplorerWish, RegistryStore};
-use crate::ui::host::{DragOut, Host, Post};
+use crate::ui::host::{DragOut, Host, Post, TaskbarState};
 use crate::ui::widget::*;
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -29,6 +29,8 @@ pub struct StageHost {
     pub busy: Cell<bool>,
     pub others: Cell<bool>,
     pub asked_for_folder: Cell<u32>,
+    pub title: RefCell<String>,
+    pub taskbar: Cell<TaskbarState>,
     /// The last one that was opened.
     pub page: RefCell<String>,
     /// The Explorer switches only work with one.
@@ -55,6 +57,8 @@ impl Default for StageHost {
             busy: Cell::default(),
             others: Cell::default(),
             asked_for_folder: Cell::default(),
+            title: RefCell::default(),
+            taskbar: Cell::default(),
             page: RefCell::default(),
             registry: RefCell::default(),
             shared_registry: Cell::default(),
@@ -153,6 +157,12 @@ impl Host for StageHost {
     }
     fn open_page(&self, page: &str) {
         *self.page.borrow_mut() = page.into();
+    }
+    fn set_title(&self, title: &str) {
+        *self.title.borrow_mut() = title.into();
+    }
+    fn taskbar(&self, state: TaskbarState, _: f64) {
+        self.taskbar.set(state);
     }
     fn set_busy(&self, on: bool) {
         self.busy.set(on);

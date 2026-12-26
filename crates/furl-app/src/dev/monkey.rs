@@ -338,13 +338,14 @@ fn act(dice: &mut Dice, s: &Stage) {
         }
         92 => app.system_theme(dice.percent(50), dice.percent(30)),
         93..=96 => read(dice, s),
-        _ => match dice.below(7) {
+        _ => match dice.below(8) {
             0 => app.go_back(),
             1 => app.go_forward(),
             2 => app.cancel_job(),
             3 => app.test_archive(),
             4 => _ = app.may_close(),
             5 => ui.window_active(dice.percent(50)),
+            6 => app.pause_job(dice.percent(50), 0.5),
             _ => {
                 if let Some(v) = view() {
                     v.list().select_all();

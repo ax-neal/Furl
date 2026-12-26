@@ -441,7 +441,7 @@ fn work_on(
     archive: &Path, inputs: &[Input], options: &CreateOptions, progress: Option<ProgressFn<'_>>, stop: &StopToken,
     what: What,
 ) -> Result<Stats> {
-    let status = Status::new(Phase::Scanning);
+    let status = Status::new(Phase::Scanning, stop);
     let work = Work { target: archive, options, status: &status, stop, what };
     reporting(&status, progress, || attempt(|| work.run(inputs))).map_err(|e| e.into_error(archive))
 }

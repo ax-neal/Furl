@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{CASE_MATTERS, File, View, never_map, part_size, set_part_size};
@@ -13,7 +13,7 @@ use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::*;
-use furl_tests::system::{LOCKS_FILES, open_to_write, set_attributes, write_at};
+use furl_tests::system::{LOCKS_FILES, busy_time, open_to_write, set_attributes, write_at};
 use furl_tests::*;
 
 /// One test at a time: they use all processors as it is, and some change how the engine goes about its work.
@@ -837,6 +837,118 @@ fn cancelling() {
         }
     }
     assert!(cancelled > 0);
+}
+
+/// Waits until the processors have nothing to do for this program any more. How long that took.
+fn stands_still() -> Duration {
+    let start = Instant::now();
+    loop {
+        let (before, since) = (busy_time(), start.elapsed());
+        std::thread::sleep(Duration::from_millis(60));
+        if busy_time() - before < Duration::from_millis(10) {
+            return since;
+        }
+        assert!(since < Duration::from_secs(20), "it goes on, although it is paused");
+    }
+}
+/// What comes out does not depend on pauses, wherever they fall.
+#[test]
+fn pausing() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("pause"), Content::new("pause"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    for (i, &kind) in Kind::ALL.iter().enumerate() {
+        save(folder.join(format!("f{i}")), c.make(kind, or_long(1_500_000, 12_000_000)));
+    }
+    let code = c.make(Kind::Code, 2_000_000);
+    save(folder.join("f.gz"), Wrap::Gzip.around(&Packer::usual(1).pack(&code, &mut c.rng), &code, &mut c.rng));
+    save(folder.join("photo.jpg"), photo(&mut c.rng));
+    let (inputs, all) = (inputs_in(&folder), files_in(&folder));
+    let _small = SmallGroups::of(4);
+    for way in WAYS {
+        let options = way.options();
+        good(pack(&archive, &folder, &options), "create");
+        let before = contents_of(&archive);
+        let (r, pauses) = with_pauses(|stop| create(&archive, &inputs, &options, NO_PROGRESS, stop));
+        good(r, "create with pauses");
+        assert!(pauses != 0 && contents_of(&archive) == before, "{way:?}: {pauses} pauses have changed the archive");
+        let (a, to) = (good(open_with(&archive, ""), "open"), s.fresh());
+        good(with_pauses(|stop| a.test(NO_PROGRESS, stop)).0, "test with pauses");
+        let extract = |stop: &StopToken| a.extract(&[], &to, &ExtractOptions::default(), NO_PROGRESS, stop);
+        good(with_pauses(extract).0, "extract with pauses");
+        same_files(&files_in(&to), &all, "extracted with pauses");
+    }
+}
+/// Nobody works meanwhile, the clock stands, and it can be cancelled.
+#[test]
+fn a_long_pause() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("long-pause"), Content::new("long-pause"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    for i in 0..8 {
+        save(folder.join(format!("f{i}")), c.make(if i % 2 == 0 { Kind::Text } else { Kind::Code }, 12_000_000));
+    }
+    let options = Maximum.options();
+    good(pack(&archive, &folder, &options), "create");
+    let inputs = inputs_in(&folder);
+    for cancel in [false, true] {
+        let before = (contents_of(&archive), load(&archive));
+        let (stop, seen, over) = (StopToken::new(), Mutex::new(Progress::default()), AtomicBool::new(false));
+        let watch = |p: &Progress| *seen.lock().unwrap() = p.clone();
+        let begun = Instant::now();
+        let (r, asleep) = std::thread::scope(|scope| {
+            let job = scope.spawn(|| {
+                let r = create(&archive, &inputs, &options, Some(&watch), &stop);
+                over.store(true, Relaxed);
+                r
+            });
+            let _let_go = LetGo(&stop);
+            while !matches!(seen.lock().unwrap().phase, Phase::Compressing) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            stop.pause();
+            let pause = Instant::now();
+            stands_still();
+            std::thread::sleep(Duration::from_millis(250)); // the news come less often now
+            let first = seen.lock().unwrap().clone();
+            std::thread::sleep(Duration::from_millis(500));
+            let second = seen.lock().unwrap().clone();
+            assert!(stop.paused() && !stop.cancelled() && !over.load(Relaxed), "it was over before the pause");
+            assert_eq!((first.bytes_done, first.seconds), (second.bytes_done, second.seconds), "the clock stands");
+            let asleep = pause.elapsed();
+            if cancel {
+                stop.stop()
+            } else {
+                stop.resume()
+            }
+            let r = job.join().unwrap();
+            assert!(!cancel || pause.elapsed() - asleep < Duration::from_secs(10), "it can be cancelled at any time");
+            (r, asleep)
+        });
+        assert!(!stop.paused());
+        if cancel {
+            fails(r, Errc::Cancelled, "cancelled during a pause");
+        } else {
+            let worked = Duration::from_secs_f64(good(r, "create").seconds);
+            assert!(worked <= begun.elapsed() - asleep, "{worked:?} of work, {asleep:?} of sleep");
+        }
+        assert!(contents_of(&archive) == before.0 && (!cancel || load(&archive) == before.1), "it is as it was");
+        assert_eq!(fs::read_dir(s.path()).unwrap().count(), 2, "nothing else stays");
+    }
+    // paused before it has begun, and no pause for what has been cancelled
+    let stop = StopToken::new();
+    stop.pause();
+    std::thread::scope(|scope| {
+        let job = scope.spawn(|| create(&archive, &inputs, &Fast.options(), NO_PROGRESS, &stop));
+        let _let_go = LetGo(&stop);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!job.is_finished());
+        stop.resume();
+        assert!(good(job.join().unwrap(), "create").seconds > 0.0);
+    });
+    stop.stop();
+    stop.pause();
+    assert!(!stop.paused() && stop.stopped());
 }
 
 #[test]

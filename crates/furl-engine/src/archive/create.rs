@@ -394,7 +394,7 @@ fn write_archive(
     target: &Path, inputs: &[Input], options: &CreateOptions, progress: Option<ProgressFn<'_>>, stop: &StopToken,
     request: Option<&UpdateRequest>,
 ) -> Result<Stats> {
-    let status = Status::new(Phase::Scanning);
+    let status = Status::new(Phase::Scanning, stop);
     let work = Work { target, options, status: &status, stop, request };
     reporting(&status, progress, || attempt(|| work.run(inputs))).map_err(|e| e.into_error(target))
 }
