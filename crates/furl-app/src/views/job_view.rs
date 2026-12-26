@@ -24,6 +24,7 @@ use crate::gfx::icons::Icon;
 use crate::gfx::roll::*;
 use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
+use crate::i18n::{counted, t, t_with};
 use crate::ui::anim::*;
 use crate::ui::controls::{Button, Look};
 use crate::ui::host::TaskbarState;
@@ -105,7 +106,7 @@ impl Widget for SkippedList {
         Behaviour::List(self)
     }
     fn label(&self) -> String {
-        "Skipped files".into()
+        t("job.skippedFiles")
     }
 }
 
@@ -158,7 +159,7 @@ pub struct JobView {
     /// Of the archive that is tested.
     checksums: bool,
     subject: String,
-    verb: &'static str,
+    verb: String,
     archive: RefCell<PathBuf>,
     destination: PathBuf,
     /// What "Show in folder" shows.
@@ -199,11 +200,11 @@ impl JobView {
     pub fn new(app: &Weak<App>, plan: &JobPlan, small: bool) -> Rc<Self> {
         let w = &plan.work;
         let (verb, spoken) = match w.kind {
-            JobKind::Create | JobKind::Snapshot => ("Furling", "Creating"),
-            JobKind::Extract => ("Unfurling", "Extracting"),
-            JobKind::Test => ("Testing", "Testing"),
-            JobKind::Add => ("Adding to", "Adding to"),
-            JobKind::Remove | JobKind::Forget => ("Deleting from", "Deleting from"),
+            JobKind::Create | JobKind::Snapshot => (t("job.furling"), t("job.creating")),
+            JobKind::Extract => (t("job.unfurling"), t("job.extracting")),
+            JobKind::Test => (t("job.testing"), t("job.testing")),
+            JobKind::Add => (t("job.addingTo"), t("job.addingTo")),
+            JobKind::Remove | JobKind::Forget => (t("job.deletingFrom"), t("job.deletingFrom")),
         };
         let view = Rc::new_cyclic(|me: &Weak<Self>| Self {
             me: me.clone(),
@@ -221,7 +222,7 @@ impl JobView {
             state: Cell::new(State::Running),
             texts: RefCell::new(Texts {
                 headline: "0%".into(),
-                spoken: spoken.into(),
+                spoken,
                 facts: ["-", "0:00", "-", "-"].map(String::from),
                 ..Default::default()
             }),
@@ -240,7 +241,7 @@ impl JobView {
             closing: Cell::default(),
             held: Cell::default(),
             last_mouse: Cell::default(),
-            cancel: Button::plain("Cancel"),
+            cancel: Button::plain(t("common.cancel")),
             buttons: RefCell::default(),
             skipped: SkippedList::new(),
             details: RefCell::default(),
@@ -269,7 +270,7 @@ impl JobView {
 
     pub fn cancel(&self) {
         if self.running() && !self.cancelling.replace(true) {
-            self.cancel.set_text("Cancelling...");
+            self.cancel.set_text(t("job.cancelling"));
             self.cancel.enable(false);
             self.app().cancel_job();
         }
@@ -338,22 +339,22 @@ impl JobView {
         let left = p.bytes_total.saturating_sub(p.bytes_done) as f64 / average;
         let (done, total, packed) =
             (format::size_round(p.bytes_done), format::size_round(p.bytes_total), format::size_round(p.bytes_packed));
-        let mut t = self.texts.borrow_mut();
-        t.headline = headline;
-        t.facts = [
+        let mut texts = self.texts.borrow_mut();
+        texts.headline = headline;
+        texts.facts = [
             if self.speed.get() > 0.0 { format::speed(self.speed.get()) } else { "-".into() },
             format::clock(p.seconds),
             if average > 0.0 && p.bytes_total != 0 { format::clock(left.ceil()) } else { "-".into() },
             match self.kind {
-                _ if self.small => format!("{done} of {total}"),
-                JobKind::Test => format!("{done} of {total}"),
-                JobKind::Extract => format!("{packed} to {done}"),
-                _ => format!("{done} to {packed}"),
+                _ if self.small => t_with("job.of", &[("done", &done), ("total", &total)]),
+                JobKind::Test => t_with("job.of", &[("done", &done), ("total", &total)]),
+                JobKind::Extract => t_with("job.to", &[("from", &packed), ("to", &done)]),
+                _ => t_with("job.to", &[("from", &done), ("to", &packed)]),
             },
         ];
-        t.phase = p.phase;
-        t.file.clone_from(&p.current);
-        drop(t);
+        texts.phase = p.phase;
+        texts.file.clone_from(&p.current);
+        drop(texts);
         self.repaint();
     }
     fn glide(&self, which: &Cell<Glide>, f: impl FnOnce(&mut Glide)) {
@@ -362,7 +363,7 @@ impl JobView {
         which.set(glide);
     }
 
-    fn add_result_button(&self, text: &str, tag: &'static str, action: fn(&Self)) {
+    fn add_result_button(&self, text: String, tag: &'static str, action: fn(&Self)) {
         let main = self.buttons.borrow().is_empty();
         let button = self.add(Button::new(text, Icon::None, if main { Look::Accent } else { Look::Plain }));
         button.set_tag(tag);
@@ -412,32 +413,32 @@ impl JobView {
     }
     fn fail(&self, e: &furl_engine::Error) {
         let headline = match self.kind {
-            JobKind::Create => "The archive was not created",
-            JobKind::Snapshot if !self.archive.borrow().exists() => "The archive was not created",
-            JobKind::Extract => "Not everything was extracted",
-            JobKind::Test if e.code == Errc::Corrupt => "This archive is damaged",
-            JobKind::Test => "This archive could not be tested",
-            _ => "The archive was not changed",
+            JobKind::Create => t("job.notCreated"),
+            JobKind::Snapshot if !self.archive.borrow().exists() => t("job.notCreated"),
+            JobKind::Extract => t("job.notAllExtracted"),
+            JobKind::Test if e.code == Errc::Corrupt => t("job.damaged"),
+            JobKind::Test => t("job.notTested"),
+            _ => t("job.notChanged"),
         };
         let mut summary = e.to_string();
         let back = match self.kind {
-            _ if self.small => "Close",
-            JobKind::Create | JobKind::Snapshot => "Change and try again",
-            _ => "Back",
+            _ if self.small => t("common.close"),
+            JobKind::Create | JobKind::Snapshot => t("job.changeRetry"),
+            _ => t("common.back"),
         };
         if self.kind == JobKind::Extract && e.code == Errc::Corrupt {
             // The engine has written all that it could read before it gave up on the rest.
-            summary += &format!("\nWhat could be read is in {}, but something may be missing.", self.folder());
-            self.add_result_button("Show in folder", "show", Self::reveal);
+            summary += &t_with("job.readableIn", &[("folder", &self.folder())]);
+            self.add_result_button(t("home.menu.showInFolder"), "show", Self::reveal);
         }
         if self.app().unpacks_itself() {
             // another folder may do
-            self.add_result_button("Back", "back", |view| view.app().show_unfurl());
+            self.add_result_button(t("common.back"), "back", |view| view.app().show_unfurl());
         }
         self.add_result_button(back, "done", Self::leave);
-        let mut t = self.texts.borrow_mut();
-        (t.headline, t.spoken, t.summary) = (headline.into(), headline.into(), summary);
-        drop(t);
+        let mut texts = self.texts.borrow_mut();
+        (texts.headline, texts.spoken, texts.summary) = (headline.clone(), headline, summary);
+        drop(texts);
         let details = self.add(Details::new(error_details(e)));
         details.set_tag("details");
         if self.small {
@@ -448,52 +449,55 @@ impl JobView {
         *self.details.borrow_mut() = Some(details);
     }
     fn succeed(&self, s: &Stats) {
-        let (files, time) = (format::plural(s.files.into(), "file", "files"), format::seconds(s.seconds));
+        let (files, time) = (counted(s.files.into(), "info.files.one", "info.files.many"), format::seconds(s.seconds));
         let (headline, spoken, summary);
         match self.kind {
             JobKind::Test => {
                 // Without checksums a file with wrong bytes in it reads as well as any other. Do not promise more.
-                headline = if self.checksums { "No problems found" } else { "Everything could be read" }.to_string();
+                headline = if self.checksums { t("job.noProblems") } else { t("job.allReadable") };
                 spoken = headline.clone();
-                let did = if self.checksums { "checked" } else { "read" };
-                let note = "This archive has no checksums, so damage inside a file would not show.";
-                let note = if self.checksums { String::new() } else { format!(".\n{note}") };
-                summary = format!("{files} {did} in {time}{note}");
-                self.add_result_button("Done", "done", Self::leave);
+                let note = if self.checksums { String::new() } else { format!(".\n{}", t("job.noChecksums")) };
+                let tested = if self.checksums { "job.testedChecked" } else { "job.testedRead" };
+                summary = t_with(tested, &[("files", &files), ("time", &time), ("note", &note)]);
+                self.add_result_button(t("common.done"), "done", Self::leave);
             }
             JobKind::Extract => {
-                headline = format!("Unfurled in {time}");
-                spoken = format!("Done in {time}");
+                headline = t_with("job.unfurledIn", &[("time", &time)]);
+                spoken = t_with("job.doneIn", &[("time", &time)]);
                 let bytes = format::size_round(s.bytes_in);
-                summary = format!("{files}, {bytes}, extracted to {}", self.folder());
-                self.add_result_button("Show in folder", "show", Self::reveal);
-                self.add_result_button("Done", "done", Self::leave);
+                summary =
+                    t_with("job.extractedSummary", &[("files", &files), ("size", &bytes), ("folder", &self.folder())]);
+                self.add_result_button(t("home.menu.showInFolder"), "show", Self::reveal);
+                self.add_result_button(t("common.done"), "done", Self::leave);
             }
             _ => {
-                headline = format!("Furled in {time}");
+                headline = t_with("job.furledIn", &[("time", &time)]);
                 let next = s.version.as_ref().filter(|v| v.number > 1);
                 spoken = match next {
-                    Some(v) => format!("Version {} created in {time}", v.number),
-                    None => format!("Archive created in {time}"),
+                    Some(v) => t_with("job.versionCreatedIn", &[("number", &v.number.to_string()), ("time", &time)]),
+                    None => t_with("job.archiveCreatedIn", &[("time", &time)]),
                 };
                 let (before, after) = (format::size_round(s.bytes_in), format::size_round(s.bytes_packed));
                 let saved = format::saved_text(s.bytes_in, s.bytes_packed);
                 let saved = if saved.is_empty() { saved } else { format!(", {saved}") };
                 let mut text = match next {
-                    Some(v) if v.read == 0 => format!("Version {}. Nothing in the files has changed", v.number),
+                    Some(v) if v.read == 0 => t_with("job.versionUnchanged", &[("number", &v.number.to_string())]),
                     Some(v) => {
                         let (new, added) = (format::size_round(v.read), format::size_round(v.added));
-                        format!("Version {}. {new} were new or had changed and take up {added}", v.number)
+                        t_with(
+                            "job.versionChanged",
+                            &[("number", &v.number.to_string()), ("new", &new), ("added", &added)],
+                        )
                     }
-                    None => format!("{before} became {after}{saved}"),
+                    None => t_with("job.became", &[("before", &before), ("after", &after), ("saved", &saved)]),
                 };
                 let name = name_of(&s.archive);
                 if !name.is_empty() && name != name_of(&self.archive.replace(s.archive.clone())) {
-                    text += &format!(".\nSomething with that name came first, so it is called {name}");
+                    text += &t_with("job.renamed", &[("name", &name)]);
                 }
                 summary = text;
                 if !self.small {
-                    self.add_result_button("Open archive", "open", |view| {
+                    self.add_result_button(t("home.openArchive"), "open", |view| {
                         let app = view.app();
                         app.draft.take();
                         app.one_task.set(false);
@@ -503,13 +507,13 @@ impl JobView {
                         app.open_archive(&view.archive.borrow().clone());
                     });
                 }
-                self.add_result_button("Show in folder", "show", Self::reveal);
-                self.add_result_button("Done", "done", Self::leave);
+                self.add_result_button(t("home.menu.showInFolder"), "show", Self::reveal);
+                self.add_result_button(t("common.done"), "done", Self::leave);
             }
         }
-        let mut t = self.texts.borrow_mut();
-        (t.headline, t.spoken, t.summary) = (headline, spoken, summary);
-        drop(t);
+        let mut texts = self.texts.borrow_mut();
+        (texts.headline, texts.spoken, texts.summary) = (headline, spoken, summary);
+        drop(texts);
         if !s.skipped.is_empty() {
             self.skipped.set(&s.skipped);
             self.skipped.show(true);
@@ -733,11 +737,11 @@ impl JobView {
     }
     /// What it works on right now.
     fn file_line(&self, c: &Canvas, width: f32) -> String {
-        let t = self.texts.borrow();
-        match t.phase {
-            Phase::Scanning => "Looking at the files...".into(),
-            Phase::Finishing => "Finishing...".into(),
-            _ => c.text_engine.fit_middle(&t.file, Type::Caption, width),
+        let texts = self.texts.borrow();
+        match texts.phase {
+            Phase::Scanning => t("job.scanning"),
+            Phase::Finishing => t("job.finishing"),
+            _ => c.text_engine.fit_middle(&texts.file, Type::Caption, width),
         }
     }
 
@@ -746,19 +750,27 @@ impl JobView {
         self.paint_stage(c, progress);
         let p = self.places.get();
         if self.running() {
-            let t = self.texts.borrow();
-            let subject = format!("{} {}", self.verb, self.subject);
+            let texts = self.texts.borrow();
+            let subject = t_with("job.subject", &[("verb", &self.verb), ("subject", &self.subject)]);
             let subject = c.text_engine.fit_middle(&subject, Type::BodyStrong, p.subject.w);
             c.text(p.subject, &subject, Type::BodyStrong, c[Tok::Text1]);
-            let done = if t.facts[3] == "-" { t.headline.clone() } else { format!("{}, {}", t.headline, t.facts[3]) };
+            let done = if texts.facts[3] == "-" {
+                texts.headline.clone()
+            } else {
+                format!("{}, {}", texts.headline, texts.facts[3])
+            };
             c.text(p.percent, &done, Type::Row.tabular(), c[Tok::Text1]);
             c.fill(p.bar, c[Tok::Text3].alpha(0.28), 3.0);
             if progress > 0.0 {
                 c.fill(rect(p.bar.x, p.bar.y, (p.bar.w * progress).max(6.0), p.bar.h), c[Tok::Accent], 3.0);
             }
-            let left = if t.facts[2] == "-" { String::new() } else { format!("{} left, {}", t.facts[2], t.facts[0]) };
+            let left = if texts.facts[2] == "-" {
+                String::new()
+            } else {
+                t_with("job.left", &[("left", &texts.facts[2]), ("speed", &texts.facts[0])])
+            };
             c.text(p.facts, &left, Type::Caption.tabular(), c[Tok::Text2]);
-            drop(t);
+            drop(texts);
             c.text(p.file, &self.file_line(c, p.file.w), Type::Caption, c[Tok::Text2]);
         } else {
             let shown = c.follow(&self.facts_out);
@@ -784,7 +796,10 @@ impl JobView {
     fn whole_summary(&self) -> String {
         match self.skipped.count() as u64 {
             0 => self.summary(),
-            n => format!("{}. {} skipped.", self.summary(), format::plural(n, "file was", "files were")),
+            n => t_with(
+                "job.skippedSummary",
+                &[("summary", &self.summary()), ("skipped", &counted(n, "job.filesWas.one", "job.filesWas.many"))],
+            ),
         }
     }
     fn paint_large(&self, c: &Canvas) {
@@ -792,23 +807,30 @@ impl JobView {
         self.paint_stage(c, progress);
         let p = self.places.get();
         if self.running() {
-            let t = self.texts.borrow();
-            c.text(p.percent, &t.headline, Type::Huge.centre().tabular(), c[Tok::Text1]);
-            c.text(p.subject, &format!("{} {}", self.verb, self.subject), Type::Body.centre(), c[Tok::Text2]);
+            let texts = self.texts.borrow();
+            c.text(p.percent, &texts.headline, Type::Huge.centre().tabular(), c[Tok::Text1]);
+            c.text(
+                p.subject,
+                &t_with("job.subject", &[("verb", &self.verb), ("subject", &self.subject)]),
+                Type::Body.centre(),
+                c[Tok::Text2],
+            );
             self.paint_graph(c);
             let mut row = p.facts;
             let w = row.w / 4.0;
             let amount = match self.kind {
-                JobKind::Test => "checked",
-                JobKind::Extract => "unpacked",
-                _ => "packed",
+                JobKind::Test => t("job.factChecked"),
+                JobKind::Extract => t("job.factUnpacked"),
+                _ => t("job.factPacked"),
             };
-            for (fact, label) in t.facts.iter().zip(["speed", "elapsed", "left", amount]) {
+            for (fact, label) in
+                texts.facts.iter().zip([t("job.factSpeed"), t("job.factElapsed"), t("job.factLeft"), amount])
+            {
                 let mut cell = row.cut_left(w, 0.0);
                 c.text(cell.cut_top(21.0, 0.0), fact, Type::BodyStrong.centre().tabular(), c[Tok::Text1]);
-                c.text(cell, label, Type::Caption.centre(), c[Tok::Text2]);
+                c.text(cell, &label, Type::Caption.centre(), c[Tok::Text2]);
             }
-            drop(t);
+            drop(texts);
             c.text(p.file, &self.file_line(c, p.file.w), Type::Caption.centre(), c[Tok::Text2]);
             return self.paint_children(c);
         }
@@ -822,7 +844,8 @@ impl JobView {
             c.stroke(card, c[Tok::Line], 10.0);
             let mut line = p.skipped_title;
             c.icon(line.cut_left(16.0, 10.0), Icon::Warning, c[Tok::Warn]);
-            let title = format!("{} skipped", format::plural(skipped, "file was", "files were"));
+            let title =
+                t_with("job.skippedTitle", &[("skipped", &counted(skipped, "job.filesWas.one", "job.filesWas.many"))]);
             c.text(line, &title, Type::RowStrong, c[Tok::Text1]);
             c.hline(card.x + 1.0, card.right() - 1.0, card.y + 39.0, c[Tok::Line]);
         }
@@ -929,9 +952,9 @@ impl Widget for JobView {
     fn label(&self) -> String {
         let spoken = self.texts.borrow().spoken.clone();
         if self.running() {
-            format!("{spoken} {}", self.subject)
+            t_with("job.spokenRunning", &[("spoken", &spoken), ("subject", &self.subject)])
         } else {
-            format!("{spoken}. {}", self.whole_summary())
+            t_with("job.spokenDone", &[("spoken", &spoken), ("summary", &self.whole_summary())])
         }
     }
     fn value(&self) -> String {

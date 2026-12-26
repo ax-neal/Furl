@@ -37,6 +37,6 @@ and **Unfurl**, in every language.
 
 ## What is not translated yet
 
-So far: the settings, the title bar, the dialogs and the update sheet. The rest of the window, the command line and the messages of the
-engine are still English in the code. Moving a text into `en.json` and reading it with `t("...")` (see
+So far: the whole window. Still English are the texts the engine and the command line compose, the
+names and notes of the archive kinds, and what Explorer shows. The command line and the messages of the engine are still English in the code. Moving a text into `en.json` and reading it with `t("...")` (see
 `crates/furl-app/src/i18n.rs`) is a welcome change of its own, a screen at a time.
