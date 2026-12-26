@@ -13,6 +13,8 @@ use libc::{
     pthread_t, sigaction, siginfo_t, size_t, ssize_t, stat64,
 };
 
+use furl_engine::base::heap;
+
 use crate::faults::{Op, bad_page_in, hit, instead, is_recording, lied, note_op, note_page_error};
 use crate::watch::die;
 
@@ -140,7 +142,11 @@ unsafe fn lie_about(name: &str, a: &[usize]) -> Option<Vec<u8>> {
 }
 unsafe fn write_down(name: &str, a: &[usize]) {
     note_op(match name {
-        "pwrite64" => Op::Write(a[3] as u64, std::slice::from_raw_parts(a[1] as *const u8, a[2]).to_vec()),
+        "pwrite64" => {
+            let bytes = std::slice::from_raw_parts(a[1] as *const u8, a[2]);
+            // however much that is, it is not the engine that asks for this memory
+            Op::Write(a[3] as u64, heap::prepared(|| bytes.to_vec()))
+        }
         "ftruncate64" => Op::Size(a[1] as u64),
         "fdatasync" => Op::Flush,
         _ => return,
