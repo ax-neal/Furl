@@ -6,8 +6,8 @@ use furl_engine::archive::io::{File, Mapping, set_part_size};
 use furl_engine::base::agenda::{Agenda, Team};
 use furl_engine::base::memory::{self, Arena};
 use furl_engine::base::per_thread::PerThread;
-use furl_engine::base::pool::{Pool, Priority};
-use furl_engine::base::{Fault, Res};
+use furl_engine::base::pool::{Pool, Priority, attempt};
+use furl_engine::base::{Buffer, Fault, Res, SLACK};
 use furl_tests::*;
 
 #[derive(Default)]
@@ -158,6 +158,28 @@ fn memory_that_is_handed_on() {
 }
 
 /// What threads of a pool have for themselves is gone when the pool is.
+/// When the last byte of an arena is taken, the next block comes from somewhere else, and not from behind it.
+#[test]
+fn an_arena_that_is_full() {
+    const HEAD: usize = 64;
+    let arena = Arena::default();
+    let _use = unsafe { arena.enter() };
+    let all = Buffer::<u8>::with_size((128 << 20) - HEAD - SLACK);
+    let mut more = Buffer::<u8>::with_size(1000);
+    more.fill(7);
+    let (begin, end) = (all.ptr() as usize - HEAD, all.ptr() as usize - HEAD + (128 << 20));
+    assert!(!(begin..end + 4096).contains(&(more.ptr() as usize)));
+}
+
+/// A number that is too large for any memory must not become a small one on the way.
+#[test]
+fn more_than_there_can_be() {
+    for n in [usize::MAX, usize::MAX / 8 + 1, usize::MAX / 8 - 7] {
+        let r = attempt(|| Ok(Buffer::<u64>::with_size(n).len()));
+        assert!(matches!(r, Err(Fault::NoMemory)), "{n}");
+    }
+}
+
 #[test]
 fn what_threads_have_for_themselves() {
     static ALIVE: AtomicUsize = AtomicUsize::new(0);

@@ -228,6 +228,9 @@ impl File {
             if unsafe { WriteFile(self.raw(), rest.as_ptr(), n, &mut put, &mut place) } == 0 {
                 return Err(last_error(&self.path));
             }
+            if put == 0 {
+                return Err(error_of(WRITE_FAULT, &self.path)); // or this would go on for ever
+            }
             done += put as usize;
         }
         Ok(())

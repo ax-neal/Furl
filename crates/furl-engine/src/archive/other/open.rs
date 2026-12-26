@@ -5,7 +5,7 @@ use super::catalog::{Belongs, Catalog};
 use super::seven_zip::SevenZip;
 use super::volumes::Volumes;
 use super::zip::ZipDirectory;
-use super::{Originals, Receiver, borrowed, library, seven_zip, system, zip_archive};
+use super::{Originals, Receiver, borrowed, library, seven_zip, system, volumes, zip_archive};
 use crate::archive::contents::{Contents, Kind, Listing, Request};
 use crate::archive::io::File;
 use crate::archive::program::archive_behind;
@@ -74,8 +74,19 @@ fn other<K>(c: Contents<K>, which: fn(K) -> Other) -> Contents<Other> {
 }
 
 pub fn open(path: &Path, password: &str, stop: &StopToken) -> Res<Contents<Other>> {
+    open_what_is_there(path, password, stop).map_err(|fault| match fault {
+        // without one of its parts an archive looks damaged, which it is not
+        Fault::Error(e) if matches!(e.code, Errc::Corrupt | Errc::NotAnArchive) => match volumes::missing(path) {
+            Some(part) => Error::new(Errc::NotFound, "", &part).into(),
+            None => Fault::Error(e),
+        },
+        fault => fault,
+    })
+}
+fn open_what_is_there(path: &Path, password: &str, stop: &StopToken) -> Res<Contents<Other>> {
     let file = File::open(path)?;
-    let seven = SevenZip::get();
+    // takes a few milliseconds to load, which ZIP files hardly ever need
+    let seven = SevenZip::get;
     let mut head = [0; 6];
     // programs that unpack themselves are what lies in them
     file.read_at(archive_behind(&file)?.map_or(0, |b| b.start), &mut head)?;
@@ -86,7 +97,7 @@ pub fn open(path: &Path, password: &str, stop: &StopToken) -> Res<Contents<Other
         // Windows itself packs large files in a way that its own library cannot unpack
         let known = |method: u16| matches!(method, 0 | 8 | 9 | 12 | 14 | 93 | 95 | 99);
         rare = directory.entries.iter().any(|e| !known(directory.record(e).method()));
-        if !rare || seven.is_none() {
+        if !rare || seven().is_none() {
             return Ok(other(zip_archive::open(path, file, directory, password, stop)?, Other::Zip));
         }
     }
@@ -94,13 +105,13 @@ pub fn open(path: &Path, password: &str, stop: &StopToken) -> Res<Contents<Other
     // 7-Zip knows its own archives and RAR best, and unpacks them with several threads.
     let first = rare || head == *b"7z\xbc\xaf\x27\x1c" || head == *b"Rar!\x1a\x07";
     let borrow = |library| Ok(other(borrowed::open(library, path, password, stop)?, Other::Borrowed));
-    if first && let Some(library) = seven {
+    if first && let Some(library) = seven() {
         match borrow(library) {
             Err(Fault::Error(e)) if matches!(e.code, Errc::NotAnArchive | Errc::Unsupported) => {}
             done => return done,
         }
     }
-    if library::Library::get().is_err() && seven.is_none() {
+    if library::Library::get().is_err() && seven().is_none() {
         // nobody asks for a library because of a file that is no archive
         let Some(kind) = seven_zip::kind_of(&Volumes::open(path)?) else {
             return Err(Error::new(Errc::NotAnArchive, "", path).into());
@@ -114,7 +125,7 @@ pub fn open(path: &Path, password: &str, stop: &StopToken) -> Res<Contents<Other
     let perhaps = matches!(why.code, Errc::Corrupt | Errc::Unsupported | Errc::NotAnArchive);
     // of GZIP 7-Zip only knows what the last bytes say, and when they are damaged that can be anything
     let is_gzip = head.starts_with(b"\x1f\x8b");
-    match seven {
+    match seven() {
         Some(library) if !first && perhaps && !is_gzip => match borrow(library) {
             Err(Fault::Error(e)) if !matches!(e.code, Errc::PasswordRequired | Errc::WrongPassword) => {
                 Err(Fault::Error(why))

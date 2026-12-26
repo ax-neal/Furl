@@ -989,14 +989,56 @@ fn archives_in_parts() {
         expect(&s, &part_name(1), of(&want, k.format), &format!("{} in parts", k.name));
         // one of them is gone
         fs::remove_file(part_name(3)).unwrap();
-        if let Ok(a) = open_with(part_name(1), "") {
-            let (have, complaint) = salvage(&s, &*a);
-            assert!(complaint, "{}: nobody hears that a part is missing", k.name);
-            for (name, data) in have {
-                assert!(want.get(&name) == Some(&data), "{}: part missing: {name}", k.name);
+        match open_with(part_name(1), "") {
+            Ok(a) => {
+                let (have, complaint) = salvage(&s, &*a);
+                assert!(complaint, "{}: nobody hears that a part is missing", k.name);
+                for (name, data) in have {
+                    assert!(want.get(&name) == Some(&data), "{}: part missing: {name}", k.name);
+                }
             }
+            Err(e) => assert_eq!((e.code, e.path), (Errc::NotFound, part_name(3)), "{}: which part is missing", k.name),
         }
     }
+    // behind a.999 comes a.1000
+    good(pack(s.join("many.tar"), &folder, &CreateOptions::default()), "many parts");
+    let b = load(s.join("many.tar"));
+    for (n, part) in b.chunks(b.len() / 1100).enumerate() {
+        save(s.join("cut").join(format!("many.tar.{:03}", n + 1)), part);
+    }
+    expect(&s, &s.join("cut/many.tar.001"), just(&want), "more than a thousand parts");
+}
+
+/// Every file in a ZIP archive can have a password of its own, and nobody has to know all of them. That is no damage.
+#[test]
+fn zip_files_with_two_passwords() {
+    let s = Scratch::new("two-passwords");
+    // others can do that, Furl does not: the files of two archives one behind the other, and then both directories
+    let part = |name: &str, password: &str| {
+        let (file, archive) = (s.join(name), s.join(format!("{name}.zip")));
+        save(&file, name);
+        let options = CreateOptions { password: password.into(), ..Default::default() };
+        good(make(&archive, &[input(&file, name)], &options), "create");
+        let mut b = load(&archive);
+        let end = b.split_off(b.len() - 22);
+        let directory = b.split_off(u32::from_le_bytes(end[16..20].try_into().unwrap()) as usize);
+        (b, directory)
+    };
+    let ((mut all, one), (more, mut two)) = (part("a.txt", "first"), part("b.txt", "second"));
+    two[42..46].copy_from_slice(&(all.len() as u32).to_le_bytes());
+    all.extend(more);
+    let (at, size) = (all.len() as u64, (one.len() + two.len()) as u64);
+    let end = [&b"PK\x05\x06"[..], &[0; 4], &[2, 0, 2, 0], &number(size, 4), &number(at, 4), &[0; 2]].concat();
+    let p = s.join("two.zip");
+    save(&p, [all, one, two, end].concat());
+    // the one of the first file opens the archive
+    let x = good(open_with(&p, "first"), "open");
+    let to = s.fresh();
+    let r = good(x.extract_all(&to), "extract");
+    assert_eq!(files_in(&to).into_keys().collect::<Vec<_>>(), ["a.txt"]);
+    assert_eq!(r.skipped.len(), 1);
+    assert!(r.skipped[0].path.ends_with("b.txt"), "{:?}", r.skipped);
+    assert_eq!(r.skipped[0].reason.code, Errc::WrongPassword, "{:?}", r.skipped);
 }
 
 /// Single flipped bits, missing ends, exchanged bytes: whatever `test()` says is in order must be right.

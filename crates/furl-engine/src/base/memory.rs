@@ -303,7 +303,8 @@ impl Arena {
                 self.base.set(system::reserve(Self::SIZE));
             }
             let (base, used) = (self.base.get(), self.used.get());
-            if base.is_null() || bytes > Self::SIZE - used - HEAD {
+            // when it is full to the last byte there is not even room for the head
+            if base.is_null() || bytes > (Self::SIZE - used).saturating_sub(HEAD) {
                 return null_mut();
             }
             let end = (used + HEAD + bytes + 63) & !63;
