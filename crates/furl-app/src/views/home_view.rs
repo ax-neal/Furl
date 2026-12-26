@@ -16,6 +16,7 @@ use crate::gfx::icons::Icon;
 use crate::gfx::roll::*;
 use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
+use crate::i18n::t;
 use crate::ui::anim::{Ease, Fade, Moves, motion_enabled};
 use crate::ui::controls::{Button, Look};
 use crate::ui::list::{List, ListState, RowLook};
@@ -109,12 +110,12 @@ impl List for RecentList {
         };
         let gone = path.clone();
         let entries = vec![
-            MenuItem::new("Open", Icon::OpenFile, with_app(|app, path| app.open_archive(path))),
-            MenuItem::new("Unfurl to...", Icon::Extract, with_app(|app, path| app.open_and_extract(path)))
-                .help("Extract to a folder"),
-            MenuItem::new("Show in folder", Icon::FolderOpen, with_app(|app, path| app.host().reveal(path))),
+            MenuItem::new(t("common.open"), Icon::OpenFile, with_app(|app, path| app.open_archive(path))),
+            MenuItem::new(t("home.menu.unfurlTo"), Icon::Extract, with_app(|app, path| app.open_and_extract(path)))
+                .help(t("home.menu.unfurlTo.help")),
+            MenuItem::new(t("home.menu.showInFolder"), Icon::FolderOpen, with_app(|app, path| app.host().reveal(path))),
             MenuItem::line(),
-            MenuItem::new("Remove from list", Icon::Remove, when(&self.me, move |list: &Self| list.forget(&gone)))
+            MenuItem::new(t("home.menu.remove"), Icon::Remove, when(&self.me, move |list: &Self| list.forget(&gone)))
                 .shortcut("Del"),
         ];
         open_menu(&self.ui(), at, entries);
@@ -140,7 +141,7 @@ impl Widget for RecentList {
         if self.hot_row().is_some() { Cursor::Hand } else { Cursor::Arrow }
     }
     fn label(&self) -> String {
-        "Recent archives".into()
+        t("home.recentArchives")
     }
 }
 
@@ -182,8 +183,8 @@ impl HomeView {
         let view = Rc::new_cyclic(|me: &Weak<Self>| Self {
             base: Base::new(me),
             app: app.clone(),
-            create: Button::new("Furl files", Icon::Add, Look::Accent),
-            open: Button::new("Open archive", Icon::OpenFile, Look::Plain),
+            create: Button::new(t("home.furlFiles"), Icon::Add, Look::Accent),
+            open: Button::new(t("home.openArchive"), Icon::OpenFile, Look::Plain),
             recent: RecentList::new(app),
             places: Cell::default(),
             energy: Cell::default(),
@@ -196,7 +197,7 @@ impl HomeView {
             last_mouse: Cell::default(),
         });
         view.add(view.create.clone()).set_tag("create");
-        view.create.set_tooltip("Create a new archive");
+        view.create.set_tooltip(t("home.createTooltip"));
         view.create.on_click(when(app, |app: &App| app.show_create(Vec::new())));
         view.add(view.open.clone()).set_tag("open");
         view.open.on_click(when(app, |app: &App| {
@@ -361,18 +362,18 @@ impl Widget for HomeView {
             draw_ribbon(c, r.x - 20.0, r.right() + 20.0, y, RIBBON + 2.0 * lift, &wave, &bands);
         }
         let headline = match (dragging, held.single) {
-            (false, _) => "Drop files here to furl them",
-            (true, true) => "Release to open",
-            (true, false) => "Release to create an archive",
+            (false, _) => t("home.headline"),
+            (true, true) => t("home.releaseOpen"),
+            (true, false) => t("home.releaseCreate"),
         };
-        c.text(p.headline, headline, Type::Title.centre(), c[Tok::Text1]);
+        c.text(p.headline, &headline, Type::Title.centre(), c[Tok::Text1]);
         let hint = Type::Body.centre();
-        c.text(p.hint, "or open an archive to look inside", hint, c[Tok::Text2].alpha(1.0 - lift));
+        c.text(p.hint, &t("home.hint"), hint, c[Tok::Text2].alpha(1.0 - lift));
         if lift > 0.0 {
             c.text(p.hint, &held.name, hint, c[Tok::Text2].alpha(lift));
         }
         if self.recent.visible() {
-            c.text(p.recent_title, "Recent", Type::RowStrong, c[Tok::Text2]);
+            c.text(p.recent_title, &t("home.recent"), Type::RowStrong, c[Tok::Text2]);
         }
         self.paint_children(c);
     }
@@ -380,6 +381,6 @@ impl Widget for HomeView {
         Role::Group
     }
     fn label(&self) -> String {
-        "Drop files here to create an archive, or open one to look inside".into()
+        t("home.label")
     }
 }

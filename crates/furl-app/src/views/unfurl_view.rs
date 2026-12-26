@@ -22,6 +22,7 @@ use crate::gfx::icons::Icon;
 use crate::gfx::roll::{Roll, bands_of};
 use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
+use crate::i18n::{counted, t, t_with};
 use crate::ui::controls::{Button, Checkbox, Look};
 use crate::ui::text_field::TextField;
 use crate::ui::widget::*;
@@ -85,7 +86,7 @@ impl UnfurlView {
         app: &Rc<App>, archive: &Path, model: Arc<ArchiveModel>, folder: &Path, opens: &str, tick: bool,
     ) -> Rc<Self> {
         let info = model.info();
-        let files = format::plural(info.files.into(), "file", "files");
+        let files = counted(info.files.into(), "info.files.one", "info.files.many");
         let facts = format!("{files}, {}", format::size_round(info.bytes_unpacked));
         let comment = info.comment.lines().map(visible_name).collect::<Vec<_>>().join("\n").trim().to_string();
         let opened = visible_name(opens.rsplit('/').next().unwrap_or(""));
@@ -97,11 +98,11 @@ impl UnfurlView {
             facts,
             comment,
             model,
-            folder: TextField::new("Unfurl to", "Folder"),
-            browse: Button::plain("Browse"),
-            open: Checkbox::new(format!("Open {opened} afterwards")),
-            go: Button::new("Unfurl", Icon::Extract, Look::Accent),
-            cancel: Button::plain("Cancel"),
+            folder: TextField::new(t("unfurl.to"), t("common.folder")),
+            browse: Button::plain(t("settings.browse")),
+            open: Checkbox::new(t_with("unfurl.openAfterwards", &[("name", &opened)])),
+            go: Button::new(t("unfurl.go"), Icon::Extract, Look::Accent),
+            cancel: Button::plain(t("common.cancel")),
             places: Cell::default(),
         });
         view.add(view.folder.clone()).set_tag("folder");
@@ -121,7 +122,7 @@ impl UnfurlView {
         view.open.set_on(tick);
         view.open.show(!opens.is_empty());
         view.add(view.go.clone()).set_tag("unfurl");
-        view.go.set_tooltip("Extract everything to this folder");
+        view.go.set_tooltip(t("unfurl.tooltip"));
         view.go.on_click(when(&view.me, Self::start));
         view.add(view.cancel.clone()).set_tag("cancel");
         view.cancel.on_click(when(&view.app, |app: &App| app.host().close_window()));
@@ -132,7 +133,7 @@ impl UnfurlView {
         // the nearest one that is there already
         let typed = PathBuf::from(self.folder.text());
         let start = typed.ancestors().find(|p| p.is_dir()).unwrap_or(&typed);
-        if let Some(picked) = app.host().pick_folder("Unfurl to", start) {
+        if let Some(picked) = app.host().pick_folder(&t("unfurl.to"), start) {
             self.folder.set_text(&picked.display().to_string());
             self.folder.set_error(false);
         }
@@ -232,7 +233,7 @@ impl Widget for UnfurlView {
             let (text, _) = self.shown_comment(p.comment.w);
             c.text_top(p.comment, &text, Type::Caption.wrapped(), c[Tok::Text1]);
         }
-        c.text(p.label, "Unfurl to", Type::Caption, c[Tok::Text2]);
+        c.text(p.label, &t("unfurl.to"), Type::Caption, c[Tok::Text2]);
         self.paint_children(c);
     }
     fn role(&self) -> Role {

@@ -9,6 +9,7 @@ use crate::gfx::canvas::Canvas;
 use crate::gfx::roll::{Roll, brand_bands};
 use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
+use crate::i18n::t;
 use crate::ui::controls::Button;
 use crate::ui::widget::*;
 
@@ -28,7 +29,7 @@ impl OpeningView {
             app: app.clone(),
             text,
             note,
-            cancel: Button::plain("Cancel"),
+            cancel: Button::plain(t("common.cancel")),
             places: Cell::default(),
         });
         view.add(view.cancel.clone()).set_tag("cancel");

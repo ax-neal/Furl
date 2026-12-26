@@ -108,6 +108,12 @@ pub fn t(key: &str) -> String {
     tables[index].get(key).or_else(|| tables[0].get(key)).cloned().unwrap_or_else(|| key.to_string())
 }
 
+/// A count with its word: `counted(n, "info.files.one", "info.files.many")`. The number is written as it is;
+/// callers that want separators put them in themselves.
+pub fn counted(n: u64, one: &str, many: &str) -> String {
+    t_with(if n == 1 { one } else { many }, &[("count", &n.to_string())])
+}
+
 /// The same, with `{name}` places filled in: `t_with("settings.cores.all", &[("cores", "8")])`.
 pub fn t_with(key: &str, places: &[(&str, &str)]) -> String {
     let mut text = t(key);

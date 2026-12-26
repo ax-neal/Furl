@@ -15,6 +15,7 @@ use crate::gfx::canvas::Canvas;
 use crate::gfx::icons::Icon;
 use crate::gfx::text::{Align, Type};
 use crate::gfx::theme::Tok;
+use crate::i18n::{counted, t, t_with};
 use crate::ui::list::{List, ListState, RowLook};
 use crate::ui::widget::*;
 
@@ -39,12 +40,12 @@ const fn col(id: Column, title: &'static str, width: f32, least: f32, number: bo
     Col { id, title, width, least, number, shown: true, x: 0.0 }
 }
 const COLUMNS: [Col; 6] = [
-    col(Column::Name, "Name", 0.0, LEAST_NAME, false),
-    col(Column::Size, "Size", 92.0, 64.0, true),
-    col(Column::Packed, "Packed", 92.0, 64.0, true),
-    col(Column::Saved, "Saved", 112.0, 92.0, true),
-    col(Column::Modified, "Modified", 148.0, 80.0, false),
-    col(Column::Type, "Type", 132.0, 70.0, false),
+    col(Column::Name, "list.column.name", 0.0, LEAST_NAME, false),
+    col(Column::Size, "list.column.size", 92.0, 64.0, true),
+    col(Column::Packed, "list.column.packed", 92.0, 64.0, true),
+    col(Column::Saved, "list.column.saved", 112.0, 92.0, true),
+    col(Column::Modified, "list.column.modified", 148.0, 80.0, false),
+    col(Column::Type, "list.column.type", 132.0, 70.0, false),
 ];
 
 /// One bit per node.
@@ -318,8 +319,8 @@ impl ArchiveList {
             } else {
                 Align::Start
             });
-            let w = c.measure(col.title, style).w;
-            c.text(text, col.title, style, c[if sorted || hot { Tok::Text1 } else { Tok::Text2 }]);
+            let w = c.measure(&t(col.title), style).w;
+            c.text(text, &t(col.title), style, c[if sorted || hot { Tok::Text1 } else { Tok::Text2 }]);
             if sorted {
                 let x = if col.number { text.right() - w - 16.0 } else { text.x + w + 4.0 };
                 let arrow = if sort.descending { Icon::SortDown } else { Icon::SortUp };
@@ -360,7 +361,8 @@ impl ArchiveList {
         c.text(text, &words, Type::Row, c[Tok::Text1]);
         if searching && cell.w > 40.0 {
             let folder = &model.path(id)[..(n.name_at as usize).saturating_sub(1)];
-            let folder = if n.name_at == 0 { "top folder" } else { folder };
+            let top = t("list.topFolder");
+            let folder = if n.name_at == 0 { &top } else { folder };
             c.text(cell, &c.text_engine.fit_middle(folder, Type::Caption, cell.w), Type::Caption, c[Tok::Text2]);
         }
     }
@@ -423,7 +425,7 @@ impl List for ArchiveList {
                 }
                 Column::Modified => _ = c.text(cell, &format::date(n.modified), Type::Row.tabular(), quiet),
                 Column::Type => {
-                    let kind = if n.folder { "Folder".into() } else { type_name(model.name(id)) };
+                    let kind = if n.folder { t("common.folder") } else { type_name(model.name(id)) };
                     c.text(cell, &kind, Type::Row, quiet);
                 }
                 Column::Name | Column::Saved => {}
@@ -434,7 +436,8 @@ impl List for ArchiveList {
         let (model, id) = (self.model(), self.node_at(row));
         let (n, name) = (model.node(id), visible_name(model.name(id)));
         if n.folder {
-            return format!("{name}, folder, {}", format::plural(n.files.into(), "file", "files"));
+            let files = counted(n.files.into(), "info.files.one", "info.files.many");
+            return t_with("list.rowFolder", &[("name", &name), ("files", &files)]);
         }
         format!("{name}, {}, {}", type_name(model.name(id)), format::size(n.size))
     }
@@ -589,6 +592,6 @@ impl Widget for ArchiveList {
         at.is_some_and(|p| p.y < self.rect().y + HEADER) || self.menu_in_list(at)
     }
     fn label(&self) -> String {
-        "Files in the archive".into()
+        t("list.filesInArchive")
     }
 }
