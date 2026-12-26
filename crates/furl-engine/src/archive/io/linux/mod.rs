@@ -10,6 +10,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
@@ -257,6 +258,10 @@ impl File {
             delete(&name_for(&self.path));
         }
     }
+    /// Files have no way of their own to do that here: `rename()` does it.
+    pub fn take_place_of(&self, _name: &Name) -> bool {
+        false
+    }
     pub fn set_modified(&self, t: u64) -> Result {
         let times = [LEAVE_IT, time_of(t)];
         if unsafe { futimens(self.raw(), times.as_ptr()) } != 0 { Err(last_error(&self.path)) } else { Ok(()) }
@@ -324,8 +329,24 @@ pub fn make_link(target: &[u8], path: &Path, modified: Option<u64>) -> Result {
     let to = std::ffi::CString::new(target).map_err(|_| refuse(EINVAL))?;
     let name = name_for(path);
     unsafe {
-        if unlink(name.as_ptr()) != 0 && last_code() != ENOENT as u32 || symlink(to.as_ptr(), name.as_ptr()) != 0 {
-            return Err(last_error(path));
+        if symlink(to.as_ptr(), name.as_ptr()) != 0 {
+            if last_code() != EEXIST as u32 {
+                return Err(last_error(path));
+            }
+            // It takes the place of what is there in one step: some disks take no links, and the old one must not be gone then.
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let end = format!(".{}-{}.tmp", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+            let leaf =
+                temporary_name(path.file_name().unwrap_or_default(), &end).ok_or_else(|| refuse(ENAMETOOLONG))?;
+            let beside = name_for(&path.with_file_name(leaf));
+            if symlink(to.as_ptr(), beside.as_ptr()) != 0 {
+                return Err(last_error(path));
+            }
+            if libc::rename(beside.as_ptr(), name.as_ptr()) != 0 {
+                let e = last_error(path);
+                unlink(beside.as_ptr());
+                return Err(e);
+            }
         }
     }
     if let Some(t) = modified {
@@ -380,6 +401,23 @@ pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(),
 }
 pub fn delete(name: &Name) {
     unsafe { unlink(name.as_ptr()) };
+}
+/// `rename()` does all of it here.
+pub fn take_place_of(_from: &Name, _to: &Name) -> bool {
+    false
+}
+/// Here it is the folder that decides who may replace a file.
+pub fn unlock(_name: &Name) -> Option<u32> {
+    None
+}
+pub fn lock_again(_name: &Name, _attributes: u32) {}
+/// Whether another file can take the place of what is there, and how large that is. Who has it open does not matter here.
+pub fn can_be_replaced(path: &Path) -> Result<u64> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => Err(error_of(EEXIST as u32, path)),
+        Ok(m) => Ok(m.len()),
+        Err(e) => Err(error_of(e.raw_os_error().unwrap_or(EIO) as u32, path)),
+    }
 }
 
 /// Windows marks files that come from the internet. Linux does not.

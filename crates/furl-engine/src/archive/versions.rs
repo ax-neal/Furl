@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::container::{Container, HEADER_SIZE, Header};
-use super::contents::thread_count;
+use super::contents::{Family, thread_count};
 use super::create::{Going, kind_of_new, leave_out_names, make_unique};
 use super::index::{Group, Item};
 use super::io::{self, File, Found};
@@ -192,8 +192,12 @@ impl Work<'_> {
     }
 
     /// What cannot be read stays as it was in the version before, and people are told. A folder that cannot be listed does not count
-    /// as empty.
-    fn keep_unread(&self, found: &[(PathBuf, String)], skipped: &[Skipped], sorted: &Sorted, items: &mut Vec<Item>) {
+    /// as empty, and one that somebody has named but that is not there does not count as deleted: most likely its drive is missing.
+    /// `unread`: these folders and inputs, and their names in the archive. `named`: the names of all inputs.
+    fn keep_unread(
+        &self, unread: &[(PathBuf, String)], named: &Family, skipped: &[Skipped], sorted: &Sorted,
+        items: &mut Vec<Item>,
+    ) {
         let mut there: HashSet<String> = HashSet::new();
         let mut is_new = |path: &str| {
             there.make_room();
@@ -202,11 +206,19 @@ impl Work<'_> {
         items.iter().for_each(|x| {
             is_new(&x.path);
         });
-        for s in skipped.iter().filter(|s| s.reason.code != Errc::NotFound) {
+        for s in skipped {
+            let place = unread.iter().find(|f| f.0 == s.path);
+            // a file that has gone since its folder was listed
+            if place.is_none() && s.reason.code == Errc::NotFound {
+                continue;
+            }
             let mut more: Vec<&Item> = sorted.before.get(&s.path).into_iter().flatten().collect();
-            if let (Some((_, name)), Some((_, list))) = (found.iter().find(|f| f.0 == s.path), &sorted.base) {
-                let below = io::key_of(name) + "/";
-                more.add_each(list.iter().filter(|x| io::key_of(&x.path).starts_with(&below)));
+            if let (Some((_, name)), Some((_, list))) = (place, &sorted.base) {
+                let mut all = Family::default();
+                all.add(name);
+                // What a whole drive has lies side by side with the other inputs, so it is all that does not belong to one of them.
+                let is_from_there = |key: &str| if name.is_empty() { !named.has(key) } else { all.has(key) };
+                more.add_each(list.iter().filter(|x| is_from_there(&io::key_of(&x.path))));
             }
             for x in more {
                 if is_new(&x.path) {
@@ -241,15 +253,27 @@ impl Work<'_> {
         let found = self.scan(inputs, &pool, &taken, &mut stats.skipped)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
-            let going = Going::new(request, &found, &HashSet::new());
+            let going = Going::new(request, &found, &c.index.items, &HashSet::new());
             staying.add_each(c.index.items.iter().filter(|x| !going.takes(&x.path, &x.path)).cloned());
         }
-        // folders that nobody could look into, by their names in the archive
-        let folders: Vec<(PathBuf, String)> = found
+        // folders that nobody could look into and inputs that are not there, by their names in the archive
+        let is_skipped = |p: &Path| stats.skipped.iter().any(|s| s.path == p);
+        let mut unread: Vec<(PathBuf, String)> = found
             .iter()
-            .filter(|f| f.folder && stats.skipped.iter().any(|s| s.path == f.source))
+            .filter(|f| f.folder && is_skipped(&f.source))
             .map(|f| (f.source.clone(), f.name.clone()))
             .collect();
+        let mut named = Family::default();
+        if matches!(self.what, What::Exactly) {
+            for (source, name) in inputs.iter().map(|x| (io::source_of(x), io::name_of(x))) {
+                if !name.is_empty() {
+                    named.add(&name);
+                }
+                if is_skipped(&source) && !unread.iter().any(|x| x.0 == source) {
+                    unread.push((source, name));
+                }
+            }
+        }
         status.phase(Phase::Compressing);
         self.check()?;
 
@@ -288,7 +312,7 @@ impl Work<'_> {
         let mut items = core::mem::take(&mut sorted.items);
         items.add_each(staying);
         items.add_each(written.items.iter().cloned());
-        self.keep_unread(&folders, &stats.skipped, &sorted, &mut items);
+        self.keep_unread(&unread, &named, &stats.skipped, &sorted, &mut items);
         let read = written.items.iter().map(|x| x.size).sum();
         items.iter_mut().for_each(settle);
         put_in_order(&mut items);

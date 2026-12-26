@@ -485,6 +485,21 @@ fn self_extracting(r: &Report) {
         let s = start("locked.furl.exe", Wishes::default());
         r.check(s.app.ui.modal() && page(&s).is_none(), "a password comes first");
         let field = |s: &Stage| s.app.ui.focused().unwrap();
+        field(&s).as_a::<TextField>().unwrap().set_text("a\u{1f512}b\u{1f512}");
+        s.key(key::BACK);
+        s.key(key::LEFT);
+        s.key(key::BACK);
+        r.check(field(&s).as_a::<TextField>().unwrap().text() == "ab", "a symbol goes as a whole, also behind dots");
+        let click = field(&s).rect();
+        s.click_at(Point { x: click.x + 20.0, y: click.y + click.h / 2.0 });
+        field(&s).as_a::<TextField>().unwrap().set_text("");
+        s.type_in("abc");
+        s.key(key::LEFT);
+        s.type_in("x");
+        r.check(
+            field(&s).as_a::<TextField>().unwrap().text() == "abxc",
+            "the first arrow key goes one letter, not to the beginning",
+        );
         field(&s).as_a::<TextField>().unwrap().set_text("furl");
         s.click("ok");
         s.wait_for(|| page(&s).is_some());
@@ -524,6 +539,13 @@ fn self_extracting(r: &Report) {
         r.check(run(false, &unpacked) == (true, PathBuf::new(), false), "but not if somebody does not want that");
         let another = |size: u64, modified: u64| unpacked(size, modified - 20_000_000);
         r.check(run(true, &another) == (true, PathBuf::new(), false), "nor something else that was there before");
+        run(false, &unpacked);
+        let wishes = Wishes { folder: Some(to.clone()), at_once: true, ..Default::default() };
+        let s = start("quick clean opens.furl.exe", wishes);
+        finished(&s);
+        s.advance(0.5);
+        let opened = s.host.opened.borrow().clone();
+        r.check(opened == PathBuf::new() && s.host.closed.get(), "-y opens nothing, as nobody has been asked");
     }
     {
         // making them

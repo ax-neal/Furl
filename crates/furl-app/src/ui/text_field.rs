@@ -57,6 +57,7 @@ pub struct TextField {
     error: Cell<bool>,
     dragging: Cell<bool>,
     hot_button: Cell<bool>,
+    has_focus: Cell<bool>,
     caret_on: Cell<bool>,
     blinks: Cell<u32>,
     scroll: Cell<f32>,
@@ -87,6 +88,7 @@ impl TextField {
             error: Cell::default(),
             dragging: Cell::default(),
             hot_button: Cell::default(),
+            has_focus: Cell::default(),
             caret_on: Cell::new(true),
             blinks: Cell::default(),
             scroll: Cell::default(),
@@ -200,10 +202,27 @@ impl TextField {
         let x = p.x - self.text_rect().x + self.scroll.get();
         _ = unsafe { layout.HitTestPoint(x, shaped.height / 2.0, &mut trailing, &mut inside, &mut m) };
         let at = m.textPosition + if trailing.as_bool() { m.length } else { 0 };
-        (at as usize).min(self.now.borrow().text.len())
+        self.not_inside((at as usize).min(self.now.borrow().text.len()), false)
+    }
+    /// Behind dots nobody sees that a character takes two units. Half of one is nothing, least of all in a password.
+    fn not_inside(&self, at: usize, forward: bool) -> usize {
+        let is = |i: usize, half: std::ops::RangeInclusive<u16>| {
+            self.now.borrow().text.get(i).is_some_and(|unit| half.contains(unit))
+        };
+        let inside = at != 0 && is(at - 1, 0xd800..=0xdbff) && is(at, 0xdc00..=0xdfff);
+        if !inside {
+            at
+        } else if forward {
+            at + 1
+        } else {
+            at - 1
+        }
     }
     /// One visible character on.
     fn step(&self, from: usize, forward: bool) -> usize {
+        self.not_inside(self.next_place(from, forward), forward)
+    }
+    fn next_place(&self, from: usize, forward: bool) -> usize {
         let end = self.now.borrow().text.len();
         if from == if forward { end } else { 0 } {
             return from;
@@ -384,9 +403,11 @@ impl Widget for TextField {
     }
     fn focus_changed(&self, on: bool) {
         self.focus.go(if on { 1.0 } else { 0.0 }, self.now(), HOVER);
+        // It is also told when only the ring around it comes or goes, as with the first arrow key. Whoever is typing must not lose their place then.
+        let is_new = self.has_focus.replace(on) != on;
         if on {
             self.touch();
-            if self.ui().focus_visible() && !self.dragging.get() {
+            if is_new && self.ui().focus_visible() && !self.dragging.get() {
                 self.select_all();
             }
         } else {

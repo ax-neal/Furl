@@ -153,6 +153,22 @@ fn collect(folder: Arc<Folder>, found: &mut Vec<Found>, skipped: &mut Vec<Skippe
     }
 }
 
+/// What an input is on the disk; "folder\\" and "folder" mean the same.
+pub fn source_of(input: &Input) -> PathBuf {
+    input.source.components().collect()
+}
+/// What it is called in the archive: empty if only what is in there matters, as for a whole drive.
+pub fn name_of(input: &Input) -> String {
+    let mut name = input.archive_path.clone();
+    if name.is_empty() {
+        let full = std::path::absolute(source_of(input)).unwrap_or_default();
+        name = archive_name(full.file_name().unwrap_or_default());
+    }
+    name = name.replace('\\', "/");
+    name.truncate(name.trim_end_matches('/').len());
+    name
+}
+
 /// Lists files and folders below the inputs. `on_found` is told everything at once; the scan is cancelled when it returns
 /// false.
 pub fn scan(
@@ -161,8 +177,13 @@ pub fn scan(
     let (mut found, mut skipped) = (Vec::new(), Vec::new());
     let scan = Scan { exclude, on_found: Mutex::new(on_found), cancelled: AtomicBool::new(false) };
     for input in inputs {
-        // "folder\" and "folder" mean the same
-        let source: PathBuf = input.source.components().collect();
+        let source = source_of(input);
+        // What is named goes by the same rules as what lies in a folder: on Linux it is the shell that names everything there.
+        if let Some(leaf) = source.file_name().map(archive_name)
+            && exclude.iter().any(|p| wildcard_match(p, &leaf))
+        {
+            continue;
+        }
         let facts = match facts_of(&source) {
             Ok(facts) => facts,
             Err(reason) => {
@@ -170,13 +191,7 @@ pub fn scan(
                 continue;
             }
         };
-        let mut name = input.archive_path.clone();
-        if name.is_empty() {
-            let full = std::path::absolute(&source).unwrap_or_default();
-            name = archive_name(full.file_name().unwrap_or_default());
-        }
-        name = name.replace('\\', "/");
-        name.truncate(name.trim_end_matches('/').len());
+        let name = name_of(input);
         let f = Found::new(source.clone(), name.clone(), &facts);
         if !name.is_empty() {
             scan.note(&f);

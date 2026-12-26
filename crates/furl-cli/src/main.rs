@@ -4,7 +4,7 @@ use std::fmt;
 use std::io::{Write, stderr, stdout};
 use std::path::{Path, PathBuf};
 use std::process::exit;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use console::answer;
@@ -41,7 +41,7 @@ Options
   -p <password>   encrypt (.furl, .furl.exe, .zip, .7z), or open an encrypted archive
   -o <folder>     where to extract to (default: current folder)
   -t <threads>    how many threads to use (default: all)
-  -x <pattern>    leave out matching names, e.g. -x *.tmp
+  -x <pattern>    leave out matching names, also of files named here, e.g. -x *.tmp
   -c <text>       comment
   -v <number>     another version than the latest one, for x, l, t and i
   --keep <n>      forget all but the last n versions, for s, m and f
@@ -112,6 +112,8 @@ struct Options {
     names: Vec<OsString>,
     folder: PathBuf,
     create: CreateOptions,
+    /// A password that somebody was asked for. Whatever comes after that needs it as well.
+    typed: OnceLock<String>,
     replace: bool,
     skip: bool,
     quiet: bool,
@@ -165,6 +167,14 @@ impl Options {
     fn archive(&self) -> &Path {
         Path::new(&self.names[0])
     }
+    /// With the password that has been typed, if one was.
+    fn changes(&self) -> CreateOptions {
+        let mut o = self.create.clone();
+        if let Some(password) = self.typed.get() {
+            o.password.clone_from(password);
+        }
+        o
+    }
     fn open(&self) -> Result<Box<dyn Archive>> {
         self.open_at(self.archive())
     }
@@ -183,7 +193,12 @@ impl Options {
                 show!("Password: ");
                 let password = answer(true);
                 say!("");
-                open(archive, &password.ok_or(Errc::Cancelled)?, stop())
+                let password = password.ok_or(Errc::Cancelled)?;
+                let a = open(archive, &password, stop());
+                if a.is_ok() {
+                    _ = self.typed.set(password);
+                }
+                a
             }
             a => a,
         }
@@ -323,7 +338,17 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
     if !o.quiet {
         tell_version(archive, &r);
     }
-    let kept = if o.keep.is_some() { forget_some(o, archive, &[]) } else { 0 };
+    // A source that is missing altogether, like a drive that is not plugged in: the new version has it as it was, but this is not the time to throw
+    // away backups.
+    let is_missing = |s: &&Skipped| paths.iter().any(|p| p.components().eq(s.path.components()));
+    let kept = match (o.keep, r.skipped.iter().find(is_missing)) {
+        (None, _) => 0,
+        (_, None) => forget_some(o, archive, &[]),
+        (_, Some(s)) => {
+            complain!("furl: all versions are kept this time, because {} could not be read", path_of(&s.path));
+            1
+        }
+    };
     kept.max(Code::from(!r.skipped.is_empty()))
 }
 /// These versions, or all but the last ones.
@@ -349,7 +374,7 @@ fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
         return 0;
     }
     let before = std::fs::metadata(archive).map_or(0, |m| m.len());
-    match o.watch(|progress| forget(archive, &gone, &o.create, progress, stop())) {
+    match o.watch(|progress| forget(archive, &gone, &o.changes(), progress, stop())) {
         Ok(r) => {
             if !o.quiet {
                 let left = there.iter().filter(|n| !gone.contains(n)).count();
@@ -424,7 +449,13 @@ fn extract(o: &Options) -> Code {
     let ask = o.terminal && !o.replace && !o.skip && !o.quiet;
     // what has been said about all of them
     let all = Mutex::new(o.skip.then_some(Conflict::Skip));
+    let left = AtomicU32::new(0);
     let on_conflict = |c: &ConflictInfo| {
+        if !ask && !o.skip {
+            // nobody can be asked, and nobody has said that files may be replaced
+            left.fetch_add(1, Ordering::Relaxed);
+            return Conflict::Skip;
+        }
         let mut all = all.lock().unwrap();
         if let Some(all) = *all {
             return all;
@@ -444,7 +475,7 @@ fn extract(o: &Options) -> Code {
     };
     let options = ExtractOptions {
         threads: o.create.threads,
-        on_conflict: if o.skip || ask { Some(&on_conflict) } else { None },
+        on_conflict: if o.replace && !o.skip { None } else { Some(&on_conflict) },
         ..Default::default()
     };
     let to = if o.folder.as_os_str().is_empty() { Path::new(".") } else { &o.folder };
@@ -453,10 +484,14 @@ fn extract(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
+    let left = left.into_inner();
+    if left != 0 {
+        complain!("furl: {left} files were there already and stay as they are; -y replaces them");
+    }
     if !o.quiet {
         say!("{} files, {}, {}", r.files, bytes(r.bytes_in), speed(&r));
     }
-    Code::from(!r.skipped.is_empty() || missing)
+    Code::from(!r.skipped.is_empty() || missing || left != 0)
 }
 
 fn list(o: &Options) -> Code {
@@ -582,7 +617,7 @@ fn delete(o: &Options) -> Code {
         }
         Err(e) => return fail(e),
     }
-    match o.watch(|progress| update(o.archive(), &request, &o.create, progress, stop())) {
+    match o.watch(|progress| update(o.archive(), &request, &o.changes(), progress, stop())) {
         Ok(r) => {
             if !o.quiet {
                 say!("{} files left, {}", r.files, bytes(r.bytes_packed));
@@ -637,7 +672,13 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
                 match &a[..] {
                     "-p" => o.create.password = text(v),
                     "-o" => o.folder = v.into(),
-                    "-t" => o.create.threads = text(v).trim().parse().unwrap_or(0),
+                    "-t" => {
+                        let Ok(n) = text(v).trim().parse() else {
+                            complain!("furl: -t needs a number");
+                            return Some(2);
+                        };
+                        o.create.threads = n;
+                    }
                     "-x" => o.create.exclude.push(pattern_for(&v)),
                     "--open" => o.create.open_after = text(v),
                     _ => {
@@ -665,6 +706,12 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
         let help = console::IN_HELP.iter().fold(HELP.replace("{version}", VERSION), here);
         show!("{help}");
         return Some(if matches!(&o.command[..], "" | "help") { 0 } else { 2 });
+    }
+    let reads = ["x", "extract", "unfurl", "l", "list", "t", "test", "i", "info"];
+    if o.version.is_some() && !reads.contains(&&o.command[..]) {
+        // earlier versions stay as they are: whoever wants to delete from one would lose something in the latest
+        complain!("furl: -v is only for x, l, t and i");
+        return Some(2);
     }
     None
 }

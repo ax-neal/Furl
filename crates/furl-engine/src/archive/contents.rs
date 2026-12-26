@@ -9,7 +9,8 @@ use std::sync::{Mutex, OnceLock};
 use super::attributes::is_link;
 use super::group::Job;
 use super::index::Item;
-use super::io::{self, File, FrontToBack, Mapping};
+use super::io::{self, File, FrontToBack, Mapping, NewFile};
+use super::other::other_parts;
 use super::progress::{Status, reporting};
 use crate::base::hash::HASH_LEAF;
 use crate::base::heap::{self, Roomy, RoomyTable};
@@ -117,6 +118,39 @@ pub trait Kind: Send + Sync {
     fn all_there_is(&self) -> Res<Option<Vec<Item>>> {
         Ok(None)
     }
+    /// Whether nobody knows of a file that it is good before all of the archive has been read: the checksum of a TAR.GZ file is at its end.
+    fn tells_in_the_end(&self) -> bool {
+        false
+    }
+    /// The files that the archive lies in besides the first one, as far as their names do not tell.
+    fn more_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+}
+
+/// Some paths and everything below them, as the system compares names. What somebody chooses in an archive has to be the same for
+/// extracting as for deleting, so both ask here.
+#[derive(Default)]
+pub struct Family {
+    paths: HashSet<String>,
+    /// Paths can have thousands of levels, but only so many different lengths are of interest.
+    lengths: BTreeSet<usize>,
+}
+impl Family {
+    pub fn add(&mut self, path: &str) {
+        let key = io::key_of(path);
+        self.lengths.insert(key.len());
+        self.paths.make_room();
+        self.paths.insert(key);
+    }
+    /// `key`: from `io::key_of()`.
+    pub fn has(&self, key: &str) -> bool {
+        let is_below = |n: usize| key.as_bytes().get(n) == Some(&b'/') && self.paths.contains(&key[..n]);
+        self.paths.contains(key) || self.lengths.iter().any(|&n| is_below(n))
+    }
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
 }
 
 /// An open archive.
@@ -161,18 +195,17 @@ impl<K: Kind> Contents<K> {
             return Ok(heap::gather(0..entries.len() as u32));
         }
         let mut on = heap::filled(false, entries.len());
+        let mut folders = Family::default();
         for &e in which {
             *on.get_mut(e as usize).ok_or(Errc::InvalidArgument)? = true;
             if entries[e as usize].is_folder() {
-                // entries are sorted by path, but "a b" sorts between "a" and "a/c"
-                let below = format!("{}/", entries[e as usize].path);
-                let first = entries.partition_point(|x| x.path < below);
-                for (x, on) in entries[first..].iter().zip(&mut on[first..]) {
-                    if !x.path.starts_with(&below) {
-                        break;
-                    }
-                    *on = true;
-                }
+                folders.add(&entries[e as usize].path);
+            }
+        }
+        if !folders.is_empty() {
+            // "Docs/a" and "docs/b" lie in the same folder on Windows, but far from each other in this list
+            for (x, on) in entries.iter().zip(&mut on).filter(|(_, on)| !**on) {
+                *on = folders.has(&io::key_of(&x.path));
             }
         }
         Ok(heap::gather((0..entries.len() as u32).filter(|&e| on[e as usize])))
@@ -192,6 +225,13 @@ impl<K: Kind> Contents<K> {
             options,
             status,
             links: Mutex::new(Vec::new()),
+            late: self.kind.tells_in_the_end().then(Default::default),
+            own: heap::gather(
+                core::iter::once(list.path.clone())
+                    .chain(other_parts(&list.path))
+                    .chain(self.kind.more_files())
+                    .filter_map(|p| io::in_the_way(&p).map(|(size, _)| (p, size))),
+            ),
         };
         target.outs = heap::gather(list.items.iter().map(|_| Out::default()));
         let mut prefix = options.strip_prefix.clone();
@@ -302,6 +342,7 @@ impl<K: Kind> Contents<K> {
         })?;
         stats.files = todo.len() as u32;
         self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None })?;
+        target.place_late_ones()?;
         target.make_links()?;
         for (path, i) in folder_items.iter().rev() {
             if options.restore_attributes {
@@ -471,7 +512,29 @@ struct Opened {
     mapping: Option<Mapping>,
     /// ... or this where that is not possible.
     in_order: Option<FrontToBack>,
-    file: File,
+    place: Place,
+}
+/// Where a file is until it is complete.
+enum Place {
+    /// Where it belongs.
+    Itself(File),
+    /// Beside an older one, which stays until this one can take its place: a damaged archive, a full disk or somebody who cancels must not
+    /// cost a file that was good.
+    Beside(NewFile),
+}
+impl Place {
+    fn file(&self) -> &File {
+        match self {
+            Place::Itself(file) => file,
+            Place::Beside(new) => new.file(),
+        }
+    }
+    fn discard(self) {
+        match self {
+            Place::Itself(file) => file.discard(),
+            Place::Beside(new) => drop(new),
+        }
+    }
 }
 struct FileTarget<'a> {
     outs: Vec<Out>,
@@ -484,10 +547,34 @@ struct FileTarget<'a> {
     status: &'a Status,
     /// Where they lead. They come into being when nothing else is left to be done: nobody may write through one of them to another place.
     links: Mutex<Vec<(u32, Vec<u8>)>>,
+    /// The files that the archive lies in, and their sizes.
+    own: Vec<(PathBuf, u64)>,
+    /// Complete files that wait beside older ones until all of the archive has been read, if only then it is clear that they are good.
+    late: Option<Mutex<Vec<(u32, NewFile)>>>,
 }
 /// No path is longer.
 const LONGEST_LINK: u64 = 4096;
 impl FileTarget<'_> {
+    /// What can only be done when a file has its place.
+    fn dress(&self, i: u32) {
+        let (o, item) = (&self.outs[i as usize], &self.items[i as usize]);
+        if self.options.restore_times && !self.web_mark.is_empty() {
+            let _ = io::set_folder_times(&o.path, item.modified); // the mark changed it
+        }
+        if self.options.restore_attributes {
+            io::set_attributes(&o.path, item.attributes);
+        }
+    }
+    fn place_late_ones(&self) -> Res {
+        let Some(late) = &self.late else { return Ok(()) };
+        for (i, new) in core::mem::take(&mut *lock(late)) {
+            match new.replace(&self.web_mark) {
+                Ok(()) => self.dress(i),
+                Err(e) => self.fail(i, e)?,
+            }
+        }
+        Ok(())
+    }
     /// Makes links of the files that say where these lead.
     fn make_links(&self) -> Res {
         for (i, to) in core::mem::take(&mut *lock(&self.links)) {
@@ -501,8 +588,8 @@ impl FileTarget<'_> {
     fn open(&self, i: u32) -> Res {
         let _span = trace::span("(create file)");
         let (o, item) = (&self.outs[i as usize], &self.items[i as usize]);
-        let file = match File::create(&o.path, true) {
-            Ok(file) => file,
+        let place = match self.place_for(&o.path) {
+            Ok(place) => place,
             Err(e) => return self.fail(i, e),
         };
         if i % 16 == 0 {
@@ -510,11 +597,11 @@ impl FileTarget<'_> {
         }
         let (mut mapping, mut in_order) = (None, None);
         if self.certain {
-            match Mapping::in_parts(&file, item.size) {
+            match Mapping::in_parts(place.file(), item.size) {
                 Ok(m) => mapping = m,
                 Err(e) => {
                     if let Err(e) = self.fail(i, e) {
-                        file.discard();
+                        place.discard();
                         return Err(e);
                     }
                 }
@@ -524,8 +611,24 @@ impl FileTarget<'_> {
             }
         }
         // the others wait for this
-        *unsafe { o.open.get() } = Some(Opened { mapping, in_order, file });
+        *unsafe { o.open.get() } = Some(Opened { mapping, in_order, place });
         Ok(())
+    }
+    fn place_for(&self, path: &Path) -> Result<Place> {
+        match File::create(path, false) {
+            Err(e) if e.code == Errc::AlreadyExists => {}
+            r => return r.map(Place::Itself),
+        }
+        if self.is_own(path, io::can_be_replaced(path)?) {
+            // whatever somebody has said about files that are there already
+            let detail = "This would replace the archive itself. Extract it to another folder.";
+            return Err(Error::new(Errc::Unsupported, detail, path));
+        }
+        NewFile::new(path).map(Place::Beside)
+    }
+    /// Whether a file, which has so many bytes, is one that the archive lies in. It may have another name here: on Windows there are short ones.
+    fn is_own(&self, path: &Path, size: u64) -> bool {
+        self.own.iter().any(|(own, n)| *n == size && io::same_file(own, path))
     }
     /// The file, unless something is wrong with it.
     fn opened(&self, i: u32) -> Res<Option<&Opened>> {
@@ -555,8 +658,8 @@ impl Target for FileTarget<'_> {
             return if map.put(offset, data) { Ok(()) } else { self.write_fault(i) };
         }
         let r = match &o.in_order {
-            Some(order) => order.write(&o.file, offset, data, true),
-            None => o.file.write_at(offset, data),
+            Some(order) => order.write(o.place.file(), offset, data, true),
+            None => o.place.file().write_at(offset, data),
         };
         r.or_else(|e| self.fail(i, e))
     }
@@ -572,7 +675,7 @@ impl Target for FileTarget<'_> {
     fn close(&self, i: u32, good: bool) -> Res {
         let o = &self.outs[i as usize];
         // nobody writes to it any more
-        let Some(Opened { mapping, in_order, file }) = unsafe { o.open.get() }.take() else {
+        let Some(Opened { mapping, in_order, place }) = unsafe { o.open.get() }.take() else {
             return if good { Ok(()) } else { self.fail(i, not_good(&o.path)) };
         };
         drop(mapping);
@@ -584,18 +687,18 @@ impl Target for FileTarget<'_> {
             self.fail(i, not_good(&o.path))?;
         }
         if o.failed.load(Ordering::Acquire) {
-            file.discard();
+            place.discard();
             return Ok(());
         }
         if is_link(item.attributes) {
             // until now it is a file
             if item.size == 0 || item.size > LONGEST_LINK {
-                file.discard();
+                place.discard();
                 return self.fail(i, Error::new(Errc::Corrupt, "This link leads nowhere.", &o.path));
             }
             let mut to = heap::filled(0, item.size as usize);
-            let done = file.read_at(0, &mut to);
-            file.discard();
+            let done = place.file().read_at(0, &mut to);
+            place.discard();
             match done {
                 Ok(_) => lock(&self.links).add((i, to)),
                 Err(e) => self.fail(i, e)?,
@@ -604,23 +707,32 @@ impl Target for FileTarget<'_> {
         }
         let marked = !self.web_mark.is_empty();
         if options.restore_times && !marked {
-            let _ = file.set_modified(item.modified);
+            let _ = place.file().set_modified(item.modified);
         }
-        drop(file);
-        io::set_web_mark(&o.path, &self.web_mark);
-        if options.restore_times && marked {
-            let _ = io::set_folder_times(&o.path, item.modified); // the mark changed it
+        match place {
+            Place::Itself(file) => {
+                drop(file);
+                io::set_web_mark(&o.path, &self.web_mark);
+            }
+            Place::Beside(mut new) => {
+                if let Some(late) = &self.late {
+                    new.close(); // there may be more of them than files can be open
+                    lock(late).add((i, new));
+                    return Ok(());
+                }
+                if let Err(e) = new.replace(&self.web_mark) {
+                    return self.fail(i, e);
+                }
+            }
         }
-        if options.restore_attributes {
-            io::set_attributes(&o.path, item.attributes);
-        }
+        self.dress(i);
         Ok(())
     }
     fn refuse(&self, i: u32, why: Error) -> Res {
         let r = self.fail(i, why);
-        if let Some(Opened { mapping, file, .. }) = unsafe { self.outs[i as usize].open.get() }.take() {
+        if let Some(Opened { mapping, place, .. }) = unsafe { self.outs[i as usize].open.get() }.take() {
             drop(mapping);
-            file.discard();
+            place.discard();
         }
         r
     }
@@ -635,9 +747,9 @@ pub fn not_good(path: &Path) -> Error {
 impl Drop for FileTarget<'_> {
     fn drop(&mut self) {
         for o in &mut self.outs {
-            if let Some(Opened { mapping, file, .. }) = unsafe { o.open.get() }.take() {
+            if let Some(Opened { mapping, place, .. }) = unsafe { o.open.get() }.take() {
                 drop(mapping);
-                file.discard();
+                place.discard();
             }
         }
     }

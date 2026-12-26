@@ -18,7 +18,7 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use scan::{Found, refresh_size, scan};
+pub use scan::{Found, name_of, refresh_size, scan, source_of};
 pub use system::*;
 
 use crate::base::Sent;
@@ -279,6 +279,24 @@ impl NewFile {
         }
         self.there = false;
         Ok(self.placed.take().unwrap_or_else(|| core::mem::take(&mut self.target)))
+    }
+    /// The same if somebody has said that the old file may go, whatever it is. If this fails it is still there.
+    pub fn replace(mut self, web_mark: &[u8]) -> Result {
+        let swapped = || match &self.file {
+            Some(file) => file.take_place_of(&self.to),
+            None => take_place_of(&self.from, &self.to),
+        };
+        if web_mark.is_empty() && swapped() {
+            self.there = false;
+            return Ok(());
+        }
+        let to = self.to.clone();
+        let lock = unlock(&to);
+        let done = self.put_in_place(web_mark, false);
+        if let (Err(_), Some(attributes)) = (&done, lock) {
+            lock_again(&to, attributes);
+        }
+        done.map(|_| ())
     }
 }
 impl Drop for NewFile {

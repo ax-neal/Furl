@@ -2,6 +2,29 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.2
+
+- Files that are replaced stay until the new ones are complete and have been checked. Until now the old one was deleted first: after a damaged archive, a full disk or a click on
+  Cancel it was gone. For a moment there has to be room for both.
+- Extracting never replaces the archive that is being extracted, if it has something in it with its own name. All other files come out as usual.
+- Versions of a folder: if a folder or a drive that you name is not there, the new version keeps what it had the last time, and `--keep` does not delete any versions then. Until now such a
+  version was empty, and with `--keep 1` it was the only one left.
+- Command line: `furl x` no longer replaces files when nobody can be asked, as in a script or with `-q`. They stay as they are and the exit code is 1; `-y` replaces them. `-v` is only
+  taken by commands that read: `d` with an old version deleted from the latest one. `-x` also goes for files that you name yourself.
+- Extracting and deleting a folder mean the same files now, also in ZIP files from elsewhere that have both "Docs" and "docs".
+- Text fields: the first arrow key moves the caret by one letter, and no longer to the beginning.
+- Archives that have been cut into more than 999 parts can be opened, and if a part is missing Furl says which one.
+- ZIP files in which some files have another password: those are no longer called damaged.
+- Furl takes the libraries of Windows only from Windows' own folder, and cancelling the search for updates is safe.
+
+## 1.5.1
+
+- Important if you use Maximum: Furl 1.5.0 could make an archive that nobody could open again, although it said that all went well. That could happen when the
+  same small pictures lay in several places, for example in a folder and in the image of a disc. It does not happen any more, and Furl 1.5.1 opens those archives:
+  nothing in them is lost.
+- Before Furl says that an archive is done it now reads its table of contents once more, like everybody who opens it. If that ever fails the new archive is not kept,
+  and the one that was there before stays as it was.
+
 ## 1.5.0
 
 - New: archives that keep versions. Choose "Keep versions" for a new archive, or "Versions" in an open one. Whenever you add the folder again, only what has changed is read and
@@ -25,6 +48,10 @@ What is new in each version, for people who use Furl. The app shows these lines 
   and names that Windows does not take are kept. For kinds other than .furl and .zip it uses the libarchive and 7-Zip of the system.
 - New in the command line, and experimental for now: images of drives. `furl m backup.furl D:` keeps a whole drive as another version, without free space, page file and hibernation file, also while it is in
   use. It is extracted as a virtual disk (.vhdx), which Windows opens with a double click. There is no restore that a PC could start from. Files with the contents of a disk (.vhdx, .img) work as well. Drives in use need administrator rights.
+- Fixed: an archive could come out damaged if a file in it had been packed in a very unusual way before, with more than 16 MB in a single block. The packers that we
+  know do not do that. Since 1.4 Furl opens such files.
+- A self-extracting archive that is started with `-y` only unpacks. It no longer opens the file that its maker has suggested, because nobody has been asked.
+- Fixed: `furl d` failed if the password had been typed in instead of given with `-p`.
 - New archives can only be opened by Furl 1.5 and later; earlier versions say that they were made by a newer one. This version opens all that earlier ones have made.
 
 ## 1.4.2

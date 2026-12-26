@@ -228,6 +228,9 @@ impl File {
             if unsafe { WriteFile(self.raw(), rest.as_ptr(), n, &mut put, &mut place) } == 0 {
                 return Err(last_error(&self.path));
             }
+            if put == 0 {
+                return Err(error_of(WRITE_FAULT, &self.path)); // or this would go on for ever
+            }
             done += put as usize;
         }
         Ok(())
@@ -249,6 +252,11 @@ impl File {
     /// Marks the file for deletion when it is closed.
     pub fn discard(&self) {
         let _ = self.set(FileDispositionInfo, &FILE_DISPOSITION_INFO { DeleteFile: 1 });
+    }
+    /// Takes the name of another file, and its place, in one step: also if that one is read-only, or if somebody has it open who allows others to
+    /// delete it. For files made by `create()`. False if this disk does not know how; then nothing has happened.
+    pub fn take_place_of(&self, name: &Name) -> bool {
+        self.handle.as_ref().is_ok_and(|h| swap(h, name))
     }
     /// Asks the file system or the driver of a volume.
     fn control<T, R: Default + Clone>(&self, code: u32, ask: &T, answer: &mut [R]) -> Option<usize> {
@@ -416,6 +424,60 @@ pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(),
 }
 pub fn delete(name: &Name) {
     unsafe { DeleteFileW(name.as_ptr()) };
+}
+/// The same for a file that is closed.
+pub fn take_place_of(from: &Name, to: &Name) -> bool {
+    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    File::open_handle(from, DELETE, File::ALL, OPEN_EXISTING, flags).is_some_and(|h| swap(&h, to))
+}
+fn swap(file: &OwnedHandle, name: &Name) -> bool {
+    const HOW: u32 = 1 | 2 | 0x40; // replace, as in POSIX, whether read-only or not
+    let text = &name[..name.len() - 1];
+    let head = core::mem::offset_of!(FILE_RENAME_INFO, FileName);
+    // as many numbers of 8 bytes as it takes, for the alignment
+    let mut room =
+        vec![0u64; (head + size_of_val(name.as_slice())).div_ceil(8).max(size_of::<FILE_RENAME_INFO>().div_ceil(8))];
+    let size = size_of_val(&room[..]) as u32;
+    let info = room.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    unsafe {
+        (*info).Anonymous.Flags = HOW;
+        (*info).FileNameLength = size_of_val(text) as u32;
+        let to = info.cast::<u8>().add(head).cast::<u16>();
+        core::ptr::copy_nonoverlapping(text.as_ptr(), to, text.len());
+        SetFileInformationByHandle(file.as_raw_handle(), FileRenameInfoEx, info.cast(), size) != 0
+    }
+}
+/// Nothing can take the place of a file that is read-only. Returns what it had, if that is so.
+pub fn unlock(name: &Name) -> Option<u32> {
+    let old = unsafe { GetFileAttributesW(name.as_ptr()) };
+    if old == INVALID_FILE_ATTRIBUTES
+        || old & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY) != FILE_ATTRIBUTE_READONLY
+    {
+        return None;
+    }
+    let rest = old & !FILE_ATTRIBUTE_READONLY;
+    unsafe { SetFileAttributesW(name.as_ptr(), if rest != 0 { rest } else { FILE_ATTRIBUTE_NORMAL }) };
+    Some(old)
+}
+pub fn lock_again(name: &Name, attributes: u32) {
+    unsafe { SetFileAttributesW(name.as_ptr(), attributes) };
+}
+/// Whether another file can take the place of this one, and how large it is. If somebody has it open that is better known before all the work than
+/// after it.
+pub fn can_be_replaced(path: &Path) -> Result<u64> {
+    // links are replaced themselves, not what they lead to
+    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    let access = DELETE | FILE_READ_ATTRIBUTES;
+    let file = File::open_handle(&name_for(path), access, File::ALL, OPEN_EXISTING, flags);
+    let file = file.ok_or_else(|| last_error(path))?;
+    let mut facts = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut facts) } == 0 {
+        return Err(last_error(path));
+    }
+    if facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+        return Err(error_of(ERROR_ALREADY_EXISTS, path));
+    }
+    Ok(joined(facts.nFileSizeHigh, facts.nFileSizeLow))
 }
 
 fn mark_of(path: &Path) -> PathBuf {

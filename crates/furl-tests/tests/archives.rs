@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::io::{File, View, never_map, part_size, set_part_size};
+use furl_engine::archive::io::{CASE_MATTERS, File, View, never_map, part_size, set_part_size};
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
@@ -420,6 +420,22 @@ fn photos_with_previews() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
+/// Folders as people have them, where the same files lie in several places, each time with other neighbours: in copies, backups, images of discs. Furl 1.5.0
+/// packed one in eight of these at the highest level so that nobody could open the archive again.
+#[test]
+fn files_in_several_places() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("places"), Content::new("places"));
+    for round in 0..or_long(80, 4000) {
+        let folder = s.fresh();
+        a_folder(&mut c).iter().for_each(|(name, data)| save(folder.join(name), data));
+        // photos are for the highest level alone; and sometimes there are several groups
+        let way = if round % 4 == 3 { *c.rng.pick(&WAYS) } else { Maximum };
+        let _small = (round % 8 == 0).then(|| SmallGroups::of(1));
+        round_trip(&s, &folder, &way.options(), &format!("folder {round}, {way:?}"));
+        remove_all(&folder).unwrap();
+    }
+}
 /// If the first files of a group have too much content, it takes fewer of them. Files below a megabyte are never cut, so half of
 /// these two is both of them once more.
 #[test]
@@ -432,6 +448,19 @@ fn small_files_with_much_in_them() {
         let text = c.make(Kind::Text, size);
         save(folder.join(name), Wrap::Gzip.around(&Packer::usual(0).pack(&text, &mut c.rng), &text, &mut c.rng));
     }
+    for way in [Balanced, Little, Folder, Maximum] {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
+/// A block of DEFLATE may have more content than Furl opens at once. What comes behind it copies from its end and has to find that there.
+#[test]
+fn blocks_with_too_much_in_them() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("too-much"), Content::new("too-much"));
+    let folder = s.join("in");
+    let all = [vec![b'a'; 18_000_000], c.make(Kind::Text, 3_000_000)].concat();
+    let packer = Packer { block: 72_000, kinds: &[1], ..Packer::usual(0) };
+    save(folder.join("a.gz"), Wrap::Gzip.around(&packer.pack(&all, &mut c.rng), &all, &mut c.rng));
     for way in [Balanced, Little, Folder, Maximum] {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
@@ -452,8 +481,16 @@ fn released_archives() {
         count += 1;
         let password = if what.contains("secret") { "secret" } else { "" };
         let a = good(open_with(&path, password), &what);
-        assert!((1..=3).contains(&a.info().format_version), "{what}: version {}", a.info().format_version);
+        assert!((1..=4).contains(&a.info().format_version), "{what}: version {}", a.info().format_version);
         good(a.check(), &what);
+        assert_eq!(
+            a.info().versions.len(),
+            if what.contains("versions") { 4 } else { usize::from(what.contains("image")) },
+            "{what}"
+        );
+        for v in &a.info().versions {
+            good(good(open_version(&path, password, v.number, &never()), &what).check(), &what);
+        }
         // some of it, which takes other ways
         for (i, e) in a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder() && e.size < 1 << 20) {
             assert_eq!(good(a.whole(i), &what).len() as u64, e.size, "{what}");
@@ -468,7 +505,7 @@ fn released_archives() {
         assert!(a.info().format_version > 3, "{what}");
         good(a.check(), &what);
     }
-    assert_eq!(count, 11);
+    assert_eq!(count, 23);
 }
 
 /// What nobody needs any more goes, and what others copy from stays.
@@ -893,6 +930,185 @@ fn files_that_are_there_already() {
         assert!(files["b.txt"] == ours, "the other file");
         assert!(files["a.txt"] == if choice == Conflict::Replace { &ours[..] } else { &theirs });
         assert_eq!(files.len(), if choice == Conflict::Rename { 3 } else { 2 });
+    }
+}
+
+/// Kinds of archives that can be made here, by their names.
+fn names_of_kinds() -> Vec<&'static str> {
+    let all = ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz"];
+    let is_there = |name: &&str| match *name {
+        "a.7z" => with_7zip(),
+        name => !name.contains(".tar") || with_library(),
+    };
+    all.into_iter().filter(is_there).collect()
+}
+/// Somebody has said that older files may be replaced. That does not mean that they may be gone when nothing comes of the new ones: the archive is
+/// damaged, or somebody cancels. Up to 1.5.1 the old file was deleted first.
+#[test]
+fn older_files_stay_until_new_ones_are_complete() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("older"), Content::new("older"));
+    let folder = s.join("in");
+    save(folder.join("a.txt"), c.make(Kind::Text, 3000));
+    save(folder.join("large.bin"), c.make(Kind::Random, 9_000_000));
+    let new = files_in(&folder);
+    let with_old = || {
+        let to = s.fresh();
+        new.keys().for_each(|name| save(to.join(name), "old"));
+        set_attributes(&to.join("a.txt"), true, false);
+        to
+    };
+    let old_or_new = |to: &Path, what: &str| {
+        let there = files_in(to);
+        assert!(there.keys().eq(new.keys()), "{what}: there is {:?}", there.keys());
+        for (name, data) in &there {
+            assert!(data == b"old" || *data == new[name], "{what}: {name} is neither the old one nor the new one");
+        }
+        there
+    };
+    for name in names_of_kinds() {
+        good(pack(s.join(name), &folder, &at_level(Level::Store)), name);
+        // if all is well they are replaced, also one that is read-only
+        let to = with_old();
+        good(good(open_with(s.join(name), ""), name).extract_all(&to), name);
+        assert!(files_in(&to) == new, "{name}: not replaced");
+        // a byte in the middle of the large one
+        let mut bytes = load(s.join(name));
+        let at = bytes.len() / 2;
+        bytes[at] ^= 1;
+        let bad = s.join(format!("bad {name}"));
+        save(&bad, bytes);
+        if name == "a.tar" {
+            continue; // it has no checksums, so nobody can know
+        }
+        let (a, to) = (good(open_with(&bad, ""), name), with_old());
+        let r = a.extract_all(&to);
+        assert!(r.map_or(true, |r| !r.skipped.is_empty()), "{name}: nobody complains");
+        let there = old_or_new(&to, &format!("{name}, damaged"));
+        assert!(there["large.bin"] == b"old", "{name}: the old one is gone");
+    }
+    // cancelled as soon as something of the new ones is there, under another name
+    save(folder.join("large.bin"), c.make(Kind::Random, 60_000_000));
+    let new = files_in(&folder);
+    for name in ["b.furl", "b.zip"] {
+        good(pack(s.join(name), &folder, &at_level(Level::Store)), name);
+        let a = good(open_with(s.join(name), ""), name);
+        let mut cancelled = 0;
+        for _ in 0..or_long(6, 60) {
+            let (to, stop, over) = (s.fresh(), StopToken::new(), AtomicBool::new(false));
+            new.keys().for_each(|name| save(to.join(name), "old"));
+            let r = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !over.load(Relaxed) {
+                        if fs::read_dir(&to).unwrap().count() > new.len() {
+                            return stop.stop();
+                        }
+                    }
+                });
+                let r = a.extract(&[], &to, &ExtractOptions::default(), NO_PROGRESS, &stop);
+                over.store(true, Relaxed);
+                r
+            });
+            let there = files_in(&to);
+            assert!(there.keys().eq(new.keys()), "{name}: there is {:?}", there.keys());
+            assert!(there.iter().all(|(name, data)| data == b"old" || *data == new[name]), "{name}: cancelled");
+            if let Err(e) = r {
+                assert_eq!(e.code, Errc::Cancelled, "{name}");
+                cancelled += 1;
+            }
+            remove_all(&to).unwrap();
+        }
+        assert!(cancelled != 0, "{name}: it was always too quick");
+    }
+}
+
+/// An archive can have something in it that is called like itself, and somebody extracts it where it lies.
+#[test]
+fn an_archive_does_not_replace_itself() {
+    let _alone = alone();
+    let s = Scratch::new("itself");
+    for name in names_of_kinds().into_iter().chain((with_7zip() && with_library()).then_some("a.7z.002")) {
+        let (from, here) = (s.fresh(), s.fresh());
+        save(from.join(name), "something else that is called like it");
+        save(from.join("other.txt"), "other");
+        // one that has been cut into parts is opened by the first of them
+        let first = name.replace(".002", ".001");
+        let whole = from.with_extension(name.trim_end_matches(".002"));
+        good(pack(&whole, &from, &at_level(Level::Store)), name);
+        let bytes = load(&whole);
+        if first == name {
+            save(here.join(name), &bytes);
+        } else {
+            save(here.join(&first), &bytes[..100]);
+            save(here.join(name), &bytes[100..]);
+        }
+        let before = files_in(&here);
+        for answer in [None, Some(Conflict::Replace), Some(Conflict::Rename)] {
+            let what = format!("{name}, {answer:?}");
+            let a = good(open_with(here.join(&first), ""), &what);
+            let ask = |_: &ConflictInfo| answer.unwrap();
+            let on_conflict = answer.map(|_| &ask as &(dyn Fn(&ConflictInfo) -> Conflict + Sync));
+            let options = ExtractOptions { on_conflict, ..Default::default() };
+            let r = good(a.extract(&[], &here, &options, NO_PROGRESS, &never()), &what);
+            drop(a);
+            let there = files_in(&here);
+            assert!(before.iter().all(|(name, data)| there[name] == *data), "{what}: the archive is not what it was");
+            assert!(there["other.txt"] == b"other", "{what}: the rest");
+            if answer == Some(Conflict::Rename) {
+                assert!(r.skipped.is_empty() && there.len() == before.len() + 2, "{what}: {:?}", there.keys());
+            } else {
+                assert!(r.skipped.len() == 1 && r.skipped[0].path.ends_with(name), "{what}: {:?}", r.skipped);
+                assert!(r.skipped[0].reason.to_string().contains("the archive itself"), "{what}: {:?}", r.skipped);
+            }
+            fs::remove_file(here.join("other.txt")).unwrap();
+        }
+    }
+}
+
+/// What somebody chooses in an archive is the same for extracting as for deleting. Windows takes "Docs" and "docs" for one folder, but a ZIP file from
+/// elsewhere can have both.
+#[test]
+fn folders_whose_names_differ_in_case() {
+    let _alone = alone();
+    let s = Scratch::new("case");
+    let names = [
+        "Docs/",
+        "Docs/a.txt",
+        "docs/b.txt",
+        "docs/deep/c.txt",
+        "Docs x/",
+        "Docs x/d.txt",
+        "docsx",
+        "one.txt",
+        "ONE.txt",
+    ];
+    let members: Vec<_> = names.iter().map(|name| handmade::member(name, name.trim_end_matches('/'))).collect();
+    // Every file says what it is called. The list calls the second of two names that are the same for Windows "ONE (2).txt".
+    let contents = |a: &dyn Archive| -> BTreeSet<Vec<u8>> {
+        (0..a.entries().len()).filter(|&i| !a.entries()[i].is_folder()).map(|i| good(a.whole(i), "read")).collect()
+    };
+    for (chosen, many) in [("Docs", if CASE_MATTERS { 1 } else { 3 }), ("one.txt", 1), ("Docs x", 1)] {
+        let archive = s.join("a.zip");
+        save(&archive, handmade::zip(&members));
+        let a = good(open_with(&archive, ""), chosen);
+        let all = contents(&*a);
+        let which = a.entries().iter().position(|e| e.path == chosen).unwrap() as u32;
+        let to = s.fresh();
+        good(a.extract(&[which], &to, &ExtractOptions::default(), NO_PROGRESS, &never()), chosen);
+        let extracted: BTreeSet<Vec<u8>> = files_in(&to).into_values().collect();
+        drop(a);
+        good(
+            change(
+                &archive,
+                &UpdateRequest { remove: vec![chosen.into()], ..Default::default() },
+                &at_level(Level::Balanced),
+            ),
+            chosen,
+        );
+        let left = contents(&*good(open_with(&archive, ""), chosen));
+        let deleted: BTreeSet<Vec<u8>> = all.difference(&left).cloned().collect();
+        assert_eq!(extracted.len(), many, "{chosen}: {extracted:?}");
+        assert!(extracted == deleted, "{chosen}: extracted {extracted:?}, deleted {deleted:?}");
     }
 }
 

@@ -12,15 +12,81 @@ reached everywhere and may not be for a long time: it is the direction for every
 written down with its numbers and left out. New versions open every archive that a released version has made; older versions of Furl do not have to open
 new ones. Pushing and releasing is left to the owner.
 
+## Where to go on (26 December 2026)
+
+**Three branches** (the owner on 26 December 2026): `main` is what has been released, `dev` is what the next release will have, and `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version of the format begins on `experimental`.
+`dev` can be released at any time: nothing gets there without its tests, and `experimental` takes over what `dev` has.
+
+**1.5.1 has been published** on 26 December: archives that nobody could open, see task 13.
+
+**Next: 1.5.2, from `dev`.** It has the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. All tests pass on Windows and Linux, and so do the lints, the fuzzer, the self-tests of the app and the updater against the real GitHub. Still to be done before the
+release:
+
+1. The version in `Cargo.toml`. The lines in `CHANGELOG.md` are there.
+2. After `build.ps1`: `furl.exe` and `FurlApp.exe` have to start with a file called `bcrypt.dll` beside them that is no library. With 1.5.1 they do not. Then `installer\test.ps1`, because the updater has another connection.
+
+**The version after that** takes what is on `experimental`. The three parts of it were branches of their own, and what is said here of a branch goes for its part:
+
+1. **`png-lines`** (up to d1f50b5, a finished step). At `-3` pictures get 8.1 % (the half to choose with) and 6.2 % (the half to check) smaller, `py` 0.9 % and `py.tar` 1.5 %; no set gets larger, and `-1` and `-2` make the same archives to the byte. Still to be written: its line in
+   `CHANGELOG.md`.
+2. **Check `tuning`** (up to 8a514ad, on top of `png-lines`): additions to the coder of LZ (a warm start for its models, and places in records), described in `FORMAT.md` there. 294 tests and all lints pass. Both branches together against `towards-the-goal`, every archive tested: at `-3` 24 of 36 sets
+   get smaller (`silesia.tar` 0.6 %, `py` 1.7, `py.tar` 2.1, `go` 0.6, `sil-sao` 5.6) and none larger; at `-2` 24 get smaller and 2 larger (`photos2` 0.06 %, `e-js` 0.08); at `-1` 11 smaller and none larger. Missing: times in both directions, above all at `-2`, which is only level with zstd for `packages`
+   and `media.tar`: what makes it slower there stays out. An experiment is out again (it is in 1dd740a: the fraction of a prediction as a context for samples). It is worth 0.1 to 0.2 % for sound, but only the new format of sound may use it: as it was, archives of released versions could not be read.
+3. **Finish `mixing`** (up to e5f3b48): a codec that foretells text by many contexts, for text at `-3` alone. It works in whole archives, each of them tested: `py` 12.8 % smaller, `py.tar` 11.7, `go` 11.4, `go.tar` 11.0, `silesia.tar` 2.3, `x64` 0.1. 291 tests pass. (The message of commit 1265d0d says less than there
+   is.) What is missing:
+   - clippy has one complaint, in `direct.rs`, line 713;
+   - sizes of all other sets: none may get larger by more than 0.05 %. Text goes there only if that saves 5 % or more;
+   - times: `furl x` of `py`, `py.tar`, `go` and `go.tar` must not take longer than with 7-Zip on 16 cores (`py.tar` 0.66 s). If other lanes get in the way, the mixed blocks go first in the `Agenda`. Memory in both directions;
+   - hostile input: the fuzzer (codecs and archives) does not know the codec yet, only `damaged_input` in `tests/codecs/mix.rs` tries it. Sizes, states and positions have to be checked, no table may be read beyond its end, and cancelling has to work;
+   - the same bytes on every processor: tables are constants or made with integers alone, and so is everything that decides about a bit. The number of blocks must not depend on the number of threads. To be checked; then a frozen example as for the other codecs;
+   - `FORMAT.md`, `CHANGELOG.md`, `CLAUDE.md`, `tools/trace.py`, `bench`, the size of `Furl.sfx`, Linux.
+
+   It changes the same files as `tuning` (`classify.rs`, `direct.rs`, `group.rs`, `thorough.rs`), so merge `tuning` into it first. What each part of the model is worth stands in `RESEARCH.md` of that branch, "Mixing contexts for text"; `experiments/mix` is the scratch program it comes from (kernel: `src/lean.rs`) and
+   goes in the end.
+
+**They need version 5 of the format.** With 1.5.0 version 4 is out and must stay as it is, `frozen-samples.bin` and `frozen-photos.bin` included. The branches still call what they add version 4. So `LATEST_VERSION` becomes 5, whatever asks for `version >= LATEST_VERSION` today because 1.5.0 has it
+asks for 4 from then on, and changed codecs get another `Vintage` (`index.rs`). `released_archives` has examples made by 1.5.0 and finds out if that goes wrong.
+
+**Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from audits of 1.4.1. The owner wants every claim checked, also for whether it fits the project; valid improvements are welcome. All have been checked by now, by reading and where possible by trying. Nothing of their code has been taken or run.
+#1 and #9 are closed. What is right has been corrected, in 1.5.0 or on `audit`:
+
+| | What was right |
+|---|---|
+| #1 | a crash (1.4.2), and archives that could not be unpacked (1.5.0) |
+| #2 | the updater closed a request from another thread, which WinHTTP forbids |
+| #3 | memory of a task that is full to the last byte (Linux only), and sizes that overflow |
+| #4 | a write that writes nothing would go on for ever |
+| #5 | more than 999 parts, a missing part, two passwords in one ZIP archive, contradicting checksums, `7z.dll` loaded without need |
+| #6 | a list that was sorted without being prepared for a lack of memory, and empty blocks of DEFLATE that could not be cancelled |
+| #7 | libraries beside the program, and fields that are switched off but could be changed by a screen reader |
+| #8 | `-y` that opened files, typed passwords (1.5.0); replacing without asking, `-t`, an empty `-o`, one temporary file for the settings of all windows, half a symbol in a hidden password, clearing up while the window waits |
+
+What is not taken, and why:
+
+- **#10 as a whole:** it leaves out every file with a reparse point. Links are only one kind of those: on a volume with deduplication nearly all files would be missing. Links as links, as on Linux, would be another thing.
+- **#4:** links in the folder that things go to are the owner's own, and cloud folders have the same mark. Equal names in the index may come from Furl 1.1, which could not write some names as they were. Payloads that overlap are refused already, a drive can be packed from its root, and the search among the entries goes by the order that they have.
+- **#5:** `7z.dll` beside the program comes first, because that is the one it was tested with.
+- **#6:** no more than 1,024 sections or 4,096 empty blocks: object files and valid GZIP files have more. Checks in the innermost loops cost time and change nothing. Searching the same code again and again does not happen, and a picture that is too wide is packed in another way. Prices that overflow: no difference on 36 sets.
+  Functions by binary search and relocations in portions save memory for odd files only.
+- **#2:** 200 lines for what takes 60. Checking the installer's path would stop updates for profiles that lie on a network path.
+- **#7:** `--below` stays in the released program, `installer/test.ps1` needs it.
+- **#8:** settings that cannot be read would never be saved again. The loop that is said never to end does end.
+- **#3:** what is said about a disk that fails is right, but costs nothing except memory.
+
+Not decided: a mistake in a job of the app leaves its window working for ever (#8), and devices in 7z archives become empty files (#5).
+
+**For version 5 of the format** (#9): a longer context for encrypted blocks (kind, start of the group, number of the block), and the header as part of the context of the index. Neither is a hole: a group would need 65,537 blocks for every byte, blocks have checksums in the encrypted index, and whoever changes the header without the password
+can only keep the archive from opening, or lead to an earlier index that is still in the file.
+
 ## Tasks
 
 | | | state |
 |---|---|---|
 | 0 | Version 4 of the format as common ground, archives of released versions as tests, `tools/suite.py` | done |
-| 1 | A faster and more accurate test loop | done, but for the reference results of 7-Zip and zstd on the new sets (need a quiet PC) |
+| 1 | A faster and more accurate test loop | done |
 | 2 | Gaps in the packer at `-3`: lists of GUIDs and hashes, shorter trials | done |
-| 3 | `-2` towards the goal: py, packages, py.tar, media.tar, bigfolder | done but for `py.tar`, see below. With the virus scanner off zstd gets quicker as well: `packages` and `media.tar` are level with it then, all others ahead |
-| 4 | New kinds of data: JPEG, sound with 24 bits and floats, lines of PNG, then tuning of the models | JPEG and sound done and merged: photos 19 to 27 % smaller than with 7-Zip at `-3`, sound with 24 bits and floats smaller than the research file thought possible. Lines of PNG pictures are parked on branch `png-lines`: 5 to 8 % for pictures at `-3`, see `RESEARCH.md` |
+| 3 | `-2` towards the goal: py, packages, py.tar, media.tar, bigfolder | done but for `py.tar`, see below: smaller than 7-Zip and no slower than zstd on eight of the nine sets in `docs/BENCHMARKS.md`, measured with the virus scanner off. Silesia and `packages` are level with zstd at packing, all others are ahead |
+| 4 | New kinds of data: JPEG, sound with 24 bits and floats, lines of PNG, then tuning of the models | JPEG and sound done and merged: photos 19 to 27 % smaller than with 7-Zip at `-3`, sound with 24 bits and floats smaller than the research file thought possible. Lines of PNG finished on branch `png-lines`, tuning works on branch `tuning`: both for the version after 1.5.0, see above |
 | 5 | Snapshots: many versions of a folder in one archive | done and merged |
 | 6 | Drive images | done and merged, experimental for now (the owner on 25 December): no more work or tests go into it before somebody uses it. Tried with administrator rights on a virtual disk of 3 GB that was in use, with a locked file: 4,604 of 4,604 files are the same in both versions, Windows mounts the VHDX and finds no errors (`tools/image-test.ps1`) |
 | 7 | Vulkan as an experiment | done and merged: unpacking 1 GB of text 1.3 to 1.5 times as fast, 3 GB 1.7 to 1.8 times, so it stays |
@@ -31,8 +97,11 @@ What the goals for the other levels leave to do, after the tasks above:
 | | | state |
 |---|---|---|
 | 9 | `-1` always ahead of zstd | done as far as it is up to Furl: smaller on all 34 sets that were measured, by 0.4 to 49 %, and two to five times as quick to pack. Unpacking is quicker, too, twice as quick for folders of thousands of small files. But there the virus scanner of Windows holds up programs that nobody has signed: with it Furl takes as long as tar and zstd, or longer (see `RESEARCH.md` and "For the owner") |
-| 10 | `-3` much smaller than 7-Zip everywhere | under way on branch `mixing`: a codec that mixes contexts, for text at `-3`. The scratch program says 10 to 12 % less for whole archives of go, go.tar, py and py.tar, 11 to 22 % less than 7-Zip, packing in a second or two. Being built into the engine |
+| 10 | `-3` much smaller than 7-Zip everywhere | works on branch `mixing`, not finished, for the version after 1.5.0, see above: a codec that mixes contexts, for text at `-3`. go, go.tar, py and py.tar get 11 to 13 % smaller, which is 10 to 24 % smaller than with 7-Zip |
 | 11 | A quicker way to work on Furl (added by the owner on 25 December: within reason) | done: the usual round of format, lints and tests takes a minute and a half instead of five, with one command (`tools/check.py`). Tests and fuzzer are built incrementally and without optimisation across crates (8 seconds instead of 112 after a change in the engine), and the longest tests come first, each in a process of its own (55 seconds instead of 100) |
+| 12 | A pause and a speed limit for disks that get too much at once ([issue 11](https://github.com/rockenrooster/Furl/issues/11), added by the owner on 26 December) | not begun. *Pause first:* whoever works for a job asks its `StopToken` already, so that is where threads wait while it is paused, within a fifth of a second as for cancelling. The clock of `Status` stops, or speed and time left are wrong. A button beside "Cancel" in both windows; the taskbar has a state for it. What Windows has taken over already still goes to the disk for some seconds, and memory and open files stay taken. *Then the limit:* `File::read_at`, `write_at` and `read_overlapped` are the places where data goes to or comes from the disk, but for mapped files. With a limit nothing is mapped (`can_map`), a way that `without_mappings` tests. `--limit` for the tool, a row in Settings, off unless somebody wants it |
+| 13 | No archive that nobody can open | done, in 1.5.1: the mistake that pull request 12 has found, tests that have the same files in several places, and a look at every new archive before it takes its place. 1.5.1 also has shorter guides, and `CONTRIBUTING.md` |
+| 14 | The owner's audit of 1.5.1: seven ways to lose data or to get something else than one has asked for | done on `dev`, each with a test that fails without its correction. Older files stay until new ones are complete (also if somebody cancels, and for TAR.GZ until its checksum at the end agrees); an archive never replaces itself; a source that is missing stays as it was in the version before, and `--keep` waits; `furl x` in a script replaces nothing without `-y`; one definition of what belongs to a folder (`Family`); `-v` is for reading alone; `-x` goes for named files as well. On the way: the first arrow key in a text field went to the beginning, in all versions |
 
 ## Research list
 
@@ -60,8 +129,8 @@ What the goals for the other levels leave to do, after the tasks above:
 - **Large folders at `-2`** (task 3) were packed twice as fast as with zstd and got 36 % larger than with 7-Zip. That lead is spent now: they go the thorough way with settings that
   save time, 17 % smaller than with 7-Zip and still quicker than zstd in both directions.
 - **`py.tar` stays as it is.** Everything that makes it smaller costs two to three times the processor time, and there is none left: zstd needs 0.15 s for it. `RESEARCH.md` says what it would take.
-- **A crash of released versions came up on the way:** extracting folders of several groups with version 1.4 can end with an access violation. Archives are not damaged. The fix is in this branch and, alone,
-  ready to be released as 1.4.2 on branch `fix-1.4.2`, which begins at `main`.
+- **A crash of released versions came up on the way:** extracting folders of several groups with version 1.4 can end with an access violation. Archives are not damaged. The fix is in this branch
+  and has been released alone as 1.4.2.
 
 - **Mixing contexts at `-3`** (task 10) takes as long to unpack as to pack. With 16 cores the text of a 100 MB tar file takes 0.5 s, and 7-Zip needs 0.7 for that file, `-3` until now 0.25. With 16, 8 and 4 threads it is 1.0, 1.3 and 2.8 s, so a small
   PC unpacks source code more slowly than with 7-Zip. That is accepted, because `-3` is for the smallest size and packs many times as fast as 7-Zip everywhere; but text only goes there if that saves 5 % or more. Whoever wants to unpack often takes `-2`.

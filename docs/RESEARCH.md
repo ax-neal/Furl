@@ -177,7 +177,7 @@ takes the streams with the least content for a packed byte first and stops when 
 | archive in MB (7-Zip 228.3) | 232.2 | 225.2 | 216.9 | 209.7 | 202.0 | 183.5 | 136.5 |
 | packing in s (zstd 0.5 to 0.65) | 0.41 | 0.62 | 0.74 | 0.90 | 1.05 | 1.73 | 3.52 |
 
-An eighth and 16 MB on top it is now. (Streams are handed out one by one to be cut into units: in handfuls of eight a thread could get five long ones in a row, and all others waited for 40 ms.) In `py` it is pictures with 65 MB of content in 2.1 MB that nobody wants to open: they save 0.28 MB. With no more than 0, 6, 12, 20, 40 times the content, and all: 19.79, 18.34, 18.28,
+An eighth and 16 MB on top it is now. (Streams are handed out one by one to be cut into units: in handfuls of eight a thread could get five long ones in a row, and all others waited for 40 ms.) Measured once more with the scanner off: MB that are free, share of the rest, size of `packages` in MB, seconds to pack (best / middle; zstd 0.498 / 0.589): 16 and 1/8, as it is, 219.81, 0.516 / 0.567; 8 and 1/8 221.44, 0.488 / 0.511; 8 and 1/12 223.61, 0.429 / 0.464; 0 and 1/8 223.36, 0.442 / 0.484; 0 and 1/12 225.87, 0.392 / 0.428; 0 and 1/16 227.18, 0.385 / 0.423. `packages2` needs all of it: with 12 MB it is larger than with 7-Zip (104.48 against 104.33 MB). In `py` it is pictures with 65 MB of content in 2.1 MB that nobody wants to open: they save 0.28 MB. With no more than 0, 6, 12, 20, 40 times the content, and all: 19.79, 18.34, 18.28,
 18.18, 18.12 and 17.67 MB. The limit is 64. The sizes come from headers and directories; only streams without any are looked at.
 
 **Around the work** there was more to be gained than in it, as such a job is over after 80 to 600 ms: to map a file once instead of twice, not to search a TAR file whose members do not say that they are packed,
@@ -447,6 +447,11 @@ Found on the way, while asking why some sets grew:
 
 - **Sizes say nothing about archives.** Copies of previews in photographs came from the wrong place for a day, in every archive of the 36 photos of `media`. Tests, fuzzer and all comparisons of sizes passed: test photos
   had no previews, and `tools/sizes.py` never tested what it had made. It does now.
+- **Made-up files that have nothing in common hide mistakes.** Furl 1.5.0 made archives at `-3` that nobody could open, and said that all went well (found by nyulb, pull request 12 on GitHub). A copy that was taken already reached fewer than 64 bytes into a
+  photo, and another one was put over these bytes. Hundreds of tests and the fuzzer had packed and unpacked photographs, but each one was in one place only. In folders where the same pictures lie in several places, with other neighbours each time, one archive in eight was damaged at
+  `-3` (43 of 360 made-up folders), none at the other levels. `a_folder()` makes such folders now, for `files_in_several_places` and for the stage `folders` of the fuzzer, which finds the old mistake within seconds.
+- **Whoever is lenient hides mistakes as well.** The reader opens those archives now, and with that all tests of whole archives passed without the correction, too. So the packer reads what it has made with the strict rules (`can_be_opened`), before the archive takes its place: for
+  500,000 files and 100,000 copies that took 84 ms. To see whether a test finds something, take the correction out once.
 - **Pages that nobody may touch** behind every block of memory (`tools/fuzz.py --guard`) take 1.5 to 4 times as long. Not with an allocation of its own for every block: 130,000 of them kept Windows busy for minutes after the program had ended. All
   blocks lie in one reserved range of a terabyte instead, and no place is used twice.
 - **`cdb` makes up crashes.** With the debugger of the Windows SDK (10.0.22621.755) on Windows 10.0.26300, one run in 64 to one in 8 died while it packed a single picture, whatever the build, the released 1.4.1 as well, always with contents in memory that belong to another thread. A program

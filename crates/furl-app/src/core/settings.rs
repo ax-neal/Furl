@@ -305,11 +305,16 @@ impl Settings {
         if self.unreadable {
             return false; // what is in there must not get lost
         }
-        // Written beside the old file and swapped in, so a crash or a full disk cannot leave half a file.
+        // Written beside the old file and swapped in, so a crash or a full disk cannot leave half a file. When several windows
+        // are closed at once every one of them does that, and two of them must not write into the same file.
         let mut new = file.as_os_str().to_owned();
-        new.push(".new");
+        new.push(format!(".{}.new", std::process::id()));
         _ = file.parent().map(fs::create_dir_all);
-        fs::write(&new, self.to_json()).and_then(|()| fs::rename(&new, file)).is_ok()
+        let done = fs::write(&new, self.to_json()).and_then(|()| fs::rename(&new, file)).is_ok();
+        if !done {
+            _ = fs::remove_file(&new);
+        }
+        done
     }
 }
 
