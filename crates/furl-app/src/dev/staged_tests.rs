@@ -490,6 +490,16 @@ fn self_extracting(r: &Report) {
         s.key(key::LEFT);
         s.key(key::BACK);
         r.check(field(&s).as_a::<TextField>().unwrap().text() == "ab", "a symbol goes as a whole, also behind dots");
+        let click = field(&s).rect();
+        s.click_at(Point { x: click.x + 20.0, y: click.y + click.h / 2.0 });
+        field(&s).as_a::<TextField>().unwrap().set_text("");
+        s.type_in("abc");
+        s.key(key::LEFT);
+        s.type_in("x");
+        r.check(
+            field(&s).as_a::<TextField>().unwrap().text() == "abxc",
+            "the first arrow key goes one letter, not to the beginning",
+        );
         field(&s).as_a::<TextField>().unwrap().set_text("furl");
         s.click("ok");
         s.wait_for(|| page(&s).is_some());

@@ -57,6 +57,7 @@ pub struct TextField {
     error: Cell<bool>,
     dragging: Cell<bool>,
     hot_button: Cell<bool>,
+    has_focus: Cell<bool>,
     caret_on: Cell<bool>,
     blinks: Cell<u32>,
     scroll: Cell<f32>,
@@ -87,6 +88,7 @@ impl TextField {
             error: Cell::default(),
             dragging: Cell::default(),
             hot_button: Cell::default(),
+            has_focus: Cell::default(),
             caret_on: Cell::new(true),
             blinks: Cell::default(),
             scroll: Cell::default(),
@@ -401,9 +403,11 @@ impl Widget for TextField {
     }
     fn focus_changed(&self, on: bool) {
         self.focus.go(if on { 1.0 } else { 0.0 }, self.now(), HOVER);
+        // It is also told when only the ring around it comes or goes, as with the first arrow key. Whoever is typing must not lose their place then.
+        let is_new = self.has_focus.replace(on) != on;
         if on {
             self.touch();
-            if self.ui().focus_visible() && !self.dragging.get() {
+            if is_new && self.ui().focus_visible() && !self.dragging.get() {
                 self.select_all();
             }
         } else {
