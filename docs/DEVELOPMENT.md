@@ -49,6 +49,7 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **New kinds of data also lie in several places, with other neighbours each time.** `a_folder()` and `with_relatives()` (`crates/furl-tests/src/relatives.rs`) make such folders: copies of which some files are gone, another head, no
   end, several files in one like the image of a disc. Whoever teaches the engine a new kind adds it there, to `Kind` (`content.rs`), and to `files_in_several_places` and the fuzzer's stage `folders` by that.
 - **At all levels, with one group and with several** (`SmallGroups`), after adding files, and from every version: that goes other ways through the code each time.
+- **Something is there already.** Whatever writes files is also tried over older ones, with a damaged archive, and cancelled in the middle: then what is there has to be old or new, never gone.
 - **Take the correction out once** and see that the test fails. That is how it came out that the reader, which takes the damaged archives of 1.5.0, hid the very mistake that the test was for.
 - **The packer is checked with strict rules, whoever opens an archive may be lenient.** `can_be_opened()` in `archive/writer.rs` reads every new archive before it takes its place. Whatever old archives are forgiven must not be
   forgiven there.

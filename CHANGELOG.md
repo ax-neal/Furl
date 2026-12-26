@@ -2,6 +2,21 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.2
+
+- Files that are replaced stay until the new ones are complete and have been checked. Until now the old one was deleted first: after a damaged archive, a full disk or a click on
+  Cancel it was gone. For a moment there has to be room for both.
+- Extracting never replaces the archive that is being extracted, if it has something in it with its own name. All other files come out as usual.
+- Versions of a folder: if a folder or a drive that you name is not there, the new version keeps what it had the last time, and `--keep` does not delete any versions then. Until now such a
+  version was empty, and with `--keep 1` it was the only one left.
+- Command line: `furl x` no longer replaces files when nobody can be asked, as in a script or with `-q`. They stay as they are and the exit code is 1; `-y` replaces them. `-v` is only
+  taken by commands that read: `d` with an old version deleted from the latest one. `-x` also goes for files that you name yourself.
+- Extracting and deleting a folder mean the same files now, also in ZIP files from elsewhere that have both "Docs" and "docs".
+- Text fields: the first arrow key moves the caret by one letter, and no longer to the beginning.
+- Archives that have been cut into more than 999 parts can be opened, and if a part is missing Furl says which one.
+- ZIP files in which some files have another password: those are no longer called damaged.
+- Furl takes the libraries of Windows only from Windows' own folder, and cancelling the search for updates is safe.
+
 ## 1.5.1
 
 - Important if you use Maximum: Furl 1.5.0 could make an archive that nobody could open again, although it said that all went well. That could happen when the

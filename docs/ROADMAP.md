@@ -12,25 +12,27 @@ reached everywhere and may not be for a long time: it is the direction for every
 written down with its numbers and left out. New versions open every archive that a released version has made; older versions of Furl do not have to open
 new ones. Pushing and releasing is left to the owner.
 
-## Where to go on (25 December 2026)
+## Where to go on (26 December 2026)
 
-**1.4.2 and 1.5.0 have been published** on 25 December: 1.4.2 with the crash fix alone, 1.5.0 with everything that was on `towards-the-goal` (2d3c70f). `main` and `towards-the-goal` are the same since then.
+**Three branches** (the owner on 26 December 2026): `main` is what has been released, `dev` is what the next release will have, and `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version of the format begins on `experimental`.
+`dev` can be released at any time: nothing gets there without its tests, and `experimental` takes over what `dev` has.
 
-**Next: branch `audit`**, which begins at `towards-the-goal`. It has the corrections that came out of the pull requests (see below), and could go out alone, as 1.5.1. 292 tests and all lints pass. Still to be done:
+**1.5.1 has been published** on 26 December: archives that nobody could open, see task 13.
 
-1. `python tools/check.py --fuzz 25`, the self-test of the app, and `cargo test -p furl-app -- --ignored --nocapture online`: the connection of the updater is new, and it must never break.
-2. After `build.ps1`: `furl.exe` and `FurlApp.exe` have to start with a file called `bcrypt.dll` beside them that is no library. With 1.5.0 they do not. Then `installer\test.ps1`, and the tests on Linux.
-3. The version in `Cargo.toml`, and lines in `CHANGELOG.md`: split archives with more than 999 parts can be opened, and a missing part is named; files of a ZIP archive with another password are not called damaged; `furl x` no longer replaces files when nobody can be asked, `-y` does that;
-   programs take libraries from Windows' own folder only; cancelling the search for updates is safe.
+**Next: 1.5.2, from `dev`.** It has the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. All tests pass on Windows and Linux, and so do the lints, the fuzzer, the self-tests of the app and the updater against the real GitHub. Still to be done before the
+release:
 
-**The version after that** takes the three branches, in this order:
+1. The version in `Cargo.toml`. The lines in `CHANGELOG.md` are there.
+2. After `build.ps1`: `furl.exe` and `FurlApp.exe` have to start with a file called `bcrypt.dll` beside them that is no library. With 1.5.1 they do not. Then `installer\test.ps1`, because the updater has another connection.
 
-1. **Merge `png-lines`** (d1f50b5, a finished step). At `-3` pictures get 8.1 % (the half to choose with) and 6.2 % (the half to check) smaller, `py` 0.9 % and `py.tar` 1.5 %; no set gets larger, and `-1` and `-2` make the same archives to the byte. Still to be written: its line in
+**The version after that** takes what is on `experimental`. The three parts of it were branches of their own, and what is said here of a branch goes for its part:
+
+1. **`png-lines`** (up to d1f50b5, a finished step). At `-3` pictures get 8.1 % (the half to choose with) and 6.2 % (the half to check) smaller, `py` 0.9 % and `py.tar` 1.5 %; no set gets larger, and `-1` and `-2` make the same archives to the byte. Still to be written: its line in
    `CHANGELOG.md`.
-2. **Check and merge `tuning`** (8a514ad, on top of `png-lines`): additions to the coder of LZ (a warm start for its models, and places in records), described in `FORMAT.md` there. 294 tests and all lints pass. Both branches together against `towards-the-goal`, every archive tested: at `-3` 24 of 36 sets
+2. **Check `tuning`** (up to 8a514ad, on top of `png-lines`): additions to the coder of LZ (a warm start for its models, and places in records), described in `FORMAT.md` there. 294 tests and all lints pass. Both branches together against `towards-the-goal`, every archive tested: at `-3` 24 of 36 sets
    get smaller (`silesia.tar` 0.6 %, `py` 1.7, `py.tar` 2.1, `go` 0.6, `sil-sao` 5.6) and none larger; at `-2` 24 get smaller and 2 larger (`photos2` 0.06 %, `e-js` 0.08); at `-1` 11 smaller and none larger. Missing: times in both directions, above all at `-2`, which is only level with zstd for `packages`
    and `media.tar`: what makes it slower there stays out. An experiment is out again (it is in 1dd740a: the fraction of a prediction as a context for samples). It is worth 0.1 to 0.2 % for sound, but only the new format of sound may use it: as it was, archives of released versions could not be read.
-3. **Finish `mixing`** (e5f3b48): a codec that foretells text by many contexts, for text at `-3` alone. It works in whole archives, each of them tested: `py` 12.8 % smaller, `py.tar` 11.7, `go` 11.4, `go.tar` 11.0, `silesia.tar` 2.3, `x64` 0.1. 291 tests pass. (The message of commit 1265d0d says less than there
+3. **Finish `mixing`** (up to e5f3b48): a codec that foretells text by many contexts, for text at `-3` alone. It works in whole archives, each of them tested: `py` 12.8 % smaller, `py.tar` 11.7, `go` 11.4, `go.tar` 11.0, `silesia.tar` 2.3, `x64` 0.1. 291 tests pass. (The message of commit 1265d0d says less than there
    is.) What is missing:
    - clippy has one complaint, in `direct.rs`, line 713;
    - sizes of all other sets: none may get larger by more than 0.05 %. Text goes there only if that saves 5 % or more;
@@ -99,6 +101,7 @@ What the goals for the other levels leave to do, after the tasks above:
 | 11 | A quicker way to work on Furl (added by the owner on 25 December: within reason) | done: the usual round of format, lints and tests takes a minute and a half instead of five, with one command (`tools/check.py`). Tests and fuzzer are built incrementally and without optimisation across crates (8 seconds instead of 112 after a change in the engine), and the longest tests come first, each in a process of its own (55 seconds instead of 100) |
 | 12 | A pause and a speed limit for disks that get too much at once ([issue 11](https://github.com/rockenrooster/Furl/issues/11), added by the owner on 26 December) | not begun. *Pause first:* whoever works for a job asks its `StopToken` already, so that is where threads wait while it is paused, within a fifth of a second as for cancelling. The clock of `Status` stops, or speed and time left are wrong. A button beside "Cancel" in both windows; the taskbar has a state for it. What Windows has taken over already still goes to the disk for some seconds, and memory and open files stay taken. *Then the limit:* `File::read_at`, `write_at` and `read_overlapped` are the places where data goes to or comes from the disk, but for mapped files. With a limit nothing is mapped (`can_map`), a way that `without_mappings` tests. `--limit` for the tool, a row in Settings, off unless somebody wants it |
 | 13 | No archive that nobody can open | done, in 1.5.1: the mistake that pull request 12 has found, tests that have the same files in several places, and a look at every new archive before it takes its place. 1.5.1 also has shorter guides, and `CONTRIBUTING.md` |
+| 14 | The owner's audit of 1.5.1: seven ways to lose data or to get something else than one has asked for | done on `dev`, each with a test that fails without its correction. Older files stay until new ones are complete (also if somebody cancels, and for TAR.GZ until its checksum at the end agrees); an archive never replaces itself; a source that is missing stays as it was in the version before, and `--keep` waits; `furl x` in a script replaces nothing without `-y`; one definition of what belongs to a folder (`Family`); `-v` is for reading alone; `-x` goes for named files as well. On the way: the first arrow key in a text field went to the beginning, in all versions |
 
 ## Research list
 
