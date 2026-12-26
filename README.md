@@ -154,8 +154,12 @@ the linker, the C runtime and the resource compiler) and PowerShell 7. The insta
 cargo test --profile quick      the tests, a few minutes
 ```
 
-`CLAUDE.md` explains how the source is organised, `docs/FORMAT.md` the format, `docs/DESIGN.md` the app and `docs/RESEARCH.md` what
-was tried. `release.ps1` makes a release. Up to version 1.1.1 Furl was written in C++; that is in the history.
+`CLAUDE.md` explains how the source is organised, `docs/DEVELOPMENT.md` how to test and measure, `docs/FORMAT.md` the format, `docs/DESIGN.md` the app and
+`docs/RESEARCH.md` what was tried. Up to version 1.1.1 Furl was written in C++; that is in the history.
+
+## Contributing
+
+Reports of files that Furl gets wrong are welcome, and so are small corrections, from people and from AI agents. [CONTRIBUTING.md](CONTRIBUTING.md) says what helps, what a pull request has to show, and what looks like a mistake here and is none.
 
 ## Licence
 

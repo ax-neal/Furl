@@ -412,6 +412,11 @@ Found on the way, while asking why some sets grew:
 
 - **Sizes say nothing about archives.** Copies of previews in photographs came from the wrong place for a day, in every archive of the 36 photos of `media`. Tests, fuzzer and all comparisons of sizes passed: test photos
   had no previews, and `tools/sizes.py` never tested what it had made. It does now.
+- **Made-up files that have nothing in common hide mistakes.** Furl 1.5.0 made archives at `-3` that nobody could open, and said that all went well (found by nyulb, pull request 12 on GitHub). A copy that was taken already reached fewer than 64 bytes into a
+  photo, and another one was put over these bytes. Hundreds of tests and the fuzzer had packed and unpacked photographs, but each one was in one place only. In folders where the same pictures lie in several places, with other neighbours each time, one archive in eight was damaged at
+  `-3` (43 of 360 made-up folders), none at the other levels. `a_folder()` makes such folders now, for `files_in_several_places` and for the stage `folders` of the fuzzer, which finds the old mistake within seconds.
+- **Whoever is lenient hides mistakes as well.** The reader opens those archives now, and with that all tests of whole archives passed without the correction, too. So the packer reads what it has made with the strict rules (`can_be_opened`), before the archive takes its place: for
+  500,000 files and 100,000 copies that took 84 ms. To see whether a test finds something, take the correction out once.
 - **Pages that nobody may touch** behind every block of memory (`tools/fuzz.py --guard`) take 1.5 to 4 times as long. Not with an allocation of its own for every block: 130,000 of them kept Windows busy for minutes after the program had ended. All
   blocks lie in one reserved range of a terabyte instead, and no place is used twice.
 - **`cdb` makes up crashes.** With the debugger of the Windows SDK (10.0.22621.755) on Windows 10.0.26300, one run in 64 to one in 8 died while it packed a single picture, whatever the build, the released 1.4.1 as well, always with contents in memory that belong to another thread. A program
