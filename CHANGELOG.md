@@ -4,6 +4,11 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ## 1.5.5
 
+- Versions of a folder: if a file or folder cannot be read, the new version keeps its last contents. Until now a file could be missing from the first snapshot of an ordinary archive,
+  and a folder could come back from an older version. If anything was skipped, `--keep` leaves all earlier versions in place this time.
+- On Windows, choosing a file by name on the command line could extract, exclude or delete a second file as well, for example both `Maße.txt` and `Maẞe.txt`.
+- Extracting a folder where a file of the same name already stands leaves that file's time and attributes alone and reports the conflict.
+- Command line: `furl t` now uses the number of threads set with `-t`. `furl x` and `furl d` recognise folders by name even when only the files below them are listed in the archive.
 - Important if you pack folders with links to files in them (symbolic links): in `.furl` archives they came out as empty files, in all versions so far, and Furl did not say so. Now what they lead to
   is packed, as it always was for ZIP and 7z. Archives that have been made before do not have these contents, so pack such folders again. Ordinary files were never affected, nor were
   shortcuts and files in the cloud.

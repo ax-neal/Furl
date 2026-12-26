@@ -186,7 +186,13 @@ impl FrontToBack {
 /// Makes a folder, and those above it that are missing. It may be there already.
 pub fn make_folder(p: &Path) -> Result {
     let name = name_for(p);
-    let make = || create_folder(&name).map(|_| ()).map_err(|e| error_of(e, p));
+    let make = || {
+        if create_folder(&name).map_err(|e| error_of(e, p))? || facts_of(p)?.folder {
+            Ok(())
+        } else {
+            Err(Error::new(Errc::AlreadyExists, "", p))
+        }
+    };
     match (make(), p.parent()) {
         (Err(e), Some(above)) if e.code == Errc::NotFound && !above.as_os_str().is_empty() && above != p => {
             make_folder(above).map_err(|above| Error { path: p.to_path_buf(), ..above })?;

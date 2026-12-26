@@ -13,7 +13,7 @@ use super::other;
 use super::program;
 use super::progress::{Status, reporting};
 use super::writer::Writer;
-use crate::base::heap::{self, RoomyTable};
+use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, attempt};
 use crate::base::{Res, trace};
 use crate::*;
@@ -306,7 +306,7 @@ impl Work<'_> {
             // the old archive must be closed before it can be replaced, which happens here
         }
         let known = stats.skipped.len();
-        let items = w.add(found, &mut stats.skipped)?;
+        let items = w.add(found, |s, _| stats.skipped.add(s))?;
         // Reading has failed halfway, and the old version is not in the new archive any more: so everything stays as it was.
         if let Some(lost) = stats.skipped[known..].iter().find(|s| replacing.contains(&s.path)) {
             return Err(lost.reason.clone().into());

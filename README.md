@@ -75,6 +75,9 @@ furl f work.furl 1-9                  forget versions and free their space
 furl m backup.furl D:                 experimental: keep an image of a whole drive, as administrator; it is extracted as a virtual disk (.vhdx)
 ```
 
+With `furl s work.furl D:\Work --keep 5`, only the latest five versions are kept. If anything is skipped, the command returns 1 and keeps all earlier versions this time.
+The next complete snapshot with `--keep` trims the history again.
+
 `-1`, `-2` (default) and `-3` choose between fast, balanced and maximum, `-p` sets a password, `furl` alone lists the rest.
 A self-extracting archive can be told what to do as well: `photos.furl.exe -s -o D:\Restored` works without a window, `-y` without questions, `-?` lists all.
 The exit code is 0 if all went well, 1 if something failed or files had to be left out, 2 if the command makes no sense, and 130 after Ctrl+C.

@@ -270,6 +270,80 @@ fn a_source_that_is_missing() {
     is(latest(), &[("notes.txt", "newer")]);
 }
 
+/// An ordinary archive already has a good copy when it begins keeping versions.
+#[test]
+fn first_snapshot_with_a_missing_input() {
+    let s = Scratch::new("cli-convert-missing");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("data/deep/a"), "original");
+    assert_eq!(run(&["a", "h.furl", "data"]).0, 0);
+    std::fs::rename(s.join("data"), s.join("away")).unwrap();
+    assert_eq!(run(&["s", "h.furl", "data", "--keep", "1"]).0, 1);
+    for version in ["1", "2"] {
+        assert_eq!(run(&["x", "h.furl", "-v", version, "-o", version]).0, 0);
+        assert_eq!(files_in(&s.join(version)), furl_tests::files([("data/deep/a", "original")]));
+    }
+}
+
+/// The best match for the rest of a snapshot may be older than the last good copy of a locked folder.
+#[cfg(windows)]
+#[test]
+fn snapshots_with_locked_children() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+
+    let s = Scratch::new("cli-locked");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let note = "src/notes/data.txt";
+    let other = "src/other.txt";
+    for (first, locked, prior, expected) in [("a", note, "1", "original"), ("s", "src/notes", "2", "latest")] {
+        let archive = &format!("{first}.furl");
+        save(s.join(other), "other");
+        save(s.join(note), "original");
+        assert_eq!(run(&[first, archive, "src"]).0, 0);
+        if first == "s" {
+            std::fs::remove_file(s.join(other)).unwrap();
+            save(s.join(note), "latest");
+            assert_eq!(run(&["s", archive, "src"]).0, 0);
+            save(s.join(other), "other");
+        }
+        let lock = std::fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(s.join(locked))
+            .unwrap();
+        let (code, _, complaint) = run(&["s", archive, "src", "--read-all", "--keep", "1"]);
+        drop(lock);
+        assert_eq!(code, 1, "{complaint}");
+        let to = s.fresh();
+        assert_eq!(run(&["x", archive, "-o", to.to_str().unwrap()]).0, 0);
+        assert_eq!(files_in(&to), furl_tests::files([(note, expected), (other, "other")]), "{locked}");
+        assert!(complaint.contains("all versions are kept"), "{complaint}");
+        let to = s.fresh();
+        assert_eq!(run(&["x", archive, "-v", prior, "-o", to.to_str().unwrap()]).0, 0);
+        assert_eq!(load(to.join(note)), expected.as_bytes());
+        assert_eq!(run(&["s", archive, "src", "--keep", "1"]).0, 0);
+        assert_eq!(run(&["v", archive]).1.lines().count(), 2);
+        assert_eq!(run(&["t", archive]).0, 0);
+    }
+}
+
+#[test]
+fn a_copy_beside_a_locked_file() {
+    let s = Scratch::new("cli-locked-copy");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let bytes = vec![42; 3000];
+    save(s.join("src/first"), &bytes);
+    assert_eq!(run(&["s", "h.furl", "src"]).0, 0);
+    save(s.join("src/second"), &bytes);
+    let Some(_locked) = furl_tests::system::keep_away_from(&s.join("src/first")) else { return };
+    let (code, _, complaint) = run(&["s", "h.furl", "src", "--read-all", "--keep", "1"]);
+    assert!(code == 1 && complaint.contains("all versions are kept"), "{complaint}");
+    assert_eq!(run(&["x", "h.furl", "-o", "out"]).0, 0);
+    assert_eq!(files_in(&s.join("out")), furl_tests::files([("src/first", &bytes), ("src/second", &bytes)]));
+}
+
 /// Names from an old version say nothing about the latest one, which is what deleting changes.
 #[test]
 fn versions_can_only_be_read() {
@@ -310,6 +384,62 @@ fn what_is_left_out() {
         let to = s.fresh();
         assert_eq!(run(&["x", archive, "-o", to.to_str().unwrap()]).0, 0, "{archive}");
         assert_eq!(files_in(&to).into_keys().collect::<Vec<_>>(), ["keep.txt", "sub/keep.txt"], "{archive}");
+    }
+}
+
+/// Windows lets these names stand side by side even though Unicode lowercases both to the same thing.
+#[test]
+fn distinct_names_stay_distinct() {
+    let s = Scratch::new("cli-distinct");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let (one, two) = ("Maße.txt", "Maẞe.txt");
+    save(s.join(one), "one");
+    save(s.join(two), "two");
+    assert_eq!(run(&["a", "both.furl", one, two]).0, 0);
+    assert_eq!(run(&["x", "both.furl", one, "-o", "first"]).0, 0);
+    assert_eq!(files_in(&s.join("first")), furl_tests::files([(one, "one")]));
+    assert_eq!(run(&["d", "both.furl", one]).0, 0);
+    assert_eq!(run(&["a", "some.zip", one, two, "-x", "M*ße.txt"]).0, 0);
+    for archive in ["both.furl", "some.zip"] {
+        let to = s.fresh();
+        assert_eq!(run(&["x", archive, "-o", to.to_str().unwrap()]).0, 0);
+        assert_eq!(files_in(&to), furl_tests::files([(two, "two")]));
+    }
+}
+
+#[test]
+fn folders_without_entries() {
+    let s = Scratch::new("cli-implicit");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let docs = if cfg!(windows) { "docs" } else { "Docs" };
+    let contents = [("Docs/a", "one"), ("Docs/sub/b", "two"), ("Docs2/c", "three"), ("other", "four")];
+    let members = contents.map(|(name, data)| member(name, data));
+    save(s.join("tree.zip"), zip(&members));
+    assert_eq!(run(&["x", "tree.zip", docs, "-o", "first"]).0, 0);
+    assert_eq!(files_in(&s.join("first")), furl_tests::files(contents[..2].iter().copied()));
+    assert_eq!(run(&["d", "tree.zip", "Doc"]).0, 1);
+    assert_eq!(run(&["d", "tree.zip", "Docs/"]).0, 0);
+    assert_eq!(run(&["x", "tree.zip", "-o", "left"]).0, 0);
+    assert_eq!(files_in(&s.join("left")), furl_tests::files(contents[2..].iter().copied()));
+}
+
+#[test]
+fn a_file_in_place_of_a_folder() {
+    let s = Scratch::new("cli-file-in-the-way");
+    let run = |args: &[&str]| furl(s.path(), args);
+    std::fs::create_dir(s.join("photos")).unwrap();
+    let folder = s.join("photos");
+    furl_engine::archive::io::set_folder_times(&folder, 132_444_736_000_000_000).unwrap();
+    #[cfg(windows)]
+    furl_tests::system::set_attributes(&folder, true, false);
+    save(s.join("out/photos"), "mine");
+    let before = furl_tests::look(&s.join("out"));
+    for name in ["work.furl", "work.zip"] {
+        assert_eq!(run(&["a", name, "photos"]).0, 0);
+        let (code, _, complaint) = run(&["x", name, "-s", "-o", "out"]);
+        assert_eq!(furl_tests::look(&s.join("out")), before);
+        assert!(code == 1 && complaint.contains("photos"), "{complaint}");
+        assert_eq!(run(&["x", name, "-o", "out/photos"]).0, 1);
     }
 }
 

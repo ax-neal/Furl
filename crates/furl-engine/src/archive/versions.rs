@@ -51,11 +51,49 @@ pub fn refused(why: &str, path: &Path) -> Fault {
 struct Sorted {
     /// Folders, and files that are as they were.
     items: Vec<Item>,
-    /// Those to be read, and what there was of them before.
+    /// Those to be read.
     changed: Vec<Found>,
-    before: HashMap<PathBuf, Vec<Item>>,
     /// The version that has most of them, and its list.
     base: Option<(usize, Vec<Item>)>,
+}
+
+/// Names in the archive for which the last good copy has to stay.
+#[derive(Default)]
+struct Unread {
+    folders: Family,
+    files: HashMap<String, String>,
+    /// A whole drive has no name of its own. Everything outside the other inputs belongs to it.
+    drive: bool,
+    named: Family,
+}
+impl Unread {
+    fn below(&self, key: &str) -> bool {
+        self.folders.has(key) || (self.drive && !self.named.has(key))
+    }
+
+    /// The open index has the latest contents, also when an ordinary archive becomes version 1.
+    /// The base chosen to store the differences may be much older.
+    fn keep_unread(&self, previous: &[Item], items: &mut Vec<Item>) {
+        if self.files.is_empty() && self.folders.is_empty() && !self.drive {
+            return;
+        }
+        let mut there = HashSet::new();
+        for item in &*items {
+            there.make_room();
+            there.insert(io::key_of(&item.path));
+        }
+        for x in previous {
+            let key = io::key_of(&x.path);
+            let name = self.files.get(&key).filter(|_| !x.folder);
+            if name.is_none() && !self.below(&key) {
+                continue;
+            }
+            there.make_room();
+            if there.insert(key) {
+                items.add(Item { path: name.unwrap_or(&x.path).clone(), ..x.clone() });
+            }
+        }
+    }
 }
 
 struct Work<'a> {
@@ -166,6 +204,11 @@ impl Work<'_> {
                     continue;
                 };
                 let x = &list[i];
+                // Under an earlier name this may be the very file that must stay available for a later one.
+                if x.size != 0 && older.reserved(x.start) {
+                    rest.add(f);
+                    continue;
+                }
                 hits += 1;
                 let as_before = (x.size, x.modified) == (f.size, f.modified);
                 if as_before && !self.options.read_all && x.modified.saturating_add(TWO_SECONDS) < created {
@@ -176,8 +219,9 @@ impl Work<'_> {
                     continue;
                 }
                 f.older = (x.size != 0).then_some((x.start, x.size));
-                out.before.make_room();
-                out.before.entry(f.source.clone()).or_default().add(Item { path: f.name.clone(), ..x.clone() });
+                if Some(number) == last && x.size != 0 && self.options.skip_unreadable {
+                    older.reserve(x.start);
+                }
                 out.changed.add(f);
             }
             open = rest;
@@ -189,43 +233,6 @@ impl Work<'_> {
         }
         out.changed.add_each(open);
         Ok(out)
-    }
-
-    /// What cannot be read stays as it was in the version before, and people are told. A folder that cannot be listed does not count
-    /// as empty, and one that somebody has named but that is not there does not count as deleted: most likely its drive is missing.
-    /// `unread`: these folders and inputs, and their names in the archive. `named`: the names of all inputs.
-    fn keep_unread(
-        &self, unread: &[(PathBuf, String)], named: &Family, skipped: &[Skipped], sorted: &Sorted,
-        items: &mut Vec<Item>,
-    ) {
-        let mut there: HashSet<String> = HashSet::new();
-        let mut is_new = |path: &str| {
-            there.make_room();
-            there.insert(io::key_of(path))
-        };
-        items.iter().for_each(|x| {
-            is_new(&x.path);
-        });
-        for s in skipped {
-            let place = unread.iter().find(|f| f.0 == s.path);
-            // a file that has gone since its folder was listed
-            if place.is_none() && s.reason.code == Errc::NotFound {
-                continue;
-            }
-            let mut more: Vec<&Item> = sorted.before.get(&s.path).into_iter().flatten().collect();
-            if let (Some((_, name)), Some((_, list))) = (place, &sorted.base) {
-                let mut all = Family::default();
-                all.add(name);
-                // What a whole drive has lies side by side with the other inputs, so it is all that does not belong to one of them.
-                let is_from_there = |key: &str| if name.is_empty() { !named.has(key) } else { all.has(key) };
-                more.add_each(list.iter().filter(|x| is_from_there(&io::key_of(&x.path))));
-            }
-            for x in more {
-                if is_new(&x.path) {
-                    items.add(x.clone());
-                }
-            }
-        }
     }
 
     fn run(&self, inputs: &[Input]) -> Res<Stats> {
@@ -258,19 +265,19 @@ impl Work<'_> {
         }
         // folders that nobody could look into and inputs that are not there, by their names in the archive
         let is_skipped = |p: &Path| stats.skipped.iter().any(|s| s.path == p);
-        let mut unread: Vec<(PathBuf, String)> = found
-            .iter()
-            .filter(|f| f.folder && is_skipped(&f.source))
-            .map(|f| (f.source.clone(), f.name.clone()))
-            .collect();
-        let mut named = Family::default();
-        if matches!(self.what, What::Exactly) {
+        let mut unread = Unread::default();
+        for f in found.iter().filter(|f| f.folder && is_skipped(&f.source)) {
+            unread.folders.add(&f.name);
+        }
+        if !stats.skipped.is_empty() && matches!(self.what, What::Exactly) {
             for (source, name) in inputs.iter().map(|x| (io::source_of(x), io::name_of(x))) {
-                if !name.is_empty() {
-                    named.add(&name);
-                }
-                if is_skipped(&source) && !unread.iter().any(|x| x.0 == source) {
-                    unread.push((source, name));
+                if name.is_empty() {
+                    unread.drive |= is_skipped(&source);
+                } else {
+                    unread.named.add(&name);
+                    if is_skipped(&source) {
+                        unread.folders.add(&name);
+                    }
                 }
             }
         }
@@ -288,6 +295,11 @@ impl Work<'_> {
         let mut older = Older::new(there.as_ref());
         let mut sorted = self.sort_out(found, there.as_ref(), &mut older)?;
         staying.iter().for_each(|x| older.takes(x));
+        let previous = there.as_ref().map_or(&[][..], |c| &c.index.items);
+        if unread.drive || !unread.folders.is_empty() {
+            // A new file with the same contents must not take the old one's place in the stream.
+            previous.iter().filter(|x| unread.below(&io::key_of(&x.path))).for_each(|x| older.takes(x));
+        }
         let changed = core::mem::take(&mut sorted.changed);
         let (mut w, kept) = match (&there, end) {
             (Some(c), Some(end)) => {
@@ -304,7 +316,14 @@ impl Work<'_> {
             }
         };
         let known = stats.skipped.len();
-        w.add(changed, &mut stats.skipped)?;
+        w.add(changed, |s, name| {
+            // A file that vanished after its folder was listed counts as deleted.
+            if s.reason.code != Errc::NotFound {
+                unread.files.make_room();
+                unread.files.insert(io::key_of(&name), name);
+            }
+            stats.skipped.add(s);
+        })?;
         self.complain(&stats.skipped[known..])?;
         let written = w.stop_here();
         let prints = if written.prints.is_empty() { None } else { older.into_prints() };
@@ -312,7 +331,7 @@ impl Work<'_> {
         let mut items = core::mem::take(&mut sorted.items);
         items.add_each(staying);
         items.add_each(written.items.iter().cloned());
-        self.keep_unread(&unread, &named, &stats.skipped, &sorted, &mut items);
+        unread.keep_unread(previous, &mut items);
         let read = written.items.iter().map(|x| x.size).sum();
         items.iter_mut().for_each(settle);
         put_in_order(&mut items);

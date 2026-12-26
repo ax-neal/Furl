@@ -178,8 +178,11 @@ impl<K: Kind> Archive for Contents<K> {
         reporting(&status, progress, work).map_err(|e| e.into_error(&self.list.path))
     }
     fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+        self.test_with_threads(0, progress, stop)
+    }
+    fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
         let status = Status::new(Phase::Testing, stop);
-        let work = || attempt(|| self.test_files(&status, stop));
+        let work = || attempt(|| self.test_files(threads, &status, stop));
         reporting(&status, progress, work).map_err(|e| e.into_error(&self.list.path))
     }
     fn read(&self, entry: u32, limit: u64) -> Result<Vec<u8>> {
@@ -280,8 +283,15 @@ impl<K: Kind> Contents<K> {
                     return Err(e.into());
                 }
                 // a name that the disk does not take must not keep the others from being extracted
-                stats.skipped.push(Skipped { path: p.clone(), reason: e });
+                stats.skipped.add(Skipped { path: p.clone(), reason: e });
             }
+        }
+        // A file may stand where a folder was wanted. It must keep its own attributes and times.
+        if !stats.skipped.is_empty() {
+            for s in &stats.skipped {
+                folders.remove(&s.path);
+            }
+            folder_items.retain(|(path, _)| folders.contains(path));
         }
 
         // files that are in the way
@@ -359,7 +369,7 @@ impl<K: Kind> Contents<K> {
         Ok(stats)
     }
 
-    fn test_files(&self, status: &Status, stop: &StopToken) -> Res<Stats> {
+    fn test_files(&self, threads: u32, status: &Status, stop: &StopToken) -> Res<Stats> {
         struct Nowhere;
         impl Target for Nowhere {
             unsafe fn write(&self, _: u32, _: u64, _: &[u8]) -> Res {
@@ -387,7 +397,7 @@ impl<K: Kind> Contents<K> {
         };
         status.bytes_total.store(bytes, Ordering::Relaxed);
         status.files_total.store(files, Ordering::Relaxed);
-        let pool = Pool::new(thread_count(0))?;
+        let pool = Pool::new(thread_count(threads))?;
         let items = heap::gather(0..list.items.len() as u32);
         let job = Job { pool: &pool, stop, bytes_done: &status.bytes_done };
         self.kind.decode(list, Request { items, target: &Nowhere, job, status, limit: None })?;
@@ -758,6 +768,23 @@ impl Drop for FileTarget<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn testing_with_one_worker() {
+        struct Count;
+        impl Kind for Count {
+            fn decode(&self, _: &Listing, r: Request) -> Res {
+                assert_eq!(r.job.pool.size(), 1);
+                Ok(())
+            }
+            fn sizes_are_certain(&self) -> bool {
+                true
+            }
+        }
+        let list = Listing::new(PathBuf::new(), Vec::new(), ArchiveInfo::default());
+        let a = Contents { list, kind: Count };
+        a.test_with_threads(1, None, &StopToken::new()).unwrap();
+    }
 
     #[test]
     fn everybody_gets_a_name() {

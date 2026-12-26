@@ -147,7 +147,9 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
 - Extracting never replaces a file that the archive lies in (`is_own`), whatever somebody has answered. A kind that opens more files than the first one names them (`more_files`).
-- What cannot be read stays in the next version as it was in the one before (`keep_unread`), and that goes for a source that is missing altogether. An empty version looks like a backup and is none.
+- What cannot be read stays in the next version as it was in the one before (`keep_unread`), even when an ordinary archive becomes version 1. The open index has that list.
+  The base for storing differences may be much older. While a file may still need its previous copy, `Older` reserves that place in the stream for it alone.
+- A folder that could not be made gets no attributes or times. A file may stand in its place.
 - What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one.
 
 **Files**
