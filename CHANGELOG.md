@@ -2,6 +2,11 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.3
+
+- Archives that keep versions: deleting old versions could fail, also with `--keep`, and in rare cases adding a new one. Furl said that what was written could not be read, or that it had made
+  a mistake, and the same happened the next time. Nothing was lost in either case. It works now, also in archives that have been made before.
+
 ## 1.5.2
 
 - Files that are replaced stay until the new ones are complete and have been checked. Until now the old one was deleted first: after a damaged archive, a full disk or a click on

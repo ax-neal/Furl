@@ -487,9 +487,10 @@ fn each_neighbour(groups: &[Group], file: &FilePart, runs: &[Run], f: &mut impl 
     let mut at = 1 << 61;
     let mut beside = |place: u64, before: u64, behind: u64| {
         let Some(g) = group_at(groups, place) else { return };
-        let (held, whole) = (groups[g].held, groups[g].whole());
+        // what follows files and contents are only notes about packers
+        let (held, end) = (groups[g].held, groups[g].notes_begin());
         let from = place - held;
-        let (a, b) = (from.saturating_sub(before), (from + behind).min(whole));
+        let (a, b) = (from.saturating_sub(before), (from + behind).min(end));
         each_own(groups, g, a, b, &mut |s| f(Segment { at: at + (s.at - a), ..s }));
         at += 2 * MOST; // apart from the next one
     };

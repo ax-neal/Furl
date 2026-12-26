@@ -57,13 +57,16 @@ lto = "thin"
 codegen-units = 8
 strip = false
 
-# For everything but timing, tests and exact sizes: there 7 seconds after a change, but up to 6 % off in speed. `cargo sizes` adds LLVM's linker, tools/lab.py uses it.
+# For everything but timing, that is for tests, the fuzzer and exact sizes: there 7 seconds after a change. `cargo sizes` adds LLVM's linker.
 [profile.sizes]
 inherits = "release"
 lto = "off"
 codegen-units = 256
 incremental = true
 strip = false
+# A number that falls below nothing is caught where that happens, and not when an archive cannot be read.
+overflow-checks = true
+debug-assertions = true
 
 [profile.dev]
 opt-level = 1

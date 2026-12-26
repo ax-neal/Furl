@@ -354,7 +354,10 @@ pub fn restore(c: &Container, g: &Group, which: &Ranges, job: Job, chained: bool
         ready: &|_, _| Ok(()),
         earlier: &|_, _| Err(Fault::Damaged),
     };
-    decode_group(g, &wanted, ends, Job { bytes_done: &not_counted, ..job }, chained, None)?;
+    // to ask for no part of a group means all of it, and that can take others
+    if !wanted.is_empty() {
+        decode_group(g, &wanted, ends, Job { bytes_done: &not_counted, ..job }, chained, None)?;
+    }
     unsafe { Kept::new(g, which, raw.get(), job.pool) }
 }
 

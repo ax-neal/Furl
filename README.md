@@ -151,7 +151,7 @@ the linker, the C runtime and the resource compiler) and PowerShell 7. The insta
 ```
 .\build.ps1 -ProgramsOnly       target\release\FurlApp.exe, furl.exe and Furl.sfx
 .\build.ps1                     also what people get, in dist\: a folder, the same as a ZIP file, and the installer
-cargo test --profile quick      the tests, a few minutes
+cargo test --profile sizes      the tests, a few minutes
 ```
 
 `CLAUDE.md` explains how the source is organised, `docs/DEVELOPMENT.md` how to test and measure, `docs/FORMAT.md` the format, `docs/DESIGN.md` the app and
