@@ -1330,6 +1330,14 @@ impl<'a> Test<'a> {
         });
         let name = app.draft_or_new().borrow().name.clone();
         r.check(written && name == "Written by a robot", "a field can be filled in");
+        self.find("name").enable(false);
+        let written = self.with_element(UIA_AutomationIdPropertyId, "name", |field| unsafe {
+            let value: IUIAutomationValuePattern = field.GetCurrentPatternAs(UIA_ValuePatternId)?;
+            value.SetValue(&BSTR::from("Written by nobody"))
+        });
+        let name = app.draft_or_new().borrow().name.clone();
+        r.check(!written && name == "Written by a robot", "but not while it is switched off");
+        self.find("name").enable(true);
         // The kind of archive: a button with a name, a menu whose entries explain themselves, and reasons.
         r.check(has(&form, "Format: ", button), "the kind of archive is a button with a name");
         app.ui.focus(Some(&self.find("format")), true);

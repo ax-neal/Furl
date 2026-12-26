@@ -1060,14 +1060,19 @@ impl App {
         let base = std::env::temp_dir().join("Furl");
         let count = self.temporary_count.get();
         if count == 0 {
-            // Left over from earlier runs: whatever is older than a day is not being looked at any more.
+            // Left over from earlier runs: whatever is older than a day is not being looked at any more. That can be a lot,
+            // and nobody has to wait for it.
             const DAY: Duration = Duration::from_secs(24 * 3600);
-            for old in std::fs::read_dir(&base).into_iter().flatten().flatten() {
-                let modified = old.metadata().and_then(|m| m.modified()).ok();
-                if modified.and_then(|m| m.elapsed().ok()).is_some_and(|age| age > DAY) {
-                    _ = std::fs::remove_dir_all(old.path());
+            let base = base.clone();
+            let clear_up = move || {
+                for old in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+                    let modified = old.metadata().and_then(|m| m.modified()).ok();
+                    if modified.and_then(|m| m.elapsed().ok()).is_some_and(|age| age > DAY) {
+                        _ = std::fs::remove_dir_all(old.path());
+                    }
                 }
-            }
+            };
+            _ = std::thread::Builder::new().name("furl clears up".into()).spawn(clear_up);
         }
         self.temporary_count.set(count + 1);
         let random = RandomState::new().build_hasher().finish() as u32;

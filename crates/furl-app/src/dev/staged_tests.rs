@@ -485,6 +485,11 @@ fn self_extracting(r: &Report) {
         let s = start("locked.furl.exe", Wishes::default());
         r.check(s.app.ui.modal() && page(&s).is_none(), "a password comes first");
         let field = |s: &Stage| s.app.ui.focused().unwrap();
+        field(&s).as_a::<TextField>().unwrap().set_text("a\u{1f512}b\u{1f512}");
+        s.key(key::BACK);
+        s.key(key::LEFT);
+        s.key(key::BACK);
+        r.check(field(&s).as_a::<TextField>().unwrap().text() == "ab", "a symbol goes as a whole, also behind dots");
         field(&s).as_a::<TextField>().unwrap().set_text("furl");
         s.click("ok");
         s.wait_for(|| page(&s).is_some());

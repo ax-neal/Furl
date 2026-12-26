@@ -6,7 +6,7 @@ use std::process::Command;
 
 use furl_engine::archive::other::crc32;
 use furl_tests::handmade::{Member, member, zip};
-use furl_tests::{Scratch, files_in, in_old_letters, make, save};
+use furl_tests::{Scratch, files_in, in_old_letters, load, make, save};
 
 /// Exit code, output, complaints.
 fn furl(folder: &Path, args: &[impl AsRef<OsStr>]) -> (i32, String, String) {
@@ -59,11 +59,29 @@ fn exit_codes() {
     assert_eq!(help.1.contains("-sfx"), cfg!(windows), "{}", help.1);
     assert_eq!(run(&["fold", "a.furl"]).0, 2, "a command that does not exist");
     assert_eq!(run(&["a", "a.furl", "--wrong"]).0, 2, "an option that does not exist");
+    assert_eq!(run(&["a", "a.furl", "Cargo.toml", "-t", "many"]).0, 2, "a number that is none");
     let (code, out, complaint) = run(&["t", "missing.furl"]);
     assert!(code == 1 && out.is_empty() && complaint.contains("missing.furl"), "{code}, {out}, {complaint}");
     save(s.join("bad.furl"), "this is no archive");
     assert_eq!(run(&["t", "bad.furl"]).0, 1);
     assert_eq!(run(&["a", "a.furl", "missing.txt"]).0, 1);
+}
+
+/// Nobody can be asked here, as in a script. Then only -y replaces what is there.
+#[test]
+fn files_that_are_there_already() {
+    let s = Scratch::new("cli-there");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("a.txt"), "packed");
+    assert_eq!(run(&["a", "a.furl", "a.txt"]).0, 0);
+    let mine = s.join("out/a.txt");
+    for (more, code, stays) in [(&[][..], 1, true), (&["-q"], 1, true), (&["-s"], 0, true), (&["-y"], 0, false)] {
+        save(&mine, "mine");
+        let (c, _, complaint) = run(&[&["x", "a.furl", "-o", "out"][..], more].concat());
+        assert_eq!((c, complaint.contains("-y")), (code, code == 1), "{more:?}: {complaint}");
+        assert_eq!(load(&mine), if stays { &b"mine"[..] } else { b"packed" }, "{more:?}");
+    }
+    assert_eq!(run(&["x", "a.furl", "-o", "fresh"]).0, 0, "nothing in the way");
 }
 
 /// The real `Furl.sfx`, if it lies beside the program: `build.ps1` and the tests on GitHub put it there.

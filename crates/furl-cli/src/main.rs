@@ -4,7 +4,7 @@ use std::fmt;
 use std::io::{Write, stderr, stdout};
 use std::path::{Path, PathBuf};
 use std::process::exit;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use console::answer;
@@ -439,7 +439,13 @@ fn extract(o: &Options) -> Code {
     let ask = o.terminal && !o.replace && !o.skip && !o.quiet;
     // what has been said about all of them
     let all = Mutex::new(o.skip.then_some(Conflict::Skip));
+    let left = AtomicU32::new(0);
     let on_conflict = |c: &ConflictInfo| {
+        if !ask && !o.skip {
+            // nobody can be asked, and nobody has said that files may be replaced
+            left.fetch_add(1, Ordering::Relaxed);
+            return Conflict::Skip;
+        }
         let mut all = all.lock().unwrap();
         if let Some(all) = *all {
             return all;
@@ -459,7 +465,7 @@ fn extract(o: &Options) -> Code {
     };
     let options = ExtractOptions {
         threads: o.create.threads,
-        on_conflict: if o.skip || ask { Some(&on_conflict) } else { None },
+        on_conflict: if o.replace && !o.skip { None } else { Some(&on_conflict) },
         ..Default::default()
     };
     let to = if o.folder.as_os_str().is_empty() { Path::new(".") } else { &o.folder };
@@ -468,10 +474,14 @@ fn extract(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
+    let left = left.into_inner();
+    if left != 0 {
+        complain!("furl: {left} files were there already and stay as they are; -y replaces them");
+    }
     if !o.quiet {
         say!("{} files, {}, {}", r.files, bytes(r.bytes_in), speed(&r));
     }
-    Code::from(!r.skipped.is_empty() || missing)
+    Code::from(!r.skipped.is_empty() || missing || left != 0)
 }
 
 fn list(o: &Options) -> Code {
@@ -652,7 +662,13 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
                 match &a[..] {
                     "-p" => o.create.password = text(v),
                     "-o" => o.folder = v.into(),
-                    "-t" => o.create.threads = text(v).trim().parse().unwrap_or(0),
+                    "-t" => {
+                        let Ok(n) = text(v).trim().parse() else {
+                            complain!("furl: -t needs a number");
+                            return Some(2);
+                        };
+                        o.create.threads = n;
+                    }
                     "-x" => o.create.exclude.push(pattern_for(&v)),
                     "--open" => o.create.open_after = text(v),
                     _ => {
