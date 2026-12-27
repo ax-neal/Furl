@@ -18,10 +18,8 @@ use crate::base::heap::{self, Roomy};
 use crate::base::{Res, trace};
 use crate::codec::text::words::Dictionary;
 
-/// Files of this size and more have pieces of their own ...
+/// Files of this size and more have pieces of their own.
 const BIG: u64 = 256 << 10;
-/// ... and in these no sample of others decides about them.
-const LARGE: u64 = 1 << 20;
 
 /// `survey` must have looked at everything, and so must `repeats` unless there is none, which leaves repeats in. `far`: what
 /// earlier groups have already, sorted by target. The result lacks the positions in the stream and in the archive file.
@@ -104,8 +102,8 @@ pub fn encode_group(
         }
         let whole = files.iter().map(|f| f.offset..f.offset + f.size).chain(members.iter().cloned());
         let ends = whole.filter(|x| x.end - x.start >= BIG).flat_map(|x| {
-            let is_large = x.end - x.start >= LARGE;
-            [x.start, x.end].map(|at| Border { at, is_large })
+            let size = x.end - x.start;
+            [(x.start, true), (x.end, false)].map(|(at, begins)| Border { at, begins, size })
         });
         let mut borders: Vec<Border> = heap::gather(ends);
         borders.sort_unstable();

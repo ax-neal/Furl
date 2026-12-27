@@ -478,6 +478,9 @@ impl Trial {
 /// Sorting needs a good part of a hundred kilobytes to show what it can do; pictures and sound are known sooner.
 pub const TRIAL: usize = 128 * 1024;
 pub const SHAPE_TRIAL: usize = 40 * 1024;
+/// If two ways are close to each other and there is time: so much, from so many places.
+const CLOSE_TRIAL: usize = 512 * 1024;
+const CLOSE_PARTS: usize = 16;
 
 /// What is tried. The memory for each way of doing it is only there while that lasts: in an arena, all of them use the same.
 #[derive(Default)]
@@ -671,15 +674,28 @@ pub fn try_text(
 }
 
 /// Tries `most` bytes from the middle of `data`. `shape` is none unless the data looks like numbers. `effort`: with which LZ
-/// will work if it is chosen.
+/// will work if it is chosen. `alone`: all that is decided about comes from the same file.
 pub fn try_middle(
-    data: &[u8], most: usize, shape: Option<&samples::Shape>, effort: lz::Effort, ws: &mut TrialSpace,
+    data: &[u8], most: usize, shape: Option<&samples::Shape>, effort: lz::Effort, alone: bool, ws: &mut TrialSpace,
 ) -> Trial {
     let size = data.len().min(most);
     let middle = &data[(data.len() - size) / 2..][..size];
     let n = size as u64;
     let mut t = Trial { raw: n, sorted: try_sorting(middle, ws), matched: n, predicted: n, hopeless: false };
-    let coded = ws.find_matches(size, lz::Contents::Other, lz::Effort::Fast);
+    let mut coded = ws.find_matches(size, lz::Contents::Other, lz::Effort::Fast);
+    // Sorting gains more from more data than a search for matches does. Where it is not far behind in so little, some more from all over the piece shows who is ahead
+    // in the end: tables of a database went the wrong way without that, which cost 15 %. Where files follow each other, or the search finds clearly more in more
+    // data, it is going to find still more in all there is, and no sample says how much.
+    let is_close = coded != 0 && t.sorted * 100 < as_with(effort, coded) * 112;
+    if effort == lz::Effort::Thorough && alone && shape.is_none() && is_close && data.len() >= 2 * most {
+        let more = ws.take_samples(data, CLOSE_TRIAL, CLOSE_PARTS);
+        let of_size = |coded: u64| if coded == 0 { n } else { coded * n / more as u64 };
+        let (sorted, matched) = (ws.sort(more), ws.find_matches(more, lz::Contents::Other, lz::Effort::Fast));
+        let (sorted, matched) = (of_size(sorted), of_size(matched));
+        if sorted * 100 < as_with(effort, matched) * 95 && matched * 100 > coded * 90 {
+            (t.sorted, coded) = (sorted, matched);
+        }
+    }
     if coded != 0 {
         t.matched =
             if shape.is_some() { numbers_as_with(effort, coded.min(n), n) } else { as_with(effort, coded).min(n) };

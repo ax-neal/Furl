@@ -275,8 +275,10 @@ pub struct Pieces<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Border {
     pub at: u64,
-    /// The file is so large that nothing outside of it may have a say in how it is packed.
-    pub is_large: bool,
+    /// Whether a file begins here, and not ends. Where one follows the other, the end comes first.
+    pub begins: bool,
+    /// Of that file.
+    pub size: u64,
 }
 
 /// What becomes of neighbouring pieces of binary data. Programs go to LZ without questions, for the others a sample is
@@ -495,6 +497,13 @@ impl<'a> Pieces<'a> {
         let end = self.live.raw_at(last.piece.offset + u64::from(last.piece.size) - 1) + 1;
         (self.live.raw_at(first.piece.offset), end)
     }
+    /// Whether neighbouring pieces lie in a single file, or in one inside of a TAR file.
+    fn are_of_one_file(&self, works: &[Work]) -> bool {
+        let (begin, end) = self.place_of(works);
+        let next = self.borders.partition_point(|b| b.at <= begin);
+        let before = next.checked_sub(1).map(|i| &self.borders[i]);
+        before.is_some_and(|b| b.begins) && self.borders.get(next).is_some_and(|b| !b.begins && b.at >= end)
+    }
     /// Whether distant repeats make up more than a few percent of neighbouring pieces.
     fn repeats_much(&self, works: &[Work]) -> bool {
         let (begin, end) = self.place_of(works);
@@ -536,9 +545,11 @@ impl<'a> Pieces<'a> {
     ) -> Res<Vec<Party>> {
         let mut parties: Vec<Party> = Vec::new();
         let mut asked: Vec<usize> = Vec::new();
-        // the thorough LZ sees all that goes there, and it does it no good to lose some of that
-        let counts = |b: &&Border| b.is_large && effort == lz::Effort::Quick;
-        let large: Vec<u64> = heap::gather(self.borders.iter().filter(counts).map(|b| self.live.live_at(b.at)));
+        // From this size on nothing outside of a file has a say in how it is packed. The thorough LZ sees all that goes there, and it does it no good to lose some
+        // of that: there it goes for those that nobody would put together with others anyway.
+        let large = if effort == lz::Effort::Quick { 1 << 20 } else { 2 * together };
+        let large = self.borders.iter().filter(|b| b.size >= large).map(|b| self.live.live_at(b.at));
+        let large: Vec<u64> = heap::gather(large);
         // pieces between the same two have the same number
         let region = |w: &Work| large.partition_point(|b| *b <= w.piece.offset);
         let mut i = 0;
@@ -609,9 +620,11 @@ impl<'a> Pieces<'a> {
         let mut trials = heap::filled(Trial::default(), asked.len());
         if effort != lz::Effort::Quick {
             self.job.pool.each_of(&mut trials, Priority::Urgent, |k, t| {
+                let p = &parties[asked[k]];
+                let alone = self.are_of_one_file(&works[p.first..p.last]);
                 *t = answer(&self.job, arenas, middle(k), &sample, |w, bytes, space| {
                     let most = if w.shape.is_some() { SHAPE_TRIAL } else { TRIAL };
-                    try_middle(bytes, most, w.shape.as_ref(), effort, space)
+                    try_middle(bytes, most, w.shape.as_ref(), effort, alone, space)
                 })?;
                 Ok(())
             })?;
@@ -671,7 +684,10 @@ impl<'a> Pieces<'a> {
             }
         }
         for (t, &i) in trials.iter().zip(&asked) {
-            let next_to_code = parties[i.saturating_sub(1)..parties.len().min(i + 2)].iter().any(|p| p.code);
+            let here = region(&works[parties[i].first]);
+            let in_reach = |p: &Party| effort == lz::Effort::Quick || region(&works[p.first]) == here;
+            let next_to_code =
+                parties[i.saturating_sub(1)..parties.len().min(i + 2)].iter().any(|p| p.code && in_reach(p));
             let p = &mut parties[i];
             let own = &works[p.first..p.last];
             // a short sample says little about a sound, unless that is so simple that LZ hardly leaves anything of it
