@@ -403,7 +403,7 @@ A volume of 8.59 GB with NTFS, made by Linux, with 5,715 files (1.12 GB) and a p
 Measured numbers hardly ever repeat, so neither LZ nor sorting has anything to work with. A catalogue of stars (`sao` in Silesia, 259,000 records of 28 bytes) took 4.24 MB at `-3`. But it is not noise: all positions are multiples of a millisecond of time or a hundredth of an arc second, converted to radians. Coded as such multiples,
 column by column, it takes 2.08 MB (`codec/columns`), in less than a quarter of the time that LZ needs.
 
-Sizes in KB, in pieces of 1 MB: tables that were made up for this, 2.4 to 8.8 MB each, and below them files that came with programs, chosen by chance:
+Sizes in KB, in pieces of 1 MB: tables that were made up for this (`bench/tables.py` makes such ones), 2.4 to 8.8 MB each, and below them files that came with programs, chosen by chance:
 
 | | LZ | columns | |
 |---|---:|---:|---|
@@ -426,6 +426,19 @@ Sizes in KB, in pieces of 1 MB: tables that were made up for this, 2.4 to 8.8 MB
 - **At `-1` everything waits for a decision.** There `go.tar` still took 13 % longer to pack (31 runs): 195 stretches between texts were looked at, and a sample was sorted, though that level never sorts. Now pieces below 32 KB are left alone, records several times as long as a hopeless one are not tried, and if a sample leaves it
   open, whoever packs the block tries both ways and keeps the better one. `go.tar` takes as long as before, programs 2 to 4 % longer.
 - **Choosing.** The more LZ finds in a sample already, the less that sample says about what it finds in everything. A table has to be clearly better for that: 5, 20 or 40 %, by how far LZ gets. In between, a sample four times as large tells whether LZ and sorting go on gaining with more data. No set got larger by it.
+- **Whole archives** of the tables that `bench/tables.py` makes, `dev` and this branch, KB:
+
+  | | `-1` | `-2` | `-3` |
+  |---|---:|---:|---:|
+  | track of a GPS receiver | 1,610 / 452 | 1,394 / 452 | 1,158 / 451 |
+  | prices | 988 / 382 | 761 / 382 | 737 / 381 |
+  | points with colours | 1,409 / 902 | 1,245 / 899 | 1,212 / 892 |
+  | sorted keys | 667 / 434 | 544 / 432 | 571 / 431 |
+  | noise | 1,094 / 1,030 | 1,018 / 1,019 | 1,017 / 1,019 |
+  | four channels with 12 bits | 403 / 403 | 399 / 398 | 389 / 389 |
+  | temperatures | 117 / 117 | 69 / 69 | 63 / 63 |
+
+  The last two are no smaller: what an instrument measures in several channels was taken for samples before, and temperatures are sorted, which is close enough in a sample that columns do not get their chance (they would save another 7 to 16 % of a file that has shrunk to 4 %).
 - **Rows that come again.** No set has any, so it took made-up tables to see that: a small sample was sure of a table, but LZ finds what comes again wherever it is, and `-3` made 574 KB where it had been 237. The survey marks one place in 256 of everything that is not text. `Recurring::saved` counts how many of the marks need not be stored
   again, all but the first of each kind, and such tables lose half as much again as it says. At `-2` blocks see only themselves, so what comes again goes the way that sees
   everything (`Fate::Scattered`). With every way forced for 24 of them, `-3` takes the best one or one that is up to 7 % larger. At `-2` parts of a file may go different ways, which costs up to 45 % against the best one, but all are smaller than before. KB, for 3.6 MB of rows of 24 bytes:
