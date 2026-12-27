@@ -95,13 +95,23 @@ It also undoes the lowest disk and memory priority that programs started from a 
 | And for tables of numbers, which the sets hardly have? | `python bench/tables.py FOLDER` makes some, always the same ones, also some whose rows come again and several versions of one. Whoever changes `codec/columns` or how it is chosen tries them at every level |
 | What is all the memory for? | with `--features trace` as below, `python tools/ram.py log.txt` shows the course of it and which stage had what at the moment when most was in use |
 | Is a whole program quicker? | `python bench/ab.py a 9 silesia.tar "old\furl.exe -2" "new\furl.exe -2"` lets builds take turns, the only way to see a few percent on a busy PC |
+| What has the archiver decided? | `cargo run --profile quick -p furl-tests --bin blocks -- ARCHIVE [--each]`: how much went which way, and what that left of it |
 | Where does the time go? | a furl.exe built with `--features trace`, `FURL_TRACE=log.txt furl.exe a x.furl input`, then `python tools/trace.py log.txt` shows what every thread did when |
 | How fast is each codec by itself? | `cargo run --release -p furl-tests --bin bench -- files...` |
 | How does Furl compare with 7-Zip and zstd? | `python bench/compare.py input...`: size, time and memory, and whether `-2` reaches the goal; with `--quick` it takes the results of the others from `bench/others.json` |
 
 The profile `sizes` checks every number for overflow and is not optimised across crates: never time with it.
 
-**Judging.** Changes are judged by every set, not by the sum. `bench/sets.json` lists the test data: `tune` for choosing, `check` only for confirming what was chosen. Whoever looks at the latter while choosing spoils them. The data lies in the
+**Judging.** Changes are judged by every set, not by the sum. `bench/sets.json` lists the test data: `tune` for choosing, `check` only for confirming what was chosen. Whoever looks at the latter while choosing spoils them, and some of them have been (`go.tar` and `photos2` decided
+about limits). So there are three more, which `tools/wide.py` has made of files of 600 installed programs and development kits:
+
+| | |
+|---|---|
+| `wide` | 162 kinds of data, 250 MB, from CSV and SQL over fonts, textures, neural networks and programs for eight processors to disk images. Every kind is a set of its own (`wide/csv`) and counts the same. `tools/sizes.py NEW OLD --sets wide` takes ten seconds for a level |
+| `micro` | the same with a single file of each, 11 MB: two seconds, for trying things out |
+| `blind` | the same kinds, 220 MB, but other files, from other programs. Only for changes that are finished: one has to name it, whoever does is written down in `blind.txt` beside the data, and the tools only tell what comes out of all of them together |
+
+`tables` is what `bench/tables.py` makes. The data lies in the
 folder `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py check` tells whether it is what it was, `restore` brings it back. It is not public, because other people have rights in some of it. What
 [docs/BENCHMARKS.md](BENCHMARKS.md) says about the sets is enough to make similar ones.
 

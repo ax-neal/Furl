@@ -4,10 +4,11 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ## Not released: what is new on the branch `experimental`
 
-- Smaller archives at Maximum: 11 to 14 % for source code, 9 % for Silesia, a well-known mixture of files. Balanced makes them up to 6 % smaller.
+- Smaller archives: Silesia, a well-known mixture of files, takes 6 to 7 % less at all levels, and source code 1 to 3 % less at Balanced and Maximum.
 - New: tables of numbers are packed column by column, at all levels. Tracks of GPS receivers, lists of prices and catalogues of stars take about half as much as before, other tables up to a third less.
-- Less memory: Maximum needs a third to a half less to pack, and a fifth to a third less to unpack texts. Balanced needs up to 40 % less to pack folders of small files.
-- Maximum takes longer than before for source code, above all to unpack, and more so on processors with few cores.
+- New, as an experiment: the level Ultra makes texts smaller still, source code another 10 to 12 %. It takes longer for that, also to extract: up to three times as long, and more so on processors with few cores. A switch in the settings brings it into the app, for `.furl` archives; on
+  the command line it is `-4`.
+- Less memory: Maximum needs a quarter to a half less to pack. Balanced needs up to 40 % less to pack folders of small files.
 - Folders with thousands of small files are unpacked up to 12 % quicker.
 - Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened.
 

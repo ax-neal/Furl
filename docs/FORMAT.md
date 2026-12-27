@@ -11,7 +11,7 @@ One method does not suit everything, so Furl looks at the data first and sends e
 
 | Lane | For | How |
 |---|---|---|
-| Text | prose, markup, logs, source code, in UTF-8 or UTF-16 | frequent words become one- or two-byte codes, long repeats go, then block sort and a run coder; parts that get smaller that way (much source code, generated files) go through LZ instead, and at the highest level most text with a structure is foretold by many contexts |
+| Text | prose, markup, logs, source code, in UTF-8 or UTF-16 | frequent words become one- or two-byte codes, long repeats go, then block sort and a run coder; parts that get smaller that way (much source code, generated files) go through LZ instead, and at level -4 most text with a structure is foretold by many contexts |
 | Tables | binary data with many short patterns | reversed, long repeats out, block sort and run coder |
 | Numbers | records of measured or counted numbers | column by column, each number by how far it is from those above; floating point numbers as multiples of the unit that is hidden in them |
 | Programs | machine code and everything else | operands of x86 code are taken out and coded by models of their own, the rest goes through LZ with context-mixed literals |

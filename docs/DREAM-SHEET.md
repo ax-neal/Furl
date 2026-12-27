@@ -2,22 +2,23 @@
 
 **Can we get close to paq8px sizes while packing and unpacking at hundreds of MB/s, with less memory than Furl uses today?**
 
-Start by tracking how long Furl holds matches while packing and borrowed bytes while unpacking. Both may let us save memory without changing a single archive byte.
-Then try to make a whole column of numbers cheap enough to skip the match search altogether.
+**Current levels on `experimental`.** Maximum (`-3`) uses LZ and block sorting for text. Ultra (`-4`) also considers context mixing.
+That option can make text smaller and slower to extract. See the [roadmap](ROADMAP.md#next-research-and-development-tasks) for the next trials.
 
 ## What we would like to see
 
-These are stretch goals for the experiments together, relative to the same level on an unchanged build of `dev`. The [published benchmarks](BENCHMARKS.md) give historical context.
-Measure peak RAM separately for packing and unpacking. Keep packing and unpacking at least as fast as before.
+Compare Fast, Balanced and Maximum with the same level on an unchanged build of `dev`. Compare Ultra with Maximum on the same experimental build.
+Measure size, time and peak RAM separately for packing and extraction. The [published benchmarks](BENCHMARKS.md) give historical context.
 
 | Level | Smaller archives | Less peak RAM | What to protect |
 |---|---:|---:|---|
 | Fast `-1` | Keep its lead | Take shared savings | Beat default zstd on size and both times. Keep expensive probes out. |
 | Balanced `-2` | 3–5% | 25–40% | Beat 7-Zip `-mx9` on size and match or beat default zstd on both times. |
-| Maximum `-3` | 8–12% | 30–50% | Extend the size lead over 7-Zip and keep packing many times as fast. |
+| Maximum `-3` | 8–12% | 30–50% | Keep extraction quick while extending the size lead over 7-Zip. |
+| Ultra `-4` | Beat Maximum on structured text | Track both peaks | Report the extra packing and extraction time alongside the size saving. |
 
-**The long shot for Maximum.** On fresh whole files, aim for a median size gap to paq8px of at most 15%, then 10%, at 200 MB/s or more in each direction
-on 16 cores. Report each file, the worst loss and the median. Compare one large file and many small files separately. Record the paq8px version and level.
+**The long shot for Ultra.** Aim for a median size gap to PAQ8px of at most 15%, then 10%, at 200 MB/s or more in each direction on 16 cores.
+This cycle, benchmark CompressionAlgo on identical inputs. Use published PAQ8px results as background only. Report each file, the worst loss and the median.
 
 Why the median? [CompressionAlgo's 100 comparable samples](https://github.com/Dizzident/CompressionAlgo/blob/main/prototype/results/WIDE.md#against-paq8px)
 were just 0.6% larger in total than paq8px `-9L`, but the median was 12.5% larger. On [13 whole files](https://github.com/Dizzident/CompressionAlgo/blob/main/prototype/FINDINGS.md#whole-files-not-slices)
@@ -25,7 +26,8 @@ against `-8`, the star catalogue was 44.5% smaller and the Samba sources 60.5% l
 
 ## Where this stands (27 December 2026)
 
-All trials below have been made on `experimental`. Twelve sets, `dev` against the branch, five runs each, 32 threads, everything unpacked and compared; the numbers of every set are [at the end](#results). In percent, from the best to the worst set:
+**Historical results before Ultra.** In these trials, experimental `-3` included the text mixer. That option has since moved to `-4`.
+The [results](#results) cover 12 datasets, five runs per build and 32 threads. They predate the four-level comparison.
 
 | | smaller or larger | time to pack | time to unpack | peak RAM to pack | to unpack |
 |---|---|---|---|---|---|
@@ -33,8 +35,8 @@ All trials below have been made on `experimental`. Twelve sets, `dev` against th
 | Balanced `-2` | -6 to +0.1, half of them -0.3 or smaller | -2 to +5, half of them +1 or less | -8 to +7, half of them +2 or less | -41 to +2, half of them -1 or less | -12 to +1, half of them -4 or less |
 | Maximum `-3` | -14 to 0, half of them -4 or smaller | -12 to +48, half of them +19 or less | -12 to +233, half of them +41 or less | -53 to -12, half of them -42 or less | -34 to 0, half of them -20 or less |
 
-- **Maximum** has reached the goals for size and memory with source code and mixed files. Programs, photographs and sound have hardly changed: there LZ, operands and models for pictures were near their limits already.
-- **The price is time at Maximum**, for text that is foretold by many contexts, in both directions and the more the fewer cores there are. Nothing that was tried makes that cheap (see [Mixing contexts for text](RESEARCH.md#mixing-contexts-for-text)). Whether 11 to 14 % for source code are worth it is for the owner to decide.
+- **Maximum before the split** made the Python and Go archives 11–14% smaller. The mixer also made extraction slower, particularly on machines with fewer cores.
+  That tradeoff led to [separate Maximum and Ultra levels](ROADMAP.md#decisions). See the [mixer measurements](RESEARCH.md#mixing-contexts-for-text).
 - **Balanced** gets 6 % smaller for Silesia, which is more than the 3 to 5 % above, but only 1 to 1.5 % for folders of source code and for programs, and hardly at all for packed files, photographs and sound. Programs take 3 to 6 % longer to pack (repeated 21 times), which leaves them ahead of zstd; all else takes as long as before, give or take a few milliseconds. Memory falls by up to 40 % for folders of small files; for large files 32 threads need
   what 32 blocks need.
 - **Fast** gets up to 6 % smaller, too. At first `go.tar` took 13 % longer to pack there, because everything waited for trials that this level does not need. Now it takes as long as before, and programs 2 to 4 % longer (21 runs).
@@ -60,7 +62,7 @@ All trials below have been made on `experimental`. Twelve sets, `dev` against th
 
 | Trial | Question | Answer |
 |---|---|---|
-| Text mixing at `-3` | Does the 5% selection margin pay on whole files? Time with 4, 8, 16 and 32 threads? | It does: no other margin saves much time for little size. Up to three times as long to unpack with 4 threads, 1.1 to 1.7 times with 16, and 32 are no quicker than 16. Prose stays with sorting, repeated markup with LZ |
+| Text mixing (now Ultra) | Did the 5% margin pay? | Raising the margin saved little time for the size lost. In the original trials, extraction took up to three times as long with four threads. |
 | Undo PNG line filters at `-3` | Do related pictures still benefit? What time does it take? | `py` 1.0% smaller, nothing larger, `-1` and `-2` unchanged. 6% more time to pack, none to unpack |
 | Warm starts and record positions in LZ | Each by itself? | Models that count what they have seen replaced the warm start: LZ blocks 0.7% smaller, small ones up to 3.5%. Positions in records save up to 0.14% and cost nothing |
 
@@ -77,12 +79,12 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Idea | What came of it |
 |---|---|
 | Reuse memory between stages | Done: steps of a task use the same memory, and working memory ends with the step that needs it. 20 to 35% less at `-3` |
-| Skip duplicate DEFLATE work | Not tried. Whole files that come again are taken out before, and what is left has not been counted yet |
+| Skip duplicate DEFLATE work | Counted: 5% of the packed bytes in one set of packages, 0.4% in the other. [Too little](RESEARCH.md#tables-of-numbers) to be worth it |
 | A second look at a bad choice | Done for tables and for text at `-3`: small trials first, a larger one only where two ways are close. 6 to 12% less time to pack, same sizes |
 | Repeated fields in tables | Columns: done, see above. Tables whose rows come again go to LZ where it sees everything: two to three times smaller at `-2` than before, as small as before at `-3`. Rows with the same key: not tried |
 | Cheaper predictions on text | Counted: 87 ns for a byte, half of it for one byte in four. Leaving out any context or table costs more than it saves |
-| Repeats across a source TAR | Not tried again |
-| Faster verification | Not tried: the whole check takes two minutes, with 40 more tests than before |
+| Repeats across a source TAR | Another order of the files in it changes the size by less than 1% at `-2`. Small blocks are what costs, 19% against a folder with the same files |
+| Faster verification | Done: 85 instead of 112 s for the same 373 tests, by giving each program half of the processors. [Numbers](RESEARCH.md#looking-for-mistakes) |
 
 **Still open, or new:**
 
@@ -92,6 +94,8 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Numbers told from another field of the same record | Highest and lowest price from the last one, end from beginning. Try on made-up and real tables | Trying more pairs costs more time than tables are worth |
 | A lighter mixer for few cores | Eight contexts and half the memory: 1.5 to 2% larger, a fifth less time | It still takes twice as long as without |
 | Fewer, larger sorts at `-2` for large files | 3-byte positions for blocks of 2 MB | Sorting takes longer |
+| Contexts made for programs at `-4` | The text mixer as it is makes two of four sets of programs 4 to 8% smaller than LZ, the others 2 to 5% larger. Contexts for instructions and records, and matches from the whole group | Less than 5% on `x64` and `sil-mozilla` |
+| Fewer page faults | 20 to 50% of the processor time goes into the system. Buffers that threads use again instead of new memory | No more than 5% less time at `-1` and `-2` |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 
 ## How to judge a trial
@@ -107,6 +111,8 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 5. Record the decision in [RESEARCH.md](RESEARCH.md), including ideas left out. Use one row per set, with each pair in old / new order. `bench/trial.py` does steps 2 to 4 for whole archives and prints such rows.
 
 ## Results
+
+These rows retain the original level numbers. The experimental `-3` build used here could select text mixing. Neither current level has been measured in this table.
 
 All trials together, 27 December 2026: `dev` at 04d14f4 and `experimental` at 7a1cf2f, profile `quick`, Ryzen 9 5950X with 32 threads, Windows 11, data and archives on a RAM disk, middle of five runs. What each part brought stands in [RESEARCH.md](RESEARCH.md). For memory see `bench/trial.py`: the most that was in use, with the
 parts of files that are mapped.

@@ -88,7 +88,7 @@ furl m backup.furl D:                 experimental: keep an image of a whole dri
 With `furl s work.furl D:\Work --keep 5`, only the latest five versions are kept. If a folder that you name is missing, or something cannot be read that the archive already has, the new version
 has it as it was the last time, and all earlier versions stay. The next complete snapshot with `--keep` trims the history again.
 
-`-1`, `-2` (default) and `-3` choose between fast, balanced and maximum, `-p` sets a password, `furl` alone lists the rest.
+`-1`, `-2` (default) and `-3` choose between fast, balanced and maximum; `-4`, an experiment, makes texts smaller still but takes much longer, also to extract. `-p` sets a password, `furl` alone lists the rest.
 A self-extracting archive can be told what to do as well: `photos.furl.exe -s -o D:\Restored` works without a window, `-y` without questions, `-?` lists all.
 The exit code is 0 if all went well, 1 if something failed or files had to be left out, 2 if the command makes no sense, and 130 after Ctrl+C.
 

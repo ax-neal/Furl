@@ -31,7 +31,7 @@ tables from projects whose licence does not allow it.
 - **Show that it is real:** a command and its output with the released program, or a test. "This could overflow" is a question until there is an input that does it.
 - **A test that fails without your change** and passes with it. Try both.
 - **The smallest change that removes the cause.** Follow the rules in [CLAUDE.md](CLAUDE.md) and in the `CLAUDE.md` of every folder on the way to the files that you change.
-- **Everything passes:** `python tools/check.py`, or without Python the commands in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#testing). If you change the engine, also pack a folder of your own with `-1`, `-2` and `-3`, test it, extract it, compare the files,
+- **Everything passes:** `python tools/check.py`, or without Python the commands in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#testing). If you change the engine, also pack a folder of your own with `-1`, `-2`, `-3` and `-4`, test it, extract it, compare the files,
   and say by how much the sizes have changed.
 - **Leave alone:** the version, `CHANGELOG.md` (suggest a line in the text instead), the benchmarks, and everything that [CLAUDE.md](CLAUDE.md#rules-for-every-change) says must never change.
 

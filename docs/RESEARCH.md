@@ -133,6 +133,26 @@ A table of 65,536 random values of 16 bytes, a million times one of them: `-3` l
   as well. Without both, coding takes 7 to 13 % less time for the same size.
 - Nothing but a comparison of what both compilers make finds decisions that depend on the compiler (`tools/same.py`).
 
+### A level of its own (27 December)
+
+Foretelling text is worth 10 to 12 % for source code, but takes whoever unpacks it several times as long. So it has a level for itself now, `-4`, and `-3` is as quick to unpack as before. RAM disk, 32 threads, the middle of 5 runs; one thread, a single run:
+
+| | archive, MB: `dev -3` / `-3` / `-4` | pack, s | unpack, s | unpack with one thread, s |
+|---|---|---|---|---|
+| silesia.tar | 42.36 / 39.39 / 38.43 | 1.18 / 1.07 / 1.47 | 0.26 / 0.29 / 0.53 | 2.2 / 2.2 / 5.2 |
+| py.tar | 17.84 / 17.35 / 15.46 | 0.94 / 0.96 / 1.34 | 0.20 / 0.19 / 0.56 | 1.4 / 1.4 / 6.0 |
+| go.tar | 20.33 / 20.09 / 18.08 | 0.86 / 0.85 / 1.30 | 0.18 / 0.16 / 0.54 | 1.0 / 1.0 / 5.5 |
+| x64.tar | 17.49 / 17.40 / 17.38 | 0.44 / 0.41 / 0.41 | 0.10 / 0.09 / 0.09 | 0.8 / 0.8 / 0.8 |
+| packages | 110.1 / 109.4 / 105.6 | 5.6 / 6.0 / 6.3 | 1.8 / 1.7 / 2.6 | |
+
+7-Zip `-mx9` unpacks py.tar and go.tar in 0.5 and 0.6 s, with one thread or with all, so `-4` needs about ten cores to be as quick, and four for silesia.tar.
+
+- **Small folders.** Among 162 kinds of data (`wide`) HTML, JavaScript, CSV, SVG, Markdown and shell scripts got nothing at all from `-4`, though samples said 10 %. LZ had a bonus of 7 % because it finds more than a sample shows, and that was the same for a folder of a megabyte as for one of a
+  hundred. Now it grows with the text that there is, from nothing to 7 % at sixteen times as much as a piece, and the margin for mixing from 3 to 5 % (`against_mix`). 14 kinds get smaller, by up to 14 % (HTML 14.4, protobuf 14.1, CMake 13.6, JavaScript 13.0, CSV 12.7), none larger, and all
+  the older sets stay as they are. A margin of 2 % for all makes `sil-webster` 7 % larger: the more there is of a dictionary, the better sorting gets. At `-3`, between sorting and LZ, the same rule gains nothing: 4 kinds smaller, 4 larger.
+- **Programs.** `-4` hardly does anything for them. The mixer as it is, made for text, in blocks of 4 MB that know nothing of each other, on what LZ gets of programs at `-3` (operands taken out): x64 4.1 % smaller, `sil-ooffice` 7.6, `e-dll` 1.6 % larger, `sil-mozilla` 5.4 % larger, which has
+  many repeats far apart. So contexts made for programs, and matches from the whole group, promise more than anything else for this level.
+
 ### Models that count (27 December, version 5 of the format)
 
 - All models of a block learned equally fast, by how far the block had come. Now each one counts what it has seen (`Rates`): a third of the way for the first symbol, then a quarter, and so on. The count stands in lane 0 of the model, which was always zero, so learning stays a few instructions. LZ blocks get 0.73 % smaller, small ones up to
@@ -452,12 +472,24 @@ Sizes in KB, in pieces of 1 MB: tables that were made up for this (`bench/tables
   | five versions | 57 % | 1,237 | 372 | 384 | 512 | 367 | 367 |
   | ten versions, one row in fifty changed | 77 % | 407 | 166 | 169 | 453 | 161 | 161 |
 
-  At `-1` that last one is 20 % larger than before (628 KB), all others are smaller, by up to 71 %. Nothing in the sets gets smaller if other data that comes again takes that way at `-2` as well: only 3 MB of `silesia.tar` have much of it, and sorting is best there.
+  At `-1` that last one was 20 % larger than before (628 KB). There, too, no estimate is good enough: twins of a table, which lie apart in a folder of other files, were taken for tables although matches have the second one for next to nothing (source maps in `wide`, 10 % larger). So if several
+  tables are going to share a block, they are tried together, both ways (`Neighbours`), which is exact, and only happens where there are such tables. Now no table and no kind of `wide` gets more than 0.14 % larger at `-1` than before tables were known. Whoever tries exactly also has to decide: the answer
+  of the larger trial at `-3` was forgotten where the small one had called it a tie. Nothing in the sets gets smaller if other data that comes again takes that way at `-2` as well: only 3 MB of `silesia.tar` have much of it, and sorting is best there.
 - **What it costs.** 2.5 ms to look at a megabyte that is a table, 7 to 8 ms to code or restore it. silesia.tar is 5.3 % smaller at `-3`, 4.9 % at `-2` and 5.7 % at `-1`; there it takes 5 % more time.
 - Left for later: numbers told from the field before (highest and lowest price), differences in two directions, tables whose records have several sizes.
 
 **Sorting tables.** The tables of a database (`osdb`) went to LZ at `-3` because both ways were close in the small sample. If they are, half a megabyte from 16 places decides now, as long as all of it is of one file: osdb 14.6 % smaller, silesia.tar 1.1 %. With blocks of 16 MB instead of 4 another 3.9 and 0.2 %. Sorting tables forwards instead of backwards: 0.4 % better for osdb,
 worse for the rest.
+
+**Data that nothing was made with** (27 December). 162 kinds from installed programs and development kits, a megabyte or two of each (`wide`), `dev` and this branch: the mean over all kinds is 1.1 % less at `-1`, 1.2 at `-2`, 1.3 at `-3`, and `-4` is another 7.5 % smaller than `-3`. The largest gains besides
+tables are PNG (10 %), DDS (7), tracker music (7) and shaders (6). Larger by more than 0.2 %: at `-2` neural networks (0.6 %) and OneNote (0.5), at `-3` those (0.8) and packages of apps (1.3). Weights of neural networks are noise with a few bits of order, for which models that count learn a little too fast in
+the end; the packages are a tie between sorting and LZ that goes the other way.
+
+**The order in TAR files.** Folders are sorted by type and name, TAR files are taken as they are. The same TAR files with their members sorted like that: py.tar 0.7 % smaller at `-2`, go.tar 0.9 % larger; at `-4` 0.4 and 2 % larger. So that is not why TAR files of source code stay 19 % larger than folders at
+`-2`: small blocks are.
+
+**Streams of DEFLATE that come twice.** Of 60,000 streams in `packages` 4,548 have the very bytes of another one, 5 % of what is packed and 11 % of the contents, but in `packages2` it is 0.4 %. The same content packed in another way: 11 streams of 77,000. So there is nothing to be gained for the size, and
+little for the time.
 
 **Does Balanced choose well?** Every set packed with one way ruled out at a time, and the best of all put together: Balanced could save 0.04 % by choosing perfectly, Maximum 0.27 %, nearly all of it the tables above. So choices are not where anything is left.
 
@@ -566,6 +598,14 @@ Found on the way, while asking why some sets grew:
 itself without any partition in it kept `furl m` busy for ever. Forgetting a version of an archive with a damaged list of files ended with "Furl has made a mistake". The first one only showed because a new kind of made-up contents (`Kind::Readings`) shifted all others. Still open: in one of some 2,000 damaged archives, adding a version ends with
 "Furl or the disk has made a mistake", where the archive was damaged before; nothing is lost.
 
+**Benchmarks that had compared nothing** (27 December, found by a review from outside). `bench/trial.py` and `bench/compare.py` compared what was unpacked with `filecmp`, which remembers results by name, size and time, also with `shallow=False`. All programs restore the time, so when several
+unpacked to the same place in turns, only the first one was looked at. And folders called `.git` or `__pycache__` were passed over, of which `bigfolder` has one. `tools/alike.py` reads every byte, and has a test that the old way fails in four of six points. All twelve sets at all four levels, and `dev`
+at `-3`, were compared again: 60 of 60 are right.
+
+**How long the tests take** (27 December). 373 tests took 112 s, with the processor at 100 % but for the last 25 s, in which some long ones were left. The longest ones consist of parts that need nothing of each other (one way to pack, one number of threads), and are a test each now, with the same
+contents. That alone changed nothing, because there was nothing left to be filled: 1,763 s of processor time for the tests, and 1,052 s in the system, with 63 million page faults. Every program had 32 threads, 16 programs ran at a time, and they waited for each other there. With half of the processors for each
+program, in turns, it is 1,516 and 670 s, and the suite takes 85 s. A quarter of the processors: 86 to 93 s. Memory that is kept between the jobs of a test: another 6 s, not worth code of its own.
+
 ## The program in front of self-extracting archives
 
 `Furl.sfx` is Furl's own small window with the decoders. Every such archive has it inside, so its size counts: 7-Zip's has 214 KB, WinRAR's 481 KB.
@@ -603,6 +643,16 @@ itself without any partition in it kept `furl m` busy for ever. Forgetting a ver
   already: touched as needed 30.5 ms, `PrefetchVirtualMemory` 30.4, `VirtualLock` 65.3, `MEM_RESET` and used again 25.2. So keep it.
 - With all threads at work an eighth of the time goes into fresh pages. Most of that is the memory itself, which is busy; to have
   other threads touch the pages beforehand changes nothing.
+
+### What the system takes (27 December)
+
+Of the processor time that Furl needs, 20 to 50 % is not its own: `silesia.tar` at `-1` takes 0.8 of 1.5 s to unpack in the system, at `-2` 1.5 of 7.0 s to pack. Most of that are page faults: for memory that is touched for the first time, and for mapped files, page by page. One costs 0.3 µs with one thread,
+2 µs with 32 that each have memory of their own, and 5 to 10 µs in Furl. With 8 threads the system takes 0.2 s at `-1` and 0.4 at `-2`, with 32 it takes 0.8 and 1.7. From 16 threads on `-1` does not get any quicker (149 and 146 ms), and `-2` hardly (283 and 267).
+
+- Files that are not mapped but read into memory of the group: 3 to 12 % slower to pack, as that memory is new as well. Written with `WriteFile` instead of a mapping: 20 to 60 % slower to unpack.
+- `PrefetchVirtualMemory` and `VirtualLock` on new memory, before it is touched: 3 and 7 times slower than to touch it.
+- Pages of 64 KB (`VirtualAlloc2`) are what Furl asks for since 1.0: a little quicker with one thread, no quicker with 32.
+- Not tried: pieces that are read into a buffer that every thread uses again, instead of 212 MB of mapped pages, and output that goes out of such a buffer where nothing copies from it later.
 
 ### Less memory (27 December)
 

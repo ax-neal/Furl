@@ -18,13 +18,14 @@ from outside: check every claim, also for whether it fits the project, and read 
 
 ## What decides
 
-**What was packed comes out again, byte for byte, in every later version as well.** Nothing is worth an archive that cannot be opened. Then, for the three levels:
+**What was packed comes out again, byte for byte, in every later version as well.** Nothing is worth an archive that cannot be opened. Then, for the levels:
 
 | Level | Aim |
 |---|---|
 | `-1` Fast | always smaller than zstd at its default, and quicker in both directions |
 | `-2` Balanced, the default | smaller than 7-Zip `-mx9`, and no slower than zstd at its default in either direction |
-| `-3` Maximum | much smaller than 7-Zip `-mx9`, and still many times as quick; it may be slower than zstd |
+| `-3` Maximum | much smaller than 7-Zip `-mx9`, still many times as quick to pack, and quick to unpack; it may be slower than zstd |
+| `-4` Ultra, an experiment that the app only offers to those who ask for it | smallest of all; it may take many times as long as `-3`, also to unpack |
 
 Where a level is far ahead on one side, that lead is spent on the other. In the app and in Explorer, 7-Zip is the measure for what people expect.
 

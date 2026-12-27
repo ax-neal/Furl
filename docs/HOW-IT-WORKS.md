@@ -90,6 +90,9 @@ Measured with version 1.5.0 on a PC with 16 cores. Two well-known programs for c
 programmers write) into 26.5 MB in 0.64 s. 7-Zip, made for small archives, needs 24.9 s at its strongest setting and gets to 20.0 MB.
 [BENCHMARKS.md](BENCHMARKS.md) has all numbers.
 
+A fourth level, **Ultra** (`-4`), is an experiment. It does what Maximum does and foretells text letter by letter, which makes source code another tenth smaller.
+But packing takes longer, and so does unpacking, up to three times as long. The app only offers it after you have switched it on in the settings.
+
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to pack them nearly as thoroughly as Maximum.
 
 <details>
@@ -100,8 +103,9 @@ With thousands of small files, most of the time goes into opening them. Balanced
 - **Balanced** usually makes each block in one go, from reading to the finished result, so that everything stays in the fast memory of a core. Text is sorted
   in blocks of 2 MB. It goes a more thorough way, with text blocks of 8 MB and longer searches, for folders of small files (48 KB or less on average), for
   folders of more than about 300 MB whose files have 2 MB or less on average, and usually for text if there is no more than 64 MB of it.
-- **Maximum** tries three ways for every piece of text: sorting in blocks of up to 16 MB, searching for repeats, and foretelling every letter (see below). It
-  searches the whole group for repeats, and is the only level that has a method for photographs.
+- **Maximum** tries both ways for every piece of text: sorting in blocks of up to 16 MB, and searching for repeats. It searches the whole group for them, and
+  has a method for photographs.
+- **Ultra** tries a third way for text: foretelling every letter (see below). Everything else is as with Maximum.
 - `-0` only puts files together and adds checksums.
 
 An archive says of every block how it was made. Whoever unpacks it need not know the level.
@@ -126,7 +130,7 @@ In "the cat sat on the mat, the cat sat on the hat", the second "the cat sat on 
 This is LZ77, a method from 1977. Programs that use it differ in how far back they look, how long they search, and how briefly they write down the notes.
 
 - **Fast** writes the notes with Huffman codes, which give frequent things short codes.
-- **Balanced and Maximum** estimate before every symbol how likely each possible one is, and spend few bits on what was to be expected. The estimates come from
+- **Balanced and the levels above** estimate before every symbol how likely each possible one is, and spend few bits on what was to be expected. The estimates come from
   several models that learn all the time and are mixed. The coder is range ANS. A model has 16 probabilities, which fit into one register of the processor,
   so all of them are compared or changed in a single step.
 - **Maximum**, and Balanced on its thorough way, do not simply take the longest repeat at each place but look for the cheapest way through the whole block.
@@ -155,11 +159,11 @@ order can be worked out from the new one, exactly.
   letter, and how many of it. Both are foretold from what came just before.
 - **Sorting or searching?** Source code that repeats itself and files made by programs often get smaller with the search for repeats. Maximum, and Balanced on
   its thorough way, try both on a sample of every piece, and also count what it costs to change from one to the other.
-- **Foretelling.** At Maximum most source code and most files with a fixed structure, such as JSON and XML, go a third way. For every letter Furl looks at twelve
+- **Foretelling.** At Ultra most source code and most files with a fixed structure, such as JSON and XML, go a third way. For every letter Furl looks at twelve
   things: the last two, three, four and five letters, the word so far, the word before, what stands in the line above, and so on. Each remembers what came after it the
   last time. What they agree on is right for three letters out of four, and then next to nothing has to be written down. That makes such files 10 to 25 % smaller
   than the other two ways. But whoever unpacks them has to do all of this once more, so it takes up to three times as long as without. It is only done if it
-  saves at least 5 %.
+  saves at least 3 to 5 %.
 - **Tables.** Data that is no text but full of short patterns is sorted as well, turned back to front, because what stands before a number says more about it
   than what follows.
 

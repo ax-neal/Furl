@@ -6,31 +6,93 @@ and less memory at the same speed. [Research notes](RESEARCH.md) give the result
 **The goal.** One level, `-2` (the default), that makes smaller archives than 7-Zip -mx9 and packs and unpacks faster than zstd at its default. It is not
 reached everywhere and may not be for a long time: it is the direction for every decision, not a condition for being done. Where `-2` is far ahead on one side, that lead is spent on the other.
 
-**The other levels** (the owner on 25 December 2026). `-3` may be slower than zstd, but has to be much smaller than 7-Zip and still much faster than it. `-1` has to beat zstd at its default always: smaller, and faster in both directions.
+**The other levels on `experimental`.** Fast (`-1`) aims to beat default zstd on size and speed in both directions. Maximum (`-3`) aims for much smaller archives than 7-Zip while keeping extraction quick.
+Ultra (`-4`) adds context mixing for text when the estimated saving justifies it. Packing and extracting that text can take considerably longer, especially on fewer cores.
 
 **Rules for this work.** Changes are judged by every data set, not by the total, and confirmed on data that was not used for tuning. What does not deliver is
 written down with its numbers and left out. New versions open every archive that a released version has made; older versions of Furl do not have to open
 new ones. Pushing and releasing is left to the owner.
 
-## Where to go on (26 December 2026)
+## Next research and development tasks
 
-**Three branches** (the owner on 26 December 2026): `main` is what has been released, `dev` is what the next release will have, and `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version of the format begins on `experimental`.
-`dev` can be released at any time: nothing gets there without its tests, and `experimental` takes over what `dev` has.
+Work on `experimental`. Read the [project guide](../CLAUDE.md), the guides for the parts you change, this roadmap, the
+[research notes](RESEARCH.md) and the [compression dream sheet](DREAM-SHEET.md). Work through the tasks in order.
+Use the broader test data and the competitive benchmarks to decide where compression research will help most.
 
+### 1. Test data variety and efficiency
+
+- [x] Cover at least 100 distinct real-world data types and structures. Aim for 250–500 MB of additional benchmark data.
+  162 kinds, 468 MB, from 607 installed programs and development kits ([`tools/wide.py`](../tools/wide.py)). Not there yet: camera RAW, map data, spreadsheets, HDF5, Parquet, genomes, e-mail, server logs. These take small public downloads.
+- [x] Keep development, validation and blind evaluation data separate. Keep related files and repackaged copies in the same set.
+  Reserve the blind set for evaluating a finished change. See [Judging](DEVELOPMENT.md#measuring).
+- [x] Measure the slowest tests and verification steps first. Report times before and after, keeping every existing case, assertion and coverage check.
+  373 tests took 112 s and take 85 ([what was found](RESEARCH.md#looking-for-mistakes)). `micro` compares 162 kinds in two seconds, `wide` in ten.
+- [x] Minimise SSD writes with RAM disks, reusable datasets and in-memory generation. The suite writes 6 GB, all of it to TEMP, which can lie on a RAM disk; the sets are written once.
+- [x] Retain large-scale stress tests for releases and changes that affect behaviour at scale. `bigfolder` and `bigfolder2` stay, and are only used when they are named.
+
+### 2. Competitive benchmarking
+
+- [ ] Add [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) to the existing comparisons with 7-Zip and zstd.
+- [ ] Use identical inputs and comparable conditions. Record versions, settings and thread counts. Report compression ratio, packing and extraction
+  speed, and peak RAM in both directions for each dataset. Extract and compare every file byte for byte.
+- [ ] Identify where competitors beat Furl and investigate why. **Skip PAQ8px benchmark runs this cycle** because of the time they take.
+
+### 3. Balanced and Ultra research
+
+- [ ] Improve compression, packing and extraction speed, and memory use at Balanced (`-2`) and Ultra (`-4`).
+- [ ] Investigate the remaining [dream sheet experiments](DREAM-SHEET.md) and try original ideas informed by the benchmark results.
+- [ ] Bring Ultra closer to the compressed sizes achieved by CompressionAlgo and PAQ8px. Use published PAQ8px results as a reference only.
+- [ ] Document both successful and unsuccessful experiments in [RESEARCH.md](RESEARCH.md), including the measurements and the reasons for each decision.
+
+### 4. Bootable drive imaging
+
+**Use only disposable virtual disks and virtual machines for development and testing. Never overwrite a physical drive.**
+
+- [ ] Extend the existing drive-to-`.furl` imaging work to back up and restore a complete bootable system.
+- [ ] Preserve the partition layout, bootloaders, EFI system partitions and filesystem metadata.
+- [ ] Restore to a fresh virtual disk, detach the original and boot the VM from the restored disk. Verify that the operating system starts and the files are intact.
+- [ ] Investigate incremental system backups using Furl's existing versioning. Check whether each saved version can be restored and booted independently.
+
+### 5. Native ARM64 build
+
+- [ ] Build the engine and command-line tool for ARM64. Provide portable or ARM-native implementations for code that relies on x86-64, AVX2 or BMI2.
+- [ ] Cross-compile locally for Linux ARM64 and use the ARM VPS for native checks. See `CLAUDE.local.md` for connection details.
+  Leave at least one CPU core available to other workloads throughout. Check free disk space before transferring files, run one small fixture at a time
+  and remove test files after verification. Keep build trees, large datasets and stress tests off the VPS.
+- [ ] Test on ARM64 hardware. At every compression level, create archives on ARM64 and extract them on x86-64, then reverse the direction.
+  Compare the restored files byte for byte and verify that ARM64 can read archives from earlier releases.
+
+### Working through the list
+
+Put data integrity and backward compatibility first. Work autonomously through the backlog. Benchmark improvements, investigate regressions and
+commit each improvement once independently verified. Keep the documentation, this roadmap and the dream sheet up to date. **Do not push or release anything.**
+
+## Planned GitHub requests
+
+- [ ] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). Add a language setting and support Simplified Chinese (`zh-CN`) in the app.
+  Check menus, dialogs and error messages on Chinese Windows. Keep filename and archive encoding behaviour unchanged.
+- [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
+  Verify that users can start compression from a selection of files or folders without opening “Show more options”.
+
+## Branches and release status
+
+**Three branches.** `main` tracks releases, `dev` prepares the next release, and `experimental` takes longer trials and changes to the format.
+Keep `dev` ready for release. The research tasks above belong on `experimental`.
 **1.5.1 and 1.5.2 have been published** on 26 December: 1.5.1 because of archives that nobody could open, see task 13, and 1.5.2 with the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. 1.5.3 followed the same day: versions that could not be taken out of an archive, see task 15. 1.5.4 has the pause, see task 12, and 1.5.5 links on Windows and what the audit of 1.5.4 has found, see tasks 16 and 17.
-
-**Not answered yet:** issues #13 (the app in Chinese) and #14 (an entry in the new right-click menu of Windows 11). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
-**The version after that** takes what is on `experimental`. It was three branches (`png-lines`, `tuning`, `mixing`), which have been together there since 26 December; on 27 December the trials of the [dream sheet](DREAM-SHEET.md) were made, and most of what they brought stayed. Archives have version 5 of the format. Against `dev`: `-3` 11 to 14 % smaller for
-source code, 9 % for `silesia.tar`, 4 % for packages, with a third to a half less memory to pack; `-2` up to 6 % smaller; of 36 sets at three levels three archives are larger, by 0.05 % at most. The numbers of all sets stand in the dream sheet, what was tried in [RESEARCH.md](RESEARCH.md). All tests, all lints and the fuzzer pass, and it compiles for Linux.
+**Format 5 on `experimental`.** The branch combines PNG line filters, revised LZ models, numeric columns and a text mixer. Only Ultra selects the mixer for new blocks.
+Maximum retains the other improvements. Furl 1.5 readers cannot open format 5 archives.
 
-What is left before that can go to `dev`:
+**Results before the split.** The [27 December trials](DREAM-SHEET.md#results) compared three levels on 12 datasets. The experimental `-3` then included the mixer.
+Against `dev`, it made source archives 11–14% smaller but took 25–233% longer to extract them on 16 cores. Those figures describe the earlier build.
+Measure today's Maximum and Ultra separately before quoting either level's performance.
 
-- **A decision of the owner.** At `-3` text that is foretold by many contexts takes longer: source code 28 to 48 % longer to pack and 25 to 230 % longer to unpack with 16 cores, and a folder of it three times as long to unpack with 4 threads. There is no setting that keeps most of the gain and loses most of the time. Without that codec `-3` is still 7 %
-  smaller than `dev` for `silesia.tar`, but only 1 to 2 % for source code.
-- **Published numbers.** `bench/compare.py` for all sets with `bigfolder`, then `README.md`, `docs/BENCHMARKS.md`, the chart, and the numbers in `docs/HOW-IT-WORKS.md`, which are those of 1.5.0.
+### Release checklist
+
+- **Compare Maximum and Ultra.** Test the same inputs with both levels, including source folders and TAR files. Report compressed size, both times and both memory peaks at 4, 8, 16 and 32 threads.
+- **Refresh published results.** Run `bench/compare.py` for all four compression levels, including `bigfolder`. Update the README, benchmark tables, chart and figures in [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 - **Linux:** the tests have to run there once (`tools/linux`), not only compile.
 - **After the release:** examples of version 5 for `tests/released`, made with the released program.
 - Small and older than this branch: in one of some 2,000 archives that the fuzzer has damaged, adding a version ends with "Furl or the disk has made a mistake", though the archive was damaged before (`fuzz --only versions`). It does no harm, but the message is wrong.
@@ -51,7 +113,7 @@ All are answered and closed since 27 December, as is #12. What is right has been
 
 What is not taken, and why:
 
-- **#10 as a whole:** it leaves out every file with a reparse point. Links are only one kind of those: on a volume with deduplication nearly all files would be missing. Links as links, as on Linux, would be another thing.
+- **#10 as a whole:** it leaves out every file with a reparse point. Links are only one kind of those: on a volume with deduplication nearly all files would be missing. Links as links, as on Linux, would be another thing. Furl 1.5.5 follows links instead.
 - **#4:** links in the folder that things go to are the owner's own, and cloud folders have the same mark. Equal names in the index may come from Furl 1.1, which could not write some names as they were. Payloads that overlap are refused already, a drive can be packed from its root, and the search among the entries goes by the order that they have.
 - **#5:** `7z.dll` beside the program comes first, because that is the one it was tested with.
 - **#6:** no more than 1,024 sections or 4,096 empty blocks: object files and valid GZIP files have more. Checks in the innermost loops cost time and change nothing. Searching the same code again and again does not happen, and a picture that is too wide is packed in another way. Prices that overflow: no difference on 36 sets.
@@ -74,9 +136,9 @@ can only keep the archive from opening, or lead to an earlier index that is stil
 | 1 | A faster and more accurate test loop | done |
 | 2 | Gaps in the packer at `-3`: lists of GUIDs and hashes, shorter trials | done |
 | 3 | `-2` towards the goal: py, packages, py.tar, media.tar, bigfolder | done but for `py.tar`, see below: smaller than 7-Zip and no slower than zstd on eight of the nine sets in `docs/BENCHMARKS.md`, measured with the virus scanner off. Silesia and `packages` are level with zstd at packing, all others are ahead |
-| 4 | New kinds of data: JPEG, sound with 24 bits and floats, lines of PNG, then tuning of the models | JPEG and sound done and merged: photos 19 to 27 % smaller than with 7-Zip at `-3`, sound with 24 bits and floats smaller than the research file thought possible. Lines of PNG finished on branch `png-lines`, tuning works on branch `tuning`: both for the version after 1.5.0, see above |
+| 4 | JPEG, wide samples, PNG line filters and model tuning | JPEG and sound support shipped. PNG line filters and revised LZ models are on `experimental` for format 5. |
 | 5 | Snapshots: many versions of a folder in one archive | done and merged |
-| 6 | Drive images | done and merged, experimental for now (the owner on 25 December): no more work or tests go into it before somebody uses it. Tried with administrator rights on a virtual disk of 3 GB that was in use, with a locked file: 4,604 of 4,604 files are the same in both versions, Windows mounts the VHDX and finds no errors (`tools/image-test.ps1`) |
+| 6 | Drive images | Initial imaging support merged. Windows mounted the VHDX from a live 3 GB virtual disk with a locked file. All 4,604 files matched in both versions (`tools/image-test.ps1`). Work resumes with [bootable restoration](#4-bootable-drive-imaging). |
 | 7 | Vulkan as an experiment | done and merged: unpacking 1 GB of text 1.3 to 1.5 times as fast, 3 GB 1.7 to 1.8 times, so it stays |
 | 8 | A release for Linux (added by the owner while the others were under way) | done and merged: engine, command line tool, tests, fuzzer and package. Never tried on a PC that runs Linux itself, only in WSL |
 
@@ -85,7 +147,7 @@ What the goals for the other levels leave to do, after the tasks above:
 | | | state |
 |---|---|---|
 | 9 | `-1` always ahead of zstd | done as far as it is up to Furl: smaller on all 34 sets that were measured, by 0.4 to 49 %, and two to five times as quick to pack. Unpacking is quicker, too, twice as quick for folders of thousands of small files. But there the virus scanner of Windows holds up programs that nobody has signed: with it Furl takes as long as tar and zstd, or longer (see `RESEARCH.md` and "For the owner") |
-| 10 | `-3` much smaller than 7-Zip everywhere | works on branch `mixing`, not finished, for the version after 1.5.0, see above: a codec that mixes contexts, for text at `-3`. go, go.tar, py and py.tar get 11 to 13 % smaller, which is 10 to 24 % smaller than with 7-Zip |
+| 10 | Smaller text archives | Context mixing is available at Ultra (`-4`). Maximum (`-3`) keeps the faster text paths. Compare both levels before release. |
 | 11 | A quicker way to work on Furl (added by the owner on 25 December: within reason) | done: the usual round of format, lints and tests takes a minute and a half instead of five, with one command (`tools/check.py`). Tests and fuzzer are built incrementally and without optimisation across crates (8 seconds instead of 112 after a change in the engine), and the longest tests come first, each in a process of its own (55 seconds instead of 100). Once more on 26 December, with the same tests: 78 seconds became 66 to 75. A run of some tests alone (`--only`) wrote down that a whole program takes no time, so the next full run began it last; one test ran on alone in the end and is in two parts now; and `small_blocks` waited for 13 seconds where it takes 4. 16 at once is still the best number, neither 8 nor 20 or 24 are quicker, as all processors are busy. What is left is work: every job starts as many threads as there are processors, however little it has to do. With eight processors for each test the whole run takes a fifth less, but then no test uses all threads any more. To start them only when there is something for them to do would be the better way, for people as well; that is a change of `base/pool.rs` that nobody has tried |
 | 12 | A pause for disks that get too much at once ([issue 11](https://github.com/rockenrooster/Furl/issues/11), added by the owner on 26 December) | the pause is done, in 1.5.4: `StopToken` has `pause()` and `resume()`, and whoever asks `stopped()` waits there. On 16 cores everything stands still after 0.2 s at most, but for making TAR.ZST (0.3 s, as for cancelling). Memory and open files stay taken, and what Windows has taken over already still goes to the disk. The command line tool has no pause. There will be no speed limit, see above |
 | 13 | No archive that nobody can open | done, in 1.5.1: the mistake that pull request 12 has found, tests that have the same files in several places, and a look at every new archive before it takes its place. 1.5.1 also has shorter guides, and `CONTRIBUTING.md` |
@@ -96,35 +158,28 @@ What the goals for the other levels leave to do, after the tasks above:
 
 ## Research list
 
-- **Context mixing at the speed of a block sort: [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo)** (found by the owner on 25 December 2026). An engine in C that tries on samples how to read data (text, records, columns of numbers, rows of a picture, sound, streams of DEFLATE)
-  and foretells it with a dozen contexts whose guesses are mixed, much of it with AVX2. Its author's own numbers, not checked here: 101 files that it was not made with, a megabyte of each at most, come out 4.5 % larger than with paq8px, which takes thousands of times as long. On whole
-  files it is 10.9 % behind paq8px, on programs and source code 35 to 58 %. One large file is packed at 17 to 61 MB/s on 12 threads and unpacked at 18 to 150, one thread does 5 to 50.
-  - *What it would mean for `-3`.* The twelve files of Silesia one by one: 32.7 MB there, 41.8 with Furl `-3`, so 22 % less. Star catalogue -54 %, database -36, chemical tables -33, source code (samba) -28, programs (mozilla) -21, dictionary -13, English prose -11, a DLL -7.
-  - *The price.* Mixing takes as long to unpack as to pack. Furl `-3` unpacks Silesia at 540 MB/s now, 7-Zip at 125.
-  - *What to take from it.* Ideas, but no code and no tables: the project has no licence. Its findings (`prototype/FINDINGS.md`) say what each idea was worth and what was tried in vain. Early versions lost data, as the author says.
-  - *A first trial of our own* (25 December): contexts of one to six bytes, word, column and a match model, with today's words replaced and blocks of 4 MB, make text blocks 14 % (py), 15 % (go) and 17 % (samba) smaller than `-3` does now. Without any thought for speed.
-  - *First step.* A codec of our own on the models of `cdf.rs`, with a match model, contexts of one to six bytes and words, and two layers of mixing, tried in the lab on the recorded blocks of go, go.tar, py and samba. It is worth going on if source code gets 10 % smaller than with `-3` now, with
-    packing at least ten times as fast as 7-Zip and unpacking no slower than 7-Zip. Numbers in columns (star catalogue, database) are the second step.
+- **Text and numeric records.** The original [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) investigation led to Furl's own
+  [text mixer](RESEARCH.md#mixing-contexts-for-text) and [numeric columns](RESEARCH.md#tables-of-numbers). See the [next experiments](DREAM-SHEET.md#more-ideas).
+  Use the project's published findings for ideas only. Write independent implementations and tables.
+- **Comparisons.** Follow the [benchmark plan](#2-competitive-benchmarking) on identical inputs. Keep published PAQ8px figures separate from local measurements.
 
 ## Decisions
 
-- **Version 4 for everything new** (task 0). New archives are always of the latest version, there is no search for the oldest one that would do any more. All
-  that these tasks add to the format goes into version 4, as no released version of Furl knows it yet. Every group says of which *vintage* the codecs were
-  that made it (`Vintage` in `index.rs`): an update keeps old groups as they are, so both kinds stand next to each other in one archive.
+- **Format versions.** Furl 1.5 introduced format 4 and group vintages. The experimental writer now creates format 5 archives. Updates preserve the vintage of retained groups so older blocks still use their original decoders.
 - **Self-extracting archives of older versions** get the program of this version when they are changed. The old one in front could not read what they become.
-- **The version is 1.5.0 from here on**, because `Furl.sfx` is told from older ones by that number.
+- **Self-extracting archive history.** Version 1.5.0 marked the change that lets Furl distinguish its `Furl.sfx` from older ones.
 - **Linux: the command line tool and the engine first.** The app is made of Direct2D, DirectComposition and Explorer, none of which is there.
 - **Where the time of `-2` goes into files that are packed already** (task 3). Finding out what a packer did and doing it again takes 80 ns for every byte of content, on
   one thread, and saves about a fifth of the packed bytes. So `-2` opens the streams with the least content for a packed byte first, up to 16 MB and an eighth of the files'
-  size, and none with more than 64 times as much. `-3` opens everything as before.
+  size, and none with more than 64 times as much. Maximum and Ultra share the more thorough approach.
 - **Large folders at `-2`** (task 3) were packed twice as fast as with zstd and got 36 % larger than with 7-Zip. That lead is spent now: they go the thorough way with settings that
   save time, 17 % smaller than with 7-Zip and still quicker than zstd in both directions.
 - **`py.tar` stays as it is.** Everything that makes it smaller costs two to three times the processor time, and there is none left: zstd needs 0.15 s for it. `RESEARCH.md` says what it would take.
 - **A crash of released versions came up on the way:** extracting folders of several groups with version 1.4 can end with an access violation. Archives are not damaged. The fix is in this branch
   and has been released alone as 1.4.2.
 
-- **Mixing contexts at `-3`** (task 10) takes as long to unpack as to pack. With 16 cores the text of a 100 MB tar file takes 0.5 s, and 7-Zip needs 0.7 for that file, `-3` until now 0.25. With 16, 8 and 4 threads it is 1.0, 1.3 and 2.8 s, so a small
-  PC unpacks source code more slowly than with 7-Zip. That is accepted, because `-3` is for the smallest size and packs many times as fast as 7-Zip everywhere; but text only goes there if that saves 5 % or more. Whoever wants to unpack often takes `-2`.
+- **Text mixing belongs to Ultra (`-4`)** (task 10). The decoder must repeat the encoder's predictions. Maximum (`-3`) uses LZ or block sorting for text.
+  Ultra also considers the mixer, with a margin of 3 to 5% in the size estimate, more for larger amounts of text. See the [earlier trials](RESEARCH.md#mixing-contexts-for-text) for the tradeoff.
 
 ## For the owner
 

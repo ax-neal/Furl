@@ -116,11 +116,14 @@ of any kind, and the line under it says what is held.
 
 ### New archive
 Left: what goes in (icon, name, size, remove button), `Add files`, `Add folder`, then a one-line total with a
-composition bar. Accepts drops. Right: **Name**, **Save in** with Browse, **Level** as three cards, password toggle
+composition bar. Accepts drops. Right: **Name**, **Save in** with Browse, **Level** as cards, password toggle
 that reveals two fields with show/hide and a strength bar ("File names are encrypted too"), and `Furl`.
 
 Level cards: `Fast` "Quickest", `Balanced` "Best for almost everything", `Maximum` "Smallest file". Each shows two
 small meters, "Speed" and "Saving"; more is better in both. No codec jargon.
+Whoever has switched on `Ultra level (experimental)` in the settings has a fourth card for `.furl`, `Ultra` "Smallest text, slow to unpack"; `Maximum` says "Small, and quick to unpack"
+then. Ultra is chosen for a single archive and never remembered: neither the default level nor the right-click menu has it. Other kinds of archives keep three cards. An archive that was
+made with Ultra goes on like that, whatever the settings say.
 
 At the end of the name, inside its field, sits a small button with the extension and an arrow: `.furl`. It opens a menu
 with every kind of archive that can be created, each with a few words on what it is good for ("ZIP: Opens everywhere
@@ -266,7 +269,7 @@ written as for those of 7-Zip and WinRAR. It writes nothing to the registry, kee
 it lies in, where anybody may have put something.
 
 ### Settings (sheet)
-Theme (System, Light, Dark) and beside it `Compact UI`, default level, where new archives go (next to the files, or a folder), processor use
+Theme (System, Light, Dark) and beside it `Compact UI`, default level, `Ultra level (experimental)`, which is off, where new archives go (next to the files, or a folder), processor use
 (slider up to all cores), Explorer: open `.furl` with Furl, right-click menu, both also for archives of other
 kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
 
