@@ -46,6 +46,8 @@ struct Tuning {
     // ... and coded in blocks of about this size, the smaller the less there is.
     least_lz_block: usize,
     lz_block: usize,
+    /// How often every thread of a large processor gets one of them, if there is not much.
+    rounds: usize,
     /// Symbols coded in one go, at least; twice as many at most.
     sorted_part: usize,
     // Shortest repeats taken out before sorting.
@@ -67,8 +69,9 @@ const MAXIMUM: Tuning = Tuning {
     table_block: 16 * M,
     text_piece: 2 * M,
     code_piece: M,
-    least_lz_block: 4 * M,
+    least_lz_block: 2 * M,
     lz_block: 4 * M,
+    rounds: 1,
     sorted_part: M,
     text_repeat: 192,
     table_repeat: 64,
@@ -87,6 +90,7 @@ const STANDARD: Tuning = Tuning {
     code_piece: M,
     least_lz_block: M,
     lz_block: 2 * M,
+    rounds: 2,
     sorted_part: M / 2,
     text_repeat: 192,
     table_repeat: 64,
@@ -837,9 +841,9 @@ impl<'a> Coder<'a> {
             w.release();
             Ok(())
         })?;
-        // Two rounds of work for many threads, so that they come to an end together. What hardly shrinks takes several times as long, also to
-        // unpack. Smaller blocks cost it nothing.
-        let block = (total / 64).clamp(self.t.least_lz_block, self.t.lz_block);
+        // One or two rounds of work for many threads, so that they come to an end together: a few large blocks would keep all others waiting, in both directions. What
+        // hardly shrinks takes several times as long, also to unpack. Smaller blocks cost it nothing.
+        let block = (total / (32 * self.t.rounds)).clamp(self.t.least_lz_block, self.t.lz_block);
         let most = |i: usize| if works[i].percent > 80 { block.min(M) } else { block };
         let (mut borders, mut first) = (vec![0], vec![0]);
         for i in 0..works.len() {
