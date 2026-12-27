@@ -17,6 +17,9 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - New: while Furl works, two meters show how much of the processor and of the memory it uses itself, in the small window as well.
 - When a job is done, Furl shows everything that it knows about it: files and folders, sizes, speed, how much of the processor was in use on average and at most, and the most memory.
 - New: "Compact UI" in the settings makes everything smaller, in all windows, so that more fits into them. Text only gets a little smaller, so that it stays easy to read.
+- Maximum could not pack a TAR file or the image of a disc in which photos come after a recording that does not say how long it is, as programs write it that record into a pipe. Furl said that it had made a mistake and
+  kept no archive. Archives that it did make were never affected.
+- An image of a disk whose table of partitions was damaged in a certain way kept Furl busy for ever.
 - A theme that you choose in one window is there in all others at once. Until now, a window that had been open before could bring the old one back when it was closed.
 
 ## 1.5.5

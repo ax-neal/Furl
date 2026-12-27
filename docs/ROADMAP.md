@@ -19,7 +19,7 @@ new ones. Pushing and releasing is left to the owner.
 
 **1.5.1 and 1.5.2 have been published** on 26 December: 1.5.1 because of archives that nobody could open, see task 13, and 1.5.2 with the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. 1.5.3 followed the same day: versions that could not be taken out of an archive, see task 15. 1.5.4 has the pause, see task 12, and 1.5.5 links on Windows and what the audit of 1.5.4 has found, see tasks 16 and 17.
 
-**Not answered yet:** pull request #10, which asks for links to be left out. 1.5.5 follows them instead.
+**Not answered yet:** issues #13 (the app in Chinese) and #14 (an entry in the new right-click menu of Windows 11). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
@@ -36,7 +36,7 @@ What is left before that can go to `dev`:
 - Small and older than this branch: in one of some 2,000 archives that the fuzzer has damaged, adding a version ends with "Furl or the disk has made a mistake", though the archive was damaged before (`fuzz --only versions`). It does no harm, but the message is wrong.
 
 **Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from audits of 1.4.1. The owner wants every claim checked, also for whether it fits the project; valid improvements are welcome. All have been checked by now, by reading and where possible by trying. Nothing of their code has been taken or run.
-All are answered and closed since 26 December, as is #12, but for #10, which is open. What is right has been corrected, in 1.5.0 or 1.5.2:
+All are answered and closed since 27 December, as is #12. What is right has been corrected, in 1.5.0 or 1.5.2:
 
 | | What was right |
 |---|---|
