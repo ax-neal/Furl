@@ -25,7 +25,7 @@ use crate::codec::{bwt, exe, jpeg, lz, mix, runs, samples};
 // How text is divided between sorting and LZ. A sample does not show what a block of several megabytes does for sorting,
 // nor what LZ finds farther away. In prose the first counts more, elsewhere the second.
 const LZ_HANDICAP: f32 = 0.93;
-const LZ_HANDICAP_IN_PROSE: f32 = 1.04;
+const LZ_HANDICAP_IN_PROSE: f32 = 1.07;
 /// Text that is mixed takes many times as long to unpack, so it has to save a good deal. Samples show less of what sorting makes of a large
 /// block than of what mixing does.
 const MIX_HANDICAP: f32 = 1.05;
