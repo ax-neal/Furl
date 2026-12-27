@@ -5,6 +5,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 ## 1.5.6
 
 - Right-click menu: the entry "Furl" is there however many files and folders you select. Until now it was gone as soon as there were more than 100.
+- New: while Furl works, two meters show how much of the processor and of the memory it uses itself, in the small window as well.
 
 ## 1.5.5
 

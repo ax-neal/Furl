@@ -32,6 +32,18 @@ pub enum Command {
     Close,
 }
 
+/// What this program takes of the PC.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Load {
+    /// Seconds that all processors together have worked for it so far.
+    pub worked: f64,
+    pub processors: u32,
+    /// Bytes that it has for itself.
+    pub memory: u64,
+    /// Bytes that the PC has.
+    pub memory_total: u64,
+}
+
 /// Runs something in the thread of the window; can be called from any other.
 pub type Post = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
@@ -72,6 +84,9 @@ pub trait Host {
         true
     }
     fn taskbar(&self, _: TaskbarState, _progress: f64) {}
+    fn load(&self) -> Load {
+        Load::default()
+    }
 
     // ---- pickers. Nothing when cancelled.
 

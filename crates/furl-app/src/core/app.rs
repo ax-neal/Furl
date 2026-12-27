@@ -858,6 +858,11 @@ impl App {
     pub fn went_well(&self) -> bool {
         self.went_well.get()
     }
+    /// Whether jobs show what they take of the PC. Whoever has only got an archive that unpacks itself has other things on
+    /// their mind.
+    pub fn has_meters(&self) -> bool {
+        !EXTRACTOR && !self.unpacks_itself()
+    }
     pub fn unpacks_itself(&self) -> bool {
         self.wishes.borrow().is_some()
     }
@@ -1421,7 +1426,8 @@ impl App {
             self.grown.set(self.grown.get().max(more.h));
             more.h = self.grown.get();
         }
-        let base = size(JobView::SMALL.w + more.w, JobView::SMALL.h + TitleBar::HEIGHT + more.h);
+        let meters = if self.has_meters() { JobView::SMALL_METERS } else { 0.0 };
+        let base = size(JobView::SMALL.w + more.w, JobView::SMALL.h + meters + TitleBar::HEIGHT + more.h);
         let top = self.ui.top().map(|o| o as Rc<dyn Widget>);
         let dialog = top.as_ref().and_then(|w| w.as_a::<Dialog>());
         dialog.map_or(base, |d| {

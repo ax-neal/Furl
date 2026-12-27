@@ -16,7 +16,7 @@ use crate::gfx::device::{Gfx, Image, draw_offscreen, render_offscreen};
 use crate::gfx::text::TextEngine;
 use crate::gfx::theme::{Color, SystemColors, Tok, high_contrast};
 use crate::shell::explorer::{self, ExplorerWish, RegistryStore};
-use crate::ui::host::{DragOut, Host, Post, TaskbarState};
+use crate::ui::host::{DragOut, Host, Load, Post, TaskbarState};
 use crate::ui::widget::*;
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -42,6 +42,9 @@ pub struct StageHost {
     pub pick: RefCell<String>,
     /// The last file that Windows was to open.
     pub opened: RefCell<PathBuf>,
+    /// The share of 32 processors that the program is said to use, since when, and how much that was until then.
+    pub busy_share: Cell<f64>,
+    worked: Cell<(f64, f64)>,
     /// What goes on in the window while Windows runs a loop of its own: for such a dialog, or (true) while something is
     /// being dragged.
     pub meanwhile: RefCell<Option<Rc<dyn Fn(bool)>>>,
@@ -65,6 +68,8 @@ impl Default for StageHost {
             picks: Cell::default(),
             pick: RefCell::default(),
             opened: RefCell::default(),
+            busy_share: Cell::new(0.87),
+            worked: Cell::new((100.0, 0.0)),
             meanwhile: RefCell::default(),
             posted: Arc::default(),
         }
@@ -105,6 +110,14 @@ impl Host for StageHost {
     fn post(&self) -> Post {
         let posted = self.posted.clone();
         Arc::new(move |work| posted.lock().unwrap().push(work))
+    }
+    fn load(&self) -> Load {
+        let (since, worked) = self.worked.get();
+        let worked = worked + (self.time.get() - since) * 32.0 * self.busy_share.get();
+        self.worked.set((self.time.get(), worked));
+        // always the same in pictures: more and more, up to 1.2 GB
+        let memory = ((0.4 + worked / 400.0).min(1.2) * f64::from(1 << 30)) as u64;
+        Load { worked, processors: 32, memory, memory_total: 32 << 30 }
     }
     fn close_window(&self) {
         self.closed.set(true);

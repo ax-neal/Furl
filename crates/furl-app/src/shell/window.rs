@@ -43,7 +43,7 @@ use crate::gfx::text::{TextEngine, Type};
 use crate::gfx::theme::Tok;
 use crate::ui::anim::enable_motion;
 use crate::ui::controls::{DRAG_LABEL_HEIGHT, DRAG_LABEL_ROOM, draw_drag_label};
-use crate::ui::host::{Command, DragOut, Host, Post, TaskbarState};
+use crate::ui::host::{Command, DragOut, Host, Load, Post, TaskbarState};
 use crate::ui::widget::{Cursor, KeyEvent, Mods, MouseEvent, Role, WheelEvent, key, when, when_told};
 use crate::update::Updates;
 use crate::update::installer::{ENTRY, is_installed_copy};
@@ -1180,6 +1180,9 @@ impl Host for Window {
                 _ = ReleaseCapture();
             }
         }
+    }
+    fn load(&self) -> Load {
+        if EXTRACTOR { Load::default() } else { platform::load() }
     }
     fn caret_at(&self, r: Rect) {
         self.caret.set(r);

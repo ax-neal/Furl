@@ -14,11 +14,13 @@ use windows_numerics::Vector2;
 
 use super::View;
 use super::dialogs::{Details, error_details};
+use super::meter::Meter;
 use crate::base::format;
 use crate::base::geom::*;
 use crate::core::app::App;
 use crate::core::job::{JobKind, JobPlan};
 use crate::core::scan::name_of;
+use crate::core::usage::Usage;
 use crate::gfx::canvas::{Canvas, vector};
 use crate::gfx::icons::Icon;
 use crate::gfx::roll::*;
@@ -189,6 +191,10 @@ pub struct JobView {
     held: Cell<bool>,
     last_mouse: Cell<Option<Point>>,
 
+    usage: Cell<Usage>,
+    /// Processors and memory, if there are any.
+    meters: Option<[Rc<Meter>; 2]>,
+
     pause: Rc<Button>,
     cancel: Rc<Button>,
     buttons: RefCell<Vec<Rc<Button>>>,
@@ -199,6 +205,8 @@ pub struct JobView {
 impl JobView {
     /// What the small window has below its title bar.
     pub const SMALL: Size = size(460.0, 168.0);
+    /// And with meters.
+    pub const SMALL_METERS: f32 = 8.0 + Meter::HEIGHT;
     pub fn new(app: &Weak<App>, plan: &JobPlan, small: bool) -> Rc<Self> {
         let w = &plan.work;
         let (verb, spoken) = match w.kind {
@@ -244,6 +252,8 @@ impl JobView {
             closing: Cell::default(),
             held: Cell::default(),
             last_mouse: Cell::default(),
+            usage: Cell::default(),
+            meters: app.upgrade().filter(|app| app.has_meters()).map(|_| [Meter::new("CPU"), Meter::new("RAM")]),
             pause: Button::plain("Pause"),
             cancel: Button::plain("Cancel"),
             buttons: RefCell::default(),
@@ -257,7 +267,29 @@ impl JobView {
         view.add(view.cancel.clone()).set_tag("cancel");
         view.cancel.on_click(when(&view.me, Self::cancel));
         view.add(view.skipped.clone()).show(false);
+        if let Some([processors, memory]) = &view.meters {
+            let load = view.app().host().load();
+            view.add(processors.clone()).set_tag("cpu");
+            processors.set_tooltip(format!("What Furl uses of all {} processor threads", load.processors));
+            view.add(memory.clone()).set_tag("ram");
+            memory.set_tooltip(format!("What Furl uses of the {} in this PC", format::size_round(load.memory_total)));
+            view.look_at_usage();
+        }
         view
+    }
+    /// What the job takes of the PC right now.
+    pub fn look_at_usage(&self) {
+        let Some([processors, memory]) = &self.meters else { return };
+        let (mut usage, host) = (self.usage.get(), self.app().host());
+        let load = host.load();
+        let news = usage.look(host.now(), load);
+        self.usage.set(usage);
+        if news && self.running() {
+            if let Some(share) = usage.processors {
+                processors.set(share, format!("{:.0}%", share * 100.0));
+            }
+            memory.set(usage.memory as f64 / load.memory_total.max(1) as f64, format::size_round(usage.memory));
+        }
     }
     fn app(&self) -> Rc<App> {
         self.app.upgrade().expect("the app outlives its views")
@@ -331,6 +363,7 @@ impl JobView {
         if !self.running() {
             return;
         }
+        self.look_at_usage();
         // files can grow while they are read
         let share = if p.bytes_total != 0 { (p.bytes_done as f64 / p.bytes_total as f64).min(1.0) } else { 0.0 };
         self.glide(&self.roll, |roll| roll.to(share));
@@ -414,8 +447,10 @@ impl JobView {
     pub fn done(&self, result: &Result<Stats>) {
         let at = self.roll.get().value();
         self.finish_from.set(at as f32);
+        self.look_at_usage();
         self.cancel.show(false);
         self.pause.show(false);
+        self.meters.iter().flatten().for_each(|meter| meter.show(false));
         self.facts_out.go(1.0, self.now(), HOVER);
         match result {
             Err(e) => {
@@ -601,12 +636,13 @@ impl JobView {
         let mut upper = r;
         p.stage = upper.cut_left(SMALL_ROLL + 30.0, 14.0).middle(SMALL_ROLL + 30.0, SMALL_ROLL);
         let running = self.running();
-        let mut words = upper.middle(upper.w, 84.0);
+        let mut words = upper.middle(upper.w, 84.0 + if self.meters.is_some() { Self::SMALL_METERS } else { 0.0 });
         if running {
             p.subject = words.cut_top(24.0, 2.0);
             p.percent = words.cut_top(20.0, 4.0);
             p.file = words.cut_top(18.0, 8.0);
-            p.bar = words.cut_top(6.0, 0.0);
+            p.bar = words.cut_top(6.0, 8.0);
+            self.place_meters(words.cut_top(Meter::HEIGHT, 0.0), 20.0);
             self.cancel.place(row.cut_right(self.cancel.measure(0.0).w.max(96.0), 8.0));
             self.pause.place(row.cut_right(self.pause.measure(0.0).w.max(96.0), 12.0));
             p.facts = row;
@@ -620,11 +656,19 @@ impl JobView {
         }
         self.places.set(p);
     }
+    /// Side by side.
+    fn place_meters(&self, mut row: Rect, gap: f32) {
+        if let Some([processors, memory]) = &self.meters {
+            processors.place(row.cut_left((row.w - gap) / 2.0, gap));
+            memory.place(row);
+        }
+    }
     fn layout_large(&self) {
         let mut r = self.rect();
         let mut p = Places::default();
         // Everything under the roll has a fixed height; the roll takes what is left, up to its full size.
-        const BELOW: f32 = 10.0 + 66.0 + 24.0 + 14.0 + 56.0 + 14.0 + 40.0 + 10.0 + 22.0 + 14.0 + 32.0;
+        const METERS: f32 = Meter::HEIGHT + 12.0;
+        const BELOW: f32 = 10.0 + 66.0 + 24.0 + 14.0 + 56.0 + 14.0 + 40.0 + 12.0 + METERS + 22.0 + 14.0 + 32.0;
         let roll = (r.h - BELOW - 40.0).clamp(96.0, ROLL);
         r.cut_top((r.h - BELOW - roll).max(0.0) * 0.42, 0.0);
         p.stage = r.cut_top(roll, 10.0);
@@ -634,7 +678,8 @@ impl JobView {
         if self.running() {
             p.subject = col.cut_top(24.0, 14.0);
             p.graph = col.cut_top(56.0, 14.0);
-            p.facts = col.cut_top(40.0, 10.0);
+            p.facts = col.cut_top(40.0, 12.0);
+            self.place_meters(col.cut_top(Meter::HEIGHT, 12.0).middle(col.w - 40.0, Meter::HEIGHT), 32.0);
             p.file = col.cut_top(22.0, 14.0);
             let [left, right] = [&self.pause, &self.cancel].map(|b| b.measure(0.0).w.max(104.0));
             let mut row = col.cut_top(32.0, 0.0).middle(left + 8.0 + right, 32.0);

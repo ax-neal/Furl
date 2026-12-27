@@ -223,6 +223,16 @@ fn play_for(s: &Stage, kind: JobKind, fraction: f64, length: f64) -> Rc<JobView>
 fn play(s: &Stage, kind: JobKind, fraction: f64) -> Rc<JobView> {
     play_for(s, kind, fraction, 12.0)
 }
+/// The engine still says something during a pause, and the processors have nothing to do.
+fn pause(s: &Stage, job: &JobView) {
+    s.click("pause");
+    s.host.busy_share.set(0.0);
+    for _ in 0..2 {
+        s.advance(0.3);
+        job.look_at_usage();
+    }
+    s.advance(0.3);
+}
 fn stats(seconds: f64, skipped: bool) -> Result<Stats> {
     // the Silesia corpus at the default level, so that pictures do not promise too much
     let (bytes_in, bytes_packed, files, folders) = (211_948_032, 45_185_691, 1284, 96);
@@ -710,9 +720,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("job-0", |s| _ = play(s, JobKind::Create, 0.004)),
     ("job-35", |s| _ = play(s, JobKind::Create, 0.35)),
     ("job-paused", |s| {
-        play(s, JobKind::Create, 0.6);
-        s.click("pause");
-        s.advance(0.3);
+        pause(s, &play(s, JobKind::Create, 0.6));
     }),
     ("job-80", |s| _ = play(s, JobKind::Create, 0.80)),
     ("job-long", |s| _ = play_for(s, JobKind::Create, 0.62, 90.0)),
@@ -981,9 +989,7 @@ const SCENES: &[(&str, Scene)] = &[
     }),
     ("small-paused", |s| {
         small(s);
-        play(s, JobKind::Extract, 0.6);
-        s.click("pause");
-        s.advance(0.3);
+        pause(s, &play(s, JobKind::Extract, 0.6));
     }),
     ("small-create-80", |s| {
         small(s);

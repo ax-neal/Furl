@@ -440,12 +440,20 @@ fn pausing(r: &Report) {
             pause.right() < cancel.x && pause.y == cancel.y && pause.w > 90.0,
             format!("the button stands beside Cancel {place}"),
         );
+        let meters = || ["cpu", "ram"].map(|tag| s.find(tag).map_or_else(String::new, |w| w.value()));
+        wait(&s);
+        let [processors, memory] = meters();
+        r.check(processors == "87%" && memory.ends_with(" MB"), format!("the meters tell {processors} and {memory}"));
+        s.host.busy_share.set(0.0);
         s.click("pause");
         r.check(
             text_of(&s, "pause") == "Resume" && *said.borrow() == "Paused" && s.find("pause").unwrap().rect() == pause,
             "it says what it will do next, and stays where it is",
         );
         r.check(stands(&s), "nothing goes on during a pause");
+        // the first number still has some of the time before
+        (0..5).filter(|_| meters()[0] != "0%").for_each(|_| wait(&s));
+        r.check(meters()[0] == "0%", "and the processors are free");
         let value = job_view(&s).unwrap().value();
         r.check(
             s.host.title.borrow().starts_with("Paused, ")
@@ -465,6 +473,7 @@ fn pausing(r: &Report) {
         );
         let good = if small { "Unfurled in" } else { "No problems found" };
         r.check(finished(&s).starts_with(good) && !shows(&s, "pause"), "it ends as always");
+        r.check(!shows(&s, "cpu") && !shows(&s, "ram"), "without the meters");
     }
     {
         let s = command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"]);
