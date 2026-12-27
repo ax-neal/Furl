@@ -51,11 +51,78 @@ pub fn refused(why: &str, path: &Path) -> Fault {
 struct Sorted {
     /// Folders, and files that are as they were.
     items: Vec<Item>,
-    /// Those to be read, and what there was of them before.
+    /// Those to be read.
     changed: Vec<Found>,
-    before: HashMap<PathBuf, Vec<Item>>,
     /// The version that has most of them, and its list.
     base: Option<(usize, Vec<Item>)>,
+}
+
+/// Names in the archive for which the last good copy has to stay.
+#[derive(Default)]
+struct Unread {
+    /// What is missing, or nobody could look into: with everything below it.
+    folders: Family,
+    /// Files that were there when their folder was listed.
+    files: HashMap<String, String>,
+    /// A whole drive has no name of its own. Everything outside the other inputs belongs to it.
+    drive: bool,
+    named: Family,
+    /// Where all of them are on the disk.
+    places: Vec<(String, PathBuf)>,
+}
+impl Unread {
+    /// What was not there, or could not be listed. A link that leads to nothing is one of these: most likely it leads to a drive that is missing.
+    fn missed(&mut self, name: &str, path: &Path) {
+        if name.is_empty() {
+            self.drive = true;
+        } else {
+            self.folders.add(name);
+        }
+        self.places.add((io::key_of(name), path.into()));
+    }
+    fn unreadable(&mut self, name: String, path: &Path) {
+        let key = io::key_of(&name);
+        self.places.add((key.clone(), path.into()));
+        self.files.make_room();
+        self.files.insert(key, name);
+    }
+    fn below(&self, key: &str) -> bool {
+        self.folders.has(key) || (self.drive && !self.named.has(key))
+    }
+    /// Why nobody has this file, or what is in this folder.
+    fn place_of(&self, key: &str) -> Option<&Path> {
+        let is_in = |folder: &str| {
+            folder.is_empty() || key.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        self.places.iter().find(|(name, _)| is_in(name)).map(|(_, path)| &**path)
+    }
+
+    /// The open index has the latest contents, also when an ordinary archive becomes version 1.
+    /// The base chosen to store the differences may be much older. Returns the first of what the new version has from there.
+    fn keep_unread(&self, previous: &[Item], items: &mut Vec<Item>) -> Option<String> {
+        if self.places.is_empty() {
+            return None;
+        }
+        let mut first = None;
+        let mut there = HashSet::new();
+        for item in &*items {
+            there.make_room();
+            there.insert(io::key_of(&item.path));
+        }
+        for x in previous {
+            let key = io::key_of(&x.path);
+            let name = self.files.get(&key).filter(|_| !x.folder);
+            if name.is_none() && !self.below(&key) {
+                continue;
+            }
+            there.make_room();
+            if there.insert(key.clone()) {
+                items.add(Item { path: name.unwrap_or(&x.path).clone(), ..x.clone() });
+                first.get_or_insert(key);
+            }
+        }
+        first
+    }
 }
 
 struct Work<'a> {
@@ -99,8 +166,9 @@ impl Work<'_> {
         Ok(Some(c))
     }
 
+    /// `unread`: hears of everything that people miss, by its name in the archive.
     fn scan(
-        &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, skipped: &mut Vec<Skipped>,
+        &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, skipped: &mut Vec<Skipped>, unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let _span = trace::span("(scan)");
         let (target, status) = (self.target, self.status);
@@ -109,14 +177,20 @@ impl Work<'_> {
             status.files_total.fetch_add(u32::from(!f.folder), Ordering::Relaxed);
             !self.stop.stopped()
         };
-        let (mut found, problems) = match self.what {
+        let (mut found, missed) = match self.what {
             What::Made(look) => (look()?, Vec::new()),
             _ => io::scan(inputs, &self.options.exclude, pool, &count)?,
         };
         if matches!(self.what, What::Made(_)) {
             found.iter().for_each(|f| _ = count(f));
         }
-        skipped.add_each(problems);
+        for (s, name) in missed {
+            // What is there now but does not go into archives, like a link to a drive, is no gap.
+            if s.reason.code != Errc::Unsupported {
+                unread.missed(&name, &s.path);
+            }
+            skipped.add(s);
+        }
         leave_out_names(&mut found, skipped);
         // never swallow the archive itself
         let leaf = |p: &Path| io::key_of(&p.file_name().unwrap_or_default().to_string_lossy());
@@ -166,6 +240,11 @@ impl Work<'_> {
                     continue;
                 };
                 let x = &list[i];
+                // Under an earlier name this may be the very file that must stay available for a later one.
+                if x.size != 0 && older.reserved(x.start) {
+                    rest.add(f);
+                    continue;
+                }
                 hits += 1;
                 let as_before = (x.size, x.modified) == (f.size, f.modified);
                 if as_before && !self.options.read_all && x.modified.saturating_add(TWO_SECONDS) < created {
@@ -176,8 +255,9 @@ impl Work<'_> {
                     continue;
                 }
                 f.older = (x.size != 0).then_some((x.start, x.size));
-                out.before.make_room();
-                out.before.entry(f.source.clone()).or_default().add(Item { path: f.name.clone(), ..x.clone() });
+                if Some(number) == last && x.size != 0 && self.options.skip_unreadable {
+                    older.reserve(x.start);
+                }
                 out.changed.add(f);
             }
             open = rest;
@@ -189,43 +269,6 @@ impl Work<'_> {
         }
         out.changed.add_each(open);
         Ok(out)
-    }
-
-    /// What cannot be read stays as it was in the version before, and people are told. A folder that cannot be listed does not count
-    /// as empty, and one that somebody has named but that is not there does not count as deleted: most likely its drive is missing.
-    /// `unread`: these folders and inputs, and their names in the archive. `named`: the names of all inputs.
-    fn keep_unread(
-        &self, unread: &[(PathBuf, String)], named: &Family, skipped: &[Skipped], sorted: &Sorted,
-        items: &mut Vec<Item>,
-    ) {
-        let mut there: HashSet<String> = HashSet::new();
-        let mut is_new = |path: &str| {
-            there.make_room();
-            there.insert(io::key_of(path))
-        };
-        items.iter().for_each(|x| {
-            is_new(&x.path);
-        });
-        for s in skipped {
-            let place = unread.iter().find(|f| f.0 == s.path);
-            // a file that has gone since its folder was listed
-            if place.is_none() && s.reason.code == Errc::NotFound {
-                continue;
-            }
-            let mut more: Vec<&Item> = sorted.before.get(&s.path).into_iter().flatten().collect();
-            if let (Some((_, name)), Some((_, list))) = (place, &sorted.base) {
-                let mut all = Family::default();
-                all.add(name);
-                // What a whole drive has lies side by side with the other inputs, so it is all that does not belong to one of them.
-                let is_from_there = |key: &str| if name.is_empty() { !named.has(key) } else { all.has(key) };
-                more.add_each(list.iter().filter(|x| is_from_there(&io::key_of(&x.path))));
-            }
-            for x in more {
-                if is_new(&x.path) {
-                    items.add(x.clone());
-                }
-            }
-        }
     }
 
     fn run(&self, inputs: &[Input]) -> Res<Stats> {
@@ -250,27 +293,23 @@ impl Work<'_> {
                 taken.insert(io::key_of(&x.path));
             }
         }
-        let found = self.scan(inputs, &pool, &taken, &mut stats.skipped)?;
+        let mut unread = Unread::default();
+        let found = self.scan(inputs, &pool, &taken, &mut stats.skipped, &mut unread)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());
             staying.add_each(c.index.items.iter().filter(|x| !going.takes(&x.path, &x.path)).cloned());
         }
-        // folders that nobody could look into and inputs that are not there, by their names in the archive
-        let is_skipped = |p: &Path| stats.skipped.iter().any(|s| s.path == p);
-        let mut unread: Vec<(PathBuf, String)> = found
-            .iter()
-            .filter(|f| f.folder && is_skipped(&f.source))
-            .map(|f| (f.source.clone(), f.name.clone()))
-            .collect();
-        let mut named = Family::default();
-        if matches!(self.what, What::Exactly) {
-            for (source, name) in inputs.iter().map(|x| (io::source_of(x), io::name_of(x))) {
-                if !name.is_empty() {
-                    named.add(&name);
+        if matches!(self.what, What::Changes(_)) {
+            unread = Unread::default(); // everything that nobody has found stays anyway
+        } else if !unread.places.is_empty() {
+            for (input, name) in inputs.iter().map(|x| (x, io::name_of(x))) {
+                let is_missing = if name.is_empty() { unread.drive } else { unread.folders.has(&io::key_of(&name)) };
+                if is_missing && stats.stale.is_none() {
+                    stats.stale = Some(io::source_of(input));
                 }
-                if is_skipped(&source) && !unread.iter().any(|x| x.0 == source) {
-                    unread.push((source, name));
+                if !name.is_empty() {
+                    unread.named.add(&name);
                 }
             }
         }
@@ -282,12 +321,18 @@ impl Work<'_> {
         if book.is_some_and(|b| b.lost_the_newest) {
             let why = "The newest version in there was damaged. This one takes its place.";
             stats.skipped.push(Skipped { path: target.into(), reason: Error::new(Errc::Unsupported, why, target) });
+            stats.stale = Some(target.into());
         }
         let end = book.map(|b| [b.ledger.end, b.ledger.stream, b.ledger.held]);
         let _undo = there.as_ref().zip(book).map(|(c, book)| Undo::new(c.file.clone(), &book.ledger));
         let mut older = Older::new(there.as_ref());
         let mut sorted = self.sort_out(found, there.as_ref(), &mut older)?;
         staying.iter().for_each(|x| older.takes(x));
+        let previous = there.as_ref().map_or(&[][..], |c| &c.index.items);
+        if unread.drive || !unread.folders.is_empty() {
+            // A new file with the same contents must not take the old one's place in the stream.
+            previous.iter().filter(|x| unread.below(&io::key_of(&x.path))).for_each(|x| older.takes(x));
+        }
         let changed = core::mem::take(&mut sorted.changed);
         let (mut w, kept) = match (&there, end) {
             (Some(c), Some(end)) => {
@@ -304,7 +349,13 @@ impl Work<'_> {
             }
         };
         let known = stats.skipped.len();
-        w.add(changed, &mut stats.skipped)?;
+        w.add(changed, |s, name| {
+            // A file that vanished after its folder was listed counts as deleted.
+            if s.reason.code != Errc::NotFound {
+                unread.unreadable(name, &s.path);
+            }
+            stats.skipped.add(s);
+        })?;
         self.complain(&stats.skipped[known..])?;
         let written = w.stop_here();
         let prints = if written.prints.is_empty() { None } else { older.into_prints() };
@@ -312,7 +363,11 @@ impl Work<'_> {
         let mut items = core::mem::take(&mut sorted.items);
         items.add_each(staying);
         items.add_each(written.items.iter().cloned());
-        self.keep_unread(&unread, &named, &stats.skipped, &sorted, &mut items);
+        if let Some(key) = unread.keep_unread(previous, &mut items)
+            && stats.stale.is_none()
+        {
+            stats.stale = unread.place_of(&key).map(Path::to_path_buf);
+        }
         let read = written.items.iter().map(|x| x.size).sum();
         items.iter_mut().for_each(settle);
         put_in_order(&mut items);

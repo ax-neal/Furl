@@ -13,7 +13,7 @@ use super::other;
 use super::program;
 use super::progress::{Status, reporting};
 use super::writer::Writer;
-use crate::base::heap::{self, RoomyTable};
+use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, attempt};
 use crate::base::{Res, trace};
 use crate::*;
@@ -219,7 +219,7 @@ impl Work<'_> {
         }
         let pool = Pool::new(thread_count(options.threads))?;
         let mut stats = Stats::default();
-        let (mut found, skipped) = {
+        let (mut found, missed) = {
             let _span = trace::span("(scan)");
             io::scan(inputs, &options.exclude, &pool, &|f| {
                 status.bytes_total.fetch_add(f.size, Ordering::Relaxed);
@@ -227,7 +227,7 @@ impl Work<'_> {
                 !stop.stopped()
             })?
         };
-        stats.skipped = skipped;
+        stats.skipped = heap::gather(missed.into_iter().map(|(s, _)| s));
         // ... and what other systems have written to the disk under names that open() would refuse is left out
         leave_out_names(&mut found, &mut stats.skipped);
         self.complain(&stats.skipped)?;
@@ -306,7 +306,7 @@ impl Work<'_> {
             // the old archive must be closed before it can be replaced, which happens here
         }
         let known = stats.skipped.len();
-        let items = w.add(found, &mut stats.skipped)?;
+        let items = w.add(found, |s, _| stats.skipped.add(s))?;
         // Reading has failed halfway, and the old version is not in the new archive any more: so everything stays as it was.
         if let Some(lost) = stats.skipped[known..].iter().find(|s| replacing.contains(&s.path)) {
             return Err(lost.reason.clone().into());
@@ -385,7 +385,7 @@ impl Work<'_> {
             seconds: status.seconds(),
             skipped: w.skipped,
             archive: w.archive,
-            version: None,
+            ..Default::default()
         })
     }
 }

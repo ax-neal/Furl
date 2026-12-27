@@ -218,8 +218,15 @@ fn select(a: &dyn Archive, names: &[OsString]) -> (Vec<u32>, bool) {
         let name = pattern_for(name);
         let name = name.trim_end_matches('/');
         let before = found.len();
-        let fits = a.entries().iter().enumerate().filter(|(_, e)| matches(name, &e.path));
-        found.extend(fits.map(|(i, _)| i as u32));
+        let select = |pattern: &str, found: &mut Vec<u32>| {
+            let fits = a.entries().iter().enumerate().filter(|(_, e)| matches(pattern, &e.path));
+            found.extend(fits.map(|(i, _)| i as u32));
+        };
+        select(name, &mut found);
+        // A ZIP may list "Docs/a" and "Docs/b" without any entry for "Docs" itself.
+        if found.len() == before && !name.is_empty() && !name.contains(['*', '?']) {
+            select(&format!("{name}/*"), &mut found);
+        }
         if found.len() == before {
             complain!("furl: nothing in the archive is called {}", plain(&shown));
             missing = true;
@@ -338,14 +345,13 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
     if !o.quiet {
         tell_version(archive, &r);
     }
-    // A source that is missing altogether, like a drive that is not plugged in: the new version has it as it was, but this is not the time to throw
-    // away backups.
-    let is_missing = |s: &&Skipped| paths.iter().any(|p| p.components().eq(s.path.components()));
-    let kept = match (o.keep, r.skipped.iter().find(is_missing)) {
+    // A drive that is missing, or a single file that cannot be read any more, is reason to keep the earlier backups. What has never been in the archive
+    // is none, like links that lead to nothing, or nothing would ever be forgotten.
+    let kept = match (o.keep, &r.stale) {
         (None, _) => 0,
         (_, None) => forget_some(o, archive, &[]),
-        (_, Some(s)) => {
-            complain!("furl: all versions are kept this time, because {} could not be read", path_of(&s.path));
+        (_, Some(path)) => {
+            complain!("furl: all versions are kept this time, because {} could not be read", path_of(path));
             1
         }
     };
@@ -522,7 +528,7 @@ fn test(o: &Options) -> Code {
         Ok(a) => a,
         Err(e) => return fail(e),
     };
-    let r = match o.watch(|progress| a.test(progress, stop())) {
+    let r = match o.watch(|progress| a.test_with_threads(o.create.threads, progress, stop())) {
         Ok(r) => r,
         Err(e) => {
             if let Some(last) = a.info().versions.last().filter(|_| a.info().damaged) {

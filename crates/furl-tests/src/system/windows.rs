@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    SetFileAttributesW,
+    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SetFileAttributesW,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
-use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+use windows_sys::Win32::System::Ioctl::{FSCTL_SET_REPARSE_POINT, FSCTL_SET_SPARSE};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetProcessTimes, SetThreadAffinityMask,
 };
@@ -81,4 +81,30 @@ pub fn busy_time() -> Duration {
     assert!(unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut ended, &mut kernel, &mut user) } != 0);
     let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) + u64::from(t.dwLowDateTime);
     Duration::from_nanos(100 * (ticks(kernel) + ticks(user)))
+}
+
+/// Makes a link, to a folder if that is one. False if this user may not.
+pub fn link_to(there: &Path, link: &Path) -> bool {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    if there.is_dir() { symlink_dir(there, link).is_ok() } else { symlink_file(there, link).is_ok() }
+}
+
+/// Marks the link itself, not what it leads to, as Windows does with those for old programs.
+pub fn hide_link(link: &Path) {
+    let name: Vec<u16> = link.as_os_str().encode_wide().chain([0]).collect();
+    assert_ne!(unsafe { SetFileAttributesW(name.as_ptr(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) }, 0);
+}
+/// A junction, for which nobody needs a right.
+pub fn junction_to(there: &Path, link: &Path) -> bool {
+    fs::create_dir(link).unwrap();
+    let to: Vec<u16> = r"\??\".encode_utf16().chain(there.as_os_str().encode_wide()).collect();
+    // The kind, how much comes, and nothing; where two names begin, and how long they are. The second one is only for people, and empty.
+    let size = 2 * to.len() as u16;
+    let mut data = vec![0x0003, 0xa000, size + 12, 0, 0, size, size + 2, 0];
+    data.extend(to.into_iter().chain([0, 0]));
+    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    let folder = File::options().write(true).custom_flags(flags).open(link).unwrap();
+    let (from, bytes, none, mut done) = (data.as_ptr().cast(), 2 * data.len() as u32, core::ptr::null_mut(), 0);
+    let (to, what) = (folder.as_raw_handle(), FSCTL_SET_REPARSE_POINT);
+    unsafe { DeviceIoControl(to, what, from, bytes, none, 0, &mut done, none.cast()) != 0 }
 }

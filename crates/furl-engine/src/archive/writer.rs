@@ -407,7 +407,8 @@ pub struct Written {
 struct Outcome {
     /// Files that are larger than their folder said.
     again: Vec<Found>,
-    skipped: Vec<Skipped>,
+    /// The name in the archive lets a snapshot keep the previous copy even if a source was renamed.
+    skipped: Vec<(Skipped, String)>,
 }
 
 impl<'a> Writer<'a> {
@@ -516,11 +517,13 @@ impl<'a> Writer<'a> {
     }
 
     /// Reads, encodes and writes files; adds their items to the index. Returns that part of it, packed.
-    pub fn add(&mut self, found: Vec<Found>, skipped: &mut Vec<Skipped>) -> Res<Vec<u8>> {
+    pub fn add(&mut self, found: Vec<Found>, mut skipped: impl FnMut(Skipped, String)) -> Res<Vec<u8>> {
         let mut found = found;
         for second_try in [false, true] {
             let (outcome, items) = self.add_once(found, second_try)?;
-            skipped.add_each(outcome.skipped);
+            for (problem, name) in outcome.skipped {
+                skipped(problem, name);
+            }
             if let Some(items) = items {
                 return Ok(items);
             }
@@ -598,7 +601,7 @@ impl<'a> Writer<'a> {
                 }
                 if s.failed() {
                     let reason = lock(&works.errors).remove(&i).unwrap_or_default();
-                    outcome.skipped.add(Skipped { path: s.found.source.clone(), reason });
+                    outcome.skipped.add((Skipped { path: s.found.source.clone(), reason }, s.found.name.clone()));
                     continue;
                 }
                 let read = s.read.load(Ordering::Relaxed);

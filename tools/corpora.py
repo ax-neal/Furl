@@ -15,7 +15,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import benchlock, sets as data
 
 LIST = os.path.join(data.ROOT, "bench", "corpora.json")
-MASTERS = os.environ.get("FURL_MASTERS", r"D:\Stuff\DevFolder\Compression\corpora")
+
+
+def beside_the_sources():
+    """The folder `corpora` of the project, also if this is only a worktree of it: then there is a file `.git` that says where the project lies."""
+    git = os.path.join(data.ROOT, ".git")
+    if os.path.isfile(git):
+        with open(git, encoding="utf-8") as f:
+            git = f.read().removeprefix("gitdir:").strip().rpartition("/worktrees/")[0]
+    return os.path.join(os.path.dirname(git), "corpora")
+
+
+MASTERS = os.environ.get("FURL_MASTERS") or beside_the_sources()
 STEP = 4 << 20
 
 

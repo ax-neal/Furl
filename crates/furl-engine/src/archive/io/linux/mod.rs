@@ -436,6 +436,7 @@ fn facts(m: &fs::Metadata) -> Option<Facts> {
         attributes,
         folder,
         go_inside: folder,
+        link: false, // these go into the archive as what they are
     })
 }
 /// Of a file or folder, or of what a link leads to. If that is nothing, there is only the link.

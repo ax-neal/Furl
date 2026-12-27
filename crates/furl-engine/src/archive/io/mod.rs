@@ -18,7 +18,7 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use scan::{Found, name_of, refresh_size, scan, source_of};
+pub use scan::{Entered, Found, Lead, Links, Missed, name_of, of_a_link, refresh_size, scan, source_of};
 pub use system::*;
 
 use crate::base::Sent;
@@ -186,7 +186,13 @@ impl FrontToBack {
 /// Makes a folder, and those above it that are missing. It may be there already.
 pub fn make_folder(p: &Path) -> Result {
     let name = name_for(p);
-    let make = || create_folder(&name).map(|_| ()).map_err(|e| error_of(e, p));
+    let make = || {
+        if create_folder(&name).map_err(|e| error_of(e, p))? || facts_of(p)?.folder {
+            Ok(())
+        } else {
+            Err(Error::new(Errc::AlreadyExists, "", p))
+        }
+    };
     match (make(), p.parent()) {
         (Err(e), Some(above)) if e.code == Errc::NotFound && !above.as_os_str().is_empty() && above != p => {
             make_folder(above).map_err(|above| Error { path: p.to_path_buf(), ..above })?;
@@ -464,7 +470,7 @@ mod tests {
                 more
             })
         };
-        let (found, skipped) = list(true).unwrap();
+        let (found, missed) = list(true).unwrap();
         let names: Vec<(&str, u64)> = found.iter().map(|f| (&f.name[..], f.size)).collect();
         let expected = [
             ("x/y", 0),
@@ -479,7 +485,7 @@ mod tests {
         ];
         assert_eq!(names, expected);
         assert_eq!(seen.load(Ordering::Relaxed), 9);
-        assert_eq!((skipped.len(), skipped[0].reason.code), (1, Errc::NotFound));
+        assert_eq!((missed.len(), missed[0].0.reason.code, &*missed[0].1), (1, Errc::NotFound, "none"));
         assert!(matches!(list(false), Err(crate::base::Fault::Cancelled)));
     }
 }

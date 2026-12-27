@@ -62,6 +62,8 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **With checks for numbers that overflow.** The profile `sizes` has them and turns on every `debug_assert!`, the fuzzer as well; releases do not. A size of -1 went into the list of copies and was only noticed when the archive could not be
   read. Where a codec is to wrap around it says so (`wrapping_add`): never turn the checks off for that.
 
+- **Never a link to a drive, not even in a folder for tests.** Whoever clears that folder away later may go through the link and empty the drive. `where_links_lead` judges such links by their paths alone.
+
 ### Linux
 
 Engine, tool, tests and fuzzer build there as well, the app does not: `cargo test --profile sizes -p furl-engine -p furl-cli -p furl-tests`, `cargo fuzz --quick`, and clippy with the same three packages. That needs `gcc`, and for the

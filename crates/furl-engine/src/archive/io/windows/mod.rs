@@ -18,7 +18,6 @@ use windows_sys::Win32::System::Ioctl::{
     GET_LENGTH_INFORMATION, IOCTL_DISK_GET_DRIVE_GEOMETRY, IOCTL_DISK_GET_LENGTH_INFO,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
-use windows_sys::Win32::System::SystemServices::{IO_REPARSE_TAG_MOUNT_POINT, IO_REPARSE_TAG_SYMLINK};
 use windows_sys::Win32::System::Threading::{CreateEventW, Sleep};
 
 pub use mapping::{Mapping, View, load_soon};
@@ -28,7 +27,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{MadeUp, error_of};
+use super::{MadeUp, error_of, of_a_link};
 use crate::archive::attributes::{ARCHIVE, HIDDEN, READ_ONLY, SYSTEM};
 use crate::base::heap::Roomy;
 use crate::{Errc, Result};
@@ -527,6 +526,53 @@ const fn joined(high: u32, low: u32) -> u64 {
 }
 /// Of a file or folder, or of what a link leads to.
 pub fn facts_of(path: &Path) -> Result<Facts> {
+    let facts = own_facts_of(path)?;
+    // of a link Windows says that it has no content
+    if facts.attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+        return Ok(facts);
+    }
+    match behind(path) {
+        Err(_) if !is_link_here(path) => Ok(facts), // a file in the cloud, for example
+        behind => behind,
+    }
+}
+/// What stands where a link leads to.
+fn behind(path: &Path) -> Result<Facts> {
+    let flags = FILE_FLAG_BACKUP_SEMANTICS;
+    let h = File::open_handle(&name_for(path), FILE_READ_ATTRIBUTES, File::ALL, OPEN_EXISTING, flags)
+        .ok_or_else(|| of_a_link(last_error(path)))?;
+    let mut d = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(h.as_raw_handle(), &mut d) } == 0 {
+        return Err(last_error(path));
+    }
+    let folder = d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
+    Ok(Facts {
+        size: if folder { 0 } else { joined(d.nFileSizeHigh, d.nFileSizeLow) },
+        modified: ticks(d.ftLastWriteTime),
+        attributes: d.dwFileAttributes,
+        folder,
+        go_inside: folder,
+        link: false,
+    })
+}
+/// Many files have a reparse point and are none: in the cloud, or on a volume with deduplication.
+fn leads_elsewhere(tag: u32) -> bool {
+    const NAME_SURROGATE: u32 = 0x2000_0000;
+    tag & NAME_SURROGATE != 0
+}
+fn is_link_here(path: &Path) -> bool {
+    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    let h = File::open_handle(&name_for(path), FILE_READ_ATTRIBUTES, File::ALL, OPEN_EXISTING, flags);
+    h.is_none_or(|h| {
+        let mut d = FILE_ATTRIBUTE_TAG_INFO::default();
+        let size = size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32;
+        let class = FileAttributeTagInfo;
+        let good = unsafe { GetFileInformationByHandleEx(h.as_raw_handle(), class, (&raw mut d).cast(), size) } != 0;
+        !good || leads_elsewhere(d.ReparseTag)
+    })
+}
+/// Of what stands there itself, link or not.
+fn own_facts_of(path: &Path) -> Result<Facts> {
     let mut d = WIN32_FILE_ATTRIBUTE_DATA::default();
     if unsafe { GetFileAttributesExW(name_for(path).as_ptr(), GetFileExInfoStandard, (&raw mut d).cast()) } == 0 {
         return Err(last_error(path));
@@ -538,11 +584,12 @@ pub fn facts_of(path: &Path) -> Result<Facts> {
         attributes: d.dwFileAttributes,
         folder,
         go_inside: folder,
+        link: false,
     })
 }
 /// What a new file would replace, with its size and time.
 pub fn in_the_way(path: &Path) -> Option<(u64, u64)> {
-    facts_of(path).ok().map(|facts| (facts.size, facts.modified))
+    own_facts_of(path).ok().map(|facts| (facts.size, facts.modified))
 }
 struct Search(HANDLE);
 impl Drop for Search {
@@ -570,15 +617,14 @@ pub fn list_folder(path: &Path, mut f: impl FnMut(OsString, Result<Facts>) -> bo
         let name = OsString::from_wide(&d.cFileName[..end]);
         if name != "." && name != ".." {
             let folder = d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
-            // links to folders are recorded as empty folders, not followed
-            let link = d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-                && matches!(d.dwReserved0, IO_REPARSE_TAG_SYMLINK | IO_REPARSE_TAG_MOUNT_POINT);
+            let link = d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && leads_elsewhere(d.dwReserved0);
             let mut facts = Facts {
                 size: if folder { 0 } else { joined(d.nFileSizeHigh, d.nFileSizeLow) },
                 modified: ticks(d.ftLastWriteTime),
                 attributes: d.dwFileAttributes,
                 folder,
                 go_inside: folder && !link,
+                link,
             };
             // what the listing says about a folder can be older than the folder
             if facts.go_inside
@@ -586,7 +632,13 @@ pub fn list_folder(path: &Path, mut f: impl FnMut(OsString, Result<Facts>) -> bo
             {
                 facts.modified = own.modified;
             }
-            if !f(name, Ok(facts)) {
+            // of a link to a file only what it leads to is of interest; Windows does not go through one that leads to a folder
+            let facts = if link && !folder {
+                behind(&path.join(&name)).map(|x| Facts { go_inside: false, ..x })
+            } else {
+                Ok(facts)
+            };
+            if !f(name, facts) {
                 return Ok(());
             }
         }
@@ -598,5 +650,23 @@ pub fn list_folder(path: &Path, mut f: impl FnMut(OsString, Result<Facts>) -> bo
     match last_code() {
         ERROR_NO_MORE_FILES => Ok(()),
         e => Err(error_of(e, path)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::leads_elsewhere;
+
+    /// If a file in the cloud passed for a link, nearly everything in such a folder would be missing in archives.
+    #[test]
+    fn which_files_are_links() {
+        // symbolic links, junctions and mounted drives, links of WSL that only Linux can follow
+        for tag in [0xa000_000c, 0xa000_0003, 0xa000_001d] {
+            assert!(leads_elsewhere(tag), "{tag:x}");
+        }
+        // OneDrive (two of many), deduplication, compressed by Windows, programs from the store, sockets
+        for tag in [0x9000_001a, 0x9000_601a, 0x8000_0013, 0x8000_0017, 0x8000_001b, 0x8000_0023] {
+            assert!(!leads_elsewhere(tag), "{tag:x}");
+        }
     }
 }

@@ -151,7 +151,11 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
 - Extracting never replaces a file that the archive lies in (`is_own`), whatever somebody has answered. A kind that opens more files than the first one names them (`more_files`).
-- What cannot be read stays in the next version as it was in the one before (`keep_unread`), and that goes for a source that is missing altogether. An empty version looks like a backup and is none.
+- What cannot be read stays in the next version as it was in the one before (`keep_unread`), even when an ordinary archive becomes version 1. The open index has that list.
+  The base for storing differences may be much older. While a file may still need its previous copy, `Older` reserves that place in the stream for it alone. Links that lead to nothing count as unread:
+  their drive may be missing. `Stats::stale` tells that something has been kept in this way, so that nobody forgets versions now. What has never been in the archive is no reason to wait, or a
+  single file that is always locked would keep all versions for ever.
+- A folder that could not be made gets no attributes or times. A file may stand in its place.
 - What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one.
 
 **Files**
@@ -159,6 +163,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   and ends the job if there is no known reason. Whoever brings contents into a group in a new way has to count them there.
 - A file is closed with its last byte, and if a group has been made right in a mapping of it (`Target::direct`), that memory is gone then. Whoever still reads from there
   afterwards has to count as a byte to come (`one_less` in `read.rs`). `test()` never shows that, as it maps nothing: extract to files as well.
+- What Windows says about a link is about the link: 0 bytes, and a date of its own. `facts_of` and `list_folder` ask what is behind it. Which links to folders are followed is up to `Links` and `Entered`
+  (`io/scan.rs`), for the app as well: some projects have more ways through their links than anybody can go. Whatever is left out has to be told, with its name in the archive (`Missed`).
 - Files that are not mapped are written from front to back (`io::FrontToBack`): a write behind a gap makes NTFS fill it with zeros first.
 - Map files only through `File`, `View` and `Mapping` in `io`. They ask which driver runs the disk and leave everything that is not NTFS, ReFS, exFAT or FAT by Microsoft
   unmapped. Never make sections of one file from several threads at once: StableBit DrivePool says it is NTFS, loses a lock then, and hangs the whole PC. The test

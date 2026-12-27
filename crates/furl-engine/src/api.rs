@@ -72,6 +72,7 @@ impl fmt::Display for Error {
         let name = if last.is_empty() { String::new() } else { format!("\"{}\"", last.to_string_lossy()) };
         match self.code {
             Errc::Cancelled => f.write_str("Cancelled."),
+            Errc::NotFound if !self.detail.is_empty() => f.write_str(&self.detail),
             Errc::NotFound if name.is_empty() => f.write_str("The file was not found."),
             Errc::NotFound => write!(f, "{name} was not found."),
             Errc::AccessDenied if IN_USE.contains(&self.os_code) => {
@@ -489,6 +490,9 @@ pub struct Stats {
     pub archive: PathBuf,
     /// If the archive keeps versions: the one that was added.
     pub version: Option<Version>,
+    /// After a snapshot: the first of what could not be read although it was named, or although the version before has it. The new one has it as it
+    /// was there, but this is no time to forget earlier versions.
+    pub stale: Option<PathBuf>,
 }
 
 /// Adds, replaces and removes entries. What is not touched is not compressed again, except in 7z and TAR archives.
@@ -693,6 +697,10 @@ pub trait Archive: Send + Sync {
     ) -> Result<Stats>;
     /// Decodes everything and verifies every checksum without writing files.
     fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats>;
+    /// Like `test` with a requested worker count. Zero uses all logical processors.
+    fn test_with_threads(&self, _threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+        self.test(progress, stop)
+    }
     /// Decodes one file into memory, stopping after `limit` bytes. For previews.
     fn read(&self, entry: u32, limit: u64) -> Result<Vec<u8>>;
 }

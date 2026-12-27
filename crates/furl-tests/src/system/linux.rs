@@ -109,3 +109,15 @@ pub fn busy_time() -> Duration {
     assert!(unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut now) } == 0);
     Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
 }
+
+/// Makes a link. False if this user may not.
+pub fn link_to(there: &Path, link: &Path) -> bool {
+    symlink(there, link).is_ok()
+}
+
+pub fn hide_link(_link: &Path) {}
+
+/// There are none.
+pub fn junction_to(there: &Path, link: &Path) -> bool {
+    link_to(there, link)
+}

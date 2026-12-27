@@ -212,10 +212,19 @@ pub struct Older<'a> {
     same: HashMap<(u64, u64), u64>,
     /// Beginnings of those that the new version has already. No two files of a version lie at the same place.
     taken: Mutex<HashSet<u64>>,
+    /// A file that still has to be read may need its own previous copy if reading fails.
+    reserved: HashSet<u64>,
 }
 impl<'a> Older<'a> {
     pub fn new(c: Option<&'a Container>) -> Self {
-        Self { c, prints: OnceLock::new(), same: HashMap::new(), taken: Mutex::default() }
+        Self { c, prints: OnceLock::new(), same: HashMap::new(), taken: Mutex::default(), reserved: HashSet::new() }
+    }
+    pub fn reserve(&mut self, start: u64) {
+        self.reserved.make_room();
+        self.reserved.insert(start);
+    }
+    pub fn reserved(&self, start: u64) -> bool {
+        self.reserved.contains(&start)
     }
     /// The new version has this file as it is.
     pub fn takes(&mut self, x: &Item) {
@@ -254,6 +263,9 @@ impl<'a> Older<'a> {
             let mut taken = lock(&self.taken);
             for (i, p) in parts.iter().enumerate() {
                 if let Some(&start) = p.whole.and_then(|w| self.same.get(&w)).filter(|start| !taken.contains(start)) {
+                    if self.reserved(start) && p.older.is_none_or(|(own, _)| own != start) {
+                        continue;
+                    }
                     taken.make_room();
                     taken.insert(start);
                     maybe.add((start, i));
