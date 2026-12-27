@@ -23,6 +23,16 @@ unpacked was compared with the original. [docs/BENCHMARKS.md](docs/BENCHMARKS.md
 - **Maximum** (`-3`) is for archives that are kept or sent: 12 to 52 % smaller than 7-Zip at its strongest setting here, and 5 to 50 times as quick.
 - **Fast** (`-1`) is for when time counts: smaller than zstd, and more than twice as quick in both directions. It leaves packed files as they are.
 
+## How it works
+
+Furl looks at the data before it packs it. What repeats anywhere in the archive is stored once. Text, programs, sound and photographs each have a method of their own. Files that are
+packed already are opened, packed better, and later made again bit for bit. All cores of the processor work at the same time. Nothing is left out to save room; the price is memory, of
+which Furl needs much more than zstd.
+
+**[How Furl works](docs/HOW-IT-WORKS.md)** explains the engine step by step, in plain words first and in more detail for those who want it. It also says
+[whether anything is lost](docs/HOW-IT-WORKS.md#is-anything-lost), [where the catch is](docs/HOW-IT-WORKS.md#where-is-the-catch), and
+[how to check all of that yourself](docs/HOW-IT-WORKS.md#check-it-yourself).
+
 ## The app
 
 | | | |
@@ -107,12 +117,16 @@ checksums for the contents of files, so nobody can tell if those are damaged. Fu
 
 ## What it does differently
 
+This is the short version; [How Furl works](docs/HOW-IT-WORKS.md) explains all of it.
+
 - **It opens what is packed already.** ZIP files, app packages, documents, PNG pictures, GZIP, and programs with such data in them hardly shrink with other archivers.
-  Furl takes the packed data apart, compresses the contents in its own way, and makes the very same bytes of them again when you unpack. If the contents lie beside such a file
-  as well, it takes next to nothing. Maximum does the same with photographs (JPEG), which get a fifth smaller. Compressed sound, video, RAR and 7z stay as they are.
-- **Many kinds of data, many methods.** Text goes through a dictionary of its words and a block sort. Programs have the
-  operands of their instructions taken out into streams of their own. Tables are sorted backwards. Pictures and sound without
-  compression are predicted from their neighbours. The rest gets a dictionary coder of its own. Samples decide, not file names.
+  Furl takes the packed data apart, compresses the contents in its own way, and makes the very same bytes of them again when you unpack. Maximum does that wherever it can,
+  Balanced where it is worth the time. If the contents lie beside such a file as well, it takes next to nothing. Maximum does the same with photographs (JPEG), which get a fifth
+  smaller. Compressed sound, video, RAR and 7z stay as they are.
+- **Many kinds of data, many methods.** In text, frequent words get short codes, and then the letters are put into an order that has
+  equal ones side by side and can be undone. The same goes for tables, back to front. In programs, instructions and numbers are packed
+  apart from each other. Pictures and sound without compression are foretold from their neighbours, and only the errors are stored.
+  Everything else goes through a search for repeats. Samples decide, not file names.
 - **Everything runs side by side.** Groups of 256 MB are read, searched for repeats and compressed by all cores at once, and
   written while the rest is still being compressed. Archives come out the same whatever the number of threads.
 - **What repeats is stored once**, however far apart it is in the archive: whole files, other versions of them, or parts of a few hundred bytes.
@@ -129,7 +143,7 @@ Windows 10 or 11 on an x86-64 processor with AVX2 and BMI2 (Intel since 2013, AM
 use `libarchive.so.13` and `7z.so` if the system has them. Archives are the same as on Windows. The rights of files, symbolic links and names that Windows does not take are kept; owners, access lists and
 extended attributes are not, and hard links become files of their own. There is no app for Linux.
 
-Memory for several gigabytes, with 32 threads: up to 1.9 GB to compress at `-1`, 2.8 GB at `-2` and 4.3 GB at `-3`, and up to 2.2 GB to extract. With
+Memory for several gigabytes, with 32 threads: up to 2.4 GB to compress at `-1`, 2.8 GB at `-2` and 4.3 GB at `-3`, and up to 2.2 GB to extract. With
 four threads (`-t 4`) compressing takes 1.3, 1.9 and 2.8 GB. Smaller inputs need less. If files far apart have much in common, extracting takes up to a
 quarter of the free memory in addition, 4 GB at most; with less it only takes longer.
 
