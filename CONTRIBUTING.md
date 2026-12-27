@@ -10,7 +10,8 @@ For people and for AI agents. Both are welcome; Furl itself is developed with th
 4. **A small correction with a test.**
 
 **Ask first, in an issue,** before you write more than a small correction, and always for: a change to the archive format, a new dependency, a new setting or command, another look, anything about the installer or the updater. Look into
-[docs/ROADMAP.md](docs/ROADMAP.md) and [docs/RESEARCH.md](docs/RESEARCH.md) before: it may be under way, or have been tried and measured.
+the [roadmap](docs/ROADMAP.md) and [research notes](docs/RESEARCH.md) first. The work may be under way or have been tried and measured.
+The [compression dream sheet](docs/DREAM-SHEET.md) lists proposed experiments and ways to test them.
 
 **Not wanted:** collected "hardening" without a case that shows the need; limits that valid files can reach; reformatting, renaming and moving things about; more work on images of drives, which are an experiment until somebody uses them; code or
 tables from projects whose licence does not allow it.

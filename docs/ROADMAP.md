@@ -1,7 +1,7 @@
 # Roadmap
 
-What is being done, what comes next, and what was decided on the way, so that another session can go on from here. Numbers of what was tried
-stand in `RESEARCH.md`, those that these tasks come from in `RESEARCH-2026-12-24.md`.
+This roadmap tracks work in progress, plans and decisions. The [compression dream sheet](DREAM-SHEET.md) lists experiments to try for smaller archives
+and less memory at the same speed. [Research notes](RESEARCH.md) give the results of past trials, including the [measurements behind these tasks](RESEARCH-2026-12-24.md).
 
 **The goal.** One level, `-2` (the default), that makes smaller archives than 7-Zip -mx9 and packs and unpacks faster than zstd at its default. It is not
 reached everywhere and may not be for a long time: it is the direction for every decision, not a condition for being done. Where `-2` is far ahead on one side, that lead is spent on the other.
@@ -108,8 +108,6 @@ What the goals for the other levels leave to do, after the tasks above:
 | 17 | The owner's audit of 1.5.4: a locked file or folder that a new version lost or had in an old state, names that Windows tells apart and Furl did not, a file that got the date of a folder, `furl t` without `-t`, folders of ZIP files without an entry of their own | done, in 1.5.5, each with a test. What cannot be read comes from the version before, and no longer from the one that is most alike. `--keep` waits then, and only then (`Stats::stale`): a link that has never led anywhere, or a file that is always locked, must not keep all versions for ever |
 
 ## Research list
-
-The [compression dream sheet](DREAM-SHEET.md) lists what to try next for smaller archives and less memory at the same speed, and how to judge each trial.
 
 - **Context mixing at the speed of a block sort: [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo)** (found by the owner on 25 December 2026). An engine in C that tries on samples how to read data (text, records, columns of numbers, rows of a picture, sound, streams of DEFLATE)
   and foretells it with a dozen contexts whose guesses are mixed, much of it with AVX2. Its author's own numbers, not checked here: 101 files that it was not made with, a megabyte of each at most, come out 4.5 % larger than with paq8px, which takes thousands of times as long. On whole
