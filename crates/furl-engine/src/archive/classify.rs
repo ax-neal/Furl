@@ -652,13 +652,21 @@ pub fn stand_a_trial(sample: &[u8], shape: &samples::Shape, sees_all: bool, ws: 
     predicted * 100 < matched * most
 }
 
-/// The trial searches the fast way, which leaves some percent behind.
-const fn as_with(effort: lz::Effort, coded: u64) -> u64 {
-    coded * if matches!(effort, lz::Effort::Normal) { 90 } else { 88 } / 100
+/// What the search that is going to be used would make of a sample of `size` bytes: that of the trial is the fast one, which leaves some percent behind. The models of LZ get
+/// to know what they code sooner than others do, so a small sample makes it look better than it is for all of a text.
+const fn as_with(effort: lz::Effort, coded: u64, size: u64, of: lz::Contents) -> u64 {
+    let ahead = match (of, size >> 10) {
+        (lz::Contents::Other, _) => 9,
+        (_, 0..64) => 24,
+        (_, 64..256) => 19,
+        (_, 256..768) => 11,
+        _ => 7,
+    };
+    coded * if matches!(effort, lz::Effort::Normal) { 90 } else { 88 } * (1000 + ahead) / 100_000
 }
 /// Of numbers that hardly shrink this way even the best search cannot make much more.
 fn numbers_as_with(effort: lz::Effort, coded: u64, size: u64) -> u64 {
-    let most = as_with(effort, coded);
+    let most = as_with(effort, coded, size, lz::Contents::Other);
     most + (coded - most) * (2 * coded).saturating_sub(size) / size.max(1)
 }
 /// Tries text sorted, with LZ and, if somebody has the time, foretold by many contexts: `size` bytes of it, from as many places as there are
@@ -668,7 +676,7 @@ pub fn try_text(
 ) -> [f32; 3] {
     let n = ws.take_samples(data, size, parts);
     let (sorted, coded) = (ws.sort(n), ws.find_matches(n, lz::Contents::Text, lz::Effort::Fast));
-    let matched = if coded != 0 { as_with(effort, coded) } else { n as u64 };
+    let matched = if coded != 0 { as_with(effort, coded, n as u64, lz::Contents::Text) } else { n as u64 };
     let mixed = if mixes { ws.mix(n) } else { n as u64 };
     [sorted, matched, mixed].map(|x| x as f32 / n.max(1) as f32)
 }
@@ -686,19 +694,23 @@ pub fn try_middle(
     // Sorting gains more from more data than a search for matches does. Where it is not far behind in so little, some more from all over the piece shows who is ahead
     // in the end: tables of a database went the wrong way without that, which cost 15 %. Where files follow each other, or the search finds clearly more in more
     // data, it is going to find still more in all there is, and no sample says how much.
-    let is_close = coded != 0 && t.sorted * 100 < as_with(effort, coded) * 112;
+    let of = lz::Contents::Other;
+    let is_close = coded != 0 && t.sorted * 100 < as_with(effort, coded, n, of) * 112;
     if effort == lz::Effort::Thorough && alone && shape.is_none() && is_close && data.len() >= 2 * most {
         let more = ws.take_samples(data, CLOSE_TRIAL, CLOSE_PARTS);
         let of_size = |coded: u64| if coded == 0 { n } else { coded * n / more as u64 };
         let (sorted, matched) = (ws.sort(more), ws.find_matches(more, lz::Contents::Other, lz::Effort::Fast));
         let (sorted, matched) = (of_size(sorted), of_size(matched));
-        if sorted * 100 < as_with(effort, matched) * 95 && matched * 100 > coded * 90 {
+        if sorted * 100 < as_with(effort, matched, n, of) * 95 && matched * 100 > coded * 90 {
             (t.sorted, coded) = (sorted, matched);
         }
     }
     if coded != 0 {
-        t.matched =
-            if shape.is_some() { numbers_as_with(effort, coded.min(n), n) } else { as_with(effort, coded).min(n) };
+        t.matched = if shape.is_some() {
+            numbers_as_with(effort, coded.min(n), n)
+        } else {
+            as_with(effort, coded, n, of).min(n)
+        };
     }
     if let Some(shape) = shape {
         t.predicted = try_numbers(data, shape) * n / data.len() as u64;
