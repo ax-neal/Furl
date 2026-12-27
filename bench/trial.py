@@ -9,11 +9,12 @@ with the best ones behind them. Memory: the most that was in use at a time (work
 
 Runs behind tools/benchlock.py by itself: never wrap it.
 """
-import argparse, ctypes, filecmp, hashlib, json, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, ctypes, hashlib, json, os, shutil, statistics, subprocess, sys, tempfile, time
 from ctypes import wintypes
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import benchlock, sets as data
+from alike import same
 
 
 class Counters(ctypes.Structure):
@@ -41,17 +42,6 @@ def run(command, settings):
     m = Counters(cb=ctypes.sizeof(Counters))
     psapi.GetProcessMemoryInfo(int(p._handle), ctypes.byref(m), m.cb)
     return wall, (t[2].value + t[3].value) / 1e7, m.peak_ws, m.peak_pagefile
-
-
-def same(a, b):
-    if os.path.isfile(a):
-        return filecmp.cmp(a, b, shallow=False)
-    c = filecmp.dircmp(a, b)
-    if c.left_only or c.right_only or c.funny_files:
-        return False
-    if filecmp.cmpfiles(a, b, c.common_files, shallow=False)[1:] != ([], []):
-        return False
-    return all(same(os.path.join(a, d), os.path.join(b, d)) for d in c.common_dirs)
 
 
 def digest(path):
