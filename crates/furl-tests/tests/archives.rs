@@ -1653,7 +1653,7 @@ fn big_files() {
     }
 }
 
-/// The archive is the same whatever the number of threads. In three parts, because they take long and need nothing of each other.
+/// The archive is the same whatever the number of threads. In four parts that take the same time, because they take long and need nothing of each other.
 #[test]
 fn any_number_of_threads() {
     with_any_number_of_threads(&[(Fast, false), (Balanced, false), (Little, false)]);
@@ -1664,7 +1664,11 @@ fn any_number_of_threads_for_much_text() {
 }
 #[test]
 fn any_number_of_threads_in_small_groups() {
-    with_any_number_of_threads(&[Fast, Little, Folder, Maximum].map(|way| (way, true)));
+    with_any_number_of_threads(&[(Fast, true), (Maximum, true)]);
+}
+#[test]
+fn any_number_of_threads_in_small_groups_of_a_folder() {
+    with_any_number_of_threads(&[(Little, true), (Folder, true)]);
 }
 fn with_any_number_of_threads(ways: &[(Way, bool)]) {
     let _alone = alone();

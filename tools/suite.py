@@ -82,7 +82,7 @@ def run_all(programs, only, seeds):
             if code:
                 bad.append((name, exe, folder, failed, job[4], text))
                 print(f"FAILED: {', '.join(failed) or key(name, job[3])}" + (f" with FURL_SEED={job[4]}" if job[4] else ""), flush=True)
-            else:
+            elif job[3] is None or name in ONE_BY_ONE:  # some tests of a program say nothing about how long all of it takes
                 known[key(name, job[3])] = round(took, 1)
     count = sum(x[1] for list_ in all_of.values() for x in list_)
     for name, list_ in all_of.items():
