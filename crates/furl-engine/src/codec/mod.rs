@@ -22,9 +22,12 @@ pub mod text;
 pub enum Vintage {
     /// Up to Furl 1.4.
     First,
+    /// Furl 1.5, with other models for sound.
+    Second,
+    /// Other models for LZ.
     #[default]
     Latest,
 }
 impl Vintage {
-    pub const ALL: [Vintage; 2] = [Vintage::First, Vintage::Latest];
+    pub const ALL: [Vintage; 3] = [Vintage::First, Vintage::Second, Vintage::Latest];
 }

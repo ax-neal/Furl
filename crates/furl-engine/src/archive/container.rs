@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::crypto::Cipher;
 use super::decode::{unpack_parts, unpack_small};
-use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION};
+use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION, WITH_VINTAGES};
 use super::io::{File, IN_USE, error_of};
 use super::ledger::{Book, VERSIONS, is_book, pieces_of};
 use super::program::archive_behind;
@@ -93,7 +93,7 @@ impl Header {
             return Err(corrupt(path));
         }
         let flags = u32_at(8);
-        if flags > if h[7] < LATEST_VERSION { 1 } else { 3 } {
+        if flags > if h[7] < WITH_VINTAGES { 1 } else { 3 } {
             return Err(error(Errc::UnsupportedVersion, path));
         }
         let header = Self {

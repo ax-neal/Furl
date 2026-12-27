@@ -409,16 +409,21 @@ pub const FIRST_VERSION: u8 = 1;
 pub const WITH_FAR_COPIES: u8 = 2;
 /// What was packed in files is opened and made again, from Furl 1.4 on.
 pub const WITH_REMAKES: u8 = 3;
-/// From Furl 1.5 on. Groups say of which vintage the codecs were.
-pub const LATEST_VERSION: u8 = 4;
+/// Groups say of which vintage the codecs were, from Furl 1.5 on. Archives may keep versions, and photographs have a codec of their own.
+pub const WITH_VINTAGES: u8 = 4;
+/// Text foretold by many contexts, pictures without the filters of their lines, and other models for LZ.
+pub const LATEST_VERSION: u8 = 5;
 /// Together with the vintage of a group: some of what has been opened are pictures whose lines have lost their filters.
 const WITH_PICTURES: u8 = 0x80;
 /// Furl 1.5.0 has made archives of this version in which copies overlap, see `cut_overlaps()`.
 const WITH_OVERLAPS: u8 = 4;
 /// The oldest one in which these groups can be written down, for tests: Furl made such archives up to version 1.4.
 pub fn oldest_version_for(groups: &[Group]) -> u8 {
-    if groups.iter().any(|g| g.vintage != Vintage::First || g.has_pictures()) {
+    let is_mixed = |g: &Group| g.blocks.iter().any(|b| b.codec == Codec::Mixed);
+    if groups.iter().any(|g| g.vintage == Vintage::Latest || g.has_pictures() || is_mixed(g)) {
         LATEST_VERSION
+    } else if groups.iter().any(|g| g.vintage != Vintage::First) {
+        WITH_VINTAGES
     } else if groups.iter().any(|g| g.opened != 0 || g.held != g.start) {
         WITH_REMAKES
     } else if groups.iter().any(|g| g.far_copies().next().is_some()) {
@@ -503,12 +508,12 @@ impl Index {
                 out.number(g.held.wrapping_sub(held));
                 held = g.held.wrapping_add(g.raw_size).wrapping_add(g.opened);
             }
-            if version >= LATEST_VERSION {
+            if version >= WITH_VINTAGES {
                 out.byte(g.vintage as u32 | if g.has_pictures() { WITH_PICTURES.into() } else { 0 });
             }
             out.number(g.at);
             out.number(g.size);
-            if version >= LATEST_VERSION {
+            if version >= WITH_VINTAGES {
                 out.number(g.cuts.len() as u64);
                 for &(from, at) in &g.cuts {
                     out.number(from);
@@ -699,10 +704,11 @@ impl Index {
             }
             g.vintage = Vintage::First;
             let mut with_pictures = false;
-            if version >= LATEST_VERSION {
+            if version >= WITH_VINTAGES {
                 let x = r.byte();
                 with_pictures = x & WITH_PICTURES != 0;
                 g.vintage = *Vintage::ALL.get(usize::from(x & !WITH_PICTURES))?;
+                check(version >= LATEST_VERSION || !with_pictures && g.vintage != Vintage::Latest)?;
             }
             *held_end = g.held_end();
             let whole = g.whole();
@@ -712,7 +718,7 @@ impl Index {
             check(g.start >= *stream_end && (*anywhere || g.at >= *payloads))?;
             *stream_end = g.start + g.raw_size;
             *payloads = g.at + g.size;
-            if version >= LATEST_VERSION {
+            if version >= WITH_VINTAGES {
                 let count = r.number_up_to(if *anywhere { r.left() as u64 / 2 } else { 0 });
                 let mut last = 0;
                 for _ in 0..count {
@@ -795,7 +801,7 @@ impl Index {
                     Codec::Stored => content == b.size as usize,
                     Codec::Dictionary => true,
                     Codec::Samples => b.pieces.len() == 1 && content != 0 && content <= samples::MAX_BLOCK,
-                    Codec::Photos => version >= LATEST_VERSION && content <= jpeg::MAX_BLOCK,
+                    Codec::Photos => version >= WITH_VINTAGES && content <= jpeg::MAX_BLOCK,
                     Codec::Mixed => version >= LATEST_VERSION && content <= mix::MAX_BLOCK,
                 })?;
             }

@@ -447,7 +447,7 @@ fn unpack(r: &Record, input: &Buffer<u8>, starts: &[u32], to: &mut Buffer<u8>, s
             Test::Sorted => bwt::inverse(from, n, starts, to, &mut s.sort),
             Test::Lz(..) => {
                 s.copies.clear();
-                lz::decode(from, size, to, n, 0, &mut s.copies, &mut false, &mut s.lz)
+                lz::decode(from, size, to, n, 0, Vintage::Latest, &mut s.copies, &mut false, &mut s.lz)
             }
             Test::Mix => mix::decode(from, size, to, n, n, &mut s.mix, &mut |_| ()),
             Test::Quick => quick::decode(from, size, to, n, &mut s.quick),

@@ -329,7 +329,8 @@ impl Codecs {
         let to = all.add(before);
         let (mut copies, mut open) = (Vec::new(), false);
         let from = self.source.with_slack(&coded, rng);
-        let ok = lz::decode(from, coded.len(), to, n, before as u64, &mut copies, &mut open, &mut space);
+        let ok =
+            lz::decode(from, coded.len(), to, n, before as u64, Vintage::Latest, &mut copies, &mut open, &mut space);
         if ok && open {
             lz::resolve(to, n, &copies);
         }

@@ -6,7 +6,7 @@
 use core::arch::x86_64::*;
 
 use crate::base::{load, log2_floor, unlikely};
-use crate::codec::cdf::{Cdf16, Models, PROB_ONE, WEIGHT_SUM};
+use crate::codec::cdf::{Cdf16, Models, PROB_ONE, WEIGHT_SUM, step};
 
 // rANS states: one per kind of symbol, so that the symbols of a sequence overlap in the processor.
 pub const HIGH: usize = 0;
@@ -22,23 +22,13 @@ pub struct LiteralModels {
     pub expected_high: [Cdf16; 4 * 16], // place in the literal run (up to 3), expected high nibble
     pub expected_low: [Cdf16; 2 * 64],  // first of the run or not; expected low nibble, or the high one if that differs
     pub before_high: [Cdf16; 256],      // previous byte
-    pub before_low: [Cdf16; 16 * 256],  // high nibble, previous byte (at first only its high nibble)
+    pub before_low: [Cdf16; 16 * 256],  // high nibble, previous byte
     pub above_high: [Cdf16; PLACES * 16], // place, high nibble above
     pub above_low: [Cdf16; PLACES * 32], // place; low nibble above, or the high one if that differs
 }
 
-impl LiteralModels {
-    /// What of the previous byte counts for a low nibble, before the models have been split and afterwards.
-    pub const COARSE: u32 = 0xf0;
-    pub const FINE: u32 = 0xff;
-    /// From now on all of the previous byte counts. Each of the models that knew its high nibble goes on as sixteen, with what it has learned.
-    pub fn split(&mut self) {
-        for x in self.before_low.as_chunks_mut::<16>().0 {
-            let coarse = x[0];
-            x[1..].fill(coarse);
-        }
-    }
-}
+/// What of the previous byte counts for a low nibble.
+pub const BEFORE_LOW: u32 = 0xff;
 
 /// Every symbol of a sequence has two models, whose average counts.
 #[repr(C)]
@@ -120,8 +110,8 @@ fn places() {
     }
 }
 
-/// Lane 0 of a model is always zero here, and the lane behind the last one belongs to the next model. That makes the
-/// lower border of symbol 0 come out right without special care; `guard` stands behind the very last model.
+/// Lane 0 of a model tells how much it has seen (`Rates`), and the lane behind the last one belongs to the next model; `guard` stands behind the very
+/// last one. So whoever takes two neighbouring lanes for the borders of a symbol leaves these out (`keep`).
 #[repr(C)]
 pub struct LzModels {
     pub lit: LiteralModels,
@@ -170,65 +160,110 @@ pub fn slot_of(d: u32) -> (u32, u32) {
 
 // ---- learning
 
-const RATES: usize = 4; // 1/16, 1/32, 1/64, 1/128
+/// How quickly a model learns, by how much it has seen: a third of the way for its first symbol, then always less, until it is one part in `steady`. What it has seen
+/// stands in lane 0, which goes from 0 towards 32767 with every symbol like all others.
 #[repr(C, align(64))]
-struct MoveTable([[[u16; 16]; 16]; RATES]);
-/// A model moves a part of the way to the symbol that came: v = v * (1 - rate) + target * rate. The second product
-/// comes from this table.
-static MOVE: MoveTable = {
-    let mut step = [[[0; 16]; 16]; RATES];
-    let mut r = 0;
-    while r < RATES {
-        let mut s = 0;
-        while s < 16 {
-            let mut i = 0;
-            while i < 16 {
-                step[r][s][i] = if i > s { 32767 >> (4 + r) } else { 0 };
-                i += 1;
-            }
-            s += 1;
+pub struct Rates([u16; 256]);
+impl Rates {
+    const fn new(steady: u32) -> Self {
+        let mut r = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            // After n symbols that are learned at 1 / 3, 1 / 4, ... the part of the way that is left is 2 / (n + 2), here in 512ths.
+            let left = 2 * (256 - i as u32) - 1;
+            let rate = PROB_ONE * left / (1024 + left);
+            let least = PROB_ONE / steady;
+            r[i] = if rate > least { rate } else { least } as u16;
+            i += 1;
         }
-        r += 1;
-    }
-    MoveTable(step)
-};
-
-#[derive(Clone, Copy)]
-pub struct Mover {
-    keep: __m256i,
-    step: *const [u16; 16],
-}
-impl Mover {
-    #[inline(always)]
-    pub fn new(rate: u32) -> Self {
-        let keep = _mm256_set1_epi16_of(65536 - (4096 >> rate));
-        Self { keep, step: MOVE.0[rate as usize].as_ptr() }
+        Self(r)
     }
     #[inline(always)]
     pub unsafe fn learn(&self, m: *mut Cdf16, s: u32) {
-        let target = _mm256_load_si256(self.step.add(s as usize).cast());
-        (*m).set(_mm256_add_epi16(_mm256_mulhi_epu16((*m).vec(), self.keep), target));
+        let seen = (*m).c[0] >> 7;
+        let rate = _mm256_set1_epi16(*self.0.as_ptr().add(usize::from(seen & 255)) as i16);
+        let v = (*m).vec();
+        (*m).set(_mm256_add_epi16(v, _mm256_mulhrs_epi16(_mm256_sub_epi16(step(s), v), rate)));
     }
 }
+pub static EXPECTED: Rates = Rates::new(32);
+pub static LITERALS: Rates = Rates::new(128);
+pub static TOKENS: Rates = Rates::new(64);
+
+/// Of two neighbouring lanes of a model what counts as the borders of a symbol: the lower one of the first and the upper one of the last symbol are not in there.
 #[inline(always)]
-fn _mm256_set1_epi16_of(v: u32) -> __m256i {
-    unsafe { _mm256_set1_epi16(v as u16 as i16) }
+pub unsafe fn keep(s: u32) -> i32 {
+    static KEEP: [u32; 16] = {
+        let mut t = [!0; 16];
+        t[0] = 0xffff_0000;
+        t[15] = 0x0000_ffff;
+        t
+    };
+    *KEEP.get_unchecked(s as usize) as i32
 }
 
-/// Everything learns fast at the beginning of a block and slows down in steps, at the same time for all models: the
-/// number of literals or sequences from which on a step applies.
-pub const SCHEDULE: [u32; 5] = [0, 2048, 6144, 14336, u32::MAX];
-#[inline(always)]
-pub fn expected_rate(step: u32) -> u32 {
-    step.min(1)
-}
-#[inline(always)]
-pub fn literal_rate(step: u32) -> u32 {
-    step
-}
-#[inline(always)]
-pub fn token_rate(step: u32) -> u32 {
-    step.min(2)
+/// Up to version 1.5 of Furl all models of a block learned equally fast: quickly at its beginning, and slower in steps. For reading only.
+pub mod before {
+    use super::*;
+
+    /// Only half of the previous byte counted for a low nibble.
+    pub const BEFORE_LOW: u32 = 0xf0;
+
+    const RATES: usize = 4; // 1/16, 1/32, 1/64, 1/128
+    #[repr(C, align(64))]
+    struct MoveTable([[[u16; 16]; 16]; RATES]);
+    /// A model moves a part of the way to the symbol that came: v = v * (1 - rate) + target * rate. The second product
+    /// comes from this table.
+    static MOVE: MoveTable = {
+        let mut step = [[[0; 16]; 16]; RATES];
+        let mut r = 0;
+        while r < RATES {
+            let mut s = 0;
+            while s < 16 {
+                let mut i = 0;
+                while i < 16 {
+                    step[r][s][i] = if i > s { 32767 >> (4 + r) } else { 0 };
+                    i += 1;
+                }
+                s += 1;
+            }
+            r += 1;
+        }
+        MoveTable(step)
+    };
+
+    #[derive(Clone, Copy)]
+    pub struct Mover {
+        keep: __m256i,
+        step: *const [u16; 16],
+    }
+    impl Mover {
+        #[inline(always)]
+        pub fn new(rate: u32) -> Self {
+            let keep = unsafe { _mm256_set1_epi16((65536 - (4096 >> rate)) as u16 as i16) };
+            Self { keep, step: MOVE.0[rate as usize].as_ptr() }
+        }
+        #[inline(always)]
+        pub unsafe fn learn(&self, m: *mut Cdf16, s: u32) {
+            let target = _mm256_load_si256(self.step.add(s as usize).cast());
+            (*m).set(_mm256_add_epi16(_mm256_mulhi_epu16((*m).vec(), self.keep), target));
+        }
+    }
+
+    /// The number of literals or sequences from which on a step applies.
+    pub const SCHEDULE: [u32; 5] = [0, 2048, 6144, 14336, u32::MAX];
+    #[inline(always)]
+    pub fn expected_rate(step: u32) -> u32 {
+        step.min(1)
+    }
+    #[inline(always)]
+    pub fn literal_rate(step: u32) -> u32 {
+        step
+    }
+    #[inline(always)]
+    pub fn token_rate(step: u32) -> u32 {
+        step.min(2)
+    }
 }
 
 // ---- mixing weights of the literal models
@@ -238,11 +273,12 @@ pub fn token_rate(step: u32) -> u32 {
 // whole models, the encoder only the two numbers around a symbol it knows.
 pub const WEIGHT_EVERY: u32 = 8; // literals between two such steps
 
-/// c[s] and c[s + 1] of the models, one 32-bit lane each.
+/// The borders of a symbol in the models, one 32-bit lane each.
 #[inline(always)]
 pub unsafe fn borders(a: *const Cdf16, b: *const Cdf16, c: *const Cdf16, s: u32) -> __m128i {
     let at = |m: *const Cdf16| load::<i32>(m.cast::<u8>().add(2 * s as usize));
-    _mm_unpacklo_epi64(_mm_insert_epi32::<1>(_mm_cvtsi32_si128(at(a)), at(b)), _mm_cvtsi32_si128(at(c)))
+    let x = _mm_unpacklo_epi64(_mm_insert_epi32::<1>(_mm_cvtsi32_si128(at(a)), at(b)), _mm_cvtsi32_si128(at(c)));
+    _mm_and_si128(x, _mm_set1_epi32(keep(s)))
 }
 #[inline(always)]
 pub unsafe fn equal_weights() -> __m128 {
@@ -278,17 +314,12 @@ pub unsafe fn factors(w: __m128) -> __m128i {
 // ---- a block is a series of segments
 //
 // Every segment has a rANS stream of its own:
-//   size of the stream (3 bytes, see SPLIT), number of sequences (2), literals that follow them (2), stride and mode (1), stream
+//   size of the stream (3 bytes), number of sequences (2), literals that follow them (2), stride and mode (1), stream
 // A sequence is a literal run, the literals and a match. Runs that do not fit are continued in the next segment.
 pub const SEGMENT_HEAD: usize = 8;
 pub const SEGMENT_EVENTS: usize = 48 * 1024; // symbols in a segment, at most
 pub const SEQUENCE_EVENTS: usize = 24; // symbols a sequence takes at most, apart from its literals
 pub const MAX_STRIDE: u32 = 32;
-/// Added to the size: before this segment the models for low nibbles are split.
-pub const SPLIT: u32 = 1 << 23;
-const _: () = assert!(2 * (SEGMENT_EVENTS + 4 * STATES) < SPLIT as usize);
-/// So many literals a block has to have before that. Then there is enough of it left, as a rule.
-pub const SPLIT_FROM: u32 = 4096;
 /// Which period literals and sequences have: the upper two bits of the byte with the stride. Up to version 1.4 of Furl everything was `BY_FOUR`.
 pub const BY_FOUR: u32 = 0;
 pub const BY_NOTHING: u32 = 1;

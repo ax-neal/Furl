@@ -249,7 +249,7 @@ impl Codec for Lz {
     fn unpack(&mut self, out: &mut Buffer<u8>) -> bool {
         let (n, to, mut open) = (out.len(), out.mut_ptr(), false);
         let (copies, space) = (&mut self.copies, &mut self.space);
-        unsafe { lz::decode(self.out.ptr(), self.size, to, n, 0, copies, &mut open, space) && !open }
+        unsafe { lz::decode(self.out.ptr(), self.size, to, n, 0, Vintage::Latest, copies, &mut open, space) && !open }
     }
 }
 

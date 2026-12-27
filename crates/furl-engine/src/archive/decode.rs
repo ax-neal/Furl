@@ -1200,8 +1200,8 @@ impl<'a> LzLane<'a> {
                 let list = &mut space.copies;
                 list.clear();
                 list.make_room_exactly(x.size / 8);
-                let (from, before) = (body.as_ptr(), x.at as u64);
-                good(unsafe { lz::decode(from, size, to, x.size, before, list, &mut open, &mut space.lz) })?;
+                let (from, before, vintage) = (body.as_ptr(), x.at as u64, self.d.group.vintage);
+                good(unsafe { lz::decode(from, size, to, x.size, before, vintage, list, &mut open, &mut space.lz) })?;
                 if open {
                     copies = Buffer::copy_of(list);
                 }
@@ -1342,9 +1342,10 @@ pub fn unpack_small(packed: &[u8]) -> Option<Vec<u8>> {
                     bwt::inverse(sorted.ptr(), n, &[start], out.mut_ptr(), &mut bwt::Workspace::default())
                 }
             }
-            2 => {
+            2 | 3 => {
+                let vintage = if method == 2 { Vintage::Second } else { Vintage::Latest };
                 let (mut copies, mut open, mut ws) = (Vec::new(), false, lz::Workspace::default());
-                lz::decode(data.ptr(), data.len(), out.mut_ptr(), n, 0, &mut copies, &mut open, &mut ws)
+                lz::decode(data.ptr(), data.len(), out.mut_ptr(), n, 0, vintage, &mut copies, &mut open, &mut ws)
             }
             _ => false,
         }

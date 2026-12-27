@@ -94,6 +94,7 @@ pub const fn bound(n: usize) -> usize {
 mod tests {
     use super::*;
     use crate::base::SLACK;
+    use crate::codec::Vintage;
 
     /// Working memory is sized by the block, so blocks that take the most symbols per byte must not write past it. All
     /// buffers are given far more room than they will ask for, and the rest must stay as it was.
@@ -150,7 +151,8 @@ mod tests {
             if size != 0 {
                 let (mut copies, mut open) = (Vec::new(), false);
                 let to = back.mut_ptr();
-                let good = unsafe { decode(out.ptr(), size, to, n, 0, &mut copies, &mut open, &mut ws) };
+                let good =
+                    unsafe { decode(out.ptr(), size, to, n, 0, Vintage::Latest, &mut copies, &mut open, &mut ws) };
                 assert!(good && back[..] == b[..n], "round {round}, {n} bytes");
             }
         }

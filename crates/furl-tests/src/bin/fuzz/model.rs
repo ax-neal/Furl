@@ -396,7 +396,7 @@ fn inside(k: &Block, payload: &[u8], stream: &mut Bytes) -> Bytes {
             unsafe {
                 let to = stream.as_mut_ptr().add(at);
                 let space = &mut lz::Workspace::default();
-                if !lz::decode(body.ptr(), z.packed, to, n, at as u64, &mut copies, &mut open, space) {
+                if !lz::decode(body.ptr(), z.packed, to, n, at as u64, Vintage::Latest, &mut copies, &mut open, space) {
                     die("a good LZ block cannot be read", 1);
                 }
                 lz::resolve(to, n, &copies);

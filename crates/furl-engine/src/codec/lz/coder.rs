@@ -1,12 +1,14 @@
 //! Entropy coding of LZ sequences and literals.
 use core::arch::x86_64::*;
 
+use super::models::before::{Mover, SCHEDULE, expected_rate, literal_rate, token_rate};
 use super::models::*;
 use super::parse::{BIT, SequenceSink, log2_16, parse};
 use super::{Contents, Effort, FarMatch, Parsing, Sequence, Workspace, bound};
 use crate::base::heap::Roomy;
 use crate::base::{Buffer, SLACK, likely, load, log2_floor, store, unlikely};
-use crate::codec::cdf::{Cdf16, Coded, Collector, FLOOR, Models, PROB_ONE, RansReader, WEIGHT_SUM, ramp};
+use crate::codec::Vintage;
+use crate::codec::cdf::{Cdf16, Coded, Collector, FLOOR, Models, PROB_ONE, RansReader, WEIGHT_SUM, with_floor};
 
 unsafe fn models_in(models: &mut Buffer<Cdf16>) -> *mut LzModels {
     models.resize(LzModels::COUNT);
@@ -140,15 +142,13 @@ static COST: [u8; 1024] = {
     t
 };
 
-/// Codes literals [begin, end) of the list. `count` is the number of the first one in the block. The prices of the
+/// Codes the first `end` literals of the list. `count` is the number of the first one in the block. The prices of the
 /// parser move towards what the literals really cost, if it has any.
 #[inline(never)]
 unsafe fn code_literals<const PRICED: bool>(
-    m: *mut LiteralModels, weights: &mut [EncoderWeights; 4], known: *const u8, list: LiteralList, begin: usize,
-    end: usize, mut count: u32, step: u32, (stride, period, known_before): (usize, Period, u32), events: *mut Coded,
-    prices: *mut u8,
+    m: *mut LiteralModels, weights: &mut [EncoderWeights; 4], known: *const u8, list: LiteralList, end: usize,
+    mut count: u32, (stride, period): (usize, Period), events: *mut Coded, prices: *mut u8,
 ) {
-    let (move_expected, mover) = (Mover::new(expected_rate(step)), Mover::new(literal_rate(step)));
     let (expected_high, expected_low): (*mut Cdf16, *mut Cdf16) =
         ((&raw mut (*m).expected_high).cast(), (&raw mut (*m).expected_low).cast());
     let (before_high, before_low): (*mut Cdf16, *mut Cdf16) =
@@ -156,7 +156,7 @@ unsafe fn code_literals<const PRICED: bool>(
     let (above_high, above_low): (*mut Cdf16, *mut Cdf16) =
         ((&raw mut (*m).above_high).cast(), (&raw mut (*m).above_low).cast());
     let weights = weights.as_mut_ptr();
-    for i in begin..end {
+    for i in 0..end {
         let at = *list.at.add(i);
         let (place, at) = (at >> 24, at & 0xff_ffff);
         let column = period.place(at);
@@ -179,9 +179,9 @@ unsafe fn code_literals<const PRICED: bool>(
             if unlikely(learn) {
                 *w = EncoderWeights::new(learned((*w).f, x, s));
             }
-            move_expected.learn(a, s);
-            mover.learn(b, s);
-            mover.learn(c, s);
+            EXPECTED.learn(a, s);
+            LITERALS.learn(b, s);
+            LITERALS.learn(c, s);
             if PRICED { i32::from(*COST.get_unchecked((freq >> 5) as usize)) } else { 0 }
         };
         let first = u32::from(place == 0);
@@ -200,7 +200,7 @@ unsafe fn code_literals<const PRICED: bool>(
             + nibble(
                 LOW,
                 expected_low.add((first << 6 | expected_context) as usize),
-                before_low.add((hi << 8 | before & known_before) as usize),
+                before_low.add((hi << 8 | before & BEFORE_LOW) as usize),
                 above_low.add((column << 5 | above_context) as usize),
                 weights.add(2 + usize::from(fits)),
                 lo,
@@ -257,7 +257,6 @@ struct BlockEncoder {
     lit_at: *mut u32,
     lit_event: *mut u16,
     lit_expected: *mut u8,
-    mover: Mover,
     out: *mut u8, // null once something did not fit
     out_end: *mut u8,
     prices: *mut u8, // those of the parser, to be kept up to date; null if it has none
@@ -268,12 +267,7 @@ struct BlockEncoder {
     holes: bool, // something was copied from before the block
     hist: History,
     literal_count: u32,
-    literal_step: u32,
-    sequence_count: u32,
-    token_step: u32,
     is_text: bool,
-    /// Of a byte before a literal.
-    known_before: u32,
     /// Of the sequences in this segment, and whether that is a record.
     period: Period,
     by_record: bool,
@@ -368,15 +362,15 @@ impl BlockEncoder {
     /// A symbol predicted by the average of two models, or by one.
     #[inline(always)]
     unsafe fn put(&mut self, state: usize, a: *mut Cdf16, b: *mut Cdf16, s: u32) {
-        let at = |m: *mut Cdf16| _mm_cvtsi32_si128(load::<i32>(m.cast::<u8>().add(2 * s as usize)));
+        let at = |m: *mut Cdf16| _mm_cvtsi32_si128(load::<i32>(m.cast::<u8>().add(2 * s as usize)) & keep(s));
         self.code(state, _mm_avg_epu16(at(a), at(b)), s);
-        self.mover.learn(a, s);
-        self.mover.learn(b, s);
+        TOKENS.learn(a, s);
+        TOKENS.learn(b, s);
     }
     #[inline(always)]
     unsafe fn put_alone(&mut self, state: usize, m: *mut Cdf16, s: u32) {
-        self.code(state, _mm_cvtsi32_si128(load::<i32>(m.cast::<u8>().add(2 * s as usize))), s);
-        self.mover.learn(m, s);
+        self.code(state, _mm_cvtsi32_si128(load::<i32>(m.cast::<u8>().add(2 * s as usize)) & keep(s)), s);
+        TOKENS.learn(m, s);
     }
     #[inline(always)]
     unsafe fn raw(&mut self, v: u32, n: u32) {
@@ -399,11 +393,6 @@ impl BlockEncoder {
     }
 
     unsafe fn sequence(&mut self, run: u32, len: u32, distance: u32) {
-        if unlikely(self.sequence_count >= SCHEDULE[self.token_step as usize + 1]) {
-            self.token_step += 1;
-            self.mover = Mover::new(token_rate(self.token_step));
-        }
-        self.sequence_count += 1;
         self.sequences += 1;
         let t = &raw mut (*self.m).tok;
         macro_rules! model {
@@ -520,41 +509,25 @@ impl BlockEncoder {
             BY_FOUR => Period::FOUR,
             _ => Period::record(stride),
         };
-        let mut split = 0;
-        if self.known_before != LiteralModels::FINE && self.literal_count >= SPLIT_FROM {
-            (*self.m).lit.split();
-            (split, self.known_before) = (SPLIT, LiteralModels::FINE);
-        }
         let list = LiteralList { at: self.lit_at, expected: self.lit_expected, event: self.lit_event };
-        let mut i = 0;
-        while i < self.literals {
-            while self.literal_count >= SCHEDULE[self.literal_step as usize + 1] {
-                self.literal_step += 1;
-            }
-            let until = SCHEDULE[self.literal_step as usize + 1] - self.literal_count;
-            let stop = i + (self.literals - i).min(until as usize);
-            let code = if self.prices.is_null() { code_literals::<false> } else { code_literals::<true> };
-            code(
-                &raw mut (*self.m).lit,
-                &mut self.weights,
-                self.known,
-                list,
-                i,
-                stop,
-                self.literal_count,
-                self.literal_step,
-                (stride as usize, period, self.known_before),
-                self.events,
-                self.prices,
-            );
-            self.literal_count += (stop - i) as u32;
-            i = stop;
-        }
+        let code = if self.prices.is_null() { code_literals::<false> } else { code_literals::<true> };
+        code(
+            &raw mut (*self.m).lit,
+            &mut self.weights,
+            self.known,
+            list,
+            self.literals,
+            self.literal_count,
+            (stride as usize, period),
+            self.events,
+            self.prices,
+        );
+        self.literal_count += self.literals as u32;
         let first = Collector::<STATES>::write(self.events, self.next, self.stream_end);
         let size = self.stream_end.offset_from(first) as usize;
         if !self.out.is_null() && self.out_end.offset_from(self.out) as usize >= size + SEGMENT_HEAD {
             let out = self.out;
-            store(out, size as u32 | split);
+            store(out, size as u32);
             store(out.add(3), self.sequences as u16);
             store(out.add(5), tail as u16);
             *out.add(7) = (stride | mode << 6) as u8;
@@ -613,13 +586,13 @@ impl DecoderWeights {
     }
 }
 
-struct Decoder {
+/// `COUNTS`: every model has its own pace. Up to version 1.5 of Furl all of them had the same.
+struct Decoder<const COUNTS: bool> {
     lit: *mut LiteralModels,
     known: *mut u8,
     p: *mut u8,
     h: History,
     weights: [DecoderWeights; 4],
-    known_before: u32,
     literal_count: u32,
     literal_step: u32,
     move_token: Mover,
@@ -627,7 +600,15 @@ struct Decoder {
     move_literal: Mover,
     source: RansReader<STATES>,
 }
-impl Decoder {
+impl<const COUNTS: bool> Decoder<COUNTS> {
+    #[inline(always)]
+    unsafe fn learn(m: *mut Cdf16, s: u32, now: &Rates, before: &Mover) {
+        if COUNTS {
+            now.learn(m, s);
+        } else {
+            before.learn(m, s);
+        }
+    }
     /// `run` has been checked against the room in the block.
     #[inline(always)]
     unsafe fn literals(&mut self, run: u32, stride: usize, period: &Period) -> bool {
@@ -647,8 +628,7 @@ impl Decoder {
             ((&raw mut (*m).before_high).cast(), (&raw mut (*m).before_low).cast());
         let (above_high, above_low): (*mut Cdf16, *mut Cdf16) =
             ((&raw mut (*m).above_high).cast(), (&raw mut (*m).above_low).cast());
-        let floor = ramp();
-        let known_before = self.known_before;
+        let known_before = if COUNTS { BEFORE_LOW } else { before::BEFORE_LOW };
         let mut p = self.p;
         let rep = self.h.rep[0] as usize;
         let done = p.offset_from(self.known) as usize;
@@ -658,12 +638,15 @@ impl Decoder {
         let mut before = u32::from(*p.sub(1));
         let mut column = period.place(done as u32);
         while run != 0 {
-            if unlikely(self.literal_count >= SCHEDULE[self.literal_step as usize + 1]) {
-                self.literal_step += 1;
-                self.move_expected = Mover::new(expected_rate(self.literal_step));
-                self.move_literal = Mover::new(literal_rate(self.literal_step));
+            let mut piece = run;
+            if !COUNTS {
+                if unlikely(self.literal_count >= SCHEDULE[self.literal_step as usize + 1]) {
+                    self.literal_step += 1;
+                    self.move_expected = Mover::new(expected_rate(self.literal_step));
+                    self.move_literal = Mover::new(literal_rate(self.literal_step));
+                }
+                piece = run.min(SCHEDULE[self.literal_step as usize + 1] - self.literal_count);
             }
-            let piece = run.min(SCHEDULE[self.literal_step as usize + 1] - self.literal_count);
             run -= piece;
             let (move_expected, move_literal) = (self.move_expected, self.move_literal);
             let stop = p.add(piece as usize);
@@ -682,15 +665,15 @@ impl Decoder {
                                 _mm256_mulhi_epu16((*a).vec(), (*w).w[0]),
                                 _mm256_mulhi_epu16((*b).vec(), (*w).w[1]),
                             ),
-                            _mm256_add_epi16(_mm256_mulhi_epu16((*c).vec(), (*w).w[2]), floor),
+                            _mm256_mulhi_epu16((*c).vec(), (*w).w[2]),
                         );
-                        let s = self.source.decode_in($state, sum);
+                        let s = self.source.decode_in($state, with_floor(sum));
                         if unlikely(learn) {
                             *w = DecoderWeights::new(learned((*w).f, borders(a, b, c, s), s));
                         }
-                        move_expected.learn(a, s);
-                        move_literal.learn(b, s);
-                        move_literal.learn(c, s);
+                        Self::learn(a, s, &EXPECTED, &move_expected);
+                        Self::learn(b, s, &LITERALS, &move_literal);
+                        Self::learn(c, s, &LITERALS, &move_literal);
                         s
                     }};
                 }
@@ -729,16 +712,16 @@ impl Decoder {
     unsafe fn pair(&mut self, state: usize, a: *mut Cdf16, b: *mut Cdf16) -> u32 {
         let whole = _mm256_set1_epi16(WEIGHT_SUM as i16);
         let mixed = _mm256_mulhi_epu16(_mm256_avg_epu16((*a).vec(), (*b).vec()), whole);
-        let s = self.source.decode_in(state, _mm256_add_epi16(mixed, ramp()));
-        self.move_token.learn(a, s);
-        self.move_token.learn(b, s);
+        let s = self.source.decode_in(state, with_floor(mixed));
+        Self::learn(a, s, &TOKENS, &self.move_token);
+        Self::learn(b, s, &TOKENS, &self.move_token);
         s
     }
     #[inline(always)]
     unsafe fn single(&mut self, state: usize, a: *mut Cdf16) -> u32 {
         let whole = _mm256_set1_epi16(WEIGHT_SUM as i16);
-        let s = self.source.decode_in(state, _mm256_add_epi16(_mm256_mulhi_epu16((*a).vec(), whole), ramp()));
-        self.move_token.learn(a, s);
+        let s = self.source.decode_in(state, with_floor(_mm256_mulhi_epu16((*a).vec(), whole)));
+        Self::learn(a, s, &TOKENS, &self.move_token);
         s
     }
     #[inline(always)]
@@ -759,7 +742,7 @@ impl Decoder {
 
 /// `known` is what the block looks like without the bytes copied from before it. It is preceded by SLACK zeros and
 /// followed by SLACK bytes that may be written.
-unsafe fn decode_block(
+unsafe fn decode_block<const COUNTS: bool>(
     mut input: *const u8, end_of_input: *const u8, known: *mut u8, n: usize, before: u64, m: *mut LzModels,
     copies: &mut Vec<Sequence>, needs_resolve: &mut bool,
 ) -> bool {
@@ -769,13 +752,12 @@ unsafe fn decode_block(
             (&raw mut (*t).$table).cast::<Cdf16>().add($i as usize)
         };
     }
-    let mut d = Decoder {
+    let mut d = Decoder::<COUNTS> {
         lit: &raw mut (*m).lit,
         known,
         p: known,
         h: History::new(),
         weights: [DecoderWeights::new(equal_weights()); 4],
-        known_before: LiteralModels::COARSE,
         literal_count: 0,
         literal_step: 0,
         move_token: Mover::new(0),
@@ -791,12 +773,7 @@ unsafe fn decode_block(
         if left < SEGMENT_HEAD {
             return false;
         }
-        let size = load::<u32>(input) & 0xff_ffff;
-        if size & SPLIT != 0 {
-            (*d.lit).split();
-            d.known_before = LiteralModels::FINE;
-        }
-        let size = (size & !SPLIT) as usize;
+        let size = (load::<u32>(input) & 0xff_ffff) as usize;
         let sequences = load::<u16>(input.add(3));
         let tail = u32::from(load::<u16>(input.add(5)));
         let (stride, mode) = (u32::from(*input.add(7)) & 63, u32::from(*input.add(7)) >> 6);
@@ -815,11 +792,13 @@ unsafe fn decode_block(
         let stride = stride as usize;
         input = input.add(size);
         for _ in 0..sequences {
-            if unlikely(sequence_count >= SCHEDULE[token_step as usize + 1]) {
-                token_step += 1;
-                d.move_token = Mover::new(token_rate(token_step));
+            if !COUNTS {
+                if unlikely(sequence_count >= SCHEDULE[token_step as usize + 1]) {
+                    token_step += 1;
+                    d.move_token = Mover::new(token_rate(token_step));
+                }
+                sequence_count += 1;
             }
-            sequence_count += 1;
             let mut pos = d.p.offset_from(known) as u32;
             let place = tokens.place(pos);
             let (last_run, last_len, last_kind) = (d.h.last_run, d.h.last_len, d.h.last_kind);
@@ -1003,7 +982,6 @@ unsafe fn encode_with(
         lit_at: ws.lit_at.mut_ptr(),
         lit_event: ws.lit_event.mut_ptr(),
         lit_expected: ws.lit_expected.mut_ptr(),
-        mover: Mover::new(0),
         out,
         out_end: out.add(bound(n)),
         prices,
@@ -1014,11 +992,7 @@ unsafe fn encode_with(
         holes: false,
         hist: History::new(),
         literal_count: 0,
-        literal_step: 0,
-        sequence_count: 0,
-        token_step: 0,
         is_text: of == Contents::Text,
-        known_before: LiteralModels::COARSE,
         period: if of == Contents::Text { Period::NONE } else { Period::FOUR },
         by_record: false,
     };
@@ -1028,13 +1002,13 @@ unsafe fn encode_with(
 }
 
 /// Phase 1: restores block[0, n) apart from bytes copied from before the block and lists all copies in `copies`.
-/// `before` is how much of the stream precedes the block. Writes nothing past the block. `needs_resolve` tells whether
+/// `before` is how much of the stream precedes the block, `vintage` that of the encoder. Writes nothing past the block. `needs_resolve` tells whether
 /// phase 2 has anything to do.
 ///
 /// # Safety
 /// `input` can be read SLACK bytes past its end, and `block` has n bytes.
 pub unsafe fn decode(
-    input: *const u8, size: usize, block: *mut u8, n: usize, before: u64, copies: &mut Vec<Sequence>,
+    input: *const u8, size: usize, block: *mut u8, n: usize, before: u64, vintage: Vintage, copies: &mut Vec<Sequence>,
     needs_resolve: &mut bool, ws: &mut Workspace,
 ) -> bool {
     copies.clear();
@@ -1045,7 +1019,8 @@ pub unsafe fn decode(
     // The block is decoded aside so that neighbouring blocks can be decoded at the same time.
     let known = known_in(&mut ws.known, n);
     let models = models_in(&mut ws.models);
-    if !decode_block(input, input.add(size), known, n, before, models, copies, needs_resolve) {
+    let decode = if vintage == Vintage::Latest { decode_block::<true> } else { decode_block::<false> };
+    if !decode(input, input.add(size), known, n, before, models, copies, needs_resolve) {
         return false;
     }
     core::ptr::copy_nonoverlapping(known, block, n);
