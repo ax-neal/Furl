@@ -34,7 +34,7 @@ Before you change something, read every `CLAUDE.md` on the way down to it. Some 
 
 | Folder | What is in there | Guide |
 |---|---|---|
-| `crates/furl-engine` | the engine: threads, memory, the systems, images of drives, the graphics card | [CLAUDE.md](crates/furl-engine/CLAUDE.md) |
+| `crates/furl-engine` | the engine: threads, memory, the systems, images of drives, the graphics card | [CLAUDE.md](crates/furl-engine/CLAUDE.md); [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) explains it to the people who use Furl |
 | `crates/furl-engine/src/archive` | packing, unpacking, the index, versions, other kinds of archives, files on disk | [CLAUDE.md](crates/furl-engine/src/archive/CLAUDE.md) |
 | `crates/furl-engine/src/codec` | the methods of compression | [CLAUDE.md](crates/furl-engine/src/codec/CLAUDE.md) |
 | `crates/furl-app` | the app, the updater, what self-extracting archives begin with | [CLAUDE.md](crates/furl-app/CLAUDE.md) |
@@ -90,6 +90,7 @@ The dev profile is too slow for the codecs. TEMP has to lie on an ordinary disk.
 | what people notice | `CHANGELOG.md`, which the app shows |
 | the format | `docs/FORMAT.md`, the checks in the reader, a mutation in the fuzzer |
 | size, speed or memory | the benchmarks, see `docs/DEVELOPMENT.md` |
+| what the engine or a level does, a limit, or a number of the benchmarks | `docs/HOW-IT-WORKS.md`, wherever it speaks of that |
 | look, words or behaviour of the app | `docs/DESIGN.md` |
 | how things fit together, or a rule | the `CLAUDE.md` of that folder |
 
