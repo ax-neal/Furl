@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use super::group::{IN_PARTS, Job, METADATA_PART, most_in_parts};
+use super::group::{IN_PARTS, Job, MATCHED, MATCHED_BEFORE, METADATA_PART, SORTED, most_in_parts};
 use super::index::*;
 use crate::base::agenda::{Agenda, Team};
 use crate::base::aside::Aside;
@@ -1324,8 +1324,8 @@ pub fn unpack_small(packed: &[u8]) -> Option<Vec<u8>> {
         return Some(heap::copy_of(rest));
     }
     let mut r = ByteReader::new(rest);
-    let n = r.number_up_to(if method == 1 { bwt::MAX_BLOCK } else { lz::MAX_BLOCK } as u64) as usize;
-    let start = if method == 1 { r.number_up_to(u32::MAX.into()) as u32 } else { 0 };
+    let n = r.number_up_to(if method == SORTED { bwt::MAX_BLOCK } else { lz::MAX_BLOCK } as u64) as usize;
+    let start = if method == SORTED { r.number_up_to(u32::MAX.into()) as u32 } else { 0 };
     if !r.ok() || n == 0 {
         return None;
     }
@@ -1335,15 +1335,15 @@ pub fn unpack_small(packed: &[u8]) -> Option<Vec<u8>> {
     let mut out = Buffer::<u8>::with_size(n);
     let good = unsafe {
         match method {
-            1 => {
+            SORTED => {
                 let mut sorted = Buffer::<u8>::with_size(n);
                 runs::decode(data.ptr(), data.len(), sorted.mut_ptr(), n, &mut runs::Workspace::default()) && {
                     sorted.clear_slack();
                     bwt::inverse(sorted.ptr(), n, &[start], out.mut_ptr(), &mut bwt::Workspace::default())
                 }
             }
-            2 | 3 => {
-                let vintage = if method == 2 { Vintage::Second } else { Vintage::Latest };
+            MATCHED_BEFORE | MATCHED => {
+                let vintage = if method == MATCHED { Vintage::Latest } else { Vintage::Second };
                 let (mut copies, mut open, mut ws) = (Vec::new(), false, lz::Workspace::default());
                 lz::decode(data.ptr(), data.len(), out.mut_ptr(), n, 0, vintage, &mut copies, &mut open, &mut ws)
             }
