@@ -120,3 +120,34 @@ fn damaged_input() {
         assert!(bad.len() <= packed.len() || unpack(&bad, n, n, &mut space).is_none());
     }
 }
+
+/// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
+#[test]
+fn frozen_text() {
+    // by whole numbers alone: lines that are like those above, long repeats, and bytes that nobody can foretell
+    let mut rng = Rng::from(13);
+    let mut text = Vec::new();
+    for line in 0..2500u32 {
+        let (a, b) = (rng.below(40), rng.below(9));
+        match rng.below(12) {
+            0..=7 => text.extend(format!("    if (value_{a} == {}) return part[{b}];\n", line * 7 % 100).into_bytes()),
+            8 | 9 => text.extend(format!("  \"name {a}\": [{}, {line}],\r\n", rng.below(1000)).into_bytes()),
+            10 => text.extend((0..1 + a).map(|_| rng.number() as u8)),
+            _ => {
+                let from = rng.below(text.len().max(1));
+                let some = text[from..text.len().min(from + 40 * b)].to_vec();
+                text.extend(some);
+            }
+        }
+    }
+    let mut space = Workspace::default();
+    let file = "tests/codecs/frozen-mixed.bin";
+    let packed = pack(&text, 0xee, &mut space);
+    if std::env::var("FURL_FREEZE").is_ok() {
+        std::fs::write(file, &packed).unwrap();
+    }
+    let frozen = std::fs::read(file).unwrap();
+    assert!(unpack(&frozen, text.len(), text.len(), &mut space).is_some_and(|b| b == text));
+    assert!(packed == frozen, "something else comes out now");
+    assert!(packed.len() * 4 < text.len(), "{} of {} bytes", packed.len(), text.len());
+}

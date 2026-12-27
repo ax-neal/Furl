@@ -479,10 +479,15 @@ impl Trial {
     /// always does: programs are full of tables that repeat each other in ways a sample does not show. `sees_all`: that window is all there
     /// is. Then a sample says still less about data that repeats itself so much that hardly anything of it is left.
     pub fn verdict(&self, next_to_code: bool, sees_all: bool) -> Lane {
-        let lead = if sees_all && self.matched * 10 < self.raw { 20 } else { 3 };
+        // in thousandths
+        let lead = match sees_all {
+            true if self.matched * 10 < self.raw => 200,
+            true => 30,
+            false => 39,
+        };
         if self.predicted * 100 < self.sorted.min(self.matched) * 98 {
             Lane::Samples
-        } else if !next_to_code && self.sorted * 100 < self.matched * (100 - lead) {
+        } else if !next_to_code && self.sorted * 1000 < self.matched * (1000 - lead) {
             Lane::Table
         } else {
             Lane::Code
@@ -631,7 +636,9 @@ fn code_numbers(data: &[u8], shape: &samples::Shape) -> u64 {
 pub fn try_matches(data: &[u8], packed: bool, ws: &mut TrialSpace) -> u64 {
     let n = data.len();
     ws.take_sample(data);
-    let coded = if packed { ws.pack_quickly(n) } else { ws.find_matches(n, lz::Contents::Other, lz::Effort::Quick) };
+    let of = lz::Contents::Other;
+    let coded =
+        if packed { ws.pack_quickly(n) } else { as_in_all(ws.find_matches(n, of, lz::Effort::Quick), n as u64, of) };
     or(coded as usize, n) as u64
 }
 
@@ -708,9 +715,8 @@ pub fn stand_a_trial(sample: &[u8], shape: &samples::Shape, sees_all: bool, ws: 
     predicted * 100 < matched * most
 }
 
-/// What the search that is going to be used would make of a sample of `size` bytes: that of the trial is the fast one, which leaves some percent behind. The models of LZ get
-/// to know what they code sooner than others do, so a small sample makes it look better than it is for all of a text.
-const fn as_with(effort: lz::Effort, coded: u64, size: u64, of: lz::Contents) -> u64 {
+/// The models of LZ get to know what they code sooner than others do, so a small sample makes it look better than it is for all there is.
+const fn as_in_all(coded: u64, size: u64, of: lz::Contents) -> u64 {
     let ahead = match (of, size >> 10) {
         (lz::Contents::Other, _) => 9,
         (_, 0..64) => 24,
@@ -718,7 +724,11 @@ const fn as_with(effort: lz::Effort, coded: u64, size: u64, of: lz::Contents) ->
         (_, 256..768) => 11,
         _ => 7,
     };
-    coded * if matches!(effort, lz::Effort::Normal) { 90 } else { 88 } * (1000 + ahead) / 100_000
+    coded * (1000 + ahead) / 1000
+}
+/// What the search that is going to be used would make of a sample of `size` bytes: that of the trial is the fast one, which leaves some percent behind.
+const fn as_with(effort: lz::Effort, coded: u64, size: u64, of: lz::Contents) -> u64 {
+    as_in_all(coded * if matches!(effort, lz::Effort::Normal) { 90 } else { 88 } / 100, size, of)
 }
 /// Of numbers that hardly shrink this way even the best search cannot make much more.
 fn numbers_as_with(effort: lz::Effort, coded: u64, size: u64) -> u64 {
