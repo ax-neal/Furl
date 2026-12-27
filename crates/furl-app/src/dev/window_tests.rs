@@ -1081,6 +1081,43 @@ impl<'a> Test<'a> {
                 format!("{} % keeps the layout ({wide:.0} DIPs wide)", dpi * 100 / 96),
             );
         }
+
+        // The compact look
+        let app = self.app();
+        let compact = |on: bool| {
+            let theme = app.settings.borrow().theme;
+            app.choose_look(theme, on);
+            self.pause(0.1);
+        };
+        let (before, wide) = (rect_of_window(self.hwnd()), ui.size().w);
+        compact(true);
+        let more = ui.size().w / wide;
+        r.check(
+            rect_of_window(self.hwnd()) == before && ui.scale() == 25.0 / 32.0 && (more - 1.28).abs() < 0.01,
+            format!("the compact look leaves the window as it is, with {more:.2} times as much room in it"),
+        );
+        for dpi in [144, 96] {
+            let want = RECT { right: at.left + 1096 * dpi / 96, bottom: at.top + 728 * dpi / 96, ..at };
+            self.send(WM_DPICHANGED, (dpi << 16 | dpi) as usize, LPARAM(&raw const want as isize));
+            self.pause(0.1);
+            let expected = app.scale_on(dpi as f32 / 96.0);
+            r.check(
+                ui.scale() == expected && expected < 0.8 * dpi as f32 / 96.0,
+                format!("{} % of it", dpi * 100 / 96),
+            );
+        }
+        self.set_size(740, 440);
+        self.window().pump();
+        let least = rect_of_window(self.hwnd());
+        r.check(least.right - least.left < 750 && least.bottom - least.top < 450, "it allows a smaller window");
+        compact(false);
+        let size = ui.size();
+        r.check(
+            ui.scale() == 1.0 && size.w >= 759.0 && size.h >= 519.0,
+            format!("which grows again when it has to ({:.0} x {:.0})", size.w, size.h),
+        );
+        self.set_size(1096, 728);
+        self.pause(0.1);
     }
 
     fn idling(&self) {
@@ -1844,6 +1881,20 @@ fn two_windows(r: &Report, options: &Options) {
             !one.others_busy() && ask(WM_QUERYENDSESSION, 0, ENDSESSION_CLOSEAPP),
             "without a job either may be closed",
         );
+        two.app().show_settings();
+        one.app().choose_look(ThemeChoice::Light, true);
+        wait_for(&one, 5.0, || two.app().ui.scale() < 0.8);
+        let settings = two.app().settings.borrow().clone();
+        r.check(
+            settings.compact && settings.theme == ThemeChoice::Light && !two.app().theme().dark,
+            "a look that is chosen in one window is there in the other one as well",
+        );
+        let sheet = two.app().ui.find("compact").unwrap();
+        r.check(sheet.checked() == Some(true), "and in its settings");
+        two.app().choose_look(ThemeChoice::System, false);
+        wait_for(&one, 5.0, || one.app().ui.scale() == 1.0);
+        r.check(one.app().ui.scale() == 1.0 && !one.app().settings.borrow().compact, "in both directions");
+        two.app().ui.close(&*two.app().ui.top().unwrap());
         two.app().open_archive(Path::new("D:\\Backups\\Harbour clean.furl"));
         wait_for(&one, 20.0, || two.app().model().is_some());
         two.app().extract_into(Vec::new(), String::new(), "D:\\Nowhere".into(), "Harbour.furl".into());

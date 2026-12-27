@@ -22,6 +22,9 @@ pub enum ThemeChoice {
     Dark,
 }
 const THEMES: [&str; 3] = ["system", "light", "dark"];
+impl ThemeChoice {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+}
 const LEVELS: [&str; 4] = ["store", "fast", "balanced", "maximum"];
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -74,6 +77,8 @@ pub struct Settings {
     pub close_after: Option<u32>,
     /// When Furl starts, once a day.
     pub look_for_updates: bool,
+    /// Everything smaller, so that more fits into a window.
+    pub compact: bool,
     /// FILETIME of the last time.
     pub updates_checked: u64,
     pub old_records: [OldRecord; 4],
@@ -97,6 +102,7 @@ impl Default for Settings {
             sources: Vec::new(),
             close_after: Some(1),
             look_for_updates: true,
+            compact: false,
             updates_checked: 0,
             old_records: Default::default(),
             unreadable: false,
@@ -201,6 +207,7 @@ impl Settings {
         };
         let mut out = json!({
             "theme": THEMES[self.theme as usize],
+            "compact": self.compact,
             "level": LEVELS[self.level as usize],
             "format": find_format(self.format).map_or("", |f| f.extension),
             "besideFiles": self.beside,
@@ -234,7 +241,6 @@ impl Settings {
         let Ok(v) = serde_json::from_str::<Value>(json.trim_start_matches('\u{feff}')) else { return d };
         let pick = |names: &[&str], v: &Value| names.iter().position(|n| v.as_str() == Some(n));
         let place = |name: &str| v["window"][name].as_f64().unwrap_or(0.0).clamp(-1e6, 1e6) as i32;
-        let themes = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark];
         let recent = items(&v["recent"]).iter().map(|r| Recent {
             path: text(&r["path"]).into(),
             size: number(&r["size"]),
@@ -248,7 +254,8 @@ impl Settings {
         });
         let columns = items(&v["columns"]).iter().map(|w| w.as_f64().unwrap_or(100.0).clamp(40.0, 4000.0) as f32);
         Self {
-            theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| themes[i]),
+            theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| ThemeChoice::ALL[i]),
+            compact: v["compact"].as_bool().unwrap_or(d.compact),
             level: pick(&LEVELS, &v["level"]).map_or(d.level, |i| Level::ALL[i]),
             format: format_of(Path::new(&format!("new{}", text(&v["format"]))))
                 // 1.4.0 remembered that, too
@@ -348,6 +355,7 @@ mod tests {
             sources: vec![("D:\\a.furl".into(), vec!["C:\\Größe".into(), "C:\\b".into()])],
             close_after: None,
             look_for_updates: false,
+            compact: true,
             updates_checked: u64::MAX,
             old_records: [record, Default::default(), Default::default(), Default::default()],
             unreadable: false,

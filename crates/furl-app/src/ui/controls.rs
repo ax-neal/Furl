@@ -812,7 +812,8 @@ impl CompositionBar {
             return;
         }
         let rows = totals.iter().filter(|&&t| t > 0).count();
-        let (w, h) = (268.0, rows as f32 * 26.0 + 16.0);
+        let room = c.room();
+        let (w, h) = (268.0 * room, rows as f32 * 26.0 + 16.0);
         let (r, all) = (self.rect(), self.ui().size());
         let mut card = rect(r.x.min(all.w - w - 12.0), r.bottom() + 4.0, w, h);
         if card.bottom() > all.h - 8.0 {
@@ -831,8 +832,8 @@ impl CompositionBar {
             c.fill(dot.middle(10.0, 10.0), c.theme.ribbon(kind), 3.0);
             let share = 100.0 * size as f64 / sum as f64;
             let percent = if share < 0.95 { "<1%".into() } else { format!("{share:.0}%") };
-            c.text(line.cut_right(40.0, 0.0), &percent, Type::CaptionStrong.end().tabular(), c[Tok::Text1]);
-            c.text(line.cut_right(74.0, 0.0), &format::size(size), Type::Caption.end().tabular(), c[Tok::Text2]);
+            c.text(line.cut_right(40.0 * room, 0.0), &percent, Type::CaptionStrong.end().tabular(), c[Tok::Text1]);
+            c.text(line.cut_right(74.0 * room, 0.0), &format::size(size), Type::Caption.end().tabular(), c[Tok::Text2]);
             c.text(line, kind.name(), Type::Caption, c[Tok::Text1]);
         }
     }

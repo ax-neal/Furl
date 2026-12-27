@@ -249,7 +249,8 @@ impl InfoBody {
         Rc::new_cyclic(|me| Self { base: Base::new(me), facts, methods })
     }
     fn row_height(&self, value: &str, width: f32) -> f32 {
-        self.ui().text().measure_in(value, Type::Row.wrapped().tabular(), width - NAME_WIDTH).h + 8.0
+        let (ui, look) = (self.ui(), Type::Row.wrapped().tabular());
+        ui.text().measure_in(value, look, width - NAME_WIDTH * ui.text().room()).h + 8.0
     }
 }
 fn sizes(m: &MethodShare) -> String {
@@ -265,10 +266,10 @@ impl Widget for InfoBody {
         size(max_width, facts + methods)
     }
     fn paint(&self, c: &Canvas) {
-        let mut r = self.rect();
+        let (mut r, room) = (self.rect(), c.room());
         for (name, value) in &self.facts {
             let mut line = r.cut_top(self.row_height(value, r.w), 0.0).inset_by(0.0, 3.0);
-            c.text_top(line.cut_left(NAME_WIDTH, 0.0), name, Type::Row, c[Tok::Text2]);
+            c.text_top(line.cut_left(NAME_WIDTH * room, 0.0), name, Type::Row, c[Tok::Text2]);
             c.text_top(line, value, Type::Row.wrapped().tabular(), c[Tok::Text1]);
         }
         if self.methods.is_empty() {
@@ -281,8 +282,8 @@ impl Widget for InfoBody {
         let most = self.methods.iter().map(|m| m.bytes_in).max().unwrap_or(0).max(1);
         for m in &self.methods {
             let mut line = r.cut_top(26.0, 0.0);
-            c.text(line.cut_left(NAME_WIDTH + 24.0, 0.0), &m.name, Type::Row, c[Tok::Text2]);
-            c.text(line.cut_right(148.0, 0.0), &sizes(m), Type::Row.end().tabular(), c[Tok::Text2]);
+            c.text(line.cut_left((NAME_WIDTH + 24.0) * room, 0.0), &m.name, Type::Row, c[Tok::Text2]);
+            c.text(line.cut_right(148.0 * room, 0.0), &sizes(m), Type::Row.end().tabular(), c[Tok::Text2]);
             line.cut_right(16.0, 0.0);
             // The long bar is what went in, the solid part what came out.
             let share = |v: u64| (line.w * (v as f64 / most as f64) as f32).max(2.0);

@@ -36,6 +36,9 @@ takes the settings of whoever uses this PC.
 ## Rules that are easy to break
 
 - The thread of the window, and whoever holds a lock that it needs, never calls `StopToken::stopped()`: that waits while a job is paused. They ask `cancelled()`.
+- Views count in units of the layout, never in pixels. In the compact look (`gfx/density.rs`) a unit has fewer pixels, but text shrinks by less and needs more units: multiply a width that
+  is there for words by `room()`, and keep nothing that you have measured from one layout to the next. The self-test `labels` finds words that are cut off; `--shot all OUT --compact --cut`
+  makes the pictures and names such words.
 - No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.
 - Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
 - Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a

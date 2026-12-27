@@ -1,5 +1,6 @@
 //! ```text
-//! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--scale 1.5]
+//! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--compact] [--scale 1.5]
+//! `--cut` names every text that had no room for all of it.
 //!             [--size 1080x720] [--state hover:tag,press:tag,focus:tag,...] [--warp] [--open file.furl]
 //! ```
 //! The scene "file" shows the archive given with `--open`, whichever engine is linked. Most others need the fake one.
@@ -22,6 +23,7 @@ use crate::core::scan::ScanTotals;
 use crate::core::settings::Recent;
 use crate::gfx::app_icon::{draw_app_icon, draw_document_icon};
 use crate::gfx::canvas::{Canvas, translation};
+use crate::gfx::density;
 use crate::gfx::device::{Gfx, Image, render_offscreen};
 use crate::gfx::icons::Icon;
 use crate::gfx::image::{save_ico, save_png};
@@ -1046,6 +1048,16 @@ const SCENES: &[(&str, Scene)] = &[
         finish(s, JobKind::Create, stats);
         s.advance(0.7);
     }),
+    ("small-long-name", |s| {
+        small(s);
+        let mut stats = stats(0.47, false);
+        let name = "Photos and films of the whole summer, sorted by place and by who took them, together with those of the \
+                    second camera, which had the wrong date for the first three weeks (2).furl";
+        stats.as_mut().unwrap().archive = Path::new("D:\\Projects").join(name);
+        finish(s, JobKind::Create, stats);
+        s.resize(s.app.small_size());
+        s.advance(0.7);
+    }),
     // archives that unpack themselves
     ("self", |s| unpacking(s, "Harbour.furl.exe")),
     ("self-opens", |s| unpacking(s, "Harbour opens.furl.exe")),
@@ -1145,6 +1157,7 @@ struct Options {
     setup: Setup,
     state: String,
     both: bool,
+    cut: bool,
 }
 fn apply_state(s: &Stage, state: &str) {
     for one in state.split(',').filter(|one| !one.is_empty()) {
@@ -1166,6 +1179,10 @@ fn shoot(scene: impl Fn(&Stage), options: &Options, out: &Path) -> bool {
     let Some(stage) = Stage::new(options.setup) else { return false };
     scene(&stage);
     apply_state(&stage, &options.state);
+    #[cfg(feature = "mock")]
+    if options.cut {
+        stage.text.cut_off.borrow().iter().for_each(|text| say(&format!("{}: {text}", out.display())));
+    }
     stage.render().is_some_and(|image| save_png(&image, out).is_ok())
 }
 fn shoot_lab(options: &Options, out: &Path) -> bool {
@@ -1199,6 +1216,8 @@ pub fn run(arguments: &[String]) -> i32 {
                 options.both = false;
             }
             "--scale" => options.setup.scale = value().parse().unwrap_or(1.0),
+            "--compact" => options.setup.compact = true,
+            "--cut" => options.cut = true,
             "--state" => options.state = value(),
             "--open" => file = value(),
             "--warp" => options.setup.software = true,
@@ -1211,6 +1230,9 @@ pub fn run(arguments: &[String]) -> i32 {
             _ => say(&format!("nobody knows what {name} is")),
         }
     }
+    // as many pixels as in the normal look
+    let by = options.setup.scale / density::scale(options.setup.scale, options.setup.compact);
+    options.setup.size = size(options.setup.size.w * by, options.setup.size.h * by);
     let (out, code) = (Path::new(out), |ok: bool| i32::from(!ok));
     if wanted == "lab" {
         return code(shoot_lab(&options, out));
@@ -1238,7 +1260,8 @@ pub fn run(arguments: &[String]) -> i32 {
             let scale = options.setup.scale;
             let suffix = if scale == 1.0 { String::new() } else { format!("@{scale}") };
             let theme = if dark { "dark" } else { "light" };
-            let ok = shoot(scene, &one, &out.join(format!("{name}-{theme}{suffix}.png")));
+            let look = if options.setup.compact { "-compact" } else { "" };
+            let ok = shoot(scene, &one, &out.join(format!("{name}-{theme}{look}{suffix}.png")));
             done += 1;
             failed += i32::from(!ok);
         }

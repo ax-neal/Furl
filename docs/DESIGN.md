@@ -71,6 +71,10 @@ must each be obvious at a glance, in both themes, without relying on hue alone.
 - Corners: 6 on controls, 10 on cards. 1 px hairlines. Shadows only on things that float (menus, dialogs).
 - Icons: Segoe Fluent Icons (Segoe MDL2 Assets when missing), 16 px, one weight.
 - Space-efficient: at 1080 x 720 the archive view shows at least 14 rows.
+- **Compact UI**, a switch in the settings that is off at first, is the same layout at 25/32 of its size, in every window: rows and buttons have 25 px, the title bar 34, the small
+  window 360 x 186, and the window with an archive shows 21 rows. Text shrinks by less, because people have to read it: 23, 16, 13, 12 and 11, the percentage 46; icons have 14 px. Rows
+  are whole pixels at every scale of the monitor. The switch works at once, in other open windows as well: they stay as large as they are, and only small ones fit themselves around their contents.
+  Large ones can be made as small as 706 x 406, otherwise 760 x 520. Archives that unpack themselves always have the normal look.
 
 ## 4. Motion
 
@@ -262,9 +266,9 @@ written as for those of 7-Zip and WinRAR. It writes nothing to the registry, kee
 it lies in, where anybody may have put something.
 
 ### Settings (sheet)
-Theme (System, Light, Dark), default level, where new archives go (next to the files, or a folder), processor use
+Theme (System, Light, Dark) and beside it `Compact UI`, default level, where new archives go (next to the files, or a folder), processor use
 (slider up to all cores), Explorer: open `.furl` with Furl, right-click menu, both also for archives of other
-kinds, and when the small window closes. Changes apply at once.
+kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
 
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
 folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its

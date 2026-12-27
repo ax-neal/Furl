@@ -23,6 +23,7 @@ use super::worker::LatestWorker;
 use crate::base::format;
 use crate::base::geom::*;
 use crate::gfx::canvas::Canvas;
+use crate::gfx::density;
 use crate::gfx::icons::Icon;
 use crate::gfx::roll::Stripe;
 use crate::gfx::text::TextEngine;
@@ -224,6 +225,7 @@ impl App {
     pub fn new(
         host: &Weak<dyn Host>, text: Rc<TextEngine>, settings: Settings, settings_file: Option<PathBuf>,
     ) -> Rc<Self> {
+        text.use_compact(settings.compact);
         let app = Rc::new_cyclic(|me: &Weak<Self>| Self {
             me: me.clone(),
             host: host.clone(),
@@ -332,6 +334,31 @@ impl App {
             (false, false) => LIGHT.clone(),
         });
         self.host().theme_changed(self.theme().dark);
+    }
+    /// Pixels for one unit of the layout, on a monitor that wants so many of them for everything: 1.5 at 150%.
+    pub fn scale_on(&self, monitor: f32) -> f32 {
+        density::scale(monitor, !EXTRACTOR && self.settings.borrow().compact)
+    }
+    /// Somebody wants all windows to look like this from now on.
+    pub fn choose_look(&self, theme: ThemeChoice, compact: bool) {
+        self.use_look(theme, compact);
+        self.save_settings();
+        self.host().tell_look(theme, compact);
+    }
+    /// It has been chosen here or in another window. That one has saved it, but this one saves its settings as well, later.
+    pub fn use_look(&self, theme: ThemeChoice, compact: bool) {
+        let mut settings = self.settings.borrow_mut();
+        let before = (settings.theme, settings.compact);
+        (settings.theme, settings.compact) = (theme, compact);
+        drop(settings);
+        if before.0 != theme {
+            self.apply_theme();
+        }
+        if before.1 != compact {
+            self.ui.text().use_compact(compact);
+            self.host().scale_changed();
+        }
+        self.ui.relayout();
     }
     pub fn use_theme(&self, theme: Theme) {
         *self.theme.borrow_mut() = Rc::new(theme);
@@ -1431,7 +1458,7 @@ impl App {
         let top = self.ui.top().map(|o| o as Rc<dyn Widget>);
         let dialog = top.as_ref().and_then(|w| w.as_a::<Dialog>());
         dialog.map_or(base, |d| {
-            let card = d.wanted_size(base.w.max(540.0));
+            let card = d.wanted_size(base.w.max(540.0 * self.ui.text().room()));
             size(base.w.max(card.w + 40.0), base.h.max(card.h + TitleBar::HEIGHT + 32.0))
         })
     }

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::base::geom::Rect;
+use crate::core::settings::ThemeChoice;
 use crate::shell::explorer::ExplorerWish;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -75,6 +76,10 @@ pub trait Host {
 
     fn set_title(&self, _: &str) {}
     fn theme_changed(&self, _dark: bool) {}
+    /// `App::scale_on` says something else now.
+    fn scale_changed(&self) {}
+    /// What somebody has chosen in this window is meant for all of them.
+    fn tell_look(&self, _: ThemeChoice, _compact: bool) {}
     fn window_command(&self, _: Command) {}
     /// No questions asked.
     fn close_window(&self) {}
