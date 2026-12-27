@@ -172,8 +172,9 @@ the linker, the C runtime and the resource compiler) and PowerShell 7. The insta
 cargo test --profile sizes      the tests, a few minutes
 ```
 
-[CLAUDE.md](CLAUDE.md) explains how the source is organised, [DEVELOPMENT.md](docs/DEVELOPMENT.md) how to test and measure,
-[FORMAT.md](docs/FORMAT.md) the format and [DESIGN.md](docs/DESIGN.md) the app. The history includes the C++ implementation used through version 1.1.1.
+[HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) explains the engine in plain words, [CLAUDE.md](CLAUDE.md) how the source is organised,
+[DEVELOPMENT.md](docs/DEVELOPMENT.md) how to test and measure, [FORMAT.md](docs/FORMAT.md) the format and [DESIGN.md](docs/DESIGN.md) the app.
+The history includes the C++ implementation used through version 1.1.1.
 
 The [roadmap](docs/ROADMAP.md) tracks work in progress. The [research notes](docs/RESEARCH.md) cover past trials, and the
 [compression dream sheet](docs/DREAM-SHEET.md) lists ideas for smaller archives and lower memory use at the same speed.
