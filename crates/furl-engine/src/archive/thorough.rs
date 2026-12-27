@@ -64,7 +64,7 @@ struct Tuning {
 }
 const MAXIMUM: Tuning = Tuning {
     text_block: 16 * M,
-    table_block: 4 * M,
+    table_block: 16 * M,
     text_piece: 2 * M,
     code_piece: M,
     least_lz_block: 4 * M,
