@@ -778,8 +778,9 @@ unsafe fn decode_block<const COUNTS: bool>(
         let tail = u32::from(load::<u16>(input.add(5)));
         let (stride, mode) = (u32::from(*input.add(7)) & 63, u32::from(*input.add(7)) >> 6);
         input = input.add(SEGMENT_HEAD);
-        if stride.wrapping_sub(1) >= MAX_STRIDE || left - SEGMENT_HEAD < size || !d.source.init(input, input.add(size))
-        {
+        // there were no modes before the models began to count
+        let is_odd = stride.wrapping_sub(1) >= MAX_STRIDE || !COUNTS && mode != BY_FOUR;
+        if is_odd || left - SEGMENT_HEAD < size || !d.source.init(input, input.add(size)) {
             return false;
         }
         let (period, tokens) = match mode {

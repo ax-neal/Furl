@@ -11,8 +11,9 @@ One method does not suit everything, so Furl looks at the data first and sends e
 
 | Lane | For | How |
 |---|---|---|
-| Text | prose, markup, logs, source code, in UTF-8 or UTF-16 | frequent words become one- or two-byte codes, long repeats go, then block sort and a run coder; parts that get smaller that way (much source code, generated files) go through LZ instead |
+| Text | prose, markup, logs, source code, in UTF-8 or UTF-16 | frequent words become one- or two-byte codes, long repeats go, then block sort and a run coder; parts that get smaller that way (much source code, generated files) go through LZ instead, and at the highest level most text with a structure is foretold by many contexts |
 | Tables | binary data with many short patterns | reversed, long repeats out, block sort and run coder |
+| Numbers | records of measured or counted numbers | column by column, each number by how far it is from those above; floating point numbers as multiples of the unit that is hidden in them |
 | Programs | machine code and everything else | operands of x86 code are taken out and coded by models of their own, the rest goes through LZ with context-mixed literals |
 | Pictures and sound | uncompressed samples | every sample is predicted by a filter that tunes itself; the errors are coded |
 | Photographs | JPEG pictures, also inside of other files | their Huffman code is undone, the coefficients get models that know the blocks around, and the same Huffman code is made again |
@@ -33,8 +34,8 @@ both when packing and when unpacking.
 
 | At | Size | |
 |---:|---:|---|
-| 0 | 8 | signature `46 55 52 4C 1A 0D 0A`, format version `01` to `04` |
-| 8 | 4 | flags: 1 = encrypted, 2 = keeps versions, see "Archives that keep versions" (version 4) |
+| 0 | 8 | signature `46 55 52 4C 1A 0D 0A`, format version `01` to `05` |
+| 8 | 4 | flags: 1 = encrypted, 2 = keeps versions, see "Archives that keep versions" (from version 4 on) |
 | 12 | 4 | rounds of the password function |
 | 16 | 8 | position of the index |
 | 24 | 8 | its size |
@@ -46,16 +47,19 @@ both when packing and when unpacking.
 A new archive is written to a temporary file and renamed when it is complete, so there is never a half-written one. The same goes for an archive that
 is changed, unless it keeps versions.
 
-**Versions.** Furl reads all versions and writes the latest one, 4, since 1.5. Older versions of Furl say that such an archive was made by
+**Versions.** Furl reads all versions and writes the latest one, 5; no released version of Furl does that yet, 1.5 writes version 4. Older versions of Furl say that such an archive was made by
 a newer one. Up to 1.4 an archive had the first version that could say all there was to say: version 2 (Furl 1.3) as soon as a
 group copied something from another one, which takes more than one group, so more than 256 MB of files; it lists copies in
 another order, allows larger groups, and packs long metadata in parts. Version 3 (Furl 1.4) as soon as something that
 was packed in a file had been opened, see "Streams that are made again". Everything else is the same in these three.
 
 Version 4 has all that version 3 has, and in front of the position of its payload every group has a byte that says for which *vintage* of the codecs
-its blocks were made: 0 for those of Furl up to 1.4, 1 for the current ones; 128 more if the group has pictures whose lines have lost their filters, see "Streams that are made again". Behind the size of its payload stands how many cuts that has: none but in
+its blocks were made: 0 for those of Furl up to 1.4, 1 for those of 1.5, 2 for the current ones (from version 5 on). Behind the size of its payload stands how many cuts that has: none but in
 archives that keep versions. Groups of an older archive stay as they are when it is changed, so
 both can stand next to each other.
+
+Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
+vintage, see "Streams that are made again". Codecs 7 and 8 can stand in groups of any vintage.
 
 Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
 stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
@@ -83,7 +87,7 @@ file, do not matter. Such a signature is taken out of the program's header when 
 `archive/index.rs`
 
 Four bytes with the size of the first half, then the two halves, each packed on its own (first byte: 0 plain, 1 block
-sorted, 2 LZ). Numbers of one kind stand next to each other, which packs much better than records. In version 2 a half
+sorted, 2 LZ, 4 LZ with the models of vintage 2, from version 5 on). Numbers of one kind stand next to each other, which packs much better than records. In version 2 a half
 can also consist of parts (first byte 3): the size of all together, then size and content of every part, packed in one of
 the other ways. All parts but the last hold 1 MB.
 
@@ -131,7 +135,7 @@ narrowed (then the size after that follows), 1 = reversed, 2 = words, 4 = repeat
 
 ## Archives that keep versions
 
-`archive/ledger.rs`, `archive/older.rs`; version 4 only
+`archive/ledger.rs`, `archive/older.rs`; from version 4 on
 
 Such an archive has a version of its contents for every snapshot that was made. Any of them can be opened, the latest one is what everybody sees who does not
 ask for another. It is not written once and for all, but grows in place, and so that nothing can go wrong with that it looks different behind its header:
@@ -191,20 +195,21 @@ yet blocks are decoded independently: first every block restores all it can on i
 earlier blocks, then those copies are repeated in order. The encoder predicts literals from what the decoder knows in the
 first pass.
 
-A block is a series of segments of up to 48,000 symbols. A segment begins with 8 bytes: its size (23 bits), a bit that is explained below, the number of sequences and that of the literals behind the last one (2 bytes each), and a byte with the *stride*
-(6 bits, 1 to 32) and the *mode* (2 bits). A literal is predicted from the byte before it, from the one that the last match would go on with, and from the one a stride earlier. Two things have come with version 4; in blocks of older versions the bits for them are 0.
+A block is a series of segments of up to 48,000 symbols. A segment begins with 8 bytes: its size (3 bytes), the number of sequences and that of the literals behind the last one (2 bytes each), and a byte with the *stride*
+(6 bits, 1 to 32) and the *mode* (2 bits). A literal is predicted from the byte before it, from the one that the last match would go on with, and from the one a stride earlier. Blocks of vintage 2 differ from older ones in this:
 
-- **Mode.** The place of a byte in a number or a record tells something about it, and about sequences that begin or end there. 0: the position in the block modulo 4 counts. 1: no place, for text. 2: for literals, the position modulo
-  the stride, for sequences modulo 4. 3: as 2, and for sequences the position modulo the stride of the segment before (4 for the first one). Places in records have models of their own.
-- **Split** (the bit). At first only the upper half of the byte before counts for the lower half of a literal. Before the segment with this bit, each of these models becomes sixteen, one for every byte before that has this upper half, and all of them go on
-  with what the one has learned. From then on the whole byte counts.
+- **Mode.** The place of a byte in a number or a record tells something about it, and about sequences that begin or end there. 0, and nothing else in older blocks: the position in the block modulo 4 counts. 1: no place, for text. 2: for literals,
+  the position modulo the stride, for sequences modulo 4. 3: as 2, and for sequences the position modulo the stride of the segment before (4 for the first one). Places in records have models of their own.
+- **Counting.** A model learns fast in the beginning and slower with every symbol that it has seen: a third of the way for the first one, then a quarter, and so on, until it is one part in 32 (for literals the model that knows with what the last match would go on), 128 (the
+  other two for literals) or 64 (sequences). Older ones all learn equally fast, by how far the block has come.
+- **The whole byte before** a literal counts for its lower half, and not only the upper half of that.
 
 **Dictionary** (codec 3). The words of the group, packed like half an index. Restores nothing itself.
 
 **Samples** (codec 4). The shape, length of a row (0 for sound), bytes before the first sample, then the coded samples (`codec/samples`).
 
 - In groups of vintage 0 the shape is one byte: bytes per sample - 1 (one bit), + 2 if big endian, + 4 if signed, + 8 for every channel but the first.
-- In those of vintage 1: bytes per sample - 1 (two bits), + 4 if big endian, + 8 if signed, + 16 for every channel but the first. If a sample has three or four bytes, two
+- In all others: bytes per sample - 1 (two bits), + 4 if big endian, + 8 if signed, + 16 for every channel but the first. If a sample has three or four bytes, two
   more follow. The first: 1 floats, 2 they have something behind the point even when they are doubled as often as the second byte says, 4 all of them are multiples of a number, which follows
   as an `f64`. The second, signed: how many of the lowest bits are zero, or how often floats are doubled to become whole numbers. Samples of three and four bytes have no rows.
 - The coded samples begin with the bytes before the first sample and those behind the last one as they are. With three or four bytes comes a list of the samples that do not fit into all this, such as the
@@ -218,7 +223,7 @@ they are. A token is a byte that says how many literals come, how long the copy 
 one of the last three (1, 4 and 8 in the beginning). Lists are plain, a single repeated byte, or coded with one to eight
 Huffman codes of up to 10 bits, where the byte before says which one to use; four streams are decoded side by side.
 
-**Photos** (codec 6; version 4 only). Parts of JPEG pictures (`codec/jpeg`), each a piece, one coded after the other by models that remember
+**Photos** (codec 6; from version 4 on). Parts of JPEG pictures (`codec/jpeg`), each a piece, one coded after the other by models that remember
 all before it. A part is some rows of units (MCUs) of a scan, from the byte with its first bit up to the one with the first bit of the next part;
 the head of the file is not in there but goes with other data. For every piece there is first
 
@@ -236,6 +241,29 @@ After all of these come segments (3 bytes with the size, then the data) of about
 of the units: the number of the last one that is not zero, the inner ones, the edges (first row and column), the mean. Everything that is written in only one way
 in the file is made again from that; pictures that do it differently are not taken. Of a picture with several scans all coefficients are restored
 first, then all scans are written from them, with the heads between them as they were.
+
+**Mixed** (codec 7; from version 5 on). Text of one or more pieces, 4 MB at most, each block for itself (`codec/mix`). Size of the coded text (0 = stored as it is), then segments: 3 bytes with the size, then the data
+of up to 131,072 symbols.
+
+Twelve contexts remember the last two bytes that came after them, and how often in a row the last one did: the last two to five bytes, the word so far, the word before, what stands above, the column, the shape of the line, and pairs of these. There is also the latest place where
+the last five bytes stood before. The byte that has come most often in a row is the *guess*. The first symbol for every byte says whether that is right; how probable that is comes from a weighted sum over all contexts, with sets of weights chosen by the bytes before and
+the length of the match. If the guess is wrong, two symbols follow for the halves of the byte. Eight tables have logarithms of the probabilities of all sixteen values, which only learn from such bytes. Their weighted sum, with something on top for bytes that contexts
+remember, makes the probabilities. In a match of 64 bytes and more a single symbol says that the next sixteen all come from there.
+
+**Columns** (codec 8; from version 5 on). A table of numbers: records of the same size with the same fields at the same places (`codec/columns`). Always a single piece, 4 MB at most. First the layout:
+
+- the number of fields, and for each a byte: the kind (4 bits), the logarithm of its width of 1, 2, 4 or 8 bytes (2 bits), and 64 if the highest byte of a number comes first. Kind 0: the same byte in all records, which follows. 1 and 2: single bytes; with 2 the
+  last byte of the field knows the one in front of the field. 3 to 6: whole numbers with a sign. 7 to 10: floating point numbers that are multiples of a unit, 11 to 14: that are whole numbers divided by it. The unit follows as an `f64`. Each of these three
+  comes in four ways, by what a number is compared with: nothing, the one in the record above, where the last two would go on, or the mean of those above, of which each new one counts a sixteenth. In the first record that is zero, and the second one has a single number above;
+- the number of bytes in front of the first record, then these, then those behind the last record. All fields together have 1 to 256 bytes.
+
+Then come segments as in codec 7, of up to 65,536 symbols. They hold one field after the other, in all records.
+
+- *Bytes* go from the last one of the field to the first, in two halves each. Three models are mixed: by the byte behind it in the field, by the same byte of the record above, and one for all.
+- *Numbers.* The difference to what is expected goes out as its number of bits and the bits below the first one: a symbol with the upper part of the number of bits, one with the lower part and the next two bits, one with four more bits; the rest is noise and goes out
+  as it is. Then a sign, if it is not zero. Models are chosen by the numbers of bits of the last two differences. The upper part 15 stands for a number that goes out as it is, with all its bits.
+- *Floating point numbers* stand for how many units they have. When that is known, the number nearest to so many units is calculated, and one more symbol corrects its bits as if they were a whole number: 0, -1, 1, -2 and so on; 15 stands for 15 and what the next 8 bits say.
+  Numbers compared with nothing go out as size and sign, so that a zero can have one. What does not fit (no number, infinite, too far off) goes out as it is, like above.
 
 **Stored** (codec 0). The bytes themselves.
 
@@ -258,7 +286,7 @@ table, relocations, ...) get their own models.
 
 ## Streams that are made again
 
-`archive/opened.rs`, `codec/replay`; version 3 only
+`archive/opened.rs`, `codec/replay`; from version 3 on
 
 ZIP files, PNG pictures and many others hold streams of DEFLATE, in which no codec finds anything any more. Such a stream is cut into
 units of whole blocks with about a megabyte of content. The content is kept instead of the packed bytes, and in the end those are
@@ -282,7 +310,7 @@ A group lists its streams behind its copies, sorted by place. First how many the
 Then come the sizes of all slices but the last one of each, as differences to the one before. Slices are for PNG files: 12 bytes
 lie between two of them that are not part of the stream (checksum, size and name).
 
-**Lines of pictures** (version 4). In a PNG picture every line begins with a byte that names one of five filters, and what follows is only what the
+**Lines of pictures** (version 5). In a PNG picture every line begins with a byte that names one of five filters, and what follows is only what the
 filter has left: the difference to bytes to the left and above. Models for pictures do better without. So the content of such a stream can lie in the group in another way: first the filters of all lines,
 one byte each, then the bytes of all lines as they were before (`codec/lines.rs`). Position and size of the content stay the same, and count as if the filters had been applied; whoever makes the packed bytes again applies them
 first, to the lines that are needed. Only if the group says that it has pictures (+ 128 to its vintage) there is one more entry for every stream here. It is
@@ -331,7 +359,7 @@ frequencies and from the bytes of the last two runs, then the length, predicted 
 divided by a power of two that follows from how large the errors nearby were; the quotient is coded with models chosen by
 that size, the remainder is noise and goes out as it is.
 
-Sound in groups of vintage 1 has another filter in front of that (`samples/learn.rs`). Its 24 inputs are the latest samples of the channel, or 16 of them and eight of the channel before, up to two places
+Sound in groups of vintage 1 and 2 has another filter in front of that (`samples/learn.rs`). Its 24 inputs are the latest samples of the channel, or 16 of them and eight of the channel before, up to two places
 ahead. The weights are what would have foretold the samples so far best, by least squares: after every 256 samples the equations are solved once more, and what is older counts 0.2 times as much then. The
 LMS filter gets what the first one has left of the latest samples. Of samples with three and four bytes the upper 24 bits are predicted, of floats the whole number that they are made into; the bits below
 go out as they are. All of this is IEEE arithmetic in a fixed order.
@@ -345,7 +373,8 @@ go out as they are. All of this is IEEE arithmetic in a fixed order.
 | Content of a stream that is made again | 16 MB, streams are cut into units |
 | Piece | 16 MB |
 | Sorted block | 16 MB |
-| LZ block | 4 MB |
+| LZ block, block of mixed text, table | 4 MB |
+| Record of a table | 256 bytes |
 | Quick block | 1 MB |
 | Block of photos | 16 MB; 2^19 blocks of 8 x 8 for a picture with several scans |
 | Copy distance inside a lane | 1 GB |

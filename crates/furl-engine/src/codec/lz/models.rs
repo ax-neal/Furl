@@ -320,7 +320,7 @@ pub const SEGMENT_HEAD: usize = 8;
 pub const SEGMENT_EVENTS: usize = 48 * 1024; // symbols in a segment, at most
 pub const SEQUENCE_EVENTS: usize = 24; // symbols a sequence takes at most, apart from its literals
 pub const MAX_STRIDE: u32 = 32;
-/// Which period literals and sequences have: the upper two bits of the byte with the stride. Up to version 1.4 of Furl everything was `BY_FOUR`.
+/// Which period literals and sequences have: the upper two bits of the byte with the stride. Up to version 1.5 of Furl everything was `BY_FOUR`.
 pub const BY_FOUR: u32 = 0;
 pub const BY_NOTHING: u32 = 1;
 /// Literals: the stride is that of records.
