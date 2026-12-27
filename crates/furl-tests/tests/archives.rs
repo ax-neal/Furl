@@ -357,6 +357,43 @@ fn lists_of_keys() {
         }
     }
 }
+/// Tables of numbers go out column by column, wherever they lie: that is far less than LZ makes of them.
+#[test]
+fn tables_of_numbers() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("tables"), Content::new("tables"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let track = |rng: &mut Rng, rows: usize| -> Vec<u8> {
+        let (mut b, mut now) = (Vec::new(), [1_700_000_000_000i64, 481_000_000, 115_000_000, 5200]);
+        for _ in 0..rows {
+            for (x, (least, most)) in now.iter_mut().zip([(995, 11), (-300, 601), (-300, 601), (-3, 7)]) {
+                *x += least + rng.below(most) as i64;
+            }
+            b.extend(now[0].to_le_bytes());
+            b.extend((now[1] as f64 / 1e7).to_le_bytes());
+            b.extend((now[2] as f64 / 1e7).to_le_bytes());
+            b.extend((now[3] as f32 / 10.0).to_le_bytes());
+        }
+        b
+    };
+    let tables = [track(&mut c.rng, 100_000), track(&mut c.rng, 60_000)];
+    let text = c.make(Kind::Text, 700_000);
+    save(folder.join("track.bin"), [&b"a head"[..], &tables[0], b"and an end"].concat());
+    save(folder.join("backup.tar"), [&text[..], &tables[1], &text[..300_000]].concat());
+    save(folder.join("text.txt"), &text);
+    for way in WAYS {
+        let what = format!("{way:?}");
+        round_trip(&s, &folder, &way.options(), &what);
+        let packed = good(pack(&archive, &folder, &way.options()), &what).bytes_packed as usize;
+        // 32 bits each time by theory, and a third of the text at most
+        let most = 160_000 * 5 + text.len() / 2;
+        assert!(way == Store || packed < most, "{what}: {packed} bytes instead of {most}");
+    }
+    let _small = SmallGroups::of(1);
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}, small groups"));
+    }
+}
 /// The models of photos see nothing of what lies outside, and no other lane sees a photo. What a picture has in common with another one
 /// must not be stored twice for that.
 #[test]
@@ -391,6 +428,30 @@ fn variants_of_a_photo() {
     let all = good(pack(&archive, &folder, &Maximum.options()), "all of them").bytes_packed as usize;
     let (more, size) = (all.saturating_sub(before), second.len() + third.len());
     assert!(more < size / 20, "{size} bytes that are there already take {more}");
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
+/// Programs that record into a pipe do not know how long that is going to take, so the head says that the sound never ends. In an archive or the image of a disc
+/// photos may come behind it. Up to 1.5.5 nobody could have opened such an archive of the highest level again, and Furl refused to make it.
+#[test]
+fn photos_behind_an_endless_sound() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("endless"), Content::new("endless"));
+    let folder = s.join("in");
+    let mut sound =
+        b"RIFF\xff\xff\xff\xffWAVEfmt \x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data\xff\xff\xff\xff"
+            .to_vec();
+    for i in 0..60_000 {
+        let wave = |pitch: i32| ((i * pitch % 4096 - 2048).abs() - 1024) * 9;
+        let noise = c.rng.below(32) as i32;
+        [wave(37) + noise, wave(53) - noise].iter().for_each(|x| sound.extend((*x as i16).to_le_bytes()));
+    }
+    let camera = Camera { width: 320, height: 200, restart: 0, progressive: false, ..Camera::any(&mut c.rng) };
+    let photos = [camera.shoot(&mut c.rng), camera.shoot(&mut c.rng)];
+    let text = c.make(Kind::Text, 90_000);
+    save(folder.join("disc.iso"), [&sound[..], &photos[0], &text, &sound, &[0; 700], &photos[1], &photos[0]].concat());
+    save(folder.join("sound.wav"), &sound);
     for way in WAYS {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
@@ -1643,8 +1704,11 @@ fn with_a_graphics_card() {
     }
     save(folder.join("chain.abc"), chain);
     some_files(&folder, &mut c, 25, 200_000);
-    good(pack(&archive, &folder, &Maximum.options()), "create");
-    let (all, a) = (look(&folder), good(open_with(&archive, ""), "open"));
+    // the largest blocks, and many smaller ones: mistakes only happen after the card has done some
+    let large = s.join("large.furl");
+    good(pack(&large, &folder, &Maximum.options()), "create large blocks");
+    good(pack(&archive, &folder, &Much.options()), "create");
+    let (all, a, large) = (look(&folder), good(open_with(&archive, ""), "open"), good(open_with(&large, ""), "open"));
     use Mistake::*;
     let note = s.join("notes/card.txt");
     let goes_on = || Program::GoesOn { note: Some(note.clone()) };
@@ -1652,13 +1716,16 @@ fn with_a_graphics_card() {
     for how in [None, NotThere, Late, Begin, Finish, End, Letter].map(Some).into_iter().chain([Option::None]) {
         let what = format!("{how:?}");
         let program = if c.rng.one_in(3) { Program::EndsSoon } else { goes_on() };
-        let _card = Pretended::card(how, 1 << 20, program);
+        let _card = Pretended::card(how, 1 << 18, program);
         for threads in [0, 2] {
             let to = s.fresh();
             let options = ExtractOptions { threads, ..Default::default() };
             good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
             same(&all, &look(&to), &what);
             remove_all(&to).unwrap();
+        }
+        if matches!(how, Some(None) | Option::None) {
+            good(large.check(), &format!("{what}, large blocks"));
         }
         // on a busy PC it can come too late now and then, as any card can
         for _ in 0..100 {
@@ -1678,7 +1745,7 @@ fn with_a_graphics_card() {
         assert!(!note.exists(), "{what}: the note is still there");
     }
     // Somebody else has it, or it has brought down the program: then there is a note, for some time.
-    let _card = Pretended::card(Some(None), 1 << 20, goes_on());
+    let _card = Pretended::card(Some(None), 1 << 18, goes_on());
     let day = Duration::from_secs(24 * 3600);
     for (version, days, valid) in [(VERSION, 0, true), (VERSION, 29, true), (VERSION, 31, false), ("0.9", 0, false)] {
         save(&note, format!("Furl {version} was here"));

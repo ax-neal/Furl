@@ -4,7 +4,7 @@ use core::ops::Range;
 
 use super::group::{FilePart, Job, RawBytes};
 use super::index::{LiveMap, Remake};
-use super::photos::candidates;
+use super::photos::{Photo, candidates};
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::Priority;
 use crate::base::{Res, trace};
@@ -132,6 +132,18 @@ pub fn leave_to_pictures(sounds: &mut Vec<Known>, pictures: &[Known]) {
     sounds.retain(|s| {
         pictures.get(pictures.partition_point(|p| p.end() <= s.offset)).is_none_or(|p| p.offset >= s.end())
     });
+}
+
+/// Whoever records without knowing how long it is going to take writes a head that says for ever. Such a sound ends where the first photo begins: that has a lane of its own, and
+/// nothing can be in two of them.
+pub fn end_at_photos(sounds: &mut Vec<Known>, photos: &[Photo], live: &LiveMap) {
+    for s in sounds.iter_mut() {
+        let next = photos.partition_point(|x| live.live_at(x.at) + x.size <= s.offset);
+        if let Some(x) = photos.get(next) {
+            s.size = s.size.min(live.live_at(x.at).saturating_sub(s.offset));
+        }
+    }
+    sounds.retain(|s| s.size >= LEAST as u64);
 }
 
 /// All sounds in the files of a group. The bytes of the group stay for as long as this takes. `members`: where the files begin and end that others

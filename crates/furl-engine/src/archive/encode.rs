@@ -113,6 +113,7 @@ pub fn encode_group(
         };
         let pictures = if level == Level::Store { Vec::new() } else { sounds::dots(&remakes, &live) };
         sounds::leave_to_pictures(&mut sounds, &pictures);
+        sounds::end_at_photos(&mut sounds, &photos, &live);
         let (left, between) = (&found.left[..], &found.between[..]);
         let (photos, borders) = (&photos[..], &borders[..]);
         let (sounds, pictures) = (&sounds[..], &pictures[..]);
