@@ -30,9 +30,8 @@ const LZ_HANDICAP_IN_PROSE: f32 = 1.07;
 /// block than of what mixing does.
 const MIX_HANDICAP: f32 = 1.05;
 const SORT_AGAINST_MIX: f32 = 0.975;
-/// Pieces have words and phrases in common, which is only saved when they go the same way. So changing the way costs
-/// something, in bytes.
-const CHANGE_OF_WAY: f32 = 25_000.0;
+/// Two ways are close if neither of them takes so many times as much as the other.
+const CLOSE: f32 = 1.04;
 
 const M: usize = 1 << 20;
 struct Tuning {
@@ -58,11 +57,15 @@ struct Tuning {
     index: lz::Effort,
     /// So many neighbouring bytes of a kind that is neither text nor table are coded in the same way.
     together: u64,
-    /// How much of a piece of text is tried in different ways, and from how many places that comes. If it is one, that is the middle.
+    /// How much of a piece of text is tried in different ways, and from how many places that comes. If it is one, that is the middle. If two ways are close to each other
+    /// then, so much is tried once more.
     text_trial: usize,
     trial_parts: usize,
+    close_trial: usize,
     /// Whether there is time to foretell text by many contexts.
     mixes: bool,
+    /// Pieces have words and phrases in common, which is only saved when they go the same way. So changing the way costs something, in bytes.
+    change_of_way: f32,
 }
 const MAXIMUM: Tuning = Tuning {
     text_block: 16 * M,
@@ -78,9 +81,11 @@ const MAXIMUM: Tuning = Tuning {
     search: lz::Effort::Thorough,
     index: lz::Effort::Thorough,
     together: 4 * M as u64,
-    text_trial: M / 2,
+    text_trial: M / 8,
     trial_parts: 16,
+    close_trial: M / 2,
     mixes: true,
+    change_of_way: 35_000.0,
 };
 /// For the standard level, when time is not what counts most.
 const STANDARD: Tuning = Tuning {
@@ -97,9 +102,11 @@ const STANDARD: Tuning = Tuning {
     search: lz::Effort::Normal,
     index: lz::Effort::Normal,
     together: 4 * M as u64,
-    text_trial: 128 * 1024,
+    text_trial: M / 8,
     trial_parts: 1,
+    close_trial: 0,
     mixes: false,
+    change_of_way: 25_000.0,
 };
 
 /// For values that come again all over the group, if there is nothing else to be found: then a quick search will do.
@@ -125,6 +132,20 @@ fn follow_trend(now: f32, less: f32, more: u32) -> f32 {
         }
     }
     x
+}
+
+/// Whether it is open which way a text goes, because another one is close to the best.
+fn is_open(&[sorted, matched, mixed]: &Prices, look: Look) -> bool {
+    let (sorted, mixed) = (sorted * SORT_AGAINST_MIX, mixed * MIX_HANDICAP);
+    let best = sorted.min(mixed);
+    // what LZ is worth depends on where the others go
+    let (least, most) = match look {
+        Look::Prose => (LZ_HANDICAP_IN_PROSE, LZ_HANDICAP_IN_PROSE),
+        _ => (LZ_HANDICAP, 1.0),
+    };
+    let (least, most) = (matched * least, matched * most);
+    let others_are_close = sorted.max(mixed) < best * CLOSE && best < most * CLOSE;
+    others_are_close || least < best * CLOSE && best < most * CLOSE
 }
 
 #[derive(Default)]
@@ -421,19 +442,19 @@ impl<'a> Coder<'a> {
     // ---- text
 
     /// Which way the pieces go: the cheapest one through all of them.
-    fn choose_ways(prices: &[Prices]) -> Vec<Way> {
+    fn choose_ways(prices: &[Prices], change: f32) -> Vec<Way> {
         // the lowest total up to here for all ways, and which way the piece before went then
         let mut totals = [0f32; 3];
         let mut before = heap::list(prices.len());
         for p in prices {
             // whoever is on a way stays there if nothing is gained by leaving it
             let from = Way::ALL.map(|to| {
-                let with = |x: Way| totals[x as usize] + if x == to { 0.0 } else { CHANGE_OF_WAY };
+                let with = |x: Way| totals[x as usize] + if x == to { 0.0 } else { change };
                 Way::ALL.into_iter().fold(to, |best, x| if with(x) < with(best) { x } else { best })
             });
             totals = Way::ALL.map(|to| {
                 let x = from[to as usize];
-                totals[x as usize] + if x == to { 0.0 } else { CHANGE_OF_WAY } + p[to as usize]
+                totals[x as usize] + if x == to { 0.0 } else { change } + p[to as usize]
             });
             before.add(from);
         }
@@ -452,22 +473,30 @@ impl<'a> Coder<'a> {
     /// when a quarter as much is tried as well: for some data a small sample makes both look alike, and yet sorting is ahead
     /// by a third in the end.
     fn guess(&self, w: &Work, arenas: &Stock<Arena>) -> Prices {
-        let (data, trial, parts) = (w.data(), self.t.text_trial, self.t.trial_parts);
+        let (data, parts) = (w.data(), self.t.trial_parts);
         let arena = arenas.take();
         let _use = unsafe { arena.enter() };
         let mut space = TrialSpace::default();
         let mut per_byte = |size| try_text(data, size, parts, self.t.search, self.t.mixes, &mut space);
-        let mut price = per_byte(trial);
-        // Samples from everywhere tell about the whole piece, and one from the middle about its surroundings.
-        let more = match parts {
-            1 if trial * 2 < data.len() => 32,
-            1 => 0,
-            _ => lz::log2_16(data.len() as u32).saturating_sub(lz::log2_16(trial as u32)),
-        };
-        if more != 0 {
-            for (x, less) in price.iter_mut().zip(per_byte(trial / 4)) {
-                *x = follow_trend(*x, less, more);
+        // `less`: what a quarter of that takes
+        let mut guess = |trial: usize, less: Option<Prices>| {
+            let price = per_byte(trial);
+            // Samples from everywhere tell about the whole piece, and one from the middle about its surroundings.
+            let more = match parts {
+                1 if trial * 2 < data.len() => 32,
+                1 => 0,
+                _ => lz::log2_16(data.len() as u32).saturating_sub(lz::log2_16(trial as u32)),
+            };
+            if more == 0 {
+                return (price, price);
             }
+            let less = less.unwrap_or_else(|| per_byte(trial / 4));
+            (price, [0, 1, 2].map(|k| follow_trend(price[k], less[k], more)))
+        };
+        let (few, mut price) = guess(self.t.text_trial, None);
+        if self.t.close_trial > self.t.text_trial && is_open(&price, w.look) {
+            let less = Some(few).filter(|_| self.t.close_trial == 4 * self.t.text_trial);
+            price = guess(self.t.close_trial, less).1;
         }
         price.map(|x| x * data.len() as f32)
     }
@@ -485,7 +514,7 @@ impl<'a> Coder<'a> {
                     false => [sorted, matched * handicap, f32::INFINITY],
                 }
             }));
-            Self::choose_ways(&prices)
+            Self::choose_ways(&prices, self.t.change_of_way)
         };
         let size = |ways: &[Way], way: Way| -> usize {
             works.iter().zip(ways).filter(|(_, x)| **x == way).map(|(w, _)| w.data().len()).sum()
