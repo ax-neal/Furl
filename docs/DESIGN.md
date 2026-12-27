@@ -262,6 +262,9 @@ folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.
 level is that from the settings, its kind the one chosen last. Several selected files become one archive, although Explorer starts Furl once
 for each: the first one waits a moment for more. Switching off removes exactly what was written.
 
+The entry is there for any number of files and folders. For more than 100 archives it only has "Furl here" and "Furl into an archive...", because each of them would be
+extracted in a window of its own.
+
 In a copy that came with the installer the switches count for everybody who uses the PC. Their tooltip says so, and Windows asks for permission. If
 that is refused the switch goes back, with the message "Windows did not allow that change." In any other copy they count for this user only,
 and nobody is asked.
