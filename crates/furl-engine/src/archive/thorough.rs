@@ -1229,6 +1229,24 @@ pub fn encode_scattered(p: &Pieces, works: Vec<Work>, slot: Slot, bring: Bring) 
 mod tests {
     use super::*;
 
+    /// A larger sample is only worth its time if another way could still win.
+    #[test]
+    fn open_questions() {
+        // sorted, with LZ, foretold by many contexts
+        for (prices, look, open) in [
+            ([0.30, 0.30, 0.20], Look::Text, false),
+            ([0.30, 0.20, 0.30], Look::Text, false),
+            ([0.20, 0.30, 0.30], Look::Text, false),
+            ([0.215, 0.40, 0.20], Look::Text, true), // the first and the last
+            ([0.40, 0.22, 0.20], Look::Text, true),  // LZ may find more than it shows
+            ([0.40, 0.235, 0.20], Look::Text, false),
+            ([0.20, 0.20, 0.40], Look::Prose, false), // but not in prose
+            ([0.20, 0.185, 0.40], Look::Prose, true),
+        ] {
+            assert_eq!(is_open(&prices, look), open, "{prices:?}, {look:?}");
+        }
+    }
+
     #[test]
     fn trends_go_on() {
         let near = |a: f32, b: f32| assert!((a / b - 1.0).abs() < 1e-5, "{a} instead of {b}");

@@ -972,6 +972,49 @@ fn cancelling() {
     assert!(cancelled > 0);
 }
 
+/// So many files that threads of their own write and close them. Whether somebody stops that, or one of them cannot be written: what is there is complete,
+/// and nobody waits for ever.
+#[test]
+fn many_small_files() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("many"), Content::new("many"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    for i in 0..600 {
+        let size = c.rng.size(40_000);
+        save(folder.join(format!("{}/{i}", i % 7)), c.any(size));
+    }
+    let all = files_in(&folder);
+    for way in [Fast, Little, Maximum] {
+        good(pack(&archive, &folder, &way.options()), "create");
+        let a = good(open_with(&archive, ""), "open");
+        for threads in [2, 8, 40] {
+            let (what, to) = (format!("{way:?}, {threads} threads"), s.fresh());
+            let options = ExtractOptions { threads, ..Default::default() };
+            good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
+            assert!(files_in(&to) == all, "{what}");
+            let mut cancelled = 0;
+            for _ in 0..or_long(6, 60) {
+                let (stop, to) = (stop_later(&mut c, 30_000), s.fresh());
+                if let Err(e) = a.extract(&[], &to, &options, NO_PROGRESS, &stop) {
+                    assert_eq!(e.code, Errc::Cancelled, "{what}");
+                    cancelled += 1;
+                }
+                files_in(&to).iter().for_each(|(name, data)| assert!(all[name] == *data, "{what}: {name}"));
+            }
+            assert!(cancelled != 0 || threads != 2, "{what}: nobody has stopped it");
+            // where one of them belongs lies a folder with something in it
+            let to = s.fresh();
+            save(to.join("3/241/mine"), "mine");
+            let done = good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
+            assert!(done.skipped.len() == 1 && done.skipped[0].path.ends_with("241"), "{what}: {:?}", done.skipped);
+            let (mut there, mut others) = (files_in(&to), all.clone());
+            assert_eq!(there.remove("3/241/mine").as_deref(), Some(&b"mine"[..]), "{what}");
+            others.remove("3/241");
+            assert!(there == others, "{what}: what lies beside a folder that is in the way");
+        }
+    }
+}
+
 /// On Windows links are followed. Up to 1.5.4 those to files came out as empty files, and nobody was told.
 #[test]
 fn links_are_followed() {

@@ -486,6 +486,48 @@ impl<T> Drop for Lease<'_, T> {
     }
 }
 
+/// Whatever a step takes and in whatever order it comes back: the next one begins at the same place, and what was there before stays.
+#[test]
+fn steps_of_a_task() {
+    let arena = Arena::default();
+    let _use = unsafe { arena.enter() };
+    let before = take(BIG);
+    let from = arena.used.get();
+    unsafe { before.write_bytes(7, BIG) };
+    let mut places = Vec::new();
+    for sizes in [[BIG, 3 * BIG], [5 * BIG, BIG]] {
+        let _step = unsafe { stage() };
+        let [a, b] = sizes.map(take);
+        places.push(a);
+        unsafe { a.write_bytes(1, sizes[0]) };
+        // the first one first: that alone would leave a gap
+        unsafe { give(a, sizes[0]) };
+        assert!(arena.used.get() > from);
+        unsafe { give(b, sizes[1]) };
+    }
+    assert!(arena.used.get() == from && places[0] == places[1]);
+    assert!((0..BIG).all(|i| unsafe { *before.add(i) } == 7));
+    unsafe { give(before, BIG) };
+    assert_eq!(arena.used.get(), 0);
+}
+/// Without an arena a step is none.
+#[test]
+fn steps_without_an_arena() {
+    let step = unsafe { stage() };
+    let p = take(2 * BIG);
+    drop(step);
+    unsafe { give(p, 2 * BIG) };
+}
+/// What has been waiting longest goes first, not the largest or the smallest.
+#[test]
+fn who_goes_first() {
+    let mut s = Store { free: Vec::new(), usage: Usage { in_use: 0, kept: 60, peak: 60 }, returned: 0 };
+    for (size, since) in [(5, 3), (10, 1), (20, 4), (25, 2)] {
+        s.free.push(Free { size, block: Sent(null_mut()), since });
+    }
+    let order: Vec<usize> = core::iter::from_fn(|| s.oldest().map(|x| x.size)).collect();
+    assert_eq!((order, s.usage.kept), (vec![10, 25, 5, 20], 0));
+}
 /// When its last byte is taken, not even an empty block may lie behind it.
 #[test]
 fn an_arena_that_is_full() {

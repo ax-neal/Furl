@@ -11,6 +11,7 @@
 //! Memory traffic is what limits this. Samples are few and small, and partitions are small enough for their tables to
 //! stay in the L2 cache.
 use core::arch::x86_64::*;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread::ThreadId;
 
@@ -282,8 +283,8 @@ unsafe fn stream_out(to: *mut u8, from: *const u8, bytes: usize) {
 /// A sample in five bytes: position in its chunk, then what the partition does not tell about the hash.
 const SAMPLE_BYTES: usize = 5;
 const KEY_MASK: u32 = (1 << (40 - CHUNK_BITS)) - 1;
-/// So much all samples of a pass may take, up to twice.
-const MOST_SAMPLES: usize = 64 << 20;
+/// So much all samples of a pass may take, up to twice. Whatever it is, the same is found.
+pub static MOST_SAMPLES: AtomicUsize = AtomicUsize::new(64 << 20);
 
 /// A piece of a block. Samples are sorted by partition; within one they keep their order.
 struct Chunk {
@@ -681,10 +682,11 @@ impl FarIndex {
         let all_bits = log2_floor(((stream.len() >> 13) / row) as u32).clamp(MIN_PARTITION_BITS, MAX_PARTITION_BITS);
         type Sampler = unsafe fn(*const u8, usize, &mut Chunk, Pass, &mut Scratch);
         let mut scratch = Scratches::default();
+        let most = MOST_SAMPLES.load(Ordering::Relaxed);
         let mut look = |kind: usize, sample: Sampler, near: u32, every: usize| -> Res {
             // how much the samples take together
             let size = stream.len() / every * SAMPLE_BYTES;
-            let bits = log2_floor((size / MOST_SAMPLES) as u32).min(all_bits - GROUP.ilog2());
+            let bits = log2_floor((size / most) as u32).min(all_bits - GROUP.ilog2());
             let partition_bits = all_bits - bits;
             let nothing = Finds { matches: core::ptr::null(), first: core::ptr::null() };
             let mut finds = heap::filled(nothing, (1 << all_bits) / GROUP);

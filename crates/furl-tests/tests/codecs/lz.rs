@@ -1,4 +1,6 @@
 //! The LZ codec with context-mixed literals, whose blocks refer to each other.
+use std::sync::atomic::Ordering::Relaxed;
+
 use furl_engine::base::pool::{Pool, Priority};
 use furl_engine::base::{Buffer, SLACK};
 use furl_engine::codec::lz::*;
@@ -180,6 +182,35 @@ fn far_matches_are_possible() {
             assert!(found, "round {i}: a repeat of {length} bytes at distance {} was missed", to - from);
         }
     }
+}
+
+/// A long stream is searched in several passes, so that the samples take less memory. That must find the same as a single one.
+#[test]
+fn far_matches_in_passes() {
+    let mut x = Bench::new("passes");
+    let before = MOST_SAMPLES.load(Relaxed);
+    for i in 0..or_long(24, 300) {
+        let n = 1 + x.rng.below(1_500_000);
+        let mut b = if i % 2 == 0 { copies(n, &mut x.rng) } else { x.any(n) };
+        b.resize(n + SLACK, 0);
+        let mut borders = vec![0];
+        while *borders.last().unwrap() < n {
+            borders.push(n.min(borders.last().unwrap() + 1 + x.rng.below(400_000)));
+        }
+        let effort = EFFORTS[1 + i % 3];
+        let all = |most: usize| -> Vec<Vec<(u32, u32)>> {
+            MOST_SAMPLES.store(most, Relaxed);
+            let index = unsafe { FarIndex::new(&b[..n], &borders, effort, &x.pool, Priority::Normal) }.unwrap();
+            let mut room = Buffer::new();
+            let mut of = |k| index.matches(k, &mut room).iter().map(|m| (m.at, m.distance)).collect();
+            (0..borders.len() - 1).map(&mut of).collect()
+        };
+        let one = all(before);
+        for most in [n, n / 3 + 1, 1000] {
+            assert!(all(most) == one, "round {i}: {n} bytes, {effort:?}, {most} bytes of samples at a time");
+        }
+    }
+    MOST_SAMPLES.store(before, Relaxed);
 }
 
 /// The result must not depend on what a workspace was used for before or on the bytes behind the data.
