@@ -18,7 +18,7 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use scan::{Followed, Found, name_of, refresh_size, scan, source_of};
+pub use scan::{Entered, Found, Lead, Links, Missed, name_of, of_a_link, refresh_size, scan, source_of};
 pub use system::*;
 
 use crate::base::Sent;
@@ -470,7 +470,7 @@ mod tests {
                 more
             })
         };
-        let (found, skipped) = list(true).unwrap();
+        let (found, missed) = list(true).unwrap();
         let names: Vec<(&str, u64)> = found.iter().map(|f| (&f.name[..], f.size)).collect();
         let expected = [
             ("x/y", 0),
@@ -485,7 +485,7 @@ mod tests {
         ];
         assert_eq!(names, expected);
         assert_eq!(seen.load(Ordering::Relaxed), 9);
-        assert_eq!((skipped.len(), skipped[0].reason.code), (1, Errc::NotFound));
+        assert_eq!((missed.len(), missed[0].0.reason.code, &*missed[0].1), (1, Errc::NotFound, "none"));
         assert!(matches!(list(false), Err(crate::base::Fault::Cancelled)));
     }
 }

@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
@@ -13,7 +13,9 @@ use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::*;
-use furl_tests::system::{LOCKS_FILES, busy_time, link_to, open_to_write, set_attributes, write_at};
+use furl_tests::system::{
+    LOCKS_FILES, busy_time, hide_link, junction_to, link_to, open_to_write, set_attributes, write_at,
+};
 use furl_tests::*;
 
 /// One test at a time: they use all processors as it is, and some change how the engine goes about its work.
@@ -874,12 +876,13 @@ fn links_are_followed() {
     let look_at = |archive: &Path, r: Result<Stats>, want: &Files, what: &str| {
         let r = good(r, what);
         let left_out: Vec<_> = r.skipped.iter().map(|x| x.path.clone()).collect();
-        assert_eq!(left_out, [folder.join("to nothing")], "{what}");
+        // what holds these inputs is not packed itself, so somebody has to be told: once, although three links lead there
+        assert_eq!(left_out, [folder.join("to nothing"), folder.join("sub/in circles")], "{what}");
         let to = s.fresh();
         good(open_with(archive, "").and_then(|a| a.extract_all(&to)), what);
         same_files(&files_in(&to), want, what);
     };
-    for name in ["a.furl", "a.zip", "a.7z"] {
+    for name in ["a.furl", "a.zip", "a.7z", "a.tar"] {
         for way in [Fast, Balanced, Maximum] {
             let archive = s.join(name);
             let r = pack(&archive, &folder, &way.options());
@@ -897,6 +900,153 @@ fn links_are_followed() {
     want.insert("to a file".into(), changed.clone());
     want.insert("to a folder/below/file".into(), changed);
     look_at(&versions, keep(), &want, "the next version");
+}
+/// All files that can be reached from a folder, as they are really called. `told`: what was left out, and somebody has been told.
+fn all_behind(folder: &Path, told: &[Skipped]) -> BTreeSet<PathBuf> {
+    let real = |x: &Skipped| fs::canonicalize(x.path.parent().unwrap()).unwrap().join(x.path.file_name().unwrap());
+    let links: BTreeSet<_> = told.iter().map(real).collect();
+    let places: BTreeSet<_> = told.iter().filter_map(|x| fs::canonicalize(&x.path).ok()).collect();
+    let (mut open, mut seen, mut all) = (vec![fs::canonicalize(folder).unwrap()], BTreeSet::new(), BTreeSet::new());
+    while let Some(at) = open.pop() {
+        if !seen.insert(at.clone()) {
+            continue;
+        }
+        for e in fs::read_dir(&at).unwrap() {
+            let path = e.unwrap().path();
+            match fs::canonicalize(&path) {
+                Err(_) => assert!(links.contains(&path), "nobody says that {} leads to nothing", path.display()),
+                Ok(there) if !there.is_dir() => _ = all.insert(there),
+                Ok(there) if !places.contains(&there) => open.push(there),
+                Ok(_) => {}
+            }
+        }
+    }
+    all
+}
+/// Links at random, inside and outside, in circles, across and to nothing: it comes to an end, every file is what stands under its name on the disk, and
+/// nothing is missing that nobody is told about.
+#[test]
+fn links_at_random() {
+    let _alone = alone();
+    let mut c = Content::new("random-links");
+    for round in 0..or_long(12, 100) {
+        let s = Scratch::new("random-links");
+        let (root, mut folders, mut all) = (s.join("in"), vec![s.join("in"), s.join("far")], Vec::new());
+        for i in 0..c.rng.below(12) + 2 {
+            let folder = folders[c.rng.below(folders.len())].join(format!("d{i}"));
+            folders.push(folder);
+        }
+        for (i, folder) in folders.iter().enumerate() {
+            save(folder.join("own"), format!("of folder {i} in round {round}"));
+            all.push(folder.join("own"));
+        }
+        if HAS_LINKS || !link_to(&all[0], &root.join("first")) {
+            return println!("Links go into archives as links here, or nobody may make any");
+        }
+        for i in 0..c.rng.below(40) {
+            let link = folders[c.rng.below(folders.len())].join(format!("l{i}"));
+            let made = match c.rng.below(6) {
+                0 => link_to(&all[c.rng.below(all.len())], &link),
+                1 => junction_to(&folders[c.rng.below(folders.len())], &link),
+                2 => link_to_nothing(&s, c.rng.one_in(2), &link),
+                _ => link_to(&folders[c.rng.below(folders.len())], &link),
+            };
+            assert!(made);
+        }
+        let inputs = if c.rng.one_in(3) { inputs_in(&root) } else { vec![input(&root, "")] };
+        let beside = if inputs.len() == 1 && inputs[0].source == root { s.path() } else { &root };
+        let look_at = |archive: &Path, stats: &Stats| {
+            assert!(stats.files < 20_000, "round {round}: {} files", stats.files);
+            let (to, options) = (s.fresh(), ExtractOptions { threads: 2, ..Default::default() });
+            good(open_with(archive, "").and_then(|a| a.extract(&[], &to, &options, NO_PROGRESS, &never())), "extract");
+            let mut packed = BTreeSet::new();
+            for (name, data) in files_in(&to) {
+                assert!(load(beside.join(&name)) == data, "round {round}: {name}");
+                packed.insert(data);
+            }
+            for path in all_behind(&root, &stats.skipped) {
+                let what = path.display();
+                assert!(packed.contains(&load(&path)), "round {round}: {what} is missing, and nobody says so");
+            }
+        };
+        // a few are enough for so little, and no number of them may change anything
+        let with = |threads| CreateOptions { threads, ..Fast.options() };
+        let archive = s.join("a.furl");
+        let stats = good(make(&archive, &inputs, &with(1)), "pack");
+        look_at(&archive, &stats);
+        let again = good(make(s.join("b.furl"), &inputs, &with(5)), "pack again");
+        assert!(contents_of(&archive) == contents_of(&s.join("b.furl")), "round {round}: not the same every time");
+        assert_eq!(stats.skipped.len(), again.skipped.len());
+        // What changes behind a link is noticed. Links that have never led anywhere are nothing that anybody misses, unless they are named.
+        let versions = s.join("v.furl");
+        for _ in 0..3 {
+            let stats = good(snapshot(&versions, &inputs, &with(3), NO_PROGRESS, &never()), "a version");
+            look_at(&versions, &stats);
+            assert!(
+                stats.stale.is_none() || inputs.iter().any(|x| stats.stale.as_ref() == Some(&x.source)),
+                "round {round}"
+            );
+            for _ in 0..c.rng.below(4) {
+                save(&all[c.rng.below(all.len())], format!("changed to {} in round {round}", c.rng.number()));
+            }
+        }
+    }
+}
+fn link_to_nothing(s: &Scratch, folder: bool, link: &Path) -> bool {
+    let gone = s.join("gone");
+    if folder {
+        fs::create_dir(&gone).unwrap()
+    } else {
+        save(&gone, "")
+    }
+    let made = link_to(&gone, link);
+    if folder { fs::remove_dir(&gone) } else { fs::remove_file(&gone) }.unwrap();
+    made
+}
+/// Windows has some in every profile that lead old programs to the new places. Nobody has to be told of them.
+#[test]
+fn links_for_old_programs() {
+    let _alone = alone();
+    let s = Scratch::new("old-links");
+    let folder = s.join("in");
+    save(folder.join("Documents/file"), "contents");
+    if HAS_LINKS {
+        return println!("There are none here");
+    }
+    assert!(junction_to(&folder.join("Documents"), &folder.join("My Documents")));
+    let count = |what: &str| {
+        let stats = good(make(s.join("a.furl"), &[input(&folder, "in")], &Fast.options()), what);
+        assert!(stats.skipped.is_empty(), "{what}");
+        (stats.files, stats.folders)
+    };
+    assert_eq!(count("an ordinary junction"), (2, 3));
+    hide_link(&folder.join("My Documents"));
+    assert_eq!(count("one of Windows"), (1, 3));
+}
+/// Projects of many parts that all have links to each other have more ways through them than there are atoms.
+#[test]
+fn links_to_each_other() {
+    let _alone = alone();
+    const PARTS: usize = 25;
+    let s = Scratch::new("each-other");
+    let part = |i: usize| s.join("project").join(format!("part {i}"));
+    for i in 0..PARTS {
+        save(part(i).join("code"), format!("of part {i}"));
+    }
+    if HAS_LINKS || !link_to(&part(1), &part(0).join("needs 1")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    for (i, k) in (0..PARTS).flat_map(|i| (0..PARTS).map(move |k| (i, k))) {
+        assert!(i == k || (i, k) == (0, 1) || link_to(&part(k), &part(i).join(format!("needs {k}"))));
+    }
+    let start = Instant::now();
+    // all of it: every link once
+    let stats = good(make(s.join("all.furl"), &[input(s.join("project"), "")], &Fast.options()), "all");
+    assert_eq!((stats.files as usize, stats.skipped.len()), (PARTS * PARTS, 0));
+    // one part alone: every other one is there
+    let stats = good(make(s.join("one.furl"), &[input(part(0), "")], &Fast.options()), "one");
+    assert_eq!((stats.files as usize, stats.skipped.len()), (PARTS, 0));
+    assert!(start.elapsed() < Duration::from_secs(60));
 }
 
 /// Waits until the processors have nothing to do for this program any more. How long that took.

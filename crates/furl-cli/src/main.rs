@@ -345,12 +345,13 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
     if !o.quiet {
         tell_version(archive, &r);
     }
-    // Even one unreadable file in a folder is reason to keep the earlier backups.
-    let kept = match (o.keep, r.skipped.first()) {
+    // A drive that is missing, or a single file that cannot be read any more, is reason to keep the earlier backups. What has never been in the archive
+    // is none, like links that lead to nothing, or nothing would ever be forgotten.
+    let kept = match (o.keep, &r.stale) {
         (None, _) => 0,
         (_, None) => forget_some(o, archive, &[]),
-        (_, Some(s)) => {
-            complain!("furl: all versions are kept this time, because {} could not be read", path_of(&s.path));
+        (_, Some(path)) => {
+            complain!("furl: all versions are kept this time, because {} could not be read", path_of(path));
             1
         }
     };

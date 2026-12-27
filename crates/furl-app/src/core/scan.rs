@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use furl_engine::StopToken;
-use furl_engine::archive::io::Followed;
+use furl_engine::archive::io::{Entered, Lead, Links};
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 
 use super::archive_model::{MOST_STRIPES, StripeBuilder};
@@ -59,30 +59,42 @@ pub fn scan(source: &Path, stop: &StopToken, news: &dyn Fn(&ScanTotals)) -> Scan
         return totals;
     }
     let mut last_news = Instant::now();
-    let roots: Vec<_> = fs::canonicalize(source).into_iter().collect();
-    let mut open = vec![(source.to_path_buf(), Followed::begin(source))];
+    // links are followed as the engine does it: those behind others in the end
+    let links = Links::of([source.to_path_buf()].into_iter());
+    let (mut entered, mut later) = (Entered::default(), Vec::new());
+    let mut open = vec![(source.to_path_buf(), false)];
     totals.folders = 1;
-    while let Some((folder, followed)) = open.pop().filter(|_| !stop.stopped()) {
+    while let Some((folder, behind)) = open.pop().filter(|_| !stop.stopped()) {
         for (e, m) in inside(&folder) {
             if stop.stopped() {
                 break;
             }
             if !is_folder(&m) {
-                // a link has no size of its own
-                let real = if m.is_symlink() { fs::metadata(e.path()).ok() } else { None };
-                let size = real.map_or(m.file_size(), |real| real.file_size());
-                totals.count(&mut stripes, &e.file_name().to_string_lossy(), size);
+                // a link has no size of its own, and if it leads to nothing it is left out
+                let real = if m.is_symlink() { fs::metadata(e.path()) } else { Ok(m) };
+                if let Ok(real) = real {
+                    totals.count(&mut stripes, &e.file_name().to_string_lossy(), real.file_size());
+                }
                 continue;
             }
-            // as the engine does it
             totals.folders += 1;
             let path = e.path();
-            let inside = if !m.is_symlink() {
-                Some(followed.clone())
-            } else {
-                followed.by(&path, m.file_attributes(), &folder, &roots).ok().flatten()
-            };
-            open.extend(inside.map(|followed| (path, followed)));
+            if !m.is_symlink() {
+                open.push((path, behind));
+            } else if let Ok(Lead::To(to)) = links.look(&path, m.file_attributes(), &folder) {
+                if behind {
+                    later.push((path, to));
+                } else {
+                    entered.add(to);
+                    open.push((path, true));
+                }
+            }
+        }
+        if open.is_empty() {
+            // in the order of their names in the archive, as there
+            later.sort_by_cached_key(|(path, _): &(PathBuf, _)| path.to_string_lossy().replace('\\', "/"));
+            let new = later.drain(..).filter_map(|(path, to)| entered.enter(to, &links).then_some((path, true)));
+            open.extend(new);
         }
         if last_news.elapsed() > Duration::from_millis(120) {
             last_news = Instant::now();
@@ -115,4 +127,46 @@ pub fn glance(paths: &[PathBuf]) -> Vec<Stripe> {
         }
     }
     stripes.finish(12)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+
+    use furl_engine::{CreateOptions, Input, NO_PROGRESS};
+
+    use super::*;
+
+    /// What the app says beforehand is what the engine packs, links included.
+    #[test]
+    fn counts_as_the_engine() {
+        let base = std::env::temp_dir().join(format!("furl-scan-{}", std::process::id()));
+        let (folder, far) = (base.join("in"), base.join("far"));
+        for path in [folder.join("sub"), folder.join("other"), far.join("more")] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(folder.join("sub/a.txt"), [b'a'; 5000]).unwrap();
+        fs::write(far.join("b.txt"), [b'b'; 700]).unwrap();
+        fs::write(far.join("more/c.txt"), [b'c'; 90]).unwrap();
+        if symlink_file(far.join("b.txt"), folder.join("file")).is_ok() {
+            symlink_file(base.join("none"), folder.join("to nothing")).unwrap();
+            for (to, link) in [
+                (&far, folder.join("far")),
+                (&far, folder.join("other/far")),
+                (&folder, folder.join("sub/circle")),
+                (&folder, far.join("back")),
+                (&far, far.join("more/up")),
+            ] {
+                symlink_dir(to, link).unwrap();
+            }
+        }
+        let totals = scan(&folder, &StopToken::new(), &|_| {});
+        let input = Input { source: folder, ..Default::default() };
+        let archive = base.join("a.furl");
+        let stats =
+            furl_engine::create(&archive, &[input], &CreateOptions::default(), NO_PROGRESS, &StopToken::new()).unwrap();
+        _ = fs::remove_dir_all(&base);
+        assert_eq!((totals.files, totals.folders, totals.bytes), (stats.files, stats.folders, stats.bytes_in));
+        assert!(stats.skipped.iter().all(|x| x.path.ends_with("to nothing")));
+    }
 }

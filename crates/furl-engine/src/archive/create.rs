@@ -219,7 +219,7 @@ impl Work<'_> {
         }
         let pool = Pool::new(thread_count(options.threads))?;
         let mut stats = Stats::default();
-        let (mut found, skipped) = {
+        let (mut found, missed) = {
             let _span = trace::span("(scan)");
             io::scan(inputs, &options.exclude, &pool, &|f| {
                 status.bytes_total.fetch_add(f.size, Ordering::Relaxed);
@@ -227,7 +227,7 @@ impl Work<'_> {
                 !stop.stopped()
             })?
         };
-        stats.skipped = skipped;
+        stats.skipped = heap::gather(missed.into_iter().map(|(s, _)| s));
         // ... and what other systems have written to the disk under names that open() would refuse is left out
         leave_out_names(&mut found, &mut stats.skipped);
         self.complain(&stats.skipped)?;
@@ -385,7 +385,7 @@ impl Work<'_> {
             seconds: status.seconds(),
             skipped: w.skipped,
             archive: w.archive,
-            version: None,
+            ..Default::default()
         })
     }
 }

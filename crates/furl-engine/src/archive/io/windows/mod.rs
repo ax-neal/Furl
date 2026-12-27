@@ -27,7 +27,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{MadeUp, error_of};
+use super::{MadeUp, error_of, of_a_link};
 use crate::archive::attributes::{ARCHIVE, HIDDEN, READ_ONLY, SYSTEM};
 use crate::base::heap::Roomy;
 use crate::{Errc, Result};
@@ -540,7 +540,7 @@ pub fn facts_of(path: &Path) -> Result<Facts> {
 fn behind(path: &Path) -> Result<Facts> {
     let flags = FILE_FLAG_BACKUP_SEMANTICS;
     let h = File::open_handle(&name_for(path), FILE_READ_ATTRIBUTES, File::ALL, OPEN_EXISTING, flags)
-        .ok_or_else(|| last_error(path))?;
+        .ok_or_else(|| of_a_link(last_error(path)))?;
     let mut d = BY_HANDLE_FILE_INFORMATION::default();
     if unsafe { GetFileInformationByHandle(h.as_raw_handle(), &mut d) } == 0 {
         return Err(last_error(path));
@@ -650,5 +650,23 @@ pub fn list_folder(path: &Path, mut f: impl FnMut(OsString, Result<Facts>) -> bo
     match last_code() {
         ERROR_NO_MORE_FILES => Ok(()),
         e => Err(error_of(e, path)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::leads_elsewhere;
+
+    /// If a file in the cloud passed for a link, nearly everything in such a folder would be missing in archives.
+    #[test]
+    fn which_files_are_links() {
+        // symbolic links, junctions and mounted drives, links of WSL that only Linux can follow
+        for tag in [0xa000_000c, 0xa000_0003, 0xa000_001d] {
+            assert!(leads_elsewhere(tag), "{tag:x}");
+        }
+        // OneDrive (two of many), deduplication, compressed by Windows, programs from the store, sockets
+        for tag in [0x9000_001a, 0x9000_601a, 0x8000_0013, 0x8000_0017, 0x8000_001b, 0x8000_0023] {
+            assert!(!leads_elsewhere(tag), "{tag:x}");
+        }
     }
 }

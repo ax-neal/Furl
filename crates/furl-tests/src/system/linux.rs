@@ -114,3 +114,10 @@ pub fn busy_time() -> Duration {
 pub fn link_to(there: &Path, link: &Path) -> bool {
     symlink(there, link).is_ok()
 }
+
+pub fn hide_link(_link: &Path) {}
+
+/// There are none.
+pub fn junction_to(there: &Path, link: &Path) -> bool {
+    link_to(there, link)
+}

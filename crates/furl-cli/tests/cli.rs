@@ -329,6 +329,61 @@ fn snapshots_with_locked_children() {
     }
 }
 
+/// What a link leads to can be on a drive that is not plugged in: then the last good copy stays, and so do the versions before. A link that has never led
+/// anywhere, or a file that nobody could ever read, must not keep old versions for ever.
+#[test]
+fn versions_and_links_to_nothing() {
+    use furl_tests::system::{keep_away_from, link_to};
+    let s = Scratch::new("cli-dead-links");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let versions = |archive: &str| run(&["v", archive]).1.lines().count() - 1;
+    save(s.join("drive/file"), "a file");
+    save(s.join("drive/folder/deep/more"), "in a folder");
+    save(s.join("in/own"), "own");
+    if furl_engine::archive::io::HAS_LINKS || !link_to(&s.join("drive/file"), &s.join("in/to a file")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    assert!(link_to(&s.join("drive/folder"), &s.join("in/to a folder")));
+    let all = [("in/own", "own"), ("in/to a file", "a file"), ("in/to a folder/deep/more", "in a folder")];
+    assert_eq!(run(&["s", "h.furl", "in"]).0, 0);
+    std::fs::rename(s.join("drive"), s.join("unplugged")).unwrap();
+    for (archive, left, want) in [("h.furl", 3, &all[..]), ("new.furl", 1, &all[..1])] {
+        for _ in 0..2 {
+            let (code, _, complaint) = run(&["s", archive, "in", "--keep", "1"]);
+            let told = complaint.matches("What this link leads to was not found.").count();
+            assert_eq!((code, told), (1, 2), "{complaint}");
+            assert_eq!(complaint.contains("all versions are kept"), archive == "h.furl", "{complaint}");
+            let to = s.fresh();
+            assert_eq!(run(&["x", archive, "-o", to.to_str().unwrap()]).0, 0);
+            assert_eq!(files_in(&to), furl_tests::files(want.iter().copied()), "{archive}");
+        }
+        assert_eq!(versions(archive), left, "{archive}");
+    }
+    // it is there again
+    std::fs::rename(s.join("unplugged"), s.join("drive")).unwrap();
+    assert_eq!((run(&["s", "h.furl", "in", "--keep", "1"]).0, versions("h.furl")), (0, 1));
+    // one that somebody has made lead back does not have what it had, and that is no gap
+    std::fs::remove_dir(s.join("in/to a folder")).unwrap();
+    assert!(link_to(s.path(), &s.join("in/to a folder")));
+    let (code, _, complaint) = run(&["s", "h.furl", "in", "--keep", "1"]);
+    assert!(code == 1 && complaint.contains("leads back to a folder that it lies in"), "{complaint}");
+    let to = s.fresh();
+    assert_eq!(run(&["x", "h.furl", "-o", to.to_str().unwrap()]).0, 0);
+    assert_eq!((files_in(&to), versions("h.furl")), (furl_tests::files(all[..2].iter().copied()), 1));
+    std::fs::remove_dir(s.join("in/to a folder")).unwrap();
+    // one that somebody else has always had open, until it could be read once
+    save(s.join("in/locked"), "locked");
+    for (is_known, left) in [(false, 1), (true, 2)] {
+        if is_known {
+            assert_eq!(run(&["s", "h.furl", "in", "--keep", "1"]).0, 0);
+        }
+        let Some(_lock) = keep_away_from(&s.join("in/locked")) else { return };
+        let (code, _, complaint) = run(&["s", "h.furl", "in", "--read-all", "--keep", "1"]);
+        assert!(code == 1 && complaint.contains("skipped: in\\locked"), "{complaint}");
+        assert_eq!((complaint.contains("all versions are kept"), versions("h.furl")), (is_known, left), "{complaint}");
+    }
+}
+
 #[test]
 fn a_copy_beside_a_locked_file() {
     let s = Scratch::new("cli-locked-copy");

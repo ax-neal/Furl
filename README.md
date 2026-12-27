@@ -75,8 +75,8 @@ furl f work.furl 1-9                  forget versions and free their space
 furl m backup.furl D:                 experimental: keep an image of a whole drive, as administrator; it is extracted as a virtual disk (.vhdx)
 ```
 
-With `furl s work.furl D:\Work --keep 5`, only the latest five versions are kept. If anything is skipped, the command returns 1 and keeps all earlier versions this time.
-The next complete snapshot with `--keep` trims the history again.
+With `furl s work.furl D:\Work --keep 5`, only the latest five versions are kept. If a folder that you name is missing, or something cannot be read that the archive already has, the new version
+has it as it was the last time, and all earlier versions stay. The next complete snapshot with `--keep` trims the history again.
 
 `-1`, `-2` (default) and `-3` choose between fast, balanced and maximum, `-p` sets a password, `furl` alone lists the rest.
 A self-extracting archive can be told what to do as well: `photos.furl.exe -s -o D:\Restored` works without a window, `-y` without questions, `-?` lists all.
@@ -142,9 +142,9 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 - Links in archives of other kinds are not extracted; the list of files that were left out says so. Changing a TAR or ZIP archive
   keeps them, and everything else that Windows does not know, like owners and modes, as it was. 7z archives with links in them
   can only be read.
-- On Windows, links are followed: what they lead to goes into the archive. Links that lead to nothing are named as left out. A link to a folder stays an empty
-  folder if it leads back to one that it lies in, to a whole drive, or, behind another link, to what is packed anyway. Other names of the same file (hard links) become files of
-  their own, which take next to no space in the archive.
+- On Windows, links are followed: what they lead to goes into the archive. Those that lead to nothing, to a whole drive or back to a folder that they lie in are left out, and Furl names them, unless
+  what they lead to is packed anyway. Behind a link to a folder, each place that others lead to comes once. Other names of the same file (hard links) become files of their own, which take next to
+  no space in the archive.
 - A damaged archive loses the blocks that are damaged and what depends on them. There is no recovery record.
 
 ## Building
