@@ -23,77 +23,76 @@ Why the median? [CompressionAlgo's 100 comparable samples](https://github.com/Di
 were just 0.6% larger in total than paq8px `-9L`, but the median was 12.5% larger. On [13 whole files](https://github.com/Dizzident/CompressionAlgo/blob/main/prototype/FINDINGS.md#whole-files-not-slices)
 against `-8`, the star catalogue was 44.5% smaller and the Samba sources 60.5% larger. Those are the other project's results. Borrow ideas and write our own code and tables.
 
+## Where this stands (27 December 2026)
+
+All trials below have been made on `experimental`. Twelve sets, `dev` against the branch, five runs each, 32 threads, everything unpacked and compared; the numbers of every set are [at the end](#results). In percent, from the best to the worst set:
+
+| | smaller or larger | time to pack | time to unpack | peak RAM to pack | to unpack |
+|---|---|---|---|---|---|
+| Fast `-1` | -6 to 0, half of them 0 or smaller | -8 to +3, half of them +0.5 or less | -5 to +6, half of them +2 or less | -7 to +8, half of them -0.1 or less | -15 to +2, half of them -5 or less |
+| Balanced `-2` | -6 to +0.1, half of them -0.3 or smaller | -2 to +5, half of them +1 or less | -8 to +7, half of them +2 or less | -41 to +2, half of them -1 or less | -12 to +1, half of them -4 or less |
+| Maximum `-3` | -14 to 0, half of them -4 or smaller | -12 to +48, half of them +19 or less | -12 to +233, half of them +41 or less | -53 to -12, half of them -42 or less | -34 to 0, half of them -20 or less |
+
+- **Maximum** has reached the goals for size and memory with source code and mixed files. Programs, photographs and sound have hardly changed: there LZ, operands and models for pictures were near their limits already.
+- **The price is time at Maximum**, for text that is foretold by many contexts, in both directions and the more the fewer cores there are. Nothing that was tried makes that cheap (see [Mixing contexts for text](RESEARCH.md#mixing-contexts-for-text)). Whether 11 to 14 % for source code are worth it is for the owner to decide.
+- **Balanced** gets 6 % smaller for Silesia, which is more than the 3 to 5 % above, but only 1 to 1.5 % for folders of source code and for programs, and hardly at all for packed files, photographs and sound. Programs take 3 to 6 % longer to pack (repeated 21 times), which leaves them ahead of zstd; all else takes as long as before, give or take a few milliseconds. Memory falls by up to 40 % for folders of small files; for large files 32 threads need
+  what 32 blocks need.
+- **Fast** gets up to 6 % smaller, too. At first `go.tar` took 13 % longer to pack there, because everything waited for trials that this level does not need. Now it takes as long as before, and programs 2 to 4 % longer (21 runs).
+- The comparison with paq8px has not been made.
+
 ## First trials
 
 ### 1. Give the match finder one less buffer
 
-- [ ] **Pack with less memory.** In [`FarIndex::matches`](../crates/furl-engine/src/codec/lz/far.rs), count candidates before and after removing repeated distances.
-  Trace the peak while the temporary list and the parser's list are both alive.
-- [ ] For a single search, order and compact directly in the parser's buffer. Leave the two-search merge alone at first.
-  Check how much of the saving survives if the parser holds on to a larger buffer for the next block.
-- **Try on** a build folder with distant repeats and a stream of scattered values. Count calls that actually take the single-search path.
-  Keep it if peak packing RAM falls, the archives are byte-identical and neither direction slows down.
+- [x] **Pack with less memory.** Done, and more than that. The lists were the smaller part: most of it were the samples of the whole stream and blocks that nobody needed any more. Long streams are searched in several passes, what is found is kept in fewer bytes and merged right into the parser's buffer,
+  and memory that waits too long goes back to the system. Same matches, same archives. [Numbers](RESEARCH.md#less-memory-27-december).
 
 ### 2. Let go of earlier bytes as soon as the last copy is made
 
-- [ ] **Unpack with less memory.** In the [large folder benchmark](BENCHMARKS.md#a-large-folder-whose-files-have-much-in-common), `-2` used 3,147 MB to unpack.
-  [`Lending`](../crates/furl-engine/src/archive/read.rs) keeps the ranges borrowed from a group until the last reader of any of them finishes.
-  First replay just the requests from the index. Compare peak retained bytes today with the peak if each range expired separately.
-- [ ] If the gap is large, store neighbouring ranges with the same last reader together. Free each batch at that reader.
-  Count the extra bookkeeping and every block restored a second time.
-- **Try on** a large build folder, a single file extracted from it, and versions with overlapping copies under a small memory limit.
-  Stop if the extra lists cost the saving or restoring data again makes extraction slower.
+- [x] **Unpack with less memory.** Replayed from the index of a large build folder: 177 MB are kept at most, 115 if every range went by itself, of 1.5 GB in all. Left out. The recycler has taken that run from 2,146 to 1,517 MB.
 
 ### 3. Find the unit hidden in a column of floats
 
-A standalone experiment found four fields in 28-byte records in Silesia's `sao`. It restored all 7,251,944 bytes exactly and declined the other eleven files.
-The payload took 3,199,001 bytes including its layout. The recorded Furl archives were 4,732,527 bytes at `-2` and 4,454,977 at `-3`.
-The experiment was developed on `sao`. Archive overhead, speed and peak RAM are still open.
+- [x] Done, as a codec for all kinds of tables (`codec/columns`): `sao` 2.08 instead of 4.24 MB, less than half, and in less time. GPS tracks, prices and readings of instruments get 20 to 60 % smaller, tables of cameras and textures of games up to 28 and 14 %. No set gets larger, and it is quick enough for all levels.
+  [How it works, and what kept it out of programs](RESEARCH.md#tables-of-numbers).
 
-- [ ] **Try in the lab at `-3`.** Look for a repeating record width in separated windows. Estimate each field's step from gaps between sorted values.
-  Store integer counts or their differences, then the exact correction to the predicted bit pattern. Try 128 rows at a time.
-- [ ] Charge for the layout, exceptions and literals. Preserve signed zero, subnormals, infinities and every NaN payload bit.
-  Fall back to the original bytes whenever the inverse is uncertain or the saving disappears.
-- **Try on** fresh sensor readings and coordinates from unrelated sources. Mix in odd headers, partial rows, random floats and compressed data.
-  Go further only if whole archives shrink outside `sao`. Measure how much time the detector takes on unrelated data before considering `-2`.
+## What was on `experimental` already
 
-## Finish what is on `experimental`
-
-The [roadmap](ROADMAP.md) records the earlier measurements and outstanding checks. Measure each change alone and then together.
-The branch already has a byte guess, SIMD coding of the two half bytes on a miss, and lookups a byte ahead.
-
-| Trial | Evidence so far | Next question |
+| Trial | Question | Answer |
 |---|---|---|
-| Text mixing at `-3` | Python and Go archives shrank by about 11–13%. | Does the 5% selection margin pay on whole files? Time extraction with 4, 8, 16 and 32 threads. Check prose and repeated markup that favour sorting or LZ. |
-| Undo PNG line filters at `-3` | A separate set of pictures shrank by 6.2%. | Do related pictures still benefit when grouped together? Count the time for undoing and applying the filters. Check `-1` and `-2` for identical output. |
-| Warm starts and record positions in LZ | Some sets grew slightly at `-2`. | Separate the two changes. Measure `packages` and `media.tar` in both directions and check the worst size losses. |
+| Text mixing at `-3` | Does the 5% selection margin pay on whole files? Time with 4, 8, 16 and 32 threads? | It does: no other margin saves much time for little size. Up to three times as long to unpack with 4 threads, 1.1 to 1.7 times with 16, and 32 are no quicker than 16. Prose stays with sorting, repeated markup with LZ |
+| Undo PNG line filters at `-3` | Do related pictures still benefit? What time does it take? | `py` 1.0% smaller, nothing larger, `-1` and `-2` unchanged. 6% more time to pack, none to unpack |
+| Warm starts and record positions in LZ | Each by itself? | Models that count what they have seen replaced the warm start: LZ blocks 0.7% smaller, small ones up to 3.5%. Positions in records save up to 0.14% and cost nothing |
 
-Before writing new streams, separate format 5 from released format 4 and select the decoder by group vintage. Keep all released decoders and frozen examples intact.
-Fuzz the mixer and revisit the damaged archive in `fuzz --seed 3 --only versions --case 570` before promoting the branch.
+The format has its version 5, released decoders are untouched, and the fuzzer knows all new codecs. `fuzz --seed 3 --only versions --case 570` was a damaged list of files and is corrected.
 
 ## Two bigger bets
 
-**Can LZ and the mixer share a block?** On `sil-samba` and `py.tar`, first count how many bits the mixer spends on stretches that LZ could copy
-from an earlier block. Subtract the cost of positions, lengths and boundaries. If enough remains, try coding the gaps with the mixer.
-The hard part is keeping blocks independent. Try a model that never needs the copied bytes until the final copy pass. Drop it if that loss of context
-costs the saving or if extraction has to wait for earlier blocks.
+**Can LZ and the mixer share a block?** No. Copies from other blocks could save 2.8 to 3.6% of the mixed text at most, before positions and lengths are paid for.
 
-**Can Balanced choose almost as well as an exhaustive search?** In the lab only, pack the same pieces each eligible way. Compare today's choices with
-the best combination after charging for headers, changes of method and lost matches across pieces. If the gap is worth chasing, use only evidence the
-survey already gathers to predict which pieces deserve a longer trial. Check `py.tar`, `packages` and `silesia.tar` separately. If even perfect
-choices would save little, work on the codecs instead.
+**Can Balanced choose almost as well as an exhaustive search?** It does already: perfect choices would save 0.04% at `-2`. At `-3` it was 0.27%, nearly all of it in tables of a database, which are recognised now.
 
-## More ideas worth a small experiment
+## More ideas
+
+| Idea | What came of it |
+|---|---|
+| Reuse memory between stages | Done: steps of a task use the same memory, and working memory ends with the step that needs it. 20 to 35% less at `-3` |
+| Skip duplicate DEFLATE work | Not tried. Whole files that come again are taken out before, and what is left has not been counted yet |
+| A second look at a bad choice | Done for tables and for text at `-3`: small trials first, a larger one only where two ways are close. 6 to 12% less time to pack, same sizes |
+| Repeated fields in tables | Columns: done, see above. Tables whose rows come again go to LZ where it sees everything: two to three times smaller at `-2` than before, as small as before at `-3`. Rows with the same key: not tried |
+| Cheaper predictions on text | Counted: 87 ns for a byte, half of it for one byte in four. Leaving out any context or table costs more than it saves |
+| Repeats across a source TAR | Not tried again |
+| Faster verification | Not tried: the whole check takes two minutes, with 40 more tests than before |
+
+**Still open, or new:**
 
 | Idea | First comparison | Reason to stop |
 |---|---|---|
-| Reuse memory between stages | Trace when the last raw piece, joined stream and far index in [`lz_stream`](../crates/furl-engine/src/archive/thorough.rs) overlap. Reuse storage after its last reader. | Less scratch space on paper leaves the process peak unchanged, or an extra copy costs time. |
-| Skip duplicate DEFLATE work | Before [choosing streams](../crates/furl-engine/src/archive/opened.rs), use size and CRC as hints, then compare packed bytes. Count identical members that actually consume the `-2` budget. | Existing deduplication already gets the saving, or checking costs more than replay. Never copy from a hole. |
-| A second look at a bad choice | Compare predicted and actual block sizes. On a large miss, sample the runner-up in different places before trying the whole block again. | Ordinary files pay for retries or a trial breaks the time budget. |
-| Repeated fields in tables | Try columns, differences and a previous row with the same key against current LZ and sorting. Start with `sil-osdb` and generated CSV with reordered rows. | Row boundaries or keys cost more than they save on new tables. |
-| Cheaper predictions on text | Count cycles on correct guesses and misses separately. Try replacing one costly context with the last two outcomes after a byte, at fixed table space. | A stronger guess costs more on misses or loses on long source files. |
-| Repeats across a source TAR | On `py.tar`, collect sparse fingerprints during the existing survey. Compare time to first block and bytes saved with the direct path. | A serial pass returns. [An earlier pass](RESEARCH.md) saved 1.4% in size and cost 9% in time. |
-| Faster verification | Time the full check, then the slowest tests. Try starting pool workers as work arrives. Keep all cases, thread counts, seeds and assertions. | A fault goes undetected, a test loses coverage, or the whole check takes as long. |
+| Textures of games (DDS, BC1 to BC7) | Colours and indices of a block told from the blocks to the left and above, against LZ. Columns alone save 1% of such files on average, with up to 14% for some | Few people pack them unpacked, or the gain stays below 10% |
+| Numbers told from another field of the same record | Highest and lowest price from the last one, end from beginning. Try on made-up and real tables | Trying more pairs costs more time than tables are worth |
+| A lighter mixer for few cores | Eight contexts and half the memory: 1.5 to 2% larger, a fifth less time | It still takes twice as long as without |
+| Fewer, larger sorts at `-2` for large files | 3-byte positions for blocks of 2 MB | Sorting takes longer |
+| Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 
 ## How to judge a trial
 
@@ -105,8 +104,48 @@ choices would save little, work on the codecs instead.
    For memory-only changes, compare the archive bytes themselves. A win on one set cannot hide a regression on another.
 4. Extract to disk and compare every byte. Check old archives, more than one group, updates, versions, cancellation, refused memory and damaged input.
    Require identical archives across thread counts. Follow the [test guide](DEVELOPMENT.md#testing) and fuzz changes to readers.
-5. Record the decision in [RESEARCH.md](RESEARCH.md), including ideas left out. Use one row per set, with each pair in old / new order.
+5. Record the decision in [RESEARCH.md](RESEARCH.md), including ideas left out. Use one row per set, with each pair in old / new order. `bench/trial.py` does steps 2 to 4 for whole archives and prints such rows.
 
-| Trial and commits | Set and level | Threads | Archive B | Pack s | Unpack s | Peak pack MB | Peak unpack MB | Byte check | Decision and reason |
-|---|---|---:|---:|---:|---:|---:|---:|---|---|
-| | | | | | | | | | |
+## Results
+
+All trials together, 27 December 2026: `dev` at 04d14f4 and `experimental` at 7a1cf2f, profile `quick`, Ryzen 9 5950X with 32 threads, Windows 11, data and archives on a RAM disk, middle of five runs. What each part brought stands in [RESEARCH.md](RESEARCH.md). For memory see `bench/trial.py`: the most that was in use, with the
+parts of files that are mapped.
+
+| Set and level | Archive B | Pack s | Unpack s | Peak pack MB | Peak unpack MB | Byte check |
+|---|---:|---:|---:|---:|---:|---|
+| silesia.tar `-1` | 57,500,356 / 54,220,842 | 0.119 / 0.121 | 0.068 / 0.072 | 249 / 254 | 300 / 286 | good / good |
+| silesia.tar `-2` | 48,050,559 / 45,203,244 | 0.243 / 0.243 | 0.148 / 0.150 | 585 / 575 | 497 / 462 | good / good |
+| silesia.tar `-3` | 42,358,826 / 38,434,052 | 1.083 / 1.329 | 0.258 / 0.500 | 1,582 / 961 | 914 / 721 | good / good |
+| py `-1` | 22,592,402 / 22,012,513 | 0.133 / 0.122 | 0.311 / 0.312 | 299 / 309 | 305 / 308 | good / good |
+| py `-2` | 18,114,462 / 17,856,610 | 0.551 / 0.542 | 0.390 / 0.359 | 816 / 511 | 446 / 452 | good / good |
+| py `-3` | 17,543,976 / 15,130,006 | 0.808 / 1.171 | 0.424 / 0.740 | 1,011 / 616 | 602 / 457 | good / good |
+| py.tar `-1` | 24,701,818 / 24,701,840 | 0.064 / 0.064 | 0.041 / 0.039 | 155 / 156 | 173 / 170 | good / good |
+| py.tar `-2` | 22,093,101 / 22,066,272 | 0.148 / 0.148 | 0.090 / 0.092 | 505 / 502 | 285 / 251 | good / good |
+| py.tar `-3` | 17,844,322 / 15,460,842 | 0.919 / 1.283 | 0.191 / 0.543 | 967 / 679 | 712 / 540 | good / good |
+| x64 `-1` | 20,829,658 / 20,829,677 | 0.097 / 0.100 | 0.064 / 0.065 | 357 / 333 | 277 / 266 | good / good |
+| x64 `-2` | 19,791,207 / 19,485,474 | 0.124 / 0.128 | 0.078 / 0.080 | 384 / 386 | 352 / 345 | good / good |
+| x64 `-3` | 17,486,244 / 17,365,558 | 0.445 / 0.393 | 0.102 / 0.090 | 738 / 405 | 373 / 331 | good / good |
+| x64.tar `-1` | 20,918,540 / 20,918,552 | 0.086 / 0.087 | 0.053 / 0.056 | 256 / 239 | 201 / 190 | good / good |
+| x64.tar `-2` | 19,856,956 / 19,554,868 | 0.106 / 0.106 | 0.075 / 0.075 | 300 / 305 | 292 / 278 | good / good |
+| x64.tar `-3` | 17,486,338 / 17,378,768 | 0.426 / 0.409 | 0.096 / 0.085 | 728 / 401 | 320 / 314 | good / good |
+| media `-1` | 30,254,210 / 30,254,234 | 0.061 / 0.061 | 0.051 / 0.053 | 227 / 217 | 152 / 137 | good / good |
+| media `-2` | 30,228,208 / 30,219,552 | 0.068 / 0.070 | 0.053 / 0.054 | 204 / 207 | 153 / 141 | good / good |
+| media `-3` | 23,274,967 / 23,274,825 | 0.428 / 0.430 | 0.271 / 0.267 | 431 / 324 | 188 / 187 | good / good |
+| media.tar `-1` | 30,422,691 / 30,422,711 | 0.057 / 0.058 | 0.045 / 0.044 | 179 / 179 | 157 / 134 | good / good |
+| media.tar `-2` | 30,339,426 / 30,320,412 | 0.062 / 0.064 | 0.046 / 0.047 | 180 / 175 | 155 / 142 | good / good |
+| media.tar `-3` | 23,277,348 / 23,277,122 | 0.430 / 0.435 | 0.273 / 0.270 | 500 / 326 | 201 / 201 | good / good |
+| packages `-1` | 231,835,751 / 231,835,831 | 0.218 / 0.219 | 0.137 / 0.142 | 632 / 656 | 546 / 513 | good / good |
+| packages `-2` | 219,811,371 / 219,665,175 | 0.460 / 0.459 | 0.280 / 0.286 | 993 / 971 | 823 / 803 | good / good |
+| packages `-3` | 110,073,868 / 105,598,555 | 5.329 / 6.141 | 1.618 / 2.548 | 3,139 / 1,716 | 1,846 / 1,495 | good / good |
+| go `-1` | 23,622,204 / 22,952,542 | 0.200 / 0.201 | 0.786 / 0.754 | 381 / 380 | 383 / 390 | good / good |
+| go `-2` | 20,002,420 / 19,737,618 | 0.610 / 0.623 | 0.847 / 0.811 | 966 / 571 | 469 / 463 | good / good |
+| go `-3` | 19,863,908 / 17,503,796 | 0.899 / 1.151 | 0.881 / 1.100 | 1,020 / 529 | 536 / 355 | good / good |
+| go.tar `-1` | 27,228,223 / 27,201,277 | 0.092 / 0.087 | 0.050 / 0.051 | 324 / 320 | 229 / 216 | good / good |
+| go.tar `-2` | 23,914,728 / 23,804,163 | 0.175 / 0.184 | 0.111 / 0.115 | 677 / 674 | 388 / 349 | good / good |
+| go.tar `-3` | 20,327,883 / 18,076,614 | 0.856 / 1.264 | 0.166 / 0.553 | 1,077 / 561 | 678 / 494 | good / good |
+| packages2 `-1` | 107,778,713 / 107,778,736 | 0.122 / 0.123 | 0.077 / 0.081 | 424 / 457 | 326 / 319 | good / good |
+| packages2 `-2` | 103,663,429 / 103,590,291 | 0.212 / 0.217 | 0.124 / 0.127 | 643 / 647 | 466 / 459 | good / good |
+| packages2 `-3` | 63,129,124 / 60,392,400 | 2.517 / 3.356 | 0.811 / 1.277 | 2,888 / 1,353 | 1,491 / 1,132 | good / good |
+| photos2 `-1` | 37,928,720 / 37,928,740 | 0.050 / 0.049 | 0.040 / 0.041 | 197 / 195 | 143 / 135 | good / good |
+| photos2 `-2` | 37,855,194 / 37,875,252 | 0.060 / 0.060 | 0.043 / 0.046 | 211 / 200 | 149 / 143 | good / good |
+| photos2 `-3` | 30,116,323 / 30,115,817 | 0.450 / 0.453 | 0.262 / 0.261 | 288 / 252 | 184 / 181 | good / good |

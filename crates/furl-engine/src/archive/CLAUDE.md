@@ -23,6 +23,9 @@ Scan folders, order files by type and name, cut the stream of contents into grou
   every task reads its own piece and makes the checksum of that part of the file along with it.
 - **Thorough** (`thorough.rs`, `-3`): lanes run side by side; each is a chain of `Pool::each` loops driven by a thread that only waits.
 
+At `-3` text goes one of three ways, piece by piece (`Coder::judge`): sorted, LZ, or foretold by many contexts (`codec/mix`), if that saves 5 % or more. It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
+that take equally long (`cut_evenly`), whatever the number of threads; they know nothing of each other, so repeats between them are taken out as copies (`copy_between`).
+
 `-2` goes the thorough way, too, with smaller settings (`STANDARD`), where that hardly shows in the time. Tests change these limits to see all ways at work (`group::PATIENCE`):
 - everything, if files have 48 KB or less on average, because to open them takes longer than all else;
 - in haste (`MUCH`) what takes several groups, if files have 2 MB or less on average, but for groups that are full of packed data;
@@ -32,6 +35,10 @@ Scan folders, order files by type and name, cut the stream of contents into grou
 
 **Random values that come again far away**, as in lists of keys, show in no sample. The survey marks some places in all that is not text, and `Recurring` counts how many of the
 marks stand elsewhere as well; such pieces (`Fate::Scattered`) go through LZ as one stream, also in the direct way (`encode_scattered`).
+
+**Tables of numbers** (`codec/columns`) are looked for in every piece that is neither a program nor samples (`Pieces::find_table`), and go to the lane for samples. Programs are full of what looks like a table, so `columns::find` gives up as soon as it can, and `Trial::is_table` is hard to convince where LZ
+finds a lot: if a small sample leaves that open, a larger one decides (`is_table_in_more`), but in the direct way whoever packs the block tries both (`Work::is_open`). Rows that come again far away, and several versions of a table, show in no sample; there `Recurring::saved` says what LZ would find if it saw
+everything.
 
 `pieces.rs` has what both ways need: cutting, trying samples in several ways (`decide`), payloads, and `Sequence`, which gives finished blocks their final order and lets the
 writer have them while others are still being compressed. Groups overlap (`Flight`): the next one starts when the current one has hardly more left to begin than there are
@@ -46,7 +53,7 @@ besides the copies. Groups are loaded one after the other, while the one before 
 waits for the disk.
 
 `read.rs` looks ahead which stretches of a group later ones need (`Lending`), sets them aside when it has been restored, and restores them once more if there is no memory for
-that (`KEEP_AT_MOST`). Tests make groups small to have several (`GROUP_SIZES`, `SmallGroups`); then files are also mapped from a smaller size on, or half of the ways
+that (`KEEP_AT_MOST`). Small files are written and closed by threads that do nothing else (`OfGroup::writers`), as the system holds up whoever closes a file. Tests make groups small to have several (`GROUP_SIZES`, `SmallGroups`); then files are also mapped from a smaller size on, or half of the ways
 would never be seen.
 
 ## Files that are packed already (`opened.rs`, `codec/replay`)
@@ -68,7 +75,7 @@ because variants of a picture have to go the same way. Then the filters of all l
 `-3` looks for JPEG pictures (`photos.rs`), also inside of other files, and undoes their Huffman code.
 
 What the head of a WAV or AIFF file says about its samples is taken as it is (`sounds::find`; `-3` looks everywhere, `-2` at the beginning of files and of what TAR files have
-inside), and `-2` does not even try anything else for them. Pieces end where big files do, also those inside of TAR files (`tar.rs`, `Border`), and at `-2` no sample of
+inside), and `-2` does not even try anything else for them. A sound can claim more than it has (`sounds::end_at_photos`): every byte belongs to one lane, whatever heads say. Pieces end where big files do, also those inside of TAR files (`tar.rs`, `Border`), and at `-2` no sample of
 one large file decides about another.
 
 ## Unpacking (`read.rs`, `decode.rs`)
@@ -117,8 +124,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **Old archives**
 - Every archive that a released version of Furl has made must open for ever; `released_archives` in `tests/archives.rs` tries some of each. Older versions of Furl need not
   open new ones, so archives always have the latest version of the format.
-- Version 4 is out with Furl 1.5.0 and stays as it is. What comes next is version 5: whatever asks for `LATEST_VERSION` today because 1.5.0 has it has to ask for 4 from
-  then on.
+- Version 4 is out with Furl 1.5.0 and stays as it is. Version 5 is what this branch writes: LZ of the latest `Vintage`, `Codec::Mixed`, `Codec::Columns`, pictures without the filters of their lines, metadata of kind `MATCHED`. Until a released version writes it, it may still change; its frozen
+  examples are written anew with `FURL_FREEZE=1` then.
 
 - `cut_overlaps()` opens archives of 1.5.0 in which copies overlap a little. That is only for whoever opens an archive.
 - Before an archive takes its place, `can_be_opened()` reads what stands in the file with the strict rules, and archives that keep versions do so in `turn_page`. Never make that lenient, or mistakes of

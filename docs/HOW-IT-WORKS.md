@@ -61,8 +61,8 @@ flowchart TD
   file would show it. A copy always refers to the first place that has the contents, so nobody has to follow chains of copies to take out a single file.
 - **Look.** Every 64 KB get a first look: how often does each of the 256 possible bytes occur? Text uses few of them; in what is packed already all are about
   equally frequent. Programs are recognised by their headers and their instructions. If there is much data, Fast and Balanced only look at an eighth of it.
-- **Choose.** A sample has 128 KB, for text at Maximum 512 KB from 16 places. It is packed in two or three ways, and the smallest result wins. What gets less
-  than 2 % smaller in all of them is stored as it is or goes the quickest way.
+- **Choose.** A sample has 128 KB, for text at Maximum from 16 places. It is packed in two or three ways, and the smallest result wins. Where two ways are
+  close to each other, Maximum tries once more with 512 KB. What gets less than 2 % smaller in all of them is stored as it is or goes the quickest way.
 - **Blocks.** They hold about 1 MB at Fast, 1 to 8 MB at Balanced, and up to 16 MB at Maximum. Large ones make a smaller archive, small ones give more cores
   something to do.
 - **The same archive every time.** No decision depends on how many cores there are or how quick they are. Tests pack the same files with 1, 2, 5, 32 and 100
@@ -100,8 +100,8 @@ With thousands of small files, most of the time goes into opening them. Balanced
 - **Balanced** usually makes each block in one go, from reading to the finished result, so that everything stays in the fast memory of a core. Text is sorted
   in blocks of 2 MB. It goes a more thorough way, with text blocks of 8 MB and longer searches, for folders of small files (48 KB or less on average), for
   folders of more than about 300 MB whose files have 2 MB or less on average, and usually for text if there is no more than 64 MB of it.
-- **Maximum** sorts text in blocks of up to 16 MB, tries sorting and searching for every piece of it, searches the whole group for repeats, and is the only
-  level that has a method for photographs.
+- **Maximum** tries three ways for every piece of text: sorting in blocks of up to 16 MB, searching for repeats, and foretelling every letter (see below). It
+  searches the whole group for repeats, and is the only level that has a method for photographs.
 - `-0` only puts files together and adds checksums.
 
 An archive says of every block how it was made. Whoever unpacks it need not know the level.
@@ -155,11 +155,16 @@ order can be worked out from the new one, exactly.
   letter, and how many of it. Both are foretold from what came just before.
 - **Sorting or searching?** Source code that repeats itself and files made by programs often get smaller with the search for repeats. Maximum, and Balanced on
   its thorough way, try both on a sample of every piece, and also count what it costs to change from one to the other.
+- **Foretelling.** At Maximum most source code and most files with a fixed structure, such as JSON and XML, go a third way. For every letter Furl looks at twelve
+  things: the last two, three, four and five letters, the word so far, the word before, what stands in the line above, and so on. Each remembers what came after it the
+  last time. What they agree on is right for three letters out of four, and then next to nothing has to be written down. That makes such files 10 to 25 % smaller
+  than the other two ways. But whoever unpacks them has to do all of this once more, so it takes up to three times as long as without. It is only done if it
+  saves at least 5 %.
 - **Tables.** Data that is no text but full of short patterns is sorted as well, turned back to front, because what stands before a number says more about it
   than what follows.
 
 In the source: [`codec/text`](../crates/furl-engine/src/codec/text), [`codec/bwt`](../crates/furl-engine/src/codec/bwt),
-[`runs.rs`](../crates/furl-engine/src/codec/runs.rs).
+[`runs.rs`](../crates/furl-engine/src/codec/runs.rs), [`codec/mix`](../crates/furl-engine/src/codec/mix).
 
 </details>
 
@@ -198,6 +203,30 @@ In the source: [`sounds.rs`](../crates/furl-engine/src/archive/sounds.rs), [`cod
 
 </details>
 
+### Tables of numbers
+
+The track of a walk, a list of prices, the readings of an instrument: such files are long tables, one line like the other, but the numbers hardly ever repeat.
+So Furl takes them column by column. The next position of a walk is close to the last one, and the next time stamp comes a second later. All there is to write
+down is by how much a number is off.
+
+Many of these numbers look more exact than they are. Somebody measures 48.1371 degrees, the program stores it with sixteen digits, and the last ones look like
+noise. Furl finds out that all numbers of a column are multiples of 0.0001, and only stores how many times that is.
+
+<details>
+<summary><b>In more detail</b></summary>
+
+- **Records.** In a table, bytes are more often the same one line further on than anywhere else. That shows how long a line is, without knowing the kind of file.
+  Then Furl prices every number of 2, 4 and 8 bytes that could begin at any place of it, as whole or floating point number, and takes the cheapest way through a line.
+- **The unit** of a column shows in the smallest distances between its values: they are its smallest multiples. Often it is one divided by 10, 100 or 1,000. If
+  somebody has converted the numbers since, say from degrees to radians, it is an odd one, but there is one all the same.
+- What does not fit, such as a value for "nothing measured", is stored as it is. Every number comes out with the very same bits, whatever its unit.
+- A track of a GPS receiver gets about 60 % smaller in this way than with the search for repeats, prices with two decimals about 50 %. All levels do it, but only if a sample shows
+  that it pays.
+
+In the source: [`codec/columns`](../crates/furl-engine/src/codec/columns).
+
+</details>
+
 ### Photographs
 
 A JPEG photograph is packed already, and the camera has left out fine detail to make it small. Furl does not touch the picture. It only takes back the
@@ -233,6 +262,9 @@ packer and settings. It tries which one fits, and notes where the file does some
 less. Furl then makes the packed bytes again and compares them. If they differ, or if the notes take more than a third of the packed size, the original stays
 as it is. That happens with packers that try many ways to find the smallest one, such as Zopfli and 7-Zip. The idea is known from the programs precomp and
 preflate. The code is Furl's own, but it follows zlib and its descendants step by step, as [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) says.
+
+PNG pictures have been through a filter before they were packed, line by line. Maximum undoes that as well where it helps, and applies it again when you
+unpack.
 
 To do the work of another packer again takes long, also when unpacking. Balanced therefore opens the files that give most for it, up to 16 MB of contents
 and an eighth of the size of all files. Maximum opens all that it can. Of 260 MB of software packages Balanced makes 220 MB in 0.46 s, Maximum 110 MB in

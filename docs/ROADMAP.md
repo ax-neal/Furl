@@ -23,30 +23,17 @@ new ones. Pushing and releasing is left to the owner.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
-**The version after that** takes what is on `experimental`. The three parts of it were branches of their own, and what is said here of a branch goes for its part:
+**The version after that** takes what is on `experimental`. It was three branches (`png-lines`, `tuning`, `mixing`), which have been together there since 26 December; on 27 December the trials of the [dream sheet](DREAM-SHEET.md) were made, and most of what they brought stayed. Archives have version 5 of the format. Against `dev`: `-3` 11 to 14 % smaller for
+source code, 9 % for `silesia.tar`, 4 % for packages, with a third to a half less memory to pack; `-2` up to 6 % smaller; of 36 sets at three levels three archives are larger, by 0.05 % at most. The numbers of all sets stand in the dream sheet, what was tried in [RESEARCH.md](RESEARCH.md). All tests, all lints and the fuzzer pass, and it compiles for Linux.
 
-1. **`png-lines`** (up to d1f50b5, a finished step). At `-3` pictures get 8.1 % (the half to choose with) and 6.2 % (the half to check) smaller, `py` 0.9 % and `py.tar` 1.5 %; no set gets larger, and `-1` and `-2` make the same archives to the byte. Still to be written: its line in
-   `CHANGELOG.md`.
-2. **Check `tuning`** (up to 8a514ad, on top of `png-lines`): additions to the coder of LZ (a warm start for its models, and places in records), described in `FORMAT.md` there. 294 tests and all lints pass. Both branches together against `towards-the-goal`, every archive tested: at `-3` 24 of 36 sets
-   get smaller (`silesia.tar` 0.6 %, `py` 1.7, `py.tar` 2.1, `go` 0.6, `sil-sao` 5.6) and none larger; at `-2` 24 get smaller and 2 larger (`photos2` 0.06 %, `e-js` 0.08); at `-1` 11 smaller and none larger. Missing: times in both directions, above all at `-2`, which is only level with zstd for `packages`
-   and `media.tar`: what makes it slower there stays out. An experiment is out again (it is in 1dd740a: the fraction of a prediction as a context for samples). It is worth 0.1 to 0.2 % for sound, but only the new format of sound may use it: as it was, archives of released versions could not be read.
-3. **Finish `mixing`** (up to e5f3b48): a codec that foretells text by many contexts, for text at `-3` alone. It works in whole archives, each of them tested: `py` 12.8 % smaller, `py.tar` 11.7, `go` 11.4, `go.tar` 11.0, `silesia.tar` 2.3, `x64` 0.1. 291 tests pass. (The message of commit 1265d0d says less than there
-   is.) What is missing:
-   - clippy has one complaint, in `direct.rs`, line 713;
-   - sizes of all other sets: none may get larger by more than 0.05 %. Text goes there only if that saves 5 % or more;
-   - times: `furl x` of `py`, `py.tar`, `go` and `go.tar` must not take longer than with 7-Zip on 16 cores (`py.tar` 0.66 s). If other lanes get in the way, the mixed blocks go first in the `Agenda`. Memory in both directions;
-   - hostile input: the fuzzer (codecs and archives) does not know the codec yet, only `damaged_input` in `tests/codecs/mix.rs` tries it. Sizes, states and positions have to be checked, no table may be read beyond its end, and cancelling has to work;
-   - the same bytes on every processor: tables are constants or made with integers alone, and so is everything that decides about a bit. The number of blocks must not depend on the number of threads. To be checked; then a frozen example as for the other codecs;
-   - `FORMAT.md`, `CHANGELOG.md`, `CLAUDE.md`, `tools/trace.py`, `bench`, the size of `Furl.sfx`, Linux.
+What is left before that can go to `dev`:
 
-   It changes the same files as `tuning` (`classify.rs`, `direct.rs`, `group.rs`, `thorough.rs`), so merge `tuning` into it first. What each part of the model is worth stands in `RESEARCH.md` of that branch, "Mixing contexts for text"; `experiments/mix` is the scratch program it comes from (kernel: `src/lean.rs`) and
-   goes in the end.
-
-**All three are together on `experimental`** since 26 December, with everything from `dev`. 314 tests and all lints pass there. What the merge has shown: the fuzzer knows the codec of `mixing` only by name now, and `fuzz --seed 3 --only versions --case 570` fails: when versions are forgotten in an archive that is damaged, the assertion
-in `encode_group` ends the job as a mistake of Furl instead of calling the archive damaged.
-
-**They need version 5 of the format.** With 1.5.0 version 4 is out and must stay as it is, `frozen-samples.bin` and `frozen-photos.bin` included. The branches still call what they add version 4. So `LATEST_VERSION` becomes 5, whatever asks for `version >= LATEST_VERSION` today because 1.5.0 has it
-asks for 4 from then on, and changed codecs get another `Vintage` (`index.rs`). `released_archives` has examples made by 1.5.0 and finds out if that goes wrong.
+- **A decision of the owner.** At `-3` text that is foretold by many contexts takes longer: source code 28 to 48 % longer to pack and 25 to 230 % longer to unpack with 16 cores, and a folder of it three times as long to unpack with 4 threads. There is no setting that keeps most of the gain and loses most of the time. Without that codec `-3` is still 7 %
+  smaller than `dev` for `silesia.tar`, but only 1 to 2 % for source code.
+- **Published numbers.** `bench/compare.py` for all sets with `bigfolder`, then `README.md`, `docs/BENCHMARKS.md`, the chart, and the numbers in `docs/HOW-IT-WORKS.md`, which are those of 1.5.0.
+- **Linux:** the tests have to run there once (`tools/linux`), not only compile.
+- **After the release:** examples of version 5 for `tests/released`, made with the released program.
+- Small and older than this branch: in one of some 2,000 archives that the fuzzer has damaged, adding a version ends with "Furl or the disk has made a mistake", though the archive was damaged before (`fuzz --only versions`). It does no harm, but the message is wrong.
 
 **Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from audits of 1.4.1. The owner wants every claim checked, also for whether it fits the project; valid improvements are welcome. All have been checked by now, by reading and where possible by trying. Nothing of their code has been taken or run.
 All are answered and closed since 26 December, as is #12, but for #10, which is open. What is right has been corrected, in 1.5.0 or 1.5.2:

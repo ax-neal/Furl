@@ -8,7 +8,9 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `quick` | everything at `-1`: LZ77 with static Huffman codes |
 | `lz` | programs, small text, whatever is full of repeats |
 | `text`, `bwt`, `runs` | text: a dictionary of words, the block sort, and the coder behind it |
+| `mix` | text at `-3`: twelve contexts foretell every byte |
 | `samples` | sound, pictures and measurements without compression |
+| `columns` | tables of numbers, and the unit that is hidden in floating point numbers |
 | `exe` | takes the operands of instructions out of programs |
 | `jpeg` | photographs, at `-3` |
 | `replay`, `deflate` | streams of DEFLATE in files, which are opened and made again |
@@ -40,6 +42,13 @@ pictures that come in several scans (progressive ones), `model.rs` the kernel. P
 **`samples`.** What the head of a WAV or AIFF file says is taken as it is (`archive/sounds.rs`); all other data is looked at by `guess.rs`. Samples of three and four
 bytes and floats become numbers of 24 bits with some noise below (`wide.rs`); `Shape::settle` finds out how, and has to see all that is coded with a shape.
 `learn.rs` works out by least squares what foretells a sound best.
+
+**`lz`.** The models of the latest `Vintage` count how much they have seen, in lane 0 (`Rates`), and learn accordingly; `models::before` has what older blocks need. `keep()` leaves lane 0 out where borders are read. `far.rs` searches the whole stream, a long one in several passes (`MOST_SAMPLES`) that find the same as one.
+
+**`mix`.** `model.rs` is written once for both directions, by whole numbers alone. What a table remembers may be older than it could be: both directions look things up a byte early, so the order of looking and learning is part of the format. `costs()` says how long a text is going to take.
+
+**`columns`.** `mod.rs` codes, `plan.rs` finds out what a table consists of. Nothing depends on what `plan.rs` says but the size, so it may change at any time; it runs the real models with an `Io` that only adds up what everything would cost (`Price`). `Unit::value()` is part of the format: only IEEE operations. What does
+not fit goes out bit by bit, so any layout is right for any data.
 
 ## After a change
 

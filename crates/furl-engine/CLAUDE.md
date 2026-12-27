@@ -40,7 +40,9 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 - What is restored in its final place is never written past its end, because neighbouring pieces are restored by other threads at the same time. Decoders that may
   do that (`exe`, `lzp`) get memory of their own.
 - While a task is in an `Arena` (`enter`), all memory comes from there and has to be back before the next one. What outlives the task, such as a finished payload,
-  is made under `memory::outside()`.
+  is made under `memory::outside()`. A task of several steps that need nothing of each other puts each in a `stage()`: then they use the same memory, and not one after the other.
+- Blocks from `base/memory.rs` that come back wait for whoever asks next. Before the system is asked for a new one, those that have waited longest go back to it (`give_way`), as much as is asked for. Working memory that nobody needs after a step belongs
+  in a `Stock` that ends with this step, or it stays until the end.
 
 **Disks that fail**
 - A disk that fails under a mapped file raises an exception that Rust knows nothing of. `base/disk.rs` catches it within `attempt`, and leaves the code in between without

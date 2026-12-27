@@ -91,6 +91,8 @@ It also undoes the lowest disk and memory priority that programs started from a 
 | And to its speed? | `python tools/lab.py keep NAME`, then `python tools/pairs.py OLD NEW`: two builds, block by block in turns, to half a percent |
 | Do two builds make the same archives? | `python tools/same.py A.exe B.exe` |
 | By how much do whole archives differ, and can each be unpacked? | `python tools/sizes.py NEW.exe OLD.exe`, in a few minutes |
+| Is a change worth it, all in all? | `python bench/trial.py OLD.exe NEW.exe --sets NAME,... --levels 2,3 -n 5`: size, both times and the peak of memory in both directions for every set by itself, builds in turns, everything unpacked and compared. `--threads 4,8,16`, and `--data FOLDER --work FOLDER` for all of it on another disk |
+| What is all the memory for? | with `--features trace` as below, `python tools/ram.py log.txt` shows the course of it and which stage had what at the moment when most was in use |
 | Is a whole program quicker? | `python bench/ab.py a 9 silesia.tar "old\furl.exe -2" "new\furl.exe -2"` lets builds take turns, the only way to see a few percent on a busy PC |
 | Where does the time go? | a furl.exe built with `--features trace`, `FURL_TRACE=log.txt furl.exe a x.furl input`, then `python tools/trace.py log.txt` shows what every thread did when |
 | How fast is each codec by itself? | `cargo run --release -p furl-tests --bin bench -- files...` |
