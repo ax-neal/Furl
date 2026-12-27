@@ -903,29 +903,37 @@ impl Found {
             *unsafe { results.at(n) } = replay::note(data, u, content, &mut manner, is_known, in_a_hurry);
         };
         // The packers of those that tell something about others, and of streams with several units: if the beginning is as nobody can foretell, so
-        // is the rest.
+        // is the rest. Everybody whose packer is known goes on at once: some are found out in no time, and others take longer than all the rest together.
         let leads = |i: usize| guides[i] == i || streams[i].units.len() > 1;
+        let size = |n: usize| streams[all[n].0].units[all[n].1].size;
+        let mut led: Vec<Vec<usize>> = heap::filled(Vec::new(), streams.len());
+        for (n, &(i, _)) in all.iter().enumerate() {
+            led[if leads(i) { i } else { guides[i] }].add(n);
+        }
         let mut leaders: Vec<usize> = heap::gather((0..streams.len()).filter(|i| leads(*i)));
         leaders.sort_by_key(|i| core::cmp::Reverse(streams[*i].units[0].size));
+        for i in &leaders {
+            led[*i].sort_by_key(|n| core::cmp::Reverse(size(*n)));
+        }
         pool.each(leaders.len(), priority, |t| {
             check()?;
-            let _span = trace::span("recognise");
-            let s = &streams[leaders[t]];
-            let manner = replay::recognise(s.data(file(s.file)), &s.units[0], 0, in_a_hurry);
-            s.manner.store(manner.unwrap_or(STRANGE), Ordering::Relaxed);
-            Ok(())
-        })?;
-        for (i, &guide) in guides.iter().enumerate().filter(|(i, _)| !leads(*i)) {
-            let manner = manner_of(guide).load(Ordering::Relaxed);
-            manner_of(i).store(if manner == STRANGE { 0 } else { manner }, Ordering::Relaxed);
-        }
-        let mut tasks: Vec<usize> = heap::gather(0..all.len());
-        tasks.sort_by_key(|n| core::cmp::Reverse(streams[all[*n].0].units[all[*n].1].size));
-        pool.each(tasks.len(), priority, |t| {
-            check()?;
-            let _span = trace::span("take notes");
-            take_notes(tasks[t], leads(all[tasks[t]].0));
-            Ok(())
+            let (leader, tasks) = (leaders[t], &led[leaders[t]]);
+            {
+                let _span = trace::span("recognise");
+                let s = &streams[leader];
+                let manner = replay::recognise(s.data(file(s.file)), &s.units[0], 0, in_a_hurry).unwrap_or(STRANGE);
+                s.manner.store(manner, Ordering::Relaxed);
+                let guess = if manner == STRANGE { 0 } else { manner };
+                for i in tasks.iter().map(|n| all[*n].0).filter(|i| *i != leader) {
+                    manner_of(i).store(guess, Ordering::Relaxed);
+                }
+            }
+            pool.each(tasks.len(), priority, |t| {
+                check()?;
+                let _span = trace::span("take notes");
+                take_notes(tasks[t], all[tasks[t]].0 == leader);
+                Ok(())
+            })
         })?;
 
         // a group must never have more than the format allows
