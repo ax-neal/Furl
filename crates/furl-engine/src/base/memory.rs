@@ -50,11 +50,29 @@ pub struct Usage {
     pub peak: usize,
 }
 
-struct Store {
-    free: Vec<(usize, Sent<*mut u8>)>, // by true size; among equals the oldest comes first
-    usage: Usage,
+/// A block that nobody uses.
+struct Free {
+    size: usize,
+    block: Sent<*mut u8>,
+    /// When it came back, in blocks that had come back before.
+    since: u64,
 }
-static STORE: Mutex<Store> = Mutex::new(Store { free: Vec::new(), usage: Usage { in_use: 0, kept: 0, peak: 0 } });
+struct Store {
+    free: Vec<Free>, // by true size; among equals the oldest comes first
+    usage: Usage,
+    returned: u64,
+}
+static STORE: Mutex<Store> =
+    Mutex::new(Store { free: Vec::new(), usage: Usage { in_use: 0, kept: 0, peak: 0 }, returned: 0 });
+impl Store {
+    /// The one that has been waiting longest.
+    fn oldest(&mut self) -> Option<Free> {
+        let i = (0..self.free.len()).min_by_key(|&i| self.free[i].since)?;
+        let x = self.free.remove(i);
+        self.usage.kept -= x.size;
+        Some(x)
+    }
+}
 fn store() -> MutexGuard<'static, Store> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -138,11 +156,11 @@ pub fn take(bytes: usize) -> *mut u8 {
         let mut s = store();
         // Up to three times as big is fine: its pages are there already, which counts more than leaving some
         // unused.
-        let i = s.free.partition_point(|x| x.0 < size);
-        if i < s.free.len() && s.free[i].0 <= 3 * size {
-            let (true_size, block) = s.free.remove(i);
-            size = true_size;
-            p = block.get();
+        let i = s.free.partition_point(|x| x.size < size);
+        if i < s.free.len() && s.free[i].size <= 3 * size {
+            let x = s.free.remove(i);
+            size = x.size;
+            p = x.block.get();
             s.usage.kept -= size;
         }
         s.usage.in_use += size;
@@ -150,6 +168,7 @@ pub fn take(bytes: usize) -> *mut u8 {
     }
     let is_fresh = p.is_null();
     if is_fresh {
+        give_way(size);
         p = fresh(size);
         if p.is_null() {
             make_way();
@@ -186,8 +205,10 @@ pub unsafe fn give(p: *mut u8, bytes: usize) {
         let mut s = store();
         s.usage.in_use -= size;
         if !GOODBYE.try_with(Cell::get).unwrap_or(true) {
-            let i = s.free.partition_point(|x| x.0 <= size);
-            s.free.insert(i, (size, Sent(block)));
+            let i = s.free.partition_point(|x| x.size <= size);
+            s.returned += 1;
+            let since = s.returned;
+            s.free.insert(i, Free { size, block: Sent(block), since });
             s.usage.kept += size;
             trace::given_back(block, true);
             return;
@@ -195,6 +216,18 @@ pub unsafe fn give(p: *mut u8, bytes: usize) {
     }
     trace::given_back(block, false);
     each_piece(block, |x| release(&x));
+}
+
+/// Somebody needs so much that is not among the blocks that are kept. Whoever keeps all of them until the end has twice as much memory in use as
+/// anybody needs: what has been waiting longest goes back to the system, as much as is asked for now.
+fn give_way(bytes: usize) {
+    let mut left = bytes;
+    while left != 0 {
+        let Some(x) = store().oldest() else { return };
+        trace::no_longer_kept(x.size);
+        unsafe { each_piece(x.block.get(), |piece| release(&piece)) };
+        left = left.saturating_sub(x.size);
+    }
 }
 
 /// Takes what nobody uses out of the store, for `release`: piece by piece, which allows several threads to share
@@ -206,9 +239,9 @@ pub fn drain() -> Vec<Piece> {
         s.usage.kept = 0;
         core::mem::take(&mut s.free)
     };
-    let mut out = Vec::with_capacity(all.iter().map(|x| 1 + x.0 / SLICE).sum());
-    for (_, block) in all {
-        unsafe { each_piece(block.get(), |piece| out.push(piece)) };
+    let mut out = Vec::with_capacity(all.iter().map(|x| 1 + x.size / SLICE).sum());
+    for x in all {
+        unsafe { each_piece(x.block.get(), |piece| out.push(piece)) };
     }
     out
 }
@@ -228,11 +261,11 @@ pub fn trim() {
 pub fn make_way() {
     // whoever has the lock may be the one that asks for this
     while let Ok(mut s) = STORE.try_lock() {
-        let Some((size, block)) = s.free.pop() else { return };
-        s.usage.kept -= size;
+        let Some(x) = s.free.pop() else { return };
+        s.usage.kept -= x.size;
         drop(s);
-        trace::no_longer_kept(size);
-        unsafe { each_piece(block.get(), |piece| release(&piece)) };
+        trace::no_longer_kept(x.size);
+        unsafe { each_piece(x.block.get(), |piece| release(&piece)) };
     }
 }
 
@@ -347,6 +380,23 @@ impl Drop for Arena {
         if !self.base.get().is_null() {
             trace::committed(-(self.there.get() as isize));
             unsafe { system::give_back(self.base.get(), Self::SIZE) };
+        }
+    }
+}
+/// A step of a task in an arena. What the thread takes from there while this lives is back when it goes away, in whatever order that has happened: the next
+/// step uses the same memory. Without an arena this does nothing.
+pub struct Stage(usize, PhantomData<*const ()>);
+/// # Safety
+/// Nothing that is taken while the result lives stays any longer.
+pub unsafe fn stage() -> Stage {
+    let arena = ARENA.get();
+    Stage(if arena.is_null() { 0 } else { (*arena).used.get() }, PhantomData)
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let arena = ARENA.get();
+        if !arena.is_null() {
+            unsafe { (*arena).used.set(self.0) };
         }
     }
 }

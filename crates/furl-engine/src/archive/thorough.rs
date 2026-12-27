@@ -15,7 +15,7 @@ use crate::base::aside::Aside;
 use crate::base::bytes::ByteWriter;
 use crate::base::capture;
 use crate::base::heap::{self, Roomy};
-use crate::base::memory::{Lease, Stock};
+use crate::base::memory::{Arena, Lease, Stock};
 use crate::base::pool::{Priority, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
@@ -145,7 +145,6 @@ struct Coder<'a> {
     run_space: Stock<runs::Workspace>,
     repeat_space: Stock<lzp::Workspace>,
     lz_space: Stock<lz::Workspace>,
-    trial_space: Stock<TrialSpace>,
     samples_space: Stock<samples::Workspace>,
     buffers: Stock<Buffer<u8>>,
     filter_space: Stock<FilterSpace>,
@@ -194,7 +193,6 @@ impl<'a> Coder<'a> {
             run_space: Stock::new(),
             repeat_space: Stock::new(),
             lz_space: Stock::new(),
-            trial_space: Stock::new(),
             samples_space: Stock::new(),
             buffers: Stock::new(),
             filter_space: Stock::new(),
@@ -448,9 +446,11 @@ impl<'a> Coder<'a> {
     /// Judges by samples of the piece. Both ways make more of more data, but not to the same degree. Where that leads to shows
     /// when a quarter as much is tried as well: for some data a small sample makes both look alike, and yet sorting is ahead
     /// by a third in the end.
-    fn guess(&self, w: &Work) -> Prices {
+    fn guess(&self, w: &Work, arenas: &Stock<Arena>) -> Prices {
         let (data, trial, parts) = (w.data(), self.t.text_trial, self.t.trial_parts);
-        let mut space = self.trial_space.take();
+        let arena = arenas.take();
+        let _use = unsafe { arena.enter() };
+        let mut space = TrialSpace::default();
         let mut per_byte = |size| try_text(data, size, parts, self.t.search, self.t.mixes, &mut space);
         let mut price = per_byte(trial);
         // Samples from everywhere tell about the whole piece, and one from the middle about its surroundings.
@@ -504,7 +504,8 @@ impl<'a> Coder<'a> {
         // both wherever there is a structure, if there is time for that.
         let mut prices = heap::filled(Prices::default(), works.len());
         self.buffers.expect(works.len());
-        self.trial_space.expect(works.len());
+        let arenas = Stock::new();
+        arenas.expect(works.len());
         let pieces = Apart::new(&mut works);
         self.p.job.pool.each_of(&mut prices, Priority::Urgent, |i, price| {
             self.p.job.check()?;
@@ -523,7 +524,7 @@ impl<'a> Coder<'a> {
                 }
             }
             let _span = trace::span("trial");
-            *price = self.guess(w);
+            *price = self.guess(w, &arenas);
             Ok(())
         })?;
         let (mut sorted, mut matched, mut mixed) = (Vec::new(), Vec::new(), Vec::new());

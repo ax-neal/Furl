@@ -650,7 +650,7 @@ impl<'a> Pieces<'a> {
                     }
                     let size = match way {
                         Way::Sorting => try_sorting(bytes, space),
-                        Way::Numbers => try_numbers(bytes, w.shape.as_ref().unwrap(), space),
+                        Way::Numbers => try_numbers(bytes, w.shape.as_ref().unwrap()),
                         Way::Matches => try_matches(bytes, w.look == Look::Random || w.dense || small, space),
                     };
                     size * WHOLE / bytes.len() as u64
