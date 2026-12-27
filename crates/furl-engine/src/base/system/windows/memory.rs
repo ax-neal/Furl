@@ -109,9 +109,14 @@ pub fn left_to_ask_for() -> u64 {
 #[cfg(feature = "trace")]
 pub fn memory_in_use() -> [usize; 3] {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
-    let mut now = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+    let mut now =
+        PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
     unsafe {
-        K32GetProcessMemoryInfo(windows_sys::Win32::System::Threading::GetCurrentProcess(), (&raw mut now).cast(), now.cb)
+        K32GetProcessMemoryInfo(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
+            (&raw mut now).cast(),
+            now.cb,
+        )
     };
     [now.WorkingSetSize, now.PrivateWorkingSetSize, now.PrivateUsage]
 }

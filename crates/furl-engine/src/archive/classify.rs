@@ -564,8 +564,7 @@ fn code_numbers(data: &[u8], shape: &samples::Shape) -> u64 {
     }
     let _stage = unsafe { stage() };
     let mut out = Buffer::<u8>::with_size(samples::bound(n) + SLACK);
-    let coded =
-        unsafe { samples::encode(data.as_ptr(), n, &shape, out.mut_ptr(), &mut samples::Workspace::default()) };
+    let coded = unsafe { samples::encode(data.as_ptr(), n, &shape, out.mut_ptr(), &mut samples::Workspace::default()) };
     if coded != 0 { coded as u64 } else { n as u64 }
 }
 /// With the quick search for matches; for data that is `packed` already the quick codec shows whether anything can be
@@ -573,8 +572,7 @@ fn code_numbers(data: &[u8], shape: &samples::Shape) -> u64 {
 pub fn try_matches(data: &[u8], packed: bool, ws: &mut TrialSpace) -> u64 {
     let n = data.len();
     ws.take_sample(data);
-    let coded =
-        if packed { ws.pack_quickly(n) } else { ws.find_matches(n, lz::Contents::Other, lz::Effort::Quick) };
+    let coded = if packed { ws.pack_quickly(n) } else { ws.find_matches(n, lz::Contents::Other, lz::Effort::Quick) };
     or(coded as usize, n) as u64
 }
 
