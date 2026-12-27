@@ -918,7 +918,7 @@ unsafe fn known_in(known: &mut Buffer<u8>, n: usize) -> *mut u8 {
 }
 
 /// Encodes stream[begin, end). Everything before `begin` may be referenced. Returns the size, or 0 when the block does
-/// not shrink enough to fit bound().
+/// not shrink: then it goes out as it is.
 ///
 /// # Safety
 /// The stream can be read SLACK bytes past `end`, and `out` has bound() bytes.
@@ -927,9 +927,10 @@ pub unsafe fn encode(
     ws: &mut Workspace,
 ) -> usize {
     let (block, n) = (stream.add(begin), end - begin);
-    encode_with(block, n, of, effort, out, ws, |encoder, prices, room| {
+    let size = encode_with(block, n, of, effort, out, ws, |encoder, prices, room| {
         parse(block, n as u32, begin, far, effort, encoder, prices, room)
-    })
+    });
+    if size < n { size } else { 0 }
 }
 
 /// Codes a block as the sequences say, however senseless they are: the last one has the length 0. For tests: spoiled bits

@@ -2,7 +2,7 @@
 use furl_engine::base::pool::{Pool, Priority};
 use furl_engine::base::{Buffer, SLACK};
 use furl_engine::codec::lz::*;
-use furl_engine::codec::quick;
+use furl_engine::codec::{Vintage, quick};
 use furl_tests::{Content, Guarded, Kind, Rng, hard_content, or_long};
 
 const EFFORTS: [Effort; 4] = [Effort::Quick, Effort::Fast, Effort::Normal, Effort::Thorough];
@@ -77,7 +77,9 @@ fn round_trip(
             continue;
         }
         let from = Guarded::of(&packed[i], SLACK);
-        let good = unsafe { decode(from.ptr(), packed[i].len(), place, size, begin as u64, copies, open, space) };
+        let good = unsafe {
+            decode(from.ptr(), packed[i].len(), place, size, begin as u64, Vintage::Latest, copies, open, space)
+        };
         assert!(good, "{what}: block {i} is refused");
     }
     for ((begin, end), (copies, open)) in blocks.iter().zip(&all) {
@@ -232,8 +234,9 @@ fn places_in_records() {
         };
         let (mut back, mut copies, mut open) = (Buffer::<u8>::with_size(b.len()), Vec::new(), false);
         let to = back.mut_ptr();
-        let good =
-            unsafe { decode(out.ptr(), size, to, b.len(), 0, &mut copies, &mut open, &mut Workspace::default()) };
+        let good = unsafe {
+            decode(out.ptr(), size, to, b.len(), 0, Vintage::Latest, &mut copies, &mut open, &mut Workspace::default())
+        };
         assert!(good && !open && back[..] == *b, "{of:?}");
         size
     };

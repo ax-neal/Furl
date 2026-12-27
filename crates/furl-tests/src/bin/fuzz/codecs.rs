@@ -13,8 +13,8 @@ use furl_engine::codec::samples;
 use furl_engine::codec::text::lzp;
 use furl_engine::codec::text::wide::{narrow, narrow_bound, widen};
 use furl_engine::codec::text::words::{self, Dictionary, WordCounter};
-use furl_engine::codec::{Vintage, bwt, lz, quick, runs};
-use furl_tests::{Content, Kind, Packer, Rng, any_shape, photo};
+use furl_engine::codec::{Vintage, bwt, columns, lz, mix, quick, runs};
+use furl_tests::{Content, Kind, Packer, Rng, any_layout, any_shape, photo};
 
 use crate::damage::{below, odd_number, spoil_bytes};
 use crate::model::{Bytes, odd_sequences, with_slack, write_sequences};
@@ -147,6 +147,8 @@ impl Codecs {
             Self::quick,
             Self::quick,
             Self::samples,
+            Self::columns,
+            Self::mixed,
             Self::photos,
             Self::photos,
             Self::small,
@@ -456,6 +458,63 @@ impl Codecs {
         let from = self.source.with_slack(&coded, rng);
         let ok = samples::decode(from, coded.len(), to, n, &shape, Vintage::Latest, &mut space);
         judge("samples", ok, spoiled, bytes(to, n), &data);
+    }
+
+    /// Tables of numbers, and other data as if it was one.
+    unsafe fn columns(&mut self, rng: &mut Rng) {
+        note("columns");
+        let size = 1 + rng.size(200_000);
+        let data = if rng.one_in(4) { self.content.any(size) } else { self.content.make(Kind::Readings, size) };
+        let mut space = columns::Workspace::default();
+        let input = with_slack(&data);
+        let copy = |at: usize, to: &mut [u8]| to.copy_from_slice(&data[at..at + to.len()]);
+        let layout = match columns::find(&input, size, &copy, &mut space) {
+            Some((layout, _)) if !rng.one_in(4) => layout,
+            _ => any_layout(rng),
+        };
+        let Some(mut coded) = columns::encode(self.source.exactly(&data, rng), &layout, &mut space) else { return };
+        let mut spoiled = spoil(&mut coded, rng);
+        let mut n = size;
+        if rng.one_in(8) {
+            n = 1 + rng.size(MOST);
+            spoiled |= n != size;
+        }
+        let to = self.target.place(n, rng);
+        let from = bytes(self.source.with_slack(&coded, rng), coded.len());
+        let ok = columns::decode(from, std::slice::from_raw_parts_mut(to, n), &mut space);
+        judge("columns", ok, spoiled, bytes(to, n), &data);
+    }
+
+    /// Text that many contexts foretell, all of it or the first part.
+    unsafe fn mixed(&mut self, rng: &mut Rng) {
+        note("mixed");
+        let data = self.some_data(rng, 60_000);
+        let (size, input, mut space) = (data.len(), with_slack(&data), mix::Workspace::default());
+        let mut out = Buffer::<u8>::with_size(size);
+        let coded_size = mix::encode(input.ptr(), size, out.mut_ptr(), &mut space);
+        if coded_size == 0 {
+            return;
+        }
+        let mut coded = out[..coded_size].to_vec();
+        let mut spoiled = spoil(&mut coded, rng);
+        let mut n = size;
+        if rng.one_in(8) {
+            n = 1 + rng.size(MOST);
+            spoiled |= n != size;
+        }
+        let wanted = if rng.one_in(4) { rng.below(n + 1) } else { n };
+        // some more can be read behind the text, but nobody writes there
+        let to = self.target.place(n + SLACK, rng);
+        to.add(n).write_bytes(0xa5, SLACK);
+        let mut done = 0;
+        let mut ready = |x: usize| {
+            check(x >= done && x <= wanted, "mixed: something is ready that cannot be");
+            done = x;
+        };
+        let from = self.source.with_slack(&coded, rng);
+        let ok = mix::decode(from, coded.len(), to, n, wanted, &mut space, &mut ready);
+        check(bytes(to.add(n), SLACK).iter().all(|b| *b == 0xa5), "mixed: something was written behind the text");
+        judge("mixed", ok, spoiled, bytes(to, wanted), &data[..wanted.min(size)]);
     }
 
     /// Files that are read, and then the parts of some of them in one block.

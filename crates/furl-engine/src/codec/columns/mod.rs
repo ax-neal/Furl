@@ -456,7 +456,7 @@ impl<'a> Numbers<'a> {
         let upper = if known.odd { ODD } else { bits >> 2 & 15 };
         let m = &mut *self.m;
         let by_last = &raw mut m.size_by_last[(self.last & 63) as usize];
-        let by_two = &raw mut m.size_by_two[((self.last + self.before + 1) / 2 & 63) as usize];
+        let by_two = &raw mut m.size_by_two[((self.last + self.before).div_ceil(2) & 63) as usize];
         let upper = Self::two::<I, FIRST>(io, by_last, by_two, &mut self.size, learn, upper);
         self.before = self.last;
         if unlikely(upper == ODD) {

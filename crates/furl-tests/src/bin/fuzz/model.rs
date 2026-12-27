@@ -13,7 +13,7 @@ use furl_engine::base::Buffer;
 use furl_engine::base::bytes::{ByteReader, ByteWriter};
 use furl_engine::base::hash::{hash_bytes, hash_leaf};
 use furl_engine::codec::lz::Sequence;
-use furl_engine::codec::{bwt, lz, quick, runs};
+use furl_engine::codec::{Vintage, bwt, lz, quick, runs};
 use furl_engine::{CreateOptions, Input, Level, StopToken};
 use furl_tests::{Rng, make};
 
@@ -371,7 +371,7 @@ fn inside(k: &Block, payload: &[u8], stream: &mut Bytes) -> Bytes {
     let n = k.content() as usize;
     match k.codec {
         Codec::Stored => payload.to_vec(),
-        Codec::Samples | Codec::Photos | Codec::Mixed => Bytes::new(),
+        Codec::Samples | Codec::Photos | Codec::Mixed | Codec::Columns => Bytes::new(),
         Codec::Sorted => unsort_block(payload),
         Codec::Dictionary => unpack_small(payload).unwrap_or_else(|| die("a good dictionary cannot be read", 1)),
         Codec::Quick => {

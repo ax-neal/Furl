@@ -1,4 +1,5 @@
 //! Made-up contents of all kinds.
+use furl_engine::codec::columns::{self, Field, Layout, MOST_RECORD, Unit, Way};
 use furl_engine::codec::samples::{self, Shape};
 
 use crate::{Drawing, Packer, Rng, Wrap, photo};
@@ -20,14 +21,15 @@ pub enum Kind {
     Keys,
     Packed,
     Photos,
+    Readings,
     Mixed,
 }
 impl Kind {
-    pub const ALL: [Kind; 16] = {
+    pub const ALL: [Kind; 17] = {
         use Kind::*;
         [
             Zeros, Random, Text, Code, Table, Program, Repeats, Sound, Picture, Dense, Wide, Foreign, Keys, Packed,
-            Photos, Mixed,
+            Photos, Readings, Mixed,
         ]
     };
 }
@@ -235,6 +237,13 @@ impl Content {
                     }
                 }
             }
+            // records of numbers as instruments write them
+            Kind::Readings => {
+                let mut table = Readings::any(&mut self.rng);
+                while b.len() < n {
+                    table.add(&mut b, &mut self.rng);
+                }
+            }
             Kind::Mixed => {
                 while b.len() < n {
                     let kind = Kind::ALL[self.rng.below(Kind::ALL.len() - 1)];
@@ -245,6 +254,69 @@ impl Content {
         }
         b.truncate(n);
         b
+    }
+}
+
+/// A table of numbers that change by a little from one record to the next, each kind in its own way.
+pub struct Readings {
+    /// Bytes in front of the first record.
+    head: usize,
+    columns: Vec<Column>,
+}
+struct Column {
+    of: usize,
+    /// Its number now, in units of this. Below zero: so many of them make one.
+    now: i64,
+    unit: f64,
+    /// Whether some records have nothing there, or something that is no number.
+    odd: bool,
+}
+impl Column {
+    fn value(&self) -> f64 {
+        if self.unit < 0.0 { self.now as f64 / -self.unit } else { self.now as f64 * self.unit }
+    }
+}
+impl Readings {
+    pub fn any(rng: &mut Rng) -> Self {
+        let units = [-10.0, -100.0, -1000.0, -1e7, 0.01, 3.3 / 4095.0, 7.27e-8, 0.5, 25.0];
+        let mut column = || Column {
+            of: rng.below(10),
+            now: rng.below(100_000) as i64 - 20_000,
+            unit: *rng.pick(&units),
+            odd: rng.one_in(6),
+        };
+        let columns = (0..7).map(|_| column()).collect::<Vec<_>>();
+        let columns = columns.into_iter().take(1 + rng.below(7)).collect();
+        Self { head: if rng.one_in(2) { 0 } else { rng.below(60) }, columns }
+    }
+    pub fn add(&mut self, to: &mut Vec<u8>, rng: &mut Rng) {
+        for _ in 0..core::mem::take(&mut self.head) {
+            to.push(rng.number() as u8);
+        }
+        for c in &mut self.columns {
+            let step = rng.below(41) as i64 - 20;
+            c.now += if c.of < 2 { 1000 + step } else { step };
+            let odd = c.odd && rng.one_in(200);
+            let (now, value) = (c.now, c.value());
+            match c.of {
+                // a clock
+                0 => to.extend(now.to_le_bytes()),
+                1 => to.extend((now as i32).to_be_bytes()),
+                2 => to.extend((now as i16).to_be_bytes()),
+                3 => to.extend((now as i32).to_le_bytes()),
+                4 | 5 => {
+                    let odd_ones = [f64::NAN, -0.0, f64::INFINITY, 5e-324, -9999.0, f64::from_bits(rng.number())];
+                    to.extend(if odd { *rng.pick(&odd_ones) } else { value }.to_le_bytes());
+                }
+                6 | 7 => {
+                    let odd_ones = [f32::NAN, -0.0, f32::NEG_INFINITY, 1e-45, f32::from_bits(rng.number() as u32)];
+                    let x = if odd { *rng.pick(&odd_ones) } else { value as f32 };
+                    to.extend(if c.of == 6 { x.to_le_bytes() } else { x.to_be_bytes() });
+                }
+                8 => to.push(rng.below(3) as u8),
+                _ => to.extend([0x2a, 0]),
+            }
+        }
     }
 }
 
@@ -336,6 +408,31 @@ pub fn any_shape(rng: &mut Rng) -> Shape {
         skip: rng.below(64) as u32,
         ..Default::default()
     }
+}
+
+/// Some way to take data as a table: all of them have to work with whatever comes.
+pub fn any_layout(rng: &mut Rng) -> Layout {
+    let ways = [Way::Itself, Way::Last, Way::Trend, Way::Mean];
+    let units = [Unit::Over(100.0), Unit::Over(3.0), Unit::Times(0.5), Unit::Times(7.27e-8), Unit::Times(1e30)];
+    let (mut fields, mut size) = (Vec::new(), 0);
+    let most = 1 + rng.size(MOST_RECORD - 1);
+    while size < most {
+        let width = 1u8 << rng.below(4);
+        let (way, unit) = (*rng.pick(&ways), *rng.pick(&units));
+        let kind = match (rng.below(4), width) {
+            (0, 1) => columns::Kind::Same(rng.number() as u8),
+            (1 | 2, 2..) => columns::Kind::Whole(way),
+            (3, 4..) => columns::Kind::Float(unit, way),
+            _ => columns::Kind::Bytes { beside: rng.one_in(2) },
+        };
+        let is_number = matches!(kind, columns::Kind::Whole(_) | columns::Kind::Float(..));
+        fields.push(Field { width, big: is_number && rng.one_in(2), kind });
+        size += usize::from(width);
+    }
+    while size > MOST_RECORD {
+        size -= usize::from(fields.pop().unwrap().width);
+    }
+    Layout { skip: if rng.one_in(3) { rng.below(300) } else { 0 }, fields }
 }
 
 /// What stands before so many bytes of `Kind::Sound`: as in a WAV file, or in AIFF if the high bytes come first.
