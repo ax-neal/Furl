@@ -41,13 +41,13 @@ struct Strength {
 /// For LZMA the sizes follow from the dictionary: a part of two or three times its size hardly loses anything.
 const fn strength_of(method: Method, level: Level) -> Strength {
     let (level, part, memory) = match (method, level) {
-        (Method::Deflate, Level::Maximum) => (9, 2 * MEGA, MEGA),
+        (Method::Deflate, Level::Maximum | Level::Ultra) => (9, 2 * MEGA, MEGA),
         (Method::Deflate, Level::Balanced) => (6, 2 * MEGA, MEGA),
         (Method::Deflate, _) => (1, 2 * MEGA, MEGA),
         // whole blocks of 900,000 bytes
-        (Method::Bzip2, Level::Maximum | Level::Balanced) => (9, 3_600_000, 8 * MEGA),
+        (Method::Bzip2, Level::Ultra | Level::Maximum | Level::Balanced) => (9, 3_600_000, 8 * MEGA),
         (Method::Bzip2, _) => (1, 3_600_000, 8 * MEGA),
-        (_, Level::Maximum) => (8, 64 * MEGA, 370 * MEGA),
+        (_, Level::Maximum | Level::Ultra) => (8, 64 * MEGA, 370 * MEGA),
         (_, Level::Balanced) => (6, 16 * MEGA, 94 * MEGA),
         (_, _) => (1, 3 * MEGA, 9 * MEGA),
     };

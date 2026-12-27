@@ -27,6 +27,11 @@ fn alone() -> MutexGuard<'static, ()> {
     guard
 }
 
+/// Tests that take long and consist of parts which need nothing of each other: a test for each, so that they can run at the same time.
+macro_rules! one_for_each {
+    ($with:ident: $($name:ident $what:expr;)+) => { $(#[test] fn $name() { $with($what); })+ };
+}
+
 /// All ways to pack. What the standard level does depends on how large the files are, how much there is of them, and how much text, so that
 /// one comes four times.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,15 +46,17 @@ enum Way {
     /// As for a large folder, if there are several groups.
     Folder,
     Maximum,
+    Ultra,
 }
 use Way::*;
-const WAYS: [Way; 7] = [Store, Fast, Balanced, Little, Much, Folder, Maximum];
+const WAYS: [Way; 8] = [Store, Fast, Balanced, Little, Much, Folder, Maximum, Ultra];
 impl Way {
     fn level(self) -> Level {
         match self {
             Store => Level::Store,
             Fast => Level::Fast,
             Maximum => Level::Maximum,
+            Ultra => Level::Ultra,
             _ => Level::Balanced,
         }
     }
@@ -103,7 +110,11 @@ fn every_size() {
 }
 #[test]
 fn every_size_for_much_text_and_large_folders() {
-    every_size_with("more sizes", &[Much, Folder, Maximum]);
+    every_size_with("more sizes", &[Much, Folder]);
+}
+#[test]
+fn every_size_for_the_highest_levels() {
+    every_size_with("most sizes", &[Maximum, Ultra]);
 }
 fn every_size_with(name: &str, ways: &[Way]) {
     let _alone = alone();
@@ -185,7 +196,7 @@ fn changes() {
 fn changes_when_groups_copy_from_others() {
     let _alone = alone();
     let _small = SmallGroups::of(1);
-    for way in [Fast, Maximum] {
+    for way in [Fast, Maximum, Ultra] {
         change_at_random("update groups", way);
     }
 }
@@ -272,9 +283,14 @@ fn save_versions(folder: &Path, c: &mut Content) {
     save(folder.join("version 3/all of them.dat"), first.concat());
 }
 
-/// What groups have in common is only there once, and every file comes back, whether together with the others or not.
-#[test]
-fn groups_that_copy_from_others() {
+// What groups have in common is only there once, and every file comes back, whether together with the others or not.
+one_for_each! { groups_that_copy_from_others:
+    groups_that_copy_from_others_1 &[(0, Fast), (1, Balanced)];
+    groups_that_copy_from_others_2 &[(2, Little), (3, Much)];
+    groups_that_copy_from_others_3 &[(4, Folder), (5, Maximum)];
+    groups_that_copy_from_others_4 &[(6, Ultra)];
+}
+fn groups_that_copy_from_others(ways: &[(usize, Way)]) {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("versions"), Content::new("versions"));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
@@ -285,7 +301,7 @@ fn groups_that_copy_from_others() {
     for (n, b) in &first {
         save(s.join("first").join(n), b);
     }
-    for (round, way) in [Fast, Balanced, Little, Much, Folder, Maximum].into_iter().enumerate() {
+    for &(round, way) in ways {
         let what = format!("{way:?}");
         let password = if round % 2 == 0 { "" } else { "secret" };
         let options = CreateOptions { password: password.into(), ..way.options() };
@@ -405,6 +421,30 @@ fn ways_in(archive: &Path) -> BTreeMap<String, u64> {
     }
     all
 }
+/// To foretell text by many contexts takes whoever unpacks it many times as long, so only Ultra does it, and makes text a good deal smaller.
+#[test]
+fn only_ultra_foretells() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("ultra"), Content::new("ultra"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    // fields in a fixed order, as in JSON
+    let mut text = String::new();
+    for i in 0..30_000 {
+        let (a, b, on) = (c.rng.below(100_000), c.rng.below(500), c.rng.one_in(3));
+        text += &format!("{{\"id\": {i}, \"user\": \"name{b}\", \"score\": {a}, \"active\": {on}}},\n");
+    }
+    save(folder.join("all.json"), &text);
+    save(folder.join("program.dll"), c.make(Kind::Program, 1_500_000));
+    let mut sizes = BTreeMap::new();
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+        let packed = good(pack(&archive, &folder, &way.options()), "size").bytes_packed;
+        sizes.insert(format!("{way:?}"), packed);
+        assert_eq!(ways_in(&archive).contains_key("Mixed"), way == Ultra, "{way:?}: {:?}", ways_in(&archive));
+        assert_eq!(good(open_with(&archive, ""), "open").info().level, way.level());
+    }
+    assert!(sizes["Ultra"] < sizes["Maximum"], "{sizes:?}");
+}
 /// Rows of a table that come again, or other versions of it: no sample shows that, but LZ finds it where it sees everything. A block that sees only itself is
 /// packed both ways if that is open.
 #[test]
@@ -437,6 +477,72 @@ fn tables_that_come_again() {
             assert_eq!(went.contains_key("Columns"), way == Fast, "{what}: {went:?}");
         }
     }
+}
+/// Two versions of a table share a block at the quickest level even if other files lie between them. Each by itself is best off column by column, but matches have the second one for
+/// nearly nothing.
+#[test]
+fn twins_of_a_table() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("twins"), Content::new("twins"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    // a number that seldom changes, two bytes of noise, and what is always the same
+    let (mut first, mut n) = (Vec::new(), 5000u32);
+    for _ in 0..9000 {
+        n += u32::from(c.rng.one_in(8));
+        first.extend(n.to_le_bytes());
+        first.extend((c.rng.number() as u16).to_le_bytes());
+        first.extend([1, 0, 0, 0, 2, 0, 0, 0, 7, 0]);
+    }
+    let mut second = first.clone();
+    for _ in 0..20 {
+        let at = c.rng.below(9000) * 16;
+        second[at] ^= 1 + c.rng.below(255) as u8;
+    }
+    let size = |what: &str, went: &str| {
+        round_trip(&s, &folder, &Fast.options(), what);
+        let packed = good(pack(&archive, &folder, &Fast.options()), what).bytes_packed;
+        assert!(ways_in(&archive).contains_key(went), "{what}: {:?}", ways_in(&archive));
+        packed
+    };
+    save(folder.join("a.dat"), &first);
+    let one = size("one", "Columns");
+    save(folder.join("b.dat"), c.make(Kind::Text, 60_000));
+    let with_text = size("one and a text", "Columns");
+    save(folder.join("c.dat"), &second);
+    let both = size("both and a text", "Quick");
+    assert!((both - with_text) * 2 < one, "{one} bytes for one, {} more for the other", both - with_text);
+}
+/// Small folders have nothing far away that would speak for matches: at the highest level, text with a structure is foretold there as well.
+#[test]
+fn ultra_for_a_small_folder() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("small-ultra"), Content::new("small-ultra"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let letters =
+        |rng: &mut Rng| (0..3 + rng.below(8)).map(|_| char::from(b'a' + rng.below(26) as u8)).collect::<String>();
+    let words: Vec<String> = (0..900).map(|_| letters(&mut c.rng)).collect();
+    // the first ones come most often
+    let mut some = |n: usize| {
+        let one = |_| &words[c.rng.below(900) * c.rng.below(900) / 900][..];
+        (0..n).map(one).collect::<Vec<_>>().join(" ")
+    };
+    for i in 0..6 {
+        let mut page = String::from("<!DOCTYPE html>\n<html lang=\"en\">\n<body>\n<table>\n");
+        for k in 0..700 {
+            let (class, name, more) = (some(1), some(1), some(3));
+            page += &format!(
+                "  <tr class=\"{class}\" id=\"n{k}\">\n    <td><a href=\"{name}.html#{class}\">{name}</a></td>\n"
+            );
+            page += &format!("    <td class=\"size\">{}</td>\n    <td>{more}</td>\n  </tr>\n", k * 37 % 1000);
+        }
+        save(folder.join(format!("{i}.html")), page + "</table>\n</body>\n</html>\n");
+    }
+    let mut sizes = Vec::new();
+    for way in [Maximum, Ultra] {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+        sizes.push(good(pack(&archive, &folder, &way.options()), "size").bytes_packed);
+    }
+    assert!(ways_in(&archive).contains_key("Mixed") && sizes[1] < sizes[0], "{sizes:?}, {:?}", ways_in(&archive));
 }
 /// The models of photos see nothing of what lies outside, and no other lane sees a photo. What a picture has in common with another one
 /// must not be stored twice for that.
@@ -537,7 +643,7 @@ fn files_in_several_places() {
         let folder = s.fresh();
         a_folder(&mut c).iter().for_each(|(name, data)| save(folder.join(name), data));
         // photos are for the highest level alone; and sometimes there are several groups
-        let way = if round % 4 == 3 { *c.rng.pick(&WAYS) } else { Maximum };
+        let way = if round % 4 == 3 { *c.rng.pick(&WAYS) } else { [Maximum, Ultra][round / 2 % 2] };
         let _small = (round % 8 == 0).then(|| SmallGroups::of(1));
         round_trip(&s, &folder, &way.options(), &format!("folder {round}, {way:?}"));
         remove_all(&folder).unwrap();
@@ -690,6 +796,10 @@ fn files_that_are_packed_already() {
 #[test]
 fn files_that_are_packed_already_in_large_folders() {
     packed_files("more packed", &[Folder, Maximum]);
+}
+#[test]
+fn files_that_are_packed_already_at_the_highest_level() {
+    packed_files("most packed", &[Ultra]);
 }
 fn packed_files(name: &str, ways: &[Way]) {
     let _alone = alone();
@@ -845,7 +955,9 @@ fn long_streams() {
         let folder = s.join(name);
         save(folder.join(name), &file);
         save(folder.join("small.txt"), c.make(Kind::Text, 1000));
-        for (way, megabytes) in [(Balanced, 0), (Balanced, 4), (Much, 5), (Maximum, 1), (Maximum, 4), (Maximum, 0)] {
+        for (way, megabytes) in
+            [(Balanced, 0), (Balanced, 4), (Much, 5), (Maximum, 1), (Maximum, 4), (Maximum, 0), (Ultra, 0)]
+        {
             let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
             let what = format!("{name}, {way:?}, groups of {megabytes} MB");
             good(pack(&archive, &folder, &way.options()), &what);
@@ -1028,7 +1140,7 @@ fn many_small_files() {
         save(folder.join(format!("{}/{i}", i % 7)), c.any(size));
     }
     let all = files_in(&folder);
-    for way in [Fast, Little, Maximum] {
+    for way in [Fast, Little, Maximum, Ultra] {
         good(pack(&archive, &folder, &way.options()), "create");
         let a = good(open_with(&archive, ""), "open");
         for threads in [2, 8, 40] {
@@ -1101,7 +1213,7 @@ fn links_are_followed() {
         same_files(&files_in(&to), want, what);
     };
     for name in ["a.furl", "a.zip", "a.7z", "a.tar"] {
-        for way in [Fast, Balanced, Maximum] {
+        for way in [Fast, Balanced, Maximum, Ultra] {
             let archive = s.join(name);
             let r = pack(&archive, &folder, &way.options());
             look_at(&archive, r, &want, &format!("{name}, {way:?}"));
@@ -1316,7 +1428,8 @@ fn a_long_pause() {
     for i in 0..8 {
         save(folder.join(format!("f{i}")), c.make(if i % 2 == 0 { Kind::Text } else { Kind::Code }, 12_000_000));
     }
-    let options = Maximum.options();
+    // the one whose steps take longest
+    let options = Ultra.options();
     good(pack(&archive, &folder, &options), "create");
     let inputs = inputs_in(&folder);
     for cancel in [false, true] {
@@ -1680,7 +1793,7 @@ fn a_file_that_somebody_wants_to_change() {
     let (s, mut c) = (Scratch::new("waiting"), Content::new("waiting"));
     let (file, archive) = (s.join("big.txt"), s.join("a.furl"));
     let data = c.make(Kind::Text, 20_000_000);
-    for way in [Fast, Balanced, Maximum] {
+    for way in [Fast, Balanced, Maximum, Ultra] {
         save(&file, &data);
         let (begun, done) = (AtomicBool::new(false), AtomicBool::new(false));
         let was_refused = std::thread::scope(|scope| {
@@ -1711,7 +1824,7 @@ fn a_file_that_somebody_wants_to_change() {
             good(made, &format!("{way:?}: create"));
             waiting.join().unwrap()
         });
-        assert!(was_refused || way != Maximum || !LOCKS_FILES, "{way:?}: nobody was refused, so this says nothing");
+        assert!(was_refused || way != Ultra || !LOCKS_FILES, "{way:?}: nobody was refused, so this says nothing");
         good(good(open_with(&archive, ""), "open").check(), &format!("{way:?}: test"));
     }
 }
@@ -1749,7 +1862,7 @@ fn without_mappings() {
     let all = look(&folder);
     // groups of 12 MB lie inside of the big file, and some copy from others
     let ways = [Store, Fast, Balanced, Little, Much].map(|way| (way, 0));
-    for (way, megabytes) in ways.into_iter().chain([Fast, Balanced, Maximum].map(|way| (way, 12))) {
+    for (way, megabytes) in ways.into_iter().chain([Fast, Balanced, Maximum, Ultra].map(|way| (way, 12))) {
         let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
         let what = format!("{way:?}{}", if megabytes != 0 { ", small groups" } else { "" });
         let options = way.options();
@@ -1853,38 +1966,40 @@ fn with_a_graphics_card() {
 }
 
 /// Archives behind a program that unpacks them. This one only looks like a program.
-#[test]
-fn self_extracting() {
-    let _alone = alone();
-    let (s, mut c) = (Scratch::new("program"), Content::new("program"));
-    let (folder, module) = (s.join("in"), s.join("Furl.sfx"));
-    save(folder.join("big.dat"), c.make(Kind::Repeats, (2 << 20) + 777));
-    save(folder.join("book.txt"), c.make(Kind::Text, 600_000));
-    save(folder.join("again/big.dat"), &load(folder.join("big.dat"))[1_000_000..]);
-    some_files(&folder, &mut c, 25, 100_000);
-    let all = look(&folder);
-    let program = handmade::program(70_321, MARK);
-    let archive = s.join("a.furl.exe");
-
-    // what Furl.sfx can have
-    *PLACE.lock().unwrap() = Some(module.clone());
-    fails(pack(&archive, &folder, &Fast.options()), Errc::Unsupported, "no Furl.sfx");
-    for (bytes, what) in [
-        (program[..70_000].to_vec(), "a part of it"),
-        ([&program[..], b"x"].concat(), "with something behind it"),
-        (b"MZ".to_vec(), "hardly anything"),
-        (handmade::program(70_321, "Furl unpacks itself, 0.9."), "another version"),
-    ] {
-        save(&module, bytes);
-        fails(pack(&archive, &folder, &Fast.options()), Errc::Unsupported, what);
-        assert!(!archive.exists(), "{what}");
+struct Programs {
+    s: Scratch,
+    folder: PathBuf,
+    all: Tree,
+    /// What `Furl.sfx` is taken for, which is not there yet.
+    module: PathBuf,
+    program: Vec<u8>,
+    archive: PathBuf,
+}
+impl Programs {
+    fn new(name: &str) -> Self {
+        let (s, mut c) = (Scratch::new(name), Content::new("program"));
+        let (folder, module) = (s.join("in"), s.join("Furl.sfx"));
+        save(folder.join("big.dat"), c.make(Kind::Repeats, (2 << 20) + 777));
+        save(folder.join("book.txt"), c.make(Kind::Text, 600_000));
+        save(folder.join("again/big.dat"), &load(folder.join("big.dat"))[1_000_000..]);
+        some_files(&folder, &mut c, 25, 100_000);
+        *PLACE.lock().unwrap() = Some(module.clone());
+        let (all, archive) = (look(&folder), s.join("a.furl.exe"));
+        Self { s, folder, all, module, program: handmade::program(70_321, MARK), archive }
     }
+}
+one_for_each! { self_extracting_at:
+    self_extracting_at_the_quick_levels &[(Store, 0), (Fast, 0), (Balanced, 0), (Fast, 1)];
+    self_extracting_for_large_folders &[(Little, 0), (Much, 0), (Folder, 0), (Balanced, 1)];
+    self_extracting_at_the_highest_levels &[(Maximum, 0), (Ultra, 0), (Maximum, 1), (Ultra, 1)];
+}
+fn self_extracting_at(ways: &[(Way, u64)]) {
+    let _alone = alone();
+    let Programs { s, folder, all, module, program, archive } = Programs::new("programs");
     save(&module, &program);
-
-    let ways = WAYS.map(|way| (way, 0)).into_iter().chain([Fast, Balanced, Maximum].map(|way| (way, 1)));
-    for (way, megabytes) in ways {
+    for &(way, megabytes) in ways {
         let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
-        let locked = matches!(way, Balanced | Maximum).then_some((true, "secret"));
+        let locked = matches!(way, Balanced | Ultra).then_some((true, "secret"));
         for (mapped, password) in [(true, ""), (false, "")].into_iter().chain(locked) {
             let what = format!("{way:?}, {megabytes} MB, mapped {mapped}, password {password:?}");
             let options = CreateOptions { password: password.into(), ..way.options() };
@@ -1923,6 +2038,26 @@ fn self_extracting() {
             assert!(names.contains(&"new.txt") && !names.iter().any(|n| n.starts_with("docs")), "{what}: {names:?}");
         }
     }
+}
+#[test]
+fn self_extracting() {
+    let _alone = alone();
+    let Programs { s, folder, module, program, archive, .. } = Programs::new("program");
+    let mut c = Content::new("damage to programs");
+
+    // what Furl.sfx can have
+    fails(pack(&archive, &folder, &Fast.options()), Errc::Unsupported, "no Furl.sfx");
+    for (bytes, what) in [
+        (program[..70_000].to_vec(), "a part of it"),
+        ([&program[..], b"x"].concat(), "with something behind it"),
+        (b"MZ".to_vec(), "hardly anything"),
+        (handmade::program(70_321, "Furl unpacks itself, 0.9."), "another version"),
+    ] {
+        save(&module, bytes);
+        fails(pack(&archive, &folder, &Fast.options()), Errc::Unsupported, what);
+        assert!(!archive.exists(), "{what}");
+    }
+    save(&module, &program);
 
     // what is opened afterwards has to be there; the settings stay when something is added
     let opens = |open: &str| CreateOptions { open_after: open.into(), ..Fast.options() };
@@ -2027,24 +2162,21 @@ fn big_files() {
     }
 }
 
-/// The archive is the same whatever the number of threads. In four parts that take the same time, because they take long and need nothing of each other.
-#[test]
-fn any_number_of_threads() {
-    with_any_number_of_threads(&[(Fast, false), (Balanced, false), (Little, false)]);
+// The archive is the same whatever the number of threads.
+one_for_each! { with_any_number_of_threads:
+    any_number_of_threads_fast (Fast, false);
+    any_number_of_threads_balanced (Balanced, false);
+    any_number_of_threads_little (Little, false);
+    any_number_of_threads_much (Much, false);
+    any_number_of_threads_maximum (Maximum, false);
+    any_number_of_threads_ultra (Ultra, false);
+    any_number_of_threads_fast_in_small_groups (Fast, true);
+    any_number_of_threads_little_in_small_groups (Little, true);
+    any_number_of_threads_folder_in_small_groups (Folder, true);
+    any_number_of_threads_maximum_in_small_groups (Maximum, true);
+    any_number_of_threads_ultra_in_small_groups (Ultra, true);
 }
-#[test]
-fn any_number_of_threads_for_much_text() {
-    with_any_number_of_threads(&[(Much, false), (Maximum, false)]);
-}
-#[test]
-fn any_number_of_threads_in_small_groups() {
-    with_any_number_of_threads(&[(Fast, true), (Maximum, true)]);
-}
-#[test]
-fn any_number_of_threads_in_small_groups_of_a_folder() {
-    with_any_number_of_threads(&[(Little, true), (Folder, true)]);
-}
-fn with_any_number_of_threads(ways: &[(Way, bool)]) {
+fn with_any_number_of_threads((way, small): (Way, bool)) {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("threads"), Content::new("threads"));
     let (folder, archive) = (s.join("in"), s.join("t.furl"));
@@ -2052,21 +2184,18 @@ fn with_any_number_of_threads(ways: &[(Way, bool)]) {
     save(folder.join("d.txt"), c.make(Kind::Code, 3 << 20));
     some_files(&folder, &mut c, 40, 3_000_000);
     save_versions(&folder.join("again"), &mut c);
-    let (all, mut first) = (look(&folder), BTreeMap::new());
+    let (all, mut first) = (look(&folder), None);
     for threads in [1, 2, 5, 32, 100] {
-        for &(way, small) in ways {
-            let _small = small.then(|| SmallGroups::of(4));
-            let what = format!("{way:?}{}, {threads} threads", if small { ", small groups" } else { "" });
-            good(pack(&archive, &folder, &CreateOptions { threads, ..way.options() }), &what);
-            let (a, to) = (good(open_with(&archive, ""), &what), s.fresh());
-            let options = ExtractOptions { threads, ..Default::default() };
-            good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
-            same(&all, &look(&to), &what);
-            remove_all(&to).unwrap();
-            let now = contents_of(&archive);
-            let same = first.entry(format!("{way:?} {small}")).or_insert_with(|| now.clone()) == &now;
-            assert!(same, "{what}: another archive than with one");
-        }
+        let _small = small.then(|| SmallGroups::of(4));
+        let what = format!("{way:?}{}, {threads} threads", if small { ", small groups" } else { "" });
+        good(pack(&archive, &folder, &CreateOptions { threads, ..way.options() }), &what);
+        let (a, to) = (good(open_with(&archive, ""), &what), s.fresh());
+        let options = ExtractOptions { threads, ..Default::default() };
+        good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
+        same(&all, &look(&to), &what);
+        remove_all(&to).unwrap();
+        let now = contents_of(&archive);
+        assert!(*first.get_or_insert_with(|| now.clone()) == now, "{what}: another archive than with one");
     }
 }
 

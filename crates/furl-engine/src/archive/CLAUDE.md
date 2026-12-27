@@ -21,9 +21,10 @@ Scan folders, order files by type and name, cut the stream of contents into grou
 - **Direct** (`direct.rs`, `-1` and `-2`): the samples decide how everything is cut and coded. Then each block is a single task, from the file or the group's memory to the
   finished payload, the longest first, in memory that the task before has used (`memory::Arena`). If a group lies in one big file, nothing reads it as a whole:
   every task reads its own piece and makes the checksum of that part of the file along with it.
-- **Thorough** (`thorough.rs`, `-3`): lanes run side by side; each is a chain of `Pool::each` loops driven by a thread that only waits.
+- **Thorough** (`thorough.rs`, `-3` and `-4`): lanes run side by side; each is a chain of `Pool::each` loops driven by a thread that only waits.
 
-At `-3` text goes one of three ways, piece by piece (`Coder::judge`): sorted, LZ, or foretold by many contexts (`codec/mix`), if that saves 5 % or more. It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
+`Level::Ultra` does what `Level::Maximum` does (ask for `level >= Level::Maximum`), but text may go a third way, piece by piece (`Coder::judge`): sorted, LZ, or foretold by many contexts (`codec/mix`), if that saves
+3 to 5 %, the more text there is the more (`against_mix`). It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
 that take equally long (`cut_evenly`), whatever the number of threads; they know nothing of each other, so repeats between them are taken out as copies (`copy_between`).
 
 `-2` goes the thorough way, too, with smaller settings (`STANDARD`), where that hardly shows in the time. Tests change these limits to see all ways at work (`group::PATIENCE`):
@@ -37,7 +38,7 @@ that take equally long (`cut_evenly`), whatever the number of threads; they know
 marks stand elsewhere as well; such pieces (`Fate::Scattered`) go through LZ as one stream, also in the direct way (`encode_scattered`).
 
 **Tables of numbers** (`codec/columns`) are looked for in every piece that is neither a program nor samples (`Pieces::find_table`), and go to the lane for samples. Programs are full of what looks like a table, so `columns::find` gives up as soon as it can, and `Trial::is_table` is hard to convince where LZ
-finds a lot: if a small sample leaves that open, a larger one decides (`is_table_in_more`), but in the direct way whoever packs the block tries both (`Work::is_open`). Rows that come again far away, and several versions of a table, show in no sample; there `Recurring::saved` says what LZ would find if it saw
+finds a lot: if a small sample leaves that open, a larger one decides (`is_table_in_more`), but in the direct way whoever packs the block tries both (`Work::is_open`), and at `-1` several that will share a block are tried together (`Neighbours`). Rows that come again far away, and several versions of a table, show in no sample; there `Recurring::saved` says what LZ would find if it saw
 everything.
 
 `pieces.rs` has what both ways need: cutting, trying samples in several ways (`decide`), payloads, and `Sequence`, which gives finished blocks their final order and lets the

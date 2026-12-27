@@ -38,6 +38,7 @@ not made.
 
 Options
   -0 -1 -2 -3     store, fast, balanced (default), maximum
+  -4              ultra, experimental: text gets smaller still, but takes much longer, also to extract. Only for .furl
   -p <password>   encrypt (.furl, .furl.exe, .zip, .7z), or open an encrypted archive
   -o <folder>     where to extract to (default: current folder)
   -t <threads>    how many threads to use (default: all)
@@ -577,7 +578,7 @@ fn info(o: &Options) -> Code {
         say!("Opened     {} that had been packed before, inside of files", bytes(i.bytes_opened));
     }
     if own {
-        say!("Level      {}", ["store", "fast", "balanced", "maximum"][i.level as usize]);
+        say!("Level      {}", ["store", "fast", "balanced", "maximum", "ultra"][i.level as usize]);
     }
     say!("Encrypted  {}", if i.encrypted { "yes" } else { "no" });
     if !i.has_checksums {
@@ -659,6 +660,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "-1" => o.create.level = Level::Fast,
             "-2" => o.create.level = Level::Balanced,
             "-3" => o.create.level = Level::Maximum,
+            "-4" => o.create.level = Level::Ultra,
             "-y" => o.replace = true,
             "-s" => o.skip = true,
             "-q" => o.quiet = true,

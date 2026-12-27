@@ -232,7 +232,7 @@ fn versions_with_a_password() {
 #[test]
 fn versions_at_all_levels() {
     let _alone = alone();
-    live_with_it("levels", |round| at_level(Level::ALL[round % 4]), or_long(12, 60));
+    live_with_it("levels", |round| at_level(Level::ALL[round % Level::ALL.len()]), or_long(12, 60));
 }
 #[test]
 fn versions_without_mappings() {
@@ -356,7 +356,7 @@ fn only_what_has_changed_is_read() {
 fn beside_files_that_stay() {
     let _alone = alone();
     let s = Scratch::new("beside");
-    for level in [Level::Fast, Level::Balanced, Level::Maximum] {
+    for level in [Level::Fast, Level::Balanced, Level::Maximum, Level::Ultra] {
         let (archive, what) = (s.join(format!("{level:?}.furl")), format!("{level:?}"));
         let mut desk = Desk::new(s.join(format!("{level:?}")), "beside");
         let [a, b, c] = ["a.dat", "b.dat", "c.dat"].map(|n| desk.folder.join(n));
@@ -608,7 +608,7 @@ fn nothing_is_copied_from_holes() {
     let mut noise = |n: usize| (0..n).map(|_| c.rng.number() as u8).collect::<Vec<u8>>();
     let (block, end) = (noise(20_000), noise(100));
     let whole = |archive: &Path, what: &str| good(good(open_with(archive, ""), what).check(), what);
-    for level in [Level::Fast, Level::Balanced, Level::Maximum] {
+    for level in [Level::Fast, Level::Balanced, Level::Maximum, Level::Ultra] {
         let (o, archive) = (at_level(level), s.join(format!("{level:?}.furl")));
         // A file has moved, so an earlier version has all of it. The one behind it has a block twice, and in front of the second one stands
         // what the first file ends with: the copy goes back as far as it can.
@@ -669,7 +669,7 @@ fn groups_with_nothing_of_their_own() {
 fn notes_are_nobodys_neighbours() {
     let _alone = alone();
     let s = Scratch::new("notes");
-    for level in [Level::Balanced, Level::Maximum] {
+    for level in [Level::Balanced, Level::Maximum, Level::Ultra] {
         let what = &format!("{level:?}")[..];
         let (archive, mut desk) = (s.join(format!("{what}.furl")), Desk::new(s.join(what), "notes"));
         let o = at_level(level);

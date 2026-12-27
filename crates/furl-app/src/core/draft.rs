@@ -67,6 +67,12 @@ impl Draft {
             ..Default::default()
         }
     }
+    /// Nobody offers Ultra any more. But an archive that was made with it goes on like that.
+    pub fn take_ultra_back(&mut self) {
+        if self.next_of.is_none() {
+            self.level = self.level.min(Level::Maximum);
+        }
+    }
     pub fn keeps_versions(&self) -> bool {
         self.versions && self.kind().format == Format::Furl
     }
@@ -294,6 +300,12 @@ mod tests {
         let plan = next.plan(&next.target(), 1);
         assert_eq!((plan.work.archive, plan.work.kind), ("D:\\x\\a.furl".into(), JobKind::Snapshot));
         assert_eq!((plan.work.options.level, &plan.work.options.password[..]), (Level::Maximum, "secret"));
+        next.level = Level::Ultra;
+        next.take_ultra_back();
+        assert_eq!(next.level, Level::Ultra, "an archive goes on as it was made");
+        next.next_of = None;
+        next.take_ultra_back();
+        assert_eq!(next.level, Level::Maximum);
     }
 
     #[test]

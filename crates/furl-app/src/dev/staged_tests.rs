@@ -902,6 +902,28 @@ fn formats(r: &Report) {
     pick("f");
     s.click_at(first);
     r.check(enabled(&s, "level") && draft().level == Level::Fast, "the others do");
+    let cards = || s.find("level").unwrap().items().len();
+    let chosen = || s.find("level").unwrap().value();
+    r.check(cards() == 3, "nobody meets Ultra without having asked for it");
+    let offer = || {
+        s.app.show_settings();
+        s.advance(0.3);
+        s.click("offer-ultra");
+        s.click("ok");
+        s.advance(0.3);
+    };
+    offer();
+    r.check(cards() == 4 && draft().level == Level::Fast, "a switch in the settings brings it, and chooses nothing");
+    s.find("level").unwrap().invoke_item(3);
+    s.advance(0.2);
+    r.check(cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra, "Furl's own archives have Ultra");
+    pick("z");
+    r.check(cards() == 3 && chosen() == "Maximum", "ZIP has nothing beyond Maximum");
+    pick("f");
+    r.check(cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra, "and Ultra comes back with .furl");
+    offer();
+    r.check(cards() == 3 && draft().level == Level::Maximum, "without the switch it is Maximum again");
+    s.click_at(first);
 
     // Extensions that are typed
     retype("Harbour 2.tar.gz");

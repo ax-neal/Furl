@@ -26,9 +26,9 @@ use crate::codec::{bwt, columns, exe, jpeg, lz, mix, runs, samples};
 // nor what LZ finds farther away. In prose the first counts more, elsewhere the second.
 const LZ_HANDICAP: f32 = 0.93;
 const LZ_HANDICAP_IN_PROSE: f32 = 1.07;
-/// Text that is mixed takes many times as long to unpack, so it has to save a good deal. Samples show less of what sorting makes of a large
-/// block than of what mixing does.
+/// Samples show less of what sorting makes of a large block than of what mixing does. The more text there is, the more that counts.
 const MIX_HANDICAP: f32 = 1.05;
+const MIX_HANDICAP_ALONE: f32 = 1.03;
 const SORT_AGAINST_MIX: f32 = 0.975;
 /// Two ways are close if neither of them takes so many times as much as the other.
 const CLOSE: f32 = 1.04;
@@ -84,9 +84,11 @@ const MAXIMUM: Tuning = Tuning {
     text_trial: M / 8,
     trial_parts: 16,
     close_trial: M / 2,
-    mixes: true,
+    mixes: false,
     change_of_way: 35_000.0,
 };
+/// It takes a multiple of the time to foretell text by many contexts, for whoever unpacks it as well.
+const ULTRA: Tuning = Tuning { mixes: true, ..MAXIMUM };
 /// For the standard level, when time is not what counts most.
 const STANDARD: Tuning = Tuning {
     text_block: 8 * M,
@@ -132,6 +134,14 @@ fn follow_trend(now: f32, less: f32, more: u32) -> f32 {
         }
     }
     x
+}
+
+/// What LZ and mixing are multiplied with to compare them: `all` is the text that there is, `size` what of it is judged. LZ finds more than a sample shows because it sees all of the text.
+/// If that is sixteen times as much or more, it gets all of its bonus, and none if there is nothing else.
+fn against_mix(all: usize, size: usize) -> (f32, f32) {
+    let log = |n: usize| lz::log2_16(n.min(u32::MAX as usize) as u32);
+    let more = log(all).saturating_sub(log(size)).min(64) as f32 / 64.0;
+    (1.0 - (1.0 - LZ_HANDICAP) * more, MIX_HANDICAP_ALONE + (MIX_HANDICAP - MIX_HANDICAP_ALONE) * more)
 }
 
 /// Whether it is open which way a text goes, because another one is close to the best.
@@ -502,15 +512,18 @@ impl<'a> Coder<'a> {
     }
     /// Which way all pieces go, after samples of them have been tried.
     fn judge(&self, works: &[Work], prices: &[Prices]) -> Vec<Way> {
+        let all: usize = works.iter().map(|w| w.data().len()).sum();
         let judge = |mixes: bool, far: bool| {
             let prices: Vec<Prices> = heap::gather(works.iter().zip(prices).map(|(w, &[sorted, matched, mixed])| {
+                let (far_away, mix_handicap) = against_mix(all, w.data().len());
                 let handicap = match w.look {
                     Look::Prose => LZ_HANDICAP_IN_PROSE,
+                    _ if far && mixes => far_away,
                     _ if far => LZ_HANDICAP,
                     _ => 1.0,
                 };
                 match mixes {
-                    true => [sorted * SORT_AGAINST_MIX, matched * handicap, mixed * MIX_HANDICAP],
+                    true => [sorted * SORT_AGAINST_MIX, matched * handicap, mixed * mix_handicap],
                     false => [sorted, matched * handicap, f32::INFINITY],
                 }
             }));
@@ -1203,6 +1216,7 @@ pub fn encode_thoroughly(
     p: &Pieces, scratch: bool, survey: &Survey, level: Level, much: bool, words: &Dictionary, owner: Arc<Owner>,
 ) -> Res {
     let tuning = match level {
+        Level::Ultra => &ULTRA,
         Level::Maximum => &MAXIMUM,
         _ if much => &MUCH,
         _ => &STANDARD,
@@ -1228,6 +1242,18 @@ pub fn encode_scattered(p: &Pieces, works: Vec<Work>, slot: Slot, bring: Bring) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bonus of LZ grows with the text that it sees.
+    #[test]
+    fn what_lies_far_away() {
+        const { assert!(LZ_HANDICAP < 1.0 && MIX_HANDICAP_ALONE < MIX_HANDICAP) };
+        let near = |(a, b): (f32, f32), c: f32, d: f32| (a - c).abs() < 1e-3 && (b - d).abs() < 1e-3;
+        assert!(near(against_mix(M, M), 1.0, MIX_HANDICAP_ALONE), "nothing else is there");
+        assert!(near(against_mix(4 * M, M), (1.0 + LZ_HANDICAP) / 2.0, (MIX_HANDICAP_ALONE + MIX_HANDICAP) / 2.0));
+        for all in [16 * M, 900 * M, 1 << 40] {
+            assert!(near(against_mix(all, M), LZ_HANDICAP, MIX_HANDICAP), "{all}");
+        }
+    }
 
     /// A larger sample is only worth its time if another way could still win.
     #[test]

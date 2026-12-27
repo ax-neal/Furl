@@ -905,6 +905,7 @@ pub fn create(
         _ if format == Format::Tar => (1.0, 1.0),
         Level::Fast => (0.27, 0.5),
         Level::Maximum => (0.19, 1.6),
+        Level::Ultra => (0.17, 2.4),
         _ => (0.21, 1.0),
     };
     let (start, names, total) = (Instant::now(), project(), 212 << 20);

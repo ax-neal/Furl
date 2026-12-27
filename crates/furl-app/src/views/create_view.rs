@@ -177,29 +177,38 @@ impl Widget for InputList {
 
 // ---- level
 
-const LEVELS: [(&str, &str); 3] =
-    [("Fast", "Quickest"), ("Balanced", "Best for almost everything"), ("Maximum", "Smallest file")];
+const LEVELS: [(&str, &str); 4] = [
+    ("Fast", "Quickest"),
+    ("Balanced", "Best for almost everything"),
+    ("Maximum", "Small, and quick to unpack"),
+    ("Ultra", "Smallest text, slow to unpack"),
+];
 
 /// How the levels compare, also between formats, measured with 200 MB of all kinds of files: speed and saving. Speed: 500,
-/// 120, 30 and 8 MB a second and less. Saving: from 79 % down to 64 %.
-const fn merits_of(format: Format) -> [(u32, u32); 3] {
+/// 120, 30 and 8 MB a second and less. Saving: from 79 % down to 64 %. Ultra gets fewer blocks for its speed than that, because it takes long to unpack
+/// as well. Only Furl's own archives have it.
+const fn merits_of(format: Format) -> &'static [(u32, u32)] {
     match format {
-        Format::Zip => [(5, 1), (4, 2), (3, 2)],
-        Format::SevenZip | Format::TarXz => [(3, 3), (2, 3), (1, 4)],
-        Format::TarGz => [(4, 1), (4, 2), (3, 2)],
-        Format::TarBz2 => [(4, 3), (3, 3), (3, 3)],
-        Format::TarZst => [(5, 2), (4, 3), (2, 3)],
-        _ => [(5, 3), (4, 4), (3, 5)],
+        Format::Furl | Format::SelfExtracting => &[(5, 2), (4, 3), (3, 4), (2, 5)], // first of all they have to differ
+        Format::Zip => &[(5, 1), (4, 2), (3, 2)],
+        Format::SevenZip | Format::TarXz => &[(3, 3), (2, 3), (1, 4)],
+        Format::TarGz => &[(4, 1), (4, 2), (3, 2)],
+        Format::TarBz2 => &[(4, 3), (3, 3), (3, 3)],
+        Format::TarZst => &[(5, 2), (4, 3), (2, 3)],
+        _ => &[(5, 3), (4, 4), (3, 5)],
     }
 }
 
-/// Fast, Balanced, Maximum as three cards; arrow keys move between them.
+/// Fast, Balanced, Maximum and Ultra, a card each; arrow keys move between them.
 struct LevelCards {
     base: Base,
     control: Control,
     level: Cell<Level>,
     /// The levels of each are worth something else.
     format: Cell<Format>,
+    /// See `Settings::ultra`. An archive that was made with Ultra has it anyway when it gets another version.
+    ultra: Cell<bool>,
+    app: Weak<App>,
     hot: Cell<Option<usize>>,
     on_change: Handler<Level>,
 }
@@ -207,12 +216,14 @@ impl LevelCards {
     const CARD: f32 = 54.0;
     const GAP: f32 = 6.0;
 
-    fn new() -> Rc<Self> {
+    fn new(app: &Weak<App>) -> Rc<Self> {
         Rc::new_cyclic(|me| Self {
             base: Base::new(me),
             control: Control::default(),
             level: Cell::default(),
             format: Cell::default(),
+            ultra: Cell::default(),
+            app: app.clone(),
             hot: Cell::default(),
             on_change: Handler::default(),
         })
@@ -225,12 +236,26 @@ impl LevelCards {
         self.format.set(format);
         self.repaint();
     }
+    fn count(&self) -> usize {
+        let offered = || self.ultra.get() || self.app.upgrade().is_some_and(|app| app.settings.borrow().ultra);
+        let all = merits_of(self.format.get()).len();
+        if all == 4 && !offered() { 3 } else { all }
+    }
+    /// Name and note. Without Ultra the third one is the smallest there is.
+    fn words(&self, i: usize) -> (&'static str, &'static str) {
+        let (name, note) = LEVELS[i];
+        (name, if i == 2 && self.count() == 3 { "Smallest file" } else { note })
+    }
+    /// The one that is chosen. Formats without Ultra do the same as at Maximum, and the choice comes back with the format.
+    fn chosen(&self) -> Option<usize> {
+        (self.level.get() as usize).checked_sub(1).map(|i| i.min(self.count() - 1))
+    }
     fn card(&self, index: usize) -> Rect {
         let r = self.rect();
         rect(r.x, r.y + index as f32 * (Self::CARD + Self::GAP), r.w, Self::CARD)
     }
     fn index_at(&self, p: Point) -> Option<usize> {
-        (0..3).find(|&i| self.card(i).contains(p))
+        (0..self.count()).find(|&i| self.card(i).contains(p))
     }
     fn pick(&self, index: usize) {
         if self.enabled() {
@@ -247,7 +272,7 @@ impl Widget for LevelCards {
         Behaviour::Control(&self.control)
     }
     fn measure(&self, max_width: f32) -> Size {
-        size(max_width, 3.0 * Self::CARD + 2.0 * Self::GAP)
+        size(max_width, self.count() as f32 * (Self::CARD + Self::GAP) - Self::GAP)
     }
     fn mouse_move(&self, e: &MouseEvent) {
         self.control.moved(&self.base, e);
@@ -267,10 +292,10 @@ impl Widget for LevelCards {
         }
     }
     fn key_down(&self, e: &KeyEvent) -> bool {
-        let level = self.level.get() as usize;
+        let (now, last) = (self.chosen(), self.count() - 1);
         match e.vk {
-            key::UP | key::LEFT => self.pick(level.saturating_sub(2)),
-            key::DOWN | key::RIGHT => self.pick(level.min(2)),
+            key::UP | key::LEFT => self.pick(now.unwrap_or(0).saturating_sub(1)),
+            key::DOWN | key::RIGHT => self.pick(now.map_or(0, |i| (i + 1).min(last))),
             _ => return false,
         }
         true
@@ -280,9 +305,12 @@ impl Widget for LevelCards {
         let (press, focus) = (c.follow(&self.control.press), self.control.ring(c));
         let (dark, usable) = (c.theme.dark, self.enabled());
         let _dim = c.layer(if usable { 1.0 } else { 0.45 }, self.rect().inset(-6.0));
-        for (i, ((name, note), (speed, saving))) in LEVELS.into_iter().zip(merits_of(self.format.get())).enumerate() {
+        for (i, &(speed, saving)) in merits_of(self.format.get()).iter().enumerate().take(self.count()) {
+            let (name, note) = self.words(i);
+            // where nobody sees Ultra, the one before it is the best there is
+            let saving = saving + u32::from(merits_of(self.format.get()).len() > self.count());
             let r = self.card(i);
-            let (on, hot) = (usable && self.level.get() as usize == i + 1, usable && self.hot.get() == Some(i));
+            let (on, hot) = (usable && self.chosen() == Some(i), usable && self.hot.get() == Some(i));
             let fill = match (hot, on && dark) {
                 (true, both) => c[Surface2].mix(c[Surface3], press.max(if both { 0.6 } else { 0.0 })),
                 (false, true) => c[Surface2],
@@ -324,20 +352,20 @@ impl Widget for LevelCards {
         "Level".into()
     }
     fn value(&self) -> String {
-        (self.level.get() as usize).checked_sub(1).map_or("Store", |i| LEVELS[i].0).into()
+        self.chosen().map_or("Store", |i| LEVELS[i].0).into()
     }
     fn items(&self) -> Range<usize> {
-        0..3
+        0..self.count()
     }
     fn item(&self, i: usize) -> Item {
-        let (name, note) = LEVELS[i];
+        let (name, note) = self.words(i);
         Item {
             name: format!("{name}, {note}"),
             rect: self.card(i),
             role: Role::Radio,
-            selected: self.level.get() as usize == i + 1,
+            selected: self.chosen() == Some(i),
             position: i + 1,
-            count: 3,
+            count: self.count(),
             ..Default::default()
         }
     }
@@ -460,7 +488,7 @@ impl CreateForm {
             format: Button::plain(""),
             folder: TextField::new("Save in", "Next to the files"),
             browse: Button::plain("Browse"),
-            levels: LevelCards::new(),
+            levels: LevelCards::new(app),
             open: TextField::new("Open afterwards", "Nothing"),
             find: Button::plain("Browse"),
             versions: Switch::new("Keep versions", ""),
@@ -570,6 +598,7 @@ impl CreateForm {
         let d = self.draft.borrow().clone();
         self.name.set_text(&d.name);
         self.folder.set_text(&d.folder.display().to_string());
+        self.levels.ultra.set(d.next_of.is_some() && d.level == Level::Ultra);
         self.levels.select(d.level);
         self.password.set_text(&d.password);
         self.repeated.set_text(&d.repeated);

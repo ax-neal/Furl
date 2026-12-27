@@ -8,7 +8,7 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `quick` | everything at `-1`: LZ77 with static Huffman codes |
 | `lz` | programs, small text, whatever is full of repeats |
 | `text`, `bwt`, `runs` | text: a dictionary of words, the block sort, and the coder behind it |
-| `mix` | text at `-3`: twelve contexts foretell every byte |
+| `mix` | text at `-4`: twelve contexts foretell every byte |
 | `samples` | sound, pictures and measurements without compression |
 | `columns` | tables of numbers, and the unit that is hidden in floating point numbers |
 | `exe` | takes the operands of instructions out of programs |

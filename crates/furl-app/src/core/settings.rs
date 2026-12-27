@@ -25,6 +25,7 @@ const THEMES: [&str; 3] = ["system", "light", "dark"];
 impl ThemeChoice {
     pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 }
+/// Ultra is chosen for a single archive and never kept.
 const LEVELS: [&str; 4] = ["store", "fast", "balanced", "maximum"];
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -79,6 +80,8 @@ pub struct Settings {
     pub look_for_updates: bool,
     /// Everything smaller, so that more fits into a window.
     pub compact: bool,
+    /// The level Ultra can be chosen. It is an experiment, so nobody meets it without having asked for it.
+    pub ultra: bool,
     /// FILETIME of the last time.
     pub updates_checked: u64,
     pub old_records: [OldRecord; 4],
@@ -103,6 +106,7 @@ impl Default for Settings {
             close_after: Some(1),
             look_for_updates: true,
             compact: false,
+            ultra: false,
             updates_checked: 0,
             old_records: Default::default(),
             unreadable: false,
@@ -208,6 +212,7 @@ impl Settings {
         let mut out = json!({
             "theme": THEMES[self.theme as usize],
             "compact": self.compact,
+            "ultra": self.ultra,
             "level": LEVELS[self.level as usize],
             "format": find_format(self.format).map_or("", |f| f.extension),
             "besideFiles": self.beside,
@@ -256,6 +261,7 @@ impl Settings {
         Self {
             theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| ThemeChoice::ALL[i]),
             compact: v["compact"].as_bool().unwrap_or(d.compact),
+            ultra: v["ultra"].as_bool().unwrap_or(d.ultra),
             level: pick(&LEVELS, &v["level"]).map_or(d.level, |i| Level::ALL[i]),
             format: format_of(Path::new(&format!("new{}", text(&v["format"]))))
                 // 1.4.0 remembered that, too
@@ -356,6 +362,7 @@ mod tests {
             close_after: None,
             look_for_updates: false,
             compact: true,
+            ultra: true,
             updates_checked: u64::MAX,
             old_records: [record, Default::default(), Default::default(), Default::default()],
             unreadable: false,

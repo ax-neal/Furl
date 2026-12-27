@@ -376,11 +376,13 @@ pub enum Level {
     /// Denser than 7-Zip ultra, quicker than zstd.
     #[default]
     Balanced,
-    /// Smallest.
+    /// Much denser, and still quick to unpack.
     Maximum,
+    /// Smallest. Foretells text by many contexts, and whoever unpacks it has to do all of that again. Other formats have nothing beyond `Maximum`.
+    Ultra,
 }
 impl Level {
-    pub const ALL: [Level; 4] = [Level::Store, Level::Fast, Level::Balanced, Level::Maximum];
+    pub const ALL: [Level; 5] = [Level::Store, Level::Fast, Level::Balanced, Level::Maximum, Level::Ultra];
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

@@ -360,6 +360,17 @@ impl App {
         }
         self.ui.relayout();
     }
+    /// Whether Ultra stands beside the other levels. An archive that is being put together without it goes back to the next one.
+    pub fn offer_ultra(&self, on: bool) {
+        self.settings.borrow_mut().ultra = on;
+        self.save_settings();
+        if let Some(draft) = &*self.draft.borrow()
+            && !on
+        {
+            draft.borrow_mut().take_ultra_back();
+        }
+        self.ui.relayout();
+    }
     pub fn use_theme(&self, theme: Theme) {
         *self.theme.borrow_mut() = Rc::new(theme);
         self.ui.invalidate();

@@ -121,7 +121,7 @@ impl<'a> LibraryWriter<'a> {
         let (lib, a) = (w.lib, w.a);
         let level = |fast: u32, balanced: u32, maximum: u32| match options.level {
             Level::Balanced => balanced,
-            Level::Maximum => maximum,
+            Level::Maximum | Level::Ultra => maximum,
             _ => fast,
         };
         let (mut zstd, mut packer, mut gzip) = (None, None, false);

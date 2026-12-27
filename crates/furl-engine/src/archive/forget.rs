@@ -431,7 +431,7 @@ impl Work<'_> {
             last: true,
             alone: false,
             small,
-            thorough: level == Level::Maximum || (level == Level::Balanced && small),
+            thorough: level >= Level::Maximum || (level == Level::Balanced && small),
             much: false,
             nearly_done: &|| {},
         };

@@ -70,10 +70,10 @@ pub fn encode_group(
         let ways = Ways {
             text: if one_stream { Reach::ONE_STREAM } else { Reach::SMALL_BLOCKS },
             other: if from.thorough { Reach::EVERYTHING } else { Reach::ALONE },
-            apart: from.thorough && level == Level::Maximum,
+            apart: from.thorough && level >= Level::Maximum,
         };
-        // Only the highest level has time for photos.
-        let mut photos = if level == Level::Maximum { photos::find(raw, files, &job)? } else { Vec::new() };
+        // Only the highest levels have time for photos.
+        let mut photos = if level >= Level::Maximum { photos::find(raw, files, &job)? } else { Vec::new() };
         let mut found = match repeats {
             Some(x) => unsafe { x.find(raw, files, survey, ways, closed, job.pool) }?,
             None => Repeats::default(),

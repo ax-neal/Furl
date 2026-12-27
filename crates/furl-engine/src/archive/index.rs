@@ -678,6 +678,7 @@ impl Index {
     fn parse_groups(&mut self, data: &[u8], payload_end: u64, version: u8, overlaps: bool) -> Option<()> {
         let mut r = ByteReader::new(data);
         self.level = *Level::ALL.get(usize::from(r.byte()))?;
+        (self.level < Level::Ultra || version >= LATEST_VERSION).then_some(())?;
         self.created = r.fixed64();
         self.comment = String::from_utf8_lossy(r.sized()).into_owned();
         r.ok().then_some(())?;
@@ -1110,6 +1111,18 @@ mod tests {
             let back = read(&near, version).unwrap();
             assert!(back.iter().zip(&near).all(|(a, b)| a.repeats == b.repeats && a.raw_size == b.raw_size));
             assert!(back.iter().all(|g| g.vintage == Vintage::First));
+        }
+        for version in FIRST_VERSION..=LATEST_VERSION {
+            let index = Index { level: Level::Ultra, ..Default::default() };
+            let (mut first, mut second) = (ByteWriter::new(), ByteWriter::new());
+            index.serialize_groups(&mut first, version);
+            index.serialize_items(&mut second);
+            let back = Index::parse(first.data(), second.data(), 1 << 40, 1000, version, false);
+            assert_eq!(
+                back.map(|x| x.level),
+                (version == LATEST_VERSION).then_some(Level::Ultra),
+                "older ones had no Ultra"
+            );
         }
         let mut new = near.clone();
         new[1].vintage = Vintage::Latest;

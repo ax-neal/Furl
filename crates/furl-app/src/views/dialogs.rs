@@ -215,7 +215,7 @@ impl InfoBody {
         }
         // Other programs do not write down how they packed.
         if own {
-            let level = ["None, only packaged", "Fast", "Balanced", "Maximum"][info.level as usize];
+            let level = ["None, only packaged", "Fast", "Balanced", "Maximum", "Ultra"][info.level as usize];
             facts.push(("Level", level.into()));
         }
         let opens = engine::settings_of(path).open;

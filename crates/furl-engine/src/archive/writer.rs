@@ -559,7 +559,7 @@ impl<'a> Writer<'a> {
         let small = no_larger_than(&PATIENCE.file);
         let much =
             level == Level::Balanced && !small && bytes > most_in_one(bytes, false) && no_larger_than(&PATIENCE.folder);
-        let thorough = level == Level::Maximum || much || (level == Level::Balanced && small);
+        let thorough = level >= Level::Maximum || much || (level == Level::Balanced && small);
 
         let mut order: Vec<(Vec<u16>, usize)> =
             heap::gather(sources.iter().enumerate().map(|(i, s)| (sort_key(&s.found), i)));
@@ -577,7 +577,7 @@ impl<'a> Writer<'a> {
         let room = if thorough { GROUP_SIZES.thorough.load(Ordering::Relaxed) } else { most_together() };
         let several = works.older.is_some()
             || bytes > most_in_one(bytes, thorough)
-            || (level == Level::Maximum && bytes + works.packed_contents(&sources)? > room);
+            || (level >= Level::Maximum && bytes + works.packed_contents(&sources)? > room);
         if several && (level != Level::Store || works.older.is_some()) && lock(&works.earlier).is_none() {
             let mut earlier = Earlier::new(bytes)?;
             earlier.has_begun(works.older.iter().flat_map(|x| x.groups()).map(|g| g.held));
@@ -862,7 +862,7 @@ impl Packed {
 }
 /// The quick levels leave what is packed as it is.
 fn opens_files(level: Level) -> bool {
-    matches!(level, Level::Balanced | Level::Maximum)
+    level >= Level::Balanced
 }
 /// How much of the files that are left comes into one group. The direct way takes a little that would be left over along, because that would take
 /// as long as much of it; the thorough one would need too much memory.
@@ -1227,12 +1227,12 @@ impl Reading<'_> {
                 || Packed::by_name(&found.name).is_some())
     }
     /// How much of what is packed in so many bytes of files the usual level opens. `begins`: they are the first ones of the group. No limits for
-    /// the highest level.
+    /// the highest levels.
     fn thrift(&self, bytes: u64, begins: bool) -> Option<Thrift> {
         let of = |limit: &AtomicU64| limit.load(Ordering::Relaxed);
         let more = if begins && self.is_first { of(&PATIENCE.content) } else { 0 };
         let thrift = Thrift { content: more + bytes / of(&PATIENCE.share).max(1), ratio: of(&PATIENCE.ratio) };
-        (self.works.options.level != Level::Maximum).then_some(thrift)
+        (self.works.options.level < Level::Maximum).then_some(thrift)
     }
     fn hands<'x>(&'x self, check: &'x (dyn Fn() -> Res + Sync)) -> Hands<'x> {
         Hands { pool: self.works.pool, priority: self.priority, check }

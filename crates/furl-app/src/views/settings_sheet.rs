@@ -35,6 +35,7 @@ const ROLL_GAP: f32 = 12.0;
 const BUTTON_GAP: f32 = 16.0;
 const THEME: &str = "Theme";
 const COMPACT: &str = "Compact UI";
+const ULTRA: &str = "Ultra level (experimental)";
 
 /// A sentence in small print.
 struct SmallPrint {
@@ -98,6 +99,7 @@ struct SettingsBody {
     theme: Rc<Segmented>,
     compact: Rc<Switch>,
     level: Rc<Segmented>,
+    ultra: Rc<Switch>,
     place: Rc<Segmented>,
     folder: Rc<TextField>,
     browse: Rc<Button>,
@@ -124,6 +126,7 @@ impl SettingsBody {
             theme: Segmented::new(THEME, &["System", "Light", "Dark"]),
             compact: Switch::new(COMPACT, ""),
             level: Segmented::new("Level for new archives", &["Fast", "Balanced", "Maximum"]),
+            ultra: Switch::new(ULTRA, "Makes text smaller still. Slow, also for whoever unpacks it."),
             place: Segmented::new("New archives go", &["Next to the files", "In a folder"]),
             folder: TextField::new("Folder for new archives", "Choose a folder"),
             browse: Button::plain("Browse"),
@@ -177,6 +180,10 @@ impl SettingsBody {
             app.settings.borrow_mut().level = Level::ALL[i + 1];
             app.save_settings();
         }));
+
+        self.add(self.ultra.clone()).set_tag("offer-ultra");
+        self.ultra.set_on(s.ultra);
+        self.ultra.on_change.set_with(when_told(&self.app, |app: &App, &on: &bool| app.offer_ultra(on)));
 
         self.add(self.place.clone()).set_tag("place");
         self.place.select(usize::from(!s.beside));
@@ -321,7 +328,7 @@ impl Widget for SettingsBody {
         }
     }
     fn measure(&self, max_width: f32) -> Size {
-        let fixed = 3.0 * TITLE + 3.0 * GAP + 5.0 * ROW + self.explorer_height();
+        let fixed = 3.0 * TITLE + 3.0 * GAP + 5.0 * ROW + TALL_ROW + self.explorer_height();
         size(max_width, fixed + self.folder_height() + self.about_height(max_width))
     }
     fn layout(&self) {
@@ -349,9 +356,11 @@ impl Widget for SettingsBody {
 
         p.titles[0] = r.cut_top(TITLE, 0.0);
         let folder = self.folder_height();
-        p.packing = r.cut_top(3.0 * ROW + folder, GAP);
+        p.packing = r.cut_top(3.0 * ROW + TALL_ROW + folder, GAP);
         let mut inner = p.packing;
         control(inner.cut_top(ROW, 0.0), &*self.level, self.level.measure(0.0).w);
+        let row = inner.cut_top(TALL_ROW, 0.0).inset_by(PAD, 0.0);
+        self.ultra.place(row.middle(row.w, self.ultra.measure(row.w).h));
         control(inner.cut_top(ROW, 0.0), &*self.place, self.place.measure(0.0).w);
         self.folder.show(folder > 0.0);
         self.browse.show(folder > 0.0);
@@ -414,6 +423,8 @@ impl Widget for SettingsBody {
         card(p.packing);
         let mut r = p.packing;
         name(r.cut_top(ROW, 0.0), "Level");
+        rule(p.packing, r.y);
+        r.cut_top(TALL_ROW, 0.0);
         rule(p.packing, r.y);
         name(r.cut_top(ROW, 0.0), "Save in");
         r.cut_top(self.folder_height(), 0.0);

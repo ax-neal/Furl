@@ -387,7 +387,7 @@ impl Kind for Own {
         true
     }
     fn decode(&self, list: &Listing, request: Request) -> Res {
-        decode_items(&self.c, &list.items, list.info.level == Level::Maximum, request)
+        decode_items(&self.c, &list.items, list.info.level >= Level::Maximum, request)
     }
     fn all_there_is(&self) -> Res<Option<Vec<Item>>> {
         let all = self.c.versions.filter(|_| self.whole && self.c.book.is_some()).map(|v| (v.all_files)(&self.c));
