@@ -35,7 +35,7 @@ use super::platform;
 use crate::EXTRACTOR;
 use crate::base::geom::*;
 use crate::core::app::App;
-use crate::core::settings::Settings;
+use crate::core::settings::{Settings, ThemeChoice};
 use crate::core::worker::Inbox;
 use crate::gfx::canvas::Canvas;
 use crate::gfx::device::{Gfx, WindowSurface, render_offscreen};
@@ -43,7 +43,7 @@ use crate::gfx::text::{TextEngine, Type};
 use crate::gfx::theme::Tok;
 use crate::ui::anim::enable_motion;
 use crate::ui::controls::{DRAG_LABEL_HEIGHT, DRAG_LABEL_ROOM, draw_drag_label};
-use crate::ui::host::{Command, DragOut, Host, Post, TaskbarState};
+use crate::ui::host::{Command, DragOut, Host, Load, Post, TaskbarState};
 use crate::ui::widget::{Cursor, KeyEvent, Mods, MouseEvent, Role, WheelEvent, key, when, when_told};
 use crate::update::Updates;
 use crate::update::installer::{ENTRY, is_installed_copy};
@@ -53,6 +53,8 @@ use crate::views::title_bar::CaptionPart;
 const POSTED: u32 = WM_APP + 1;
 /// The small window may need another size.
 const FIT: u32 = WM_APP + 2;
+/// The compact look has been switched on or off.
+const RESCALE: u32 = WM_APP + 3;
 const WAKE_TIMER: usize = 1;
 const LEAST: Size = Size { w: 760.0, h: 520.0 };
 const DEFAULT: Size = Size { w: 1080.0, h: 720.0 };
@@ -163,6 +165,8 @@ pub struct Window {
     half: Cell<u16>,
     /// Of a small window, in pixels.
     fixed: Cell<Option<SIZE>>,
+    /// The message that says how all windows are to look. Agreed upon by name, because others may be of another version.
+    look: u32,
     mailbox: Arc<Mailbox>,
     taskbar: RefCell<Option<ITaskbarList3>>,
     accessibility: RefCell<Option<Rc<Accessibility>>>,
@@ -200,6 +204,7 @@ impl Window {
             pan: Cell::default(),
             half: Cell::default(),
             fixed: Cell::default(),
+            look: if EXTRACTOR { 0 } else { unsafe { RegisterWindowMessageW(w!("Furl: look")) } },
             mailbox: Arc::default(),
             taskbar: RefCell::default(),
             accessibility: RefCell::default(),
@@ -270,6 +275,7 @@ impl Window {
         }
         let app = App::new(&host, self.text.clone(), settings, o.settings.clone());
         _ = self.app.set(app.clone());
+        self.read_scale(); // now it is known which look that is for
         self.read_system_settings();
         self.apply_backdrop();
         if let Some(make) = o.updates {
@@ -410,7 +416,11 @@ impl Window {
     // ---- place on screen
 
     fn read_scale(&self) {
-        self.scale.set(unsafe { GetDpiForWindow(self.hwnd.get()) } as f32 / 96.0);
+        self.scale.set(self.scale_at(unsafe { GetDpiForWindow(self.hwnd.get()) }));
+    }
+    fn scale_at(&self, dpi: u32) -> f32 {
+        let monitor = dpi as f32 / 96.0;
+        self.app.get().map_or(monitor, |app| app.scale_on(monitor))
     }
     fn px(&self, dips: f32) -> i32 {
         (dips * self.scale.get()).round() as i32
@@ -458,7 +468,7 @@ impl Window {
             RECT { left: saved.x, top: saved.y, right: saved.x + saved.w, bottom: saved.y + saved.h }
         } else {
             // Centred on the monitor Windows picked for us.
-            centred(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }, self.outer(DEFAULT))
+            centred(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }, self.outer(self.roomy(DEFAULT)))
         };
         if !self.options.test {
             // The monitor may be gone or smaller by now: keep the title bar where a mouse can reach it.
@@ -500,6 +510,22 @@ impl Window {
             }
         }
         _ = unsafe { ShowWindow(hwnd, how) };
+    }
+    /// A width is there for words.
+    fn roomy(&self, s: Size) -> Size {
+        size(s.w * self.text.room(), s.h)
+    }
+    /// The window stays as large as it is, unless the new look needs more. The small one fits itself around its contents.
+    fn rescale(&self) {
+        self.read_scale();
+        let mut r = RECT::default();
+        if self.fixed.get().is_some() {
+            self.fit();
+        } else if unsafe { !IsZoomed(self.hwnd.get()).as_bool() && GetWindowRect(self.hwnd.get(), &mut r).is_ok() } {
+            self.move_to(&r); // Windows asks for the least size
+        }
+        self.app().ui.resize(self.client_dips(), self.scale.get());
+        self.invalidate();
     }
     /// Makes a small window as large as it has to be, around the same middle.
     fn fit(&self) {
@@ -662,6 +688,13 @@ impl Window {
             return Some(done);
         }
         match message {
+            _ if message == self.look && message != 0 => {
+                let known = ThemeChoice::ALL.get(w.0 >> 1).filter(|_| self.family() == l.0);
+                if let Some((&theme, app)) = known.zip(app) {
+                    app.use_look(theme, w.0 & 1 != 0);
+                }
+                DONE
+            }
             WM_PAINT => {
                 _ = unsafe { ValidateRect(Some(hwnd), None) };
                 self.render();
@@ -692,7 +725,7 @@ impl Window {
                 DONE
             }
             WM_DPICHANGED => {
-                self.scale.set((w.0 & 0xFFFF) as f32 / 96.0);
+                self.scale.set(self.scale_at((w.0 & 0xFFFF) as u32));
                 let mut r = unsafe { *(l.0 as *const RECT) };
                 if let Some(app) = app {
                     if self.fixed.get().is_some() {
@@ -737,6 +770,10 @@ impl Window {
             }
             FIT => {
                 self.fit();
+                DONE
+            }
+            RESCALE if !EXTRACTOR => {
+                self.rescale();
                 DONE
             }
             WM_COPYDATA => {
@@ -905,8 +942,8 @@ impl Window {
                     info.ptMaxTrackSize = info.ptMinTrackSize;
                 } else {
                     let dpi = if hwnd.is_invalid() { 96 } else { unsafe { GetDpiForWindow(hwnd) } };
-                    let px = |v: f32| (v * dpi as f32 / 96.0).round() as i32;
-                    info.ptMinTrackSize = POINT { x: px(LEAST.w) + 2 * border(dpi), y: px(LEAST.h) + border(dpi) };
+                    let (least, px) = (self.roomy(LEAST), |v: f32| (v * self.scale_at(dpi)).round() as i32);
+                    info.ptMinTrackSize = POINT { x: px(least.w) + 2 * border(dpi), y: px(least.h) + border(dpi) };
                 }
                 DONE
             }
@@ -1105,6 +1142,11 @@ impl Window {
 
     // ---- other windows of Furl
 
+    /// Windows with the same settings look the same. Tests, and copies with a file of their own, keep to themselves.
+    fn family(&self) -> isize {
+        let usual = self.options.settings.is_some() && self.options.settings == Settings::default_file();
+        if usual { 0 } else { std::process::id() as isize }
+    }
     /// Tests have a mark of their own, so that the user's windows do not matter to them.
     fn busy_mark(&self) -> PCWSTR {
         if self.options.test { w!("FurlTestIsBusy") } else { w!("FurlIsBusy") }
@@ -1181,6 +1223,9 @@ impl Host for Window {
             }
         }
     }
+    fn load(&self) -> Load {
+        if EXTRACTOR { Load::default() } else { platform::load() }
+    }
     fn caret_at(&self, r: Rect) {
         self.caret.set(r);
     }
@@ -1200,6 +1245,19 @@ impl Host for Window {
     }
     fn theme_changed(&self, dark: bool) {
         _ = self.attribute(DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL::from(dark));
+    }
+    fn scale_changed(&self) {
+        // Not at once: somebody is in the middle of a click, and the size of the window may change.
+        _ = unsafe { PostMessageW(Some(self.hwnd.get()), RESCALE, WPARAM(0), LPARAM(0)) };
+    }
+    fn tell_look(&self, theme: ThemeChoice, compact: bool) {
+        if EXTRACTOR || self.look == 0 {
+            return;
+        }
+        let what = WPARAM((theme as usize) << 1 | usize::from(compact));
+        for other in others(self.hwnd.get()) {
+            _ = unsafe { PostMessageW(Some(other), self.look, what, LPARAM(self.family())) };
+        }
     }
     fn window_command(&self, command: Command) {
         // The way the system menu does it, so that sounds, animations and hooks all work as usual.

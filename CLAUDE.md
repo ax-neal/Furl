@@ -42,8 +42,8 @@ Before you change something, read every `CLAUDE.md` on the way down to it. Some 
 | `crates/furl-tests` | tests that look at the engine from outside, the fuzzer, made-up contents | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | `tools`, `bench`, `installer`, `*.ps1` | checks, measuring, benchmarks, releases | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 
-`docs/FORMAT.md` describes the format, `docs/DESIGN.md` the look, the words and the behaviour of the app. `docs/RESEARCH.md` has what was tried, with numbers, also
-what did not help: look there before you try an idea.
+`docs/FORMAT.md` describes the format, `docs/DESIGN.md` the look, the words and the behaviour of the app. [docs/RESEARCH.md](docs/RESEARCH.md) records past trials
+and their results, including what did not help. Look there before you try an idea. [docs/DREAM-SHEET.md](docs/DREAM-SHEET.md) lists proposed compression experiments.
 
 ## Commands
 

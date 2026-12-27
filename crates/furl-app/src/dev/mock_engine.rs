@@ -445,8 +445,14 @@ impl Work<'_> {
     fn run(&self, name: impl Fn(u32) -> String, mut at_file: impl FnMut(u32) -> bool) -> bool {
         let (start, mut paused, mut last_file) = (Instant::now(), Duration::ZERO, 0);
         let mut stood_still = Duration::ZERO; // which the real clock does not count either
+        let mut told = Progress::default();
         loop {
             let before = Instant::now();
+            // the real one says now and then that nothing has changed
+            while self.stop.paused() && !self.stop.cancelled() {
+                self.progress.iter().for_each(|progress| progress(&told));
+                std::thread::sleep(Duration::from_millis(50));
+            }
             if self.stop.stopped() {
                 return false;
             }
@@ -465,18 +471,17 @@ impl Work<'_> {
                 last_file += 1;
             }
             let bytes_done = (done * self.total as f64) as u64;
-            if let Some(progress) = self.progress {
-                progress(&Progress {
-                    phase: if t >= 1.0 { Phase::Finishing } else { self.phase },
-                    bytes_total: self.total,
-                    bytes_done,
-                    bytes_packed: (bytes_done as f64 * self.ratio) as u64,
-                    files_total: self.files,
-                    files_done: file,
-                    seconds: (start.elapsed() - stood_still).as_secs_f64(),
-                    current: if self.files > 0 { name(file.min(self.files - 1)) } else { String::new() },
-                });
-            }
+            told = Progress {
+                phase: if t >= 1.0 { Phase::Finishing } else { self.phase },
+                bytes_total: self.total,
+                bytes_done,
+                bytes_packed: (bytes_done as f64 * self.ratio) as u64,
+                files_total: self.files,
+                files_done: file,
+                seconds: (start.elapsed() - stood_still).as_secs_f64(),
+                current: if self.files > 0 { name(file.min(self.files - 1)) } else { String::new() },
+            };
+            self.progress.iter().for_each(|progress| progress(&told));
             if t >= 1.0 {
                 return true;
             }

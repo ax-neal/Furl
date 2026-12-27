@@ -14,6 +14,7 @@ use crate::base::geom::*;
 use crate::core::app::Wishes;
 use crate::core::job::JobKind;
 use crate::core::settings::Settings;
+use crate::gfx::density;
 use crate::shell::explorer::pretend::Pretend;
 use crate::shell::explorer::{self, RegistryStore, RegistryValue};
 use crate::ui::controls::Button;
@@ -23,6 +24,7 @@ use crate::ui::menu::Menu;
 use crate::ui::text_field::TextField;
 use crate::ui::widget::*;
 use crate::update::{Stage as Step, Updates, Version, VersionNotes};
+use crate::views::archive_list::ArchiveList;
 use crate::views::archive_view::ArchiveView;
 use crate::views::create_view::CreateView;
 use crate::views::home_view::HomeView;
@@ -31,7 +33,7 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 10] = [
+pub const ALL: [(&str, fn(&Report)); 11] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
@@ -41,6 +43,7 @@ pub const ALL: [(&str, fn(&Report)); 10] = [
     ("versions", versions),
     ("explorer", explorer_switches),
     ("updates", updates),
+    ("compact", compact),
     ("labels", labels),
 ];
 
@@ -189,6 +192,7 @@ fn small_window(r: &Report) {
         );
         r.check(!shows(&s, "settings") && !shows(&s, "maximize") && shows(&s, "close"), "with the least of buttons");
         finished(&s);
+        r.check(least(&s) == size, "it keeps its size for the result");
         s.advance(0.9);
         r.check(!s.host.closed.get(), "the result can be read for a moment");
         s.advance(0.3);
@@ -243,6 +247,9 @@ fn small_window(r: &Report) {
         let list = view.children().into_iter().find(|w| w.role() == Role::List && w.visible()).unwrap();
         r.check(list.rect().h >= 32.0 && !list.item(0).name.is_empty(), "in a list that everybody can read");
         r.check(view.label().contains("skipped"), "and the screen reader says so");
+        let long = "The name of this one goes on and on, ".repeat(5);
+        let s = with(Some(1), &format!("D:\\{long}and on\\quick clean.furl"));
+        r.check(least(&s).h > before.h + JobView::SMALL_METERS + 44.0, "it grows for a very long name, too");
         let s = with(Some(1), "D:\\Backups\\quick clean.furl");
         s.advance(0.5);
         s.key(key::TAB);
@@ -440,12 +447,20 @@ fn pausing(r: &Report) {
             pause.right() < cancel.x && pause.y == cancel.y && pause.w > 90.0,
             format!("the button stands beside Cancel {place}"),
         );
+        let meters = || ["cpu", "ram"].map(|tag| s.find(tag).map_or_else(String::new, |w| w.value()));
+        wait(&s);
+        let [processors, memory] = meters();
+        r.check(processors == "87%" && memory.ends_with(" MB"), format!("the meters tell {processors} and {memory}"));
+        s.host.busy_share.set(0.0);
         s.click("pause");
         r.check(
             text_of(&s, "pause") == "Resume" && *said.borrow() == "Paused" && s.find("pause").unwrap().rect() == pause,
             "it says what it will do next, and stays where it is",
         );
         r.check(stands(&s), "nothing goes on during a pause");
+        // the first number still has some of the time before
+        (0..5).filter(|_| meters()[0] != "0%").for_each(|_| wait(&s));
+        r.check(meters()[0] == "0%", "and the processors are free");
         let value = job_view(&s).unwrap().value();
         r.check(
             s.host.title.borrow().starts_with("Paused, ")
@@ -465,6 +480,13 @@ fn pausing(r: &Report) {
         );
         let good = if small { "Unfurled in" } else { "No problems found" };
         r.check(finished(&s).starts_with(good) && !shows(&s, "pause"), "it ends as always");
+        r.check(!shows(&s, "cpu") && !shows(&s, "ram"), "without the meters");
+        let told = job_view(&s).unwrap().label();
+        r.check(
+            [" archive, ", "/s\nCPU ", ", at most 87%. RAM at most "].iter().all(|part| told.contains(part)),
+            format!("but with all the numbers: {}", told.replace('\n', " / ")),
+        );
+        r.check(!said.borrow().contains("CPU"), "of which screen readers only read out what matters");
     }
     {
         let s = command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"]);
@@ -1376,11 +1398,11 @@ fn other_archives(r: &Report) {
         open(&s, path);
         s.click("test");
         finished(&s);
-        let label = job_view(&s).map_or(String::new(), |v| v.label());
+        let outcome = job_view(&s).map_or(String::new(), |v| v.outcome());
         s.advance(0.3);
         s.click("done");
         s.advance(0.3);
-        label
+        outcome
     };
     r.check(
         verdict("D:\\Backups\\quick.rar").starts_with("No problems found. 2,615 files checked in "),
@@ -1423,7 +1445,7 @@ fn other_archives(r: &Report) {
     r.check(
         sound.headline().starts_with("Unfurled in ")
             && sound.label().starts_with("Done in ")
-            && sound.label().ends_with(", extracted to Harbour"),
+            && sound.outcome().ends_with(", extracted to Harbour"),
         "a sound one is unfurled, and the line under it explains that",
     );
     s.click("done");
@@ -1502,12 +1524,62 @@ fn other_archives(r: &Report) {
     );
 }
 
-/// Buttons and menus have room for their words, in the narrowest window and at every scale.
+/// The switch in the settings, and what it does to a window that is open.
+fn compact(r: &Report) {
+    r.section("Compact UI");
+    let s = stage();
+    open(&s, "D:\\Backups\\quick clean.furl");
+    s.advance(0.5);
+    let list = || s.find("files").unwrap();
+    let look = || {
+        let (size, list) = (s.size(), list());
+        let widths = list.as_a::<ArchiveList>().unwrap().widths();
+        [vec![size.w * s.scale(), size.h * s.scale()], widths, vec![s.scale(), list.rect().w, list.rect().h]]
+    };
+    let same = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+    let high = |r: Rect| r.h * s.scale();
+    let before = look();
+    s.app.show_settings();
+    s.advance(0.3);
+    r.check(!is_on(&s, "compact") && high(s.find("ok").unwrap().rect()) == 32.0, "it is off until somebody wants it");
+    s.click("compact");
+    s.advance(0.3);
+    let after = look();
+    r.check(is_on(&s, "compact") && s.app.settings.borrow().compact, "the switch is in the settings");
+    r.check(same(&after[0], &before[0]), "the window stays as large as it is");
+    r.check(
+        high(s.find("ok").unwrap().rect()) == 25.0 && high(list().item(0).rect) == 25.0,
+        "what is open changes at once: buttons and rows are lower",
+    );
+    r.check(after[2][2] > 1.2 * before[2][2], "and more of them fit");
+    r.check(same(&after[1], &before[1]), "columns are remembered as they would be otherwise");
+    s.click("compact");
+    s.advance(0.3);
+    let back = look();
+    r.check((0..3).all(|i| same(&back[i], &before[i])), "without it everything is where it was");
+
+    let small = |compact: bool| {
+        let s = Stage::new(Setup { compact, ..Default::default() }).unwrap();
+        s.app.run_command_line(&["--extract-here".into(), "D:\\Backups\\quick clean.furl".into()]);
+        let size = s.app.small_size();
+        s.resize(size);
+        finished(&s);
+        (size.w * s.scale(), size.h * s.scale(), s.app.small_size() == size)
+    };
+    let (normal, compact) = (small(false), small(true));
+    r.check(compact.0 < 0.8 * normal.0 && compact.1 < 0.8 * normal.1, "the small window is smaller as well");
+    r.check(compact.2, "and has room for the result");
+}
+
+/// Buttons and menus have room for their words, in the narrowest window, at every scale and in both looks.
 fn labels(r: &Report) {
     r.section("Labels");
-    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
-        let window = size(760.0, 520.0);
-        let s = Stage::new(Setup { scale, size: window, ..Default::default() }).unwrap();
+    // What has to end in an ellipsis in the normal look: long names.
+    let long = RefCell::new(BTreeSet::new());
+    let looks = [1.0, 1.25, 1.5, 1.75, 2.0].map(|scale| (scale, false)).into_iter().chain([(1.0, true), (1.5, true)]);
+    for (scale, compact) in looks {
+        let window = size(760.0 * if compact { density::ROOM } else { 1.0 }, 520.0);
+        let s = Stage::new(Setup { scale, compact, size: window, ..Default::default() }).unwrap();
         let (seen, cut) = (RefCell::new(BTreeSet::new()), RefCell::new(BTreeSet::new()));
         let fits = |text: String, r: Rect, wanted: f32| {
             if wanted > r.w + 0.5 || r.x < 0.0 || r.right() > window.w {
@@ -1528,6 +1600,7 @@ fn labels(r: &Report) {
             w.children().iter().for_each(|child| walk(child, fits));
         }
         let look = || {
+            s.draw();
             s.app.ui.layout_now();
             let frame = s.app.ui.frame().map(|f| f as Rc<dyn Widget>);
             [s.app.ui.view(), frame, top(&s)].iter().flatten().for_each(|w| walk(w, &fits));
@@ -1613,8 +1686,20 @@ fn labels(r: &Report) {
         if !missing.is_empty() {
             r.note(format!("never seen: {missing:?}"));
         }
-        let what = format!("{} labels fit at {} %", seen.len(), scale * 100.0);
+        let look = if compact { " in the compact look" } else { "" };
+        let what = format!("{} labels fit at {} %{look}", seen.len(), scale * 100.0);
         r.check(cut.is_empty() && missing.is_empty(), what);
+        let mut long = long.borrow_mut();
+        let now = s.text.cut_off.borrow();
+        if compact {
+            let more: Vec<&String> = now.difference(&long).collect();
+            if !more.is_empty() {
+                r.note(format!("cut off: {more:?}"));
+            }
+            r.check(more.is_empty(), "and no words end earlier than otherwise");
+        } else {
+            long.extend(now.iter().cloned());
+        }
     }
 }
 

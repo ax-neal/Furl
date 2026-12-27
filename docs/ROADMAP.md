@@ -1,7 +1,7 @@
 # Roadmap
 
-What is being done, what comes next, and what was decided on the way, so that another session can go on from here. Numbers of what was tried
-stand in `RESEARCH.md`, those that these tasks come from in `RESEARCH-2026-12-24.md`.
+This roadmap tracks work in progress, plans and decisions. The [compression dream sheet](DREAM-SHEET.md) lists experiments to try for smaller archives
+and less memory at the same speed. [Research notes](RESEARCH.md) give the results of past trials, including the [measurements behind these tasks](RESEARCH-2026-12-24.md).
 
 **The goal.** One level, `-2` (the default), that makes smaller archives than 7-Zip -mx9 and packs and unpacks faster than zstd at its default. It is not
 reached everywhere and may not be for a long time: it is the direction for every decision, not a condition for being done. Where `-2` is far ahead on one side, that lead is spent on the other.

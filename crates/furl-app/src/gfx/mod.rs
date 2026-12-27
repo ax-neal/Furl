@@ -1,6 +1,7 @@
 //! Drawing: Direct2D, DirectWrite, colours, the roll.
 pub mod app_icon;
 pub mod canvas;
+pub mod density;
 pub mod device;
 pub mod icons;
 pub mod image;

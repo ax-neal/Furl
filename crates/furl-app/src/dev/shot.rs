@@ -1,5 +1,6 @@
 //! ```text
-//! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--scale 1.5]
+//! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--compact] [--scale 1.5]
+//! `--cut` names every text that had no room for all of it.
 //!             [--size 1080x720] [--state hover:tag,press:tag,focus:tag,...] [--warp] [--open file.furl]
 //! ```
 //! The scene "file" shows the archive given with `--open`, whichever engine is linked. Most others need the fake one.
@@ -22,6 +23,7 @@ use crate::core::scan::ScanTotals;
 use crate::core::settings::Recent;
 use crate::gfx::app_icon::{draw_app_icon, draw_document_icon};
 use crate::gfx::canvas::{Canvas, translation};
+use crate::gfx::density;
 use crate::gfx::device::{Gfx, Image, render_offscreen};
 use crate::gfx::icons::Icon;
 use crate::gfx::image::{save_ico, save_png};
@@ -222,6 +224,23 @@ fn play_for(s: &Stage, kind: JobKind, fraction: f64, length: f64) -> Rc<JobView>
 }
 fn play(s: &Stage, kind: JobKind, fraction: f64) -> Rc<JobView> {
     play_for(s, kind, fraction, 12.0)
+}
+/// The engine still says something during a pause, and the processors have nothing to do.
+fn pause(s: &Stage, job: &JobView) {
+    s.click("pause");
+    s.host.busy_share.set(0.0);
+    for _ in 0..2 {
+        s.advance(0.3);
+        job.look_at_usage();
+    }
+    s.advance(0.3);
+}
+/// As if all processors had worked for 71% of the time.
+fn finish(s: &Stage, kind: JobKind, result: Result<Stats>) {
+    let before = s.host.load().worked / 32.0;
+    let job = play(s, kind, 1.0);
+    s.host.has_worked(before + result.as_ref().map_or(0.0, |stats| 0.71 * stats.seconds));
+    job.done(&result);
 }
 fn stats(seconds: f64, skipped: bool) -> Result<Stats> {
     // the Silesia corpus at the default level, so that pictures do not promise too much
@@ -704,20 +723,18 @@ const SCENES: &[(&str, Scene)] = &[
     ("versions-new-done", |s| {
         let version = furl_engine::Version { number: 15, read: 903_646, added: 3_153, ..Default::default() };
         let done = stats(0.21, false).map(|s| Stats { version: Some(version), ..s });
-        play(s, JobKind::Snapshot, 1.0).done(&done);
+        finish(s, JobKind::Snapshot, done);
         s.advance(1.0);
     }),
     ("job-0", |s| _ = play(s, JobKind::Create, 0.004)),
     ("job-35", |s| _ = play(s, JobKind::Create, 0.35)),
     ("job-paused", |s| {
-        play(s, JobKind::Create, 0.6);
-        s.click("pause");
-        s.advance(0.3);
+        pause(s, &play(s, JobKind::Create, 0.6));
     }),
     ("job-80", |s| _ = play(s, JobKind::Create, 0.80)),
     ("job-long", |s| _ = play_for(s, JobKind::Create, 0.62, 90.0)),
     ("job-done", |s| {
-        play(s, JobKind::Create, 1.0).done(&stats(0.47, false));
+        finish(s, JobKind::Create, stats(0.47, false));
         s.advance(1.0);
     }),
     ("job-winding", |s| {
@@ -725,22 +742,22 @@ const SCENES: &[(&str, Scene)] = &[
         s.advance(0.1);
     }),
     ("job-skipped", |s| {
-        play(s, JobKind::Create, 1.0).done(&stats(12.2, true));
+        finish(s, JobKind::Create, stats(12.2, true));
         s.advance(1.0);
     }),
     ("job-extract-35", |s| _ = play(s, JobKind::Extract, 0.35)),
     ("job-extract-80", |s| _ = play(s, JobKind::Extract, 0.80)),
     ("job-extract-done", |s| {
-        play(s, JobKind::Extract, 1.0).done(&stats(1.27, false));
+        finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(1.2);
     }),
     ("job-extract-settling", |s| {
-        play(s, JobKind::Extract, 1.0).done(&stats(1.27, false));
+        finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(0.28);
     }),
     ("job-test-60", |s| _ = play(s, JobKind::Test, 0.6)),
     ("job-test-done", |s| {
-        play(s, JobKind::Test, 1.0).done(&stats(0.42, false));
+        finish(s, JobKind::Test, stats(0.42, false));
         s.advance(1.0);
     }),
     ("job-test-no-checksums", |s| {
@@ -981,9 +998,7 @@ const SCENES: &[(&str, Scene)] = &[
     }),
     ("small-paused", |s| {
         small(s);
-        play(s, JobKind::Extract, 0.6);
-        s.click("pause");
-        s.advance(0.3);
+        pause(s, &play(s, JobKind::Extract, 0.6));
     }),
     ("small-create-80", |s| {
         small(s);
@@ -991,22 +1006,22 @@ const SCENES: &[(&str, Scene)] = &[
     }),
     ("small-extract-done", |s| {
         small(s);
-        play(s, JobKind::Extract, 1.0).done(&stats(1.27, false));
+        finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(0.7);
     }),
     ("small-create-done", |s| {
         small(s);
-        play(s, JobKind::Create, 1.0).done(&stats(0.47, false));
+        finish(s, JobKind::Create, stats(0.47, false));
         s.advance(0.7);
     }),
     ("small-test-done", |s| {
         small(s);
-        play(s, JobKind::Test, 1.0).done(&stats(0.42, false));
+        finish(s, JobKind::Test, stats(0.42, false));
         s.advance(0.7);
     }),
     ("small-skipped", |s| {
         small(s);
-        play(s, JobKind::Extract, 1.0).done(&stats(12.2, true));
+        finish(s, JobKind::Extract, stats(12.2, true));
         s.advance(1.0);
         s.resize(s.app.small_size());
         s.advance(0.3);
@@ -1030,7 +1045,17 @@ const SCENES: &[(&str, Scene)] = &[
         small(s);
         let mut stats = stats(0.47, false);
         stats.as_mut().unwrap().archive = "D:\\Projects\\Harbour (2).furl".into();
-        play(s, JobKind::Create, 1.0).done(&stats);
+        finish(s, JobKind::Create, stats);
+        s.advance(0.7);
+    }),
+    ("small-long-name", |s| {
+        small(s);
+        let mut stats = stats(0.47, false);
+        let name = "Photos and films of the whole summer, sorted by place and by who took them, together with those of the \
+                    second camera, which had the wrong date for the first three weeks (2).furl";
+        stats.as_mut().unwrap().archive = Path::new("D:\\Projects").join(name);
+        finish(s, JobKind::Create, stats);
+        s.resize(s.app.small_size());
         s.advance(0.7);
     }),
     // archives that unpack themselves
@@ -1132,6 +1157,7 @@ struct Options {
     setup: Setup,
     state: String,
     both: bool,
+    cut: bool,
 }
 fn apply_state(s: &Stage, state: &str) {
     for one in state.split(',').filter(|one| !one.is_empty()) {
@@ -1153,6 +1179,10 @@ fn shoot(scene: impl Fn(&Stage), options: &Options, out: &Path) -> bool {
     let Some(stage) = Stage::new(options.setup) else { return false };
     scene(&stage);
     apply_state(&stage, &options.state);
+    #[cfg(feature = "mock")]
+    if options.cut {
+        stage.text.cut_off.borrow().iter().for_each(|text| say(&format!("{}: {text}", out.display())));
+    }
     stage.render().is_some_and(|image| save_png(&image, out).is_ok())
 }
 fn shoot_lab(options: &Options, out: &Path) -> bool {
@@ -1186,6 +1216,8 @@ pub fn run(arguments: &[String]) -> i32 {
                 options.both = false;
             }
             "--scale" => options.setup.scale = value().parse().unwrap_or(1.0),
+            "--compact" => options.setup.compact = true,
+            "--cut" => options.cut = true,
             "--state" => options.state = value(),
             "--open" => file = value(),
             "--warp" => options.setup.software = true,
@@ -1198,6 +1230,9 @@ pub fn run(arguments: &[String]) -> i32 {
             _ => say(&format!("nobody knows what {name} is")),
         }
     }
+    // as many pixels as in the normal look
+    let by = options.setup.scale / density::scale(options.setup.scale, options.setup.compact);
+    options.setup.size = size(options.setup.size.w * by, options.setup.size.h * by);
     let (out, code) = (Path::new(out), |ok: bool| i32::from(!ok));
     if wanted == "lab" {
         return code(shoot_lab(&options, out));
@@ -1225,7 +1260,8 @@ pub fn run(arguments: &[String]) -> i32 {
             let scale = options.setup.scale;
             let suffix = if scale == 1.0 { String::new() } else { format!("@{scale}") };
             let theme = if dark { "dark" } else { "light" };
-            let ok = shoot(scene, &one, &out.join(format!("{name}-{theme}{suffix}.png")));
+            let look = if options.setup.compact { "-compact" } else { "" };
+            let ok = shoot(scene, &one, &out.join(format!("{name}-{theme}{look}{suffix}.png")));
             done += 1;
             failed += i32::from(!ok);
         }

@@ -1,7 +1,7 @@
 # What was tried
 
-Measured while the format was made, so that nobody has to find it out again. Sizes are relative to the version of that
-moment; a percent here is a percent of the archive.
+These notes record what worked and what did not as the format evolved. Size changes are percentages of the archive made by the version used at the time.
+The [compression dream sheet](DREAM-SHEET.md) lists what to try next and how to judge each trial.
 
 Written while Furl was in C++ (up to version 1.1.1). The Rust version works the same way, and functions kept their names: `direct_encoder.cpp` is
 `archive/direct.rs` now, `optimal.cpp` and `far.cpp` are in `codec/lz`. `tools/same.py` compared what two compilers made; now there is only one.

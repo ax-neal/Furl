@@ -16,7 +16,7 @@ use crate::gfx::device::{Gfx, Image, draw_offscreen, render_offscreen};
 use crate::gfx::text::TextEngine;
 use crate::gfx::theme::{Color, SystemColors, Tok, high_contrast};
 use crate::shell::explorer::{self, ExplorerWish, RegistryStore};
-use crate::ui::host::{DragOut, Host, Post, TaskbarState};
+use crate::ui::host::{DragOut, Host, Load, Post, TaskbarState};
 use crate::ui::widget::*;
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -42,6 +42,11 @@ pub struct StageHost {
     pub pick: RefCell<String>,
     /// The last file that Windows was to open.
     pub opened: RefCell<PathBuf>,
+    /// The share of 32 processors that the program is said to use, since when, and how much that was until then.
+    pub busy_share: Cell<f64>,
+    worked: Cell<(f64, f64)>,
+    /// The compact look has been switched on or off.
+    rescaled: Cell<bool>,
     /// What goes on in the window while Windows runs a loop of its own: for such a dialog, or (true) while something is
     /// being dragged.
     pub meanwhile: RefCell<Option<Rc<dyn Fn(bool)>>>,
@@ -65,12 +70,19 @@ impl Default for StageHost {
             picks: Cell::default(),
             pick: RefCell::default(),
             opened: RefCell::default(),
+            busy_share: Cell::new(0.87),
+            worked: Cell::new((100.0, 0.0)),
+            rescaled: Cell::default(),
             meanwhile: RefCell::default(),
             posted: Arc::default(),
         }
     }
 }
 impl StageHost {
+    /// From now on so many seconds of all processors, whatever has gone by before.
+    pub fn has_worked(&self, seconds: f64) {
+        self.worked.set((self.time.get(), seconds * 32.0));
+    }
     pub fn run_posted(&self) -> bool {
         let batch = std::mem::take(&mut *self.posted.lock().unwrap());
         let some = !batch.is_empty();
@@ -105,6 +117,18 @@ impl Host for StageHost {
     fn post(&self) -> Post {
         let posted = self.posted.clone();
         Arc::new(move |work| posted.lock().unwrap().push(work))
+    }
+    fn load(&self) -> Load {
+        // what has gone by at the present share
+        let (since, worked) = self.worked.get();
+        let worked = worked + (self.time.get() - since) * 32.0 * self.busy_share.get();
+        self.worked.set((self.time.get(), worked));
+        // always the same in pictures: more and more, up to 1.2 GB
+        let memory = ((0.4 + worked / 400.0).min(1.2) * f64::from(1 << 30)) as u64;
+        Load { worked, processors: 32, memory, memory_total: 32 << 30 }
+    }
+    fn scale_changed(&self) {
+        self.rescaled.set(true);
     }
     fn close_window(&self) {
         self.closed.set(true);
@@ -187,13 +211,16 @@ pub struct Setup {
     pub dark: bool,
     /// One of Windows' own contrast themes.
     pub contrast: bool,
+    pub compact: bool,
+    /// Of the monitor.
     pub scale: f32,
+    /// In units of the layout.
     pub size: Size,
     pub software: bool,
 }
 impl Default for Setup {
     fn default() -> Self {
-        Self { dark: true, contrast: false, scale: 1.0, size: size(1080.0, 720.0), software: false }
+        Self { dark: true, contrast: false, compact: false, scale: 1.0, size: size(1080.0, 720.0), software: false }
     }
 }
 pub struct Stage {
@@ -212,7 +239,8 @@ impl Stage {
         let host = Rc::new(StageHost::default());
         let weak: Weak<dyn Host> = Rc::downgrade(&host) as _;
         let theme = if setup.dark { ThemeChoice::Dark } else { ThemeChoice::Light };
-        let app = App::new(&weak, text.clone(), Settings { theme, ..Default::default() }, None);
+        let settings = Settings { theme, compact: setup.compact, ..Default::default() };
+        let app = App::new(&weak, text.clone(), settings, None);
         let changed = when(&Rc::downgrade(&app), App::updates_changed);
         let news = Inbox::new(move |()| changed());
         let told = news.sender(&*host);
@@ -224,13 +252,23 @@ impl Stage {
                 [0x000000, 0xFFFFFF, 0xD6B4FD, 0x2B2B2B, 0x000000, 0xA6A6A6].map(Color::hex);
             app.use_theme(high_contrast(&SystemColors { window, text, highlight, on_highlight, face, gray }));
         }
-        app.ui.resize(setup.size, setup.scale);
+        app.ui.resize(setup.size, app.scale_on(setup.scale));
         Some(Self { host, gfx, text, app, updates, setup: Cell::new(setup), _news: news })
     }
     pub fn resize(&self, size: Size) {
-        let setup = Setup { size, ..self.setup.get() };
-        self.setup.set(setup);
-        self.app.ui.resize(size, setup.scale);
+        self.setup.set(Setup { size, ..self.setup.get() });
+        self.app.ui.resize(size, self.scale());
+    }
+    pub fn size(&self) -> Size {
+        self.setup.get().size
+    }
+    pub fn scale(&self) -> f32 {
+        self.app.scale_on(self.setup.get().scale)
+    }
+    /// As the real window does it: it stays as large as it is, and the small one fits itself around its contents.
+    fn rescale(&self) {
+        let (now, by) = (self.size(), self.app.ui.scale() / self.scale());
+        self.resize(if self.app.is_small() { self.app.small_size() } else { size(now.w * by, now.h * by) });
     }
 
     /// A frame that nobody looks at.
@@ -243,12 +281,12 @@ impl Stage {
         render_offscreen(&self.gfx, w, h, dpi, || self.paint()).ok()
     }
     fn pixels(&self) -> (u32, u32, f32) {
-        let Setup { size, scale, .. } = self.setup.get();
+        let (size, scale) = (self.size(), self.scale());
         ((size.w * scale).round() as u32, (size.h * scale).round() as u32, 96.0 * scale)
     }
     fn paint(&self) {
         self.host.dirty.set(false);
-        let (theme, scale) = (self.app.theme(), self.setup.get().scale);
+        let (theme, scale) = (self.app.theme(), self.scale());
         let Ok(c) = Canvas::new(&self.gfx, &self.text, &theme, scale, self.host.time.get()) else { return };
         unsafe { c.dc().Clear(Some(&c[Tok::Bg].d2d())) };
         self.app.ui.paint(&c);
@@ -264,6 +302,9 @@ impl Stage {
         let end = host.time.get() + seconds;
         loop {
             host.run_posted();
+            if host.rescaled.take() {
+                self.rescale();
+            }
             if host.wake.get() <= host.time.get() {
                 host.wake.set(f64::INFINITY);
                 self.app.ui.on_wake();

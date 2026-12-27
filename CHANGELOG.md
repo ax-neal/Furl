@@ -2,6 +2,14 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.5.6
+
+- Right-click menu: the entry "Furl" is there however many files and folders you select. Until now it was gone as soon as there were more than 100.
+- New: while Furl works, two meters show how much of the processor and of the memory it uses itself, in the small window as well.
+- When a job is done, Furl shows everything that it knows about it: files and folders, sizes, speed, how much of the processor was in use on average and at most, and the most memory.
+- New: "Compact UI" in the settings makes everything smaller, in all windows, so that more fits into them. Text only gets a little smaller, so that it stays easy to read.
+- A theme that you choose in one window is there in all others at once. Until now, a window that had been open before could bring the old one back when it was closed.
+
 ## 1.5.5
 
 - Important if you pack folders with links to files in them (symbolic links): in `.furl` archives they came out as empty files, in all versions so far, and Furl did not say so. Now what they lead to

@@ -382,6 +382,7 @@ fn one(seed: u64) -> std::thread::Result<()> {
     let setup = Setup {
         dark: dice.percent(50),
         contrast: dice.percent(10),
+        compact: dice.percent(33),
         scale: *dice.pick(&[1.0, 1.25, 1.5, 2.0]),
         size: *dice.pick(&[size(1080.0, 720.0), size(760.0, 520.0), size(2000.0, 1200.0)]),
         software: false,
