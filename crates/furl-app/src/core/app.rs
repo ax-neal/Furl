@@ -827,7 +827,7 @@ impl App {
         }
         if let Some(shown) = shown {
             shown.done(&result);
-            self.ui.announce(&shown.label());
+            self.ui.announce(&shown.outcome());
         }
         self.title_bar.refresh();
         let seconds = result.as_ref().map_or(LONG_JOB + 1.0, |s| s.seconds);

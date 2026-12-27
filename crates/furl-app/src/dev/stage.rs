@@ -76,6 +76,10 @@ impl Default for StageHost {
     }
 }
 impl StageHost {
+    /// From now on so many seconds of all processors, whatever has gone by before.
+    pub fn has_worked(&self, seconds: f64) {
+        self.worked.set((self.time.get(), seconds * 32.0));
+    }
     pub fn run_posted(&self) -> bool {
         let batch = std::mem::take(&mut *self.posted.lock().unwrap());
         let some = !batch.is_empty();
@@ -112,6 +116,7 @@ impl Host for StageHost {
         Arc::new(move |work| posted.lock().unwrap().push(work))
     }
     fn load(&self) -> Load {
+        // what has gone by at the present share
         let (since, worked) = self.worked.get();
         let worked = worked + (self.time.get() - since) * 32.0 * self.busy_share.get();
         self.worked.set((self.time.get(), worked));

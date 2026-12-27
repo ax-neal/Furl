@@ -474,6 +474,12 @@ fn pausing(r: &Report) {
         let good = if small { "Unfurled in" } else { "No problems found" };
         r.check(finished(&s).starts_with(good) && !shows(&s, "pause"), "it ends as always");
         r.check(!shows(&s, "cpu") && !shows(&s, "ram"), "without the meters");
+        let told = job_view(&s).unwrap().label();
+        r.check(
+            [" archive, ", "/s\nCPU ", ", at most 87%. RAM at most "].iter().all(|part| told.contains(part)),
+            format!("but with all the numbers: {}", told.replace('\n', " / ")),
+        );
+        r.check(!said.borrow().contains("CPU"), "of which screen readers only read out what matters");
     }
     {
         let s = command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"]);
@@ -1385,11 +1391,11 @@ fn other_archives(r: &Report) {
         open(&s, path);
         s.click("test");
         finished(&s);
-        let label = job_view(&s).map_or(String::new(), |v| v.label());
+        let outcome = job_view(&s).map_or(String::new(), |v| v.outcome());
         s.advance(0.3);
         s.click("done");
         s.advance(0.3);
-        label
+        outcome
     };
     r.check(
         verdict("D:\\Backups\\quick.rar").starts_with("No problems found. 2,615 files checked in "),
@@ -1432,7 +1438,7 @@ fn other_archives(r: &Report) {
     r.check(
         sound.headline().starts_with("Unfurled in ")
             && sound.label().starts_with("Done in ")
-            && sound.label().ends_with(", extracted to Harbour"),
+            && sound.outcome().ends_with(", extracted to Harbour"),
         "a sound one is unfurled, and the line under it explains that",
     );
     s.click("done");

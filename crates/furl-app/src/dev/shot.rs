@@ -233,6 +233,13 @@ fn pause(s: &Stage, job: &JobView) {
     }
     s.advance(0.3);
 }
+/// As if all processors had worked for 71% of the time.
+fn finish(s: &Stage, kind: JobKind, result: Result<Stats>) {
+    let before = s.host.load().worked / 32.0;
+    let job = play(s, kind, 1.0);
+    s.host.has_worked(before + result.as_ref().map_or(0.0, |stats| 0.71 * stats.seconds));
+    job.done(&result);
+}
 fn stats(seconds: f64, skipped: bool) -> Result<Stats> {
     // the Silesia corpus at the default level, so that pictures do not promise too much
     let (bytes_in, bytes_packed, files, folders) = (211_948_032, 45_185_691, 1284, 96);
@@ -714,7 +721,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("versions-new-done", |s| {
         let version = furl_engine::Version { number: 15, read: 903_646, added: 3_153, ..Default::default() };
         let done = stats(0.21, false).map(|s| Stats { version: Some(version), ..s });
-        play(s, JobKind::Snapshot, 1.0).done(&done);
+        finish(s, JobKind::Snapshot, done);
         s.advance(1.0);
     }),
     ("job-0", |s| _ = play(s, JobKind::Create, 0.004)),
@@ -725,7 +732,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("job-80", |s| _ = play(s, JobKind::Create, 0.80)),
     ("job-long", |s| _ = play_for(s, JobKind::Create, 0.62, 90.0)),
     ("job-done", |s| {
-        play(s, JobKind::Create, 1.0).done(&stats(0.47, false));
+        finish(s, JobKind::Create, stats(0.47, false));
         s.advance(1.0);
     }),
     ("job-winding", |s| {
@@ -733,22 +740,22 @@ const SCENES: &[(&str, Scene)] = &[
         s.advance(0.1);
     }),
     ("job-skipped", |s| {
-        play(s, JobKind::Create, 1.0).done(&stats(12.2, true));
+        finish(s, JobKind::Create, stats(12.2, true));
         s.advance(1.0);
     }),
     ("job-extract-35", |s| _ = play(s, JobKind::Extract, 0.35)),
     ("job-extract-80", |s| _ = play(s, JobKind::Extract, 0.80)),
     ("job-extract-done", |s| {
-        play(s, JobKind::Extract, 1.0).done(&stats(1.27, false));
+        finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(1.2);
     }),
     ("job-extract-settling", |s| {
-        play(s, JobKind::Extract, 1.0).done(&stats(1.27, false));
+        finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(0.28);
     }),
     ("job-test-60", |s| _ = play(s, JobKind::Test, 0.6)),
     ("job-test-done", |s| {
-        play(s, JobKind::Test, 1.0).done(&stats(0.42, false));
+        finish(s, JobKind::Test, stats(0.42, false));
         s.advance(1.0);
     }),
     ("job-test-no-checksums", |s| {
@@ -997,22 +1004,22 @@ const SCENES: &[(&str, Scene)] = &[
     }),
     ("small-extract-done", |s| {
         small(s);
-        play(s, JobKind::Extract, 1.0).done(&stats(1.27, false));
+        finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(0.7);
     }),
     ("small-create-done", |s| {
         small(s);
-        play(s, JobKind::Create, 1.0).done(&stats(0.47, false));
+        finish(s, JobKind::Create, stats(0.47, false));
         s.advance(0.7);
     }),
     ("small-test-done", |s| {
         small(s);
-        play(s, JobKind::Test, 1.0).done(&stats(0.42, false));
+        finish(s, JobKind::Test, stats(0.42, false));
         s.advance(0.7);
     }),
     ("small-skipped", |s| {
         small(s);
-        play(s, JobKind::Extract, 1.0).done(&stats(12.2, true));
+        finish(s, JobKind::Extract, stats(12.2, true));
         s.advance(1.0);
         s.resize(s.app.small_size());
         s.advance(0.3);
@@ -1036,7 +1043,7 @@ const SCENES: &[(&str, Scene)] = &[
         small(s);
         let mut stats = stats(0.47, false);
         stats.as_mut().unwrap().archive = "D:\\Projects\\Harbour (2).furl".into();
-        play(s, JobKind::Create, 1.0).done(&stats);
+        finish(s, JobKind::Create, stats);
         s.advance(0.7);
     }),
     // archives that unpack themselves

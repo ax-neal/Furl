@@ -192,8 +192,11 @@ Centre: the roll at work, with the percentage. Under it a small throughput graph
 speed, elapsed, left, "212 MB to 43 MB", and two thin meters side by side: `CPU` with "87%", `RAM` with "1.2 GB". The current file name on one line, shortened in the middle.
 `Pause` and `Cancel`.
 Finished, same place: **Furled in 0.31 s** and "212 MB became 43 MB, 80% smaller", or **Unfurled in 0.31 s** and
-"1,284 files, 212 MB, extracted to Harbour", then `Open archive`, `Show in folder`, `Done`. For another version the line says "Version 15. 882 KB were new or had changed and take up 3.1 KB". Skipped files and errors
-list below when there are any. Taskbar shows progress; the window flashes if it finished in the background after more
+"1,284 files, 212 MB, extracted to Harbour", then `Open archive`, `Show in folder`, `Done`. For another version the line says "Version 15. 882 KB were new or had changed and take up 3.1 KB".
+Between that line and the buttons there is everything else that is known, as a row of numbers with small names under them. It never repeats what the lines above say: files, folders, "202 MB"
+`unpacked`, "43 MB" `archive`, speed, `CPU on average`, `CPU at most`, `RAM at most`. What says nothing is left out: no folders, the speed of a further version, for which most files are not even
+read, and the processors of a job that was over before they could be measured. The average is about the time that the headline names, so without pauses. Jobs that did not work have no numbers.
+Skipped files and errors list below when there are any. Taskbar shows progress; the window flashes if it finished in the background after more
 than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and is done a moment later: it brings back the view
 before, filled in as it was, with the message "Cancelled. No archive was left behind." Escape asks first once a job has run for
 more than 5 s.
@@ -226,7 +229,8 @@ Running: the roll on the left, beside it what is being done ("Unfurling Harbour.
 bar, and under that the meters; below, "0:12 left, 320 MB/s", `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
 coming in, "Looking inside..." or "Looking at the files...".
 
-Finished: the same headline and summary as in the job view, `Show in folder` and `Done`. Then the window closes by itself, after a
+Finished: the same headline and summary as in the job view, the other numbers in two small lines ("1,284 files, 96 folders, 430 MB/s", "CPU 71%, at most 87%. RAM at most 1.2 GB"),
+`Show in folder` and `Done`. Screen readers read out the headline and the summary, and find the rest when they look at the page. Then the window closes by itself, after a
 second unless the settings say otherwise ("Small window closes after": 0 s, 1 s, 3 s, 5 s, Never; 0 is a quarter of a second, so that the
 end can be seen). A thin line along the lower edge shows how much time is left. Moving the pointer over the window stops
 that, and so does going around with Tab. If files were skipped or something went wrong it stays open, and grows to show which files and why, or
@@ -248,7 +252,7 @@ the documents folder. Enter is enough.
 If whoever made it wants a file to be opened then, a tick says so: "Open setup.exe afterwards". It can be taken away. Only what has just been
 unpacked is opened, never something of that name that was there before and has been kept. After that the window goes.
 
-Running and finished it looks like any small window, without the meters, but it does not close by itself: the first question is where things are now, so `Show in folder`
+Running and finished it looks like any small window, without the meters and the small numbers, but it does not close by itself: the first question is where things are now, so `Show in folder`
 is the main button. The window keeps its height and does not jump. After cancelling, or when something went wrong, one can go back and
 choose another folder. A password is asked for before anything else.
 

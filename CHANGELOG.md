@@ -6,6 +6,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 - Right-click menu: the entry "Furl" is there however many files and folders you select. Until now it was gone as soon as there were more than 100.
 - New: while Furl works, two meters show how much of the processor and of the memory it uses itself, in the small window as well.
+- When a job is done, Furl shows everything that it knows about it: files and folders, sizes, speed, how much of the processor was in use on average and at most, and the most memory.
 
 ## 1.5.5
 
