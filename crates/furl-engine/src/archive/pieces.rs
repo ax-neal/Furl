@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::classify::{
-    CELL, CLOSE_TRIAL, Look, Numbers, Recurring, SHAPE_TRIAL, Survey, TRIAL, Trial, TrialSpace, count_words,
-    is_table_in_more, stand_a_trial, try_matches, try_middle, try_numbers, try_sorting,
+    CELL, CLOSE_TRIAL, Look, Neighbours, Numbers, Recurring, SHAPE_TRIAL, Survey, TRIAL, Trial, TrialSpace,
+    count_words, is_table_in_more, stand_a_trial, try_matches, try_middle, try_numbers, try_sorting,
 };
 use super::group::{BlockSink, FilePart, Job, Owner, RawBytes, pack_small};
 use super::index::{Block, Codec, Lane, LiveMap, Piece, Repeat};
@@ -330,6 +330,8 @@ pub struct Party {
     pub asked: bool,
     /// ... but only to see whether it is worth strong coding.
     small: bool,
+    /// Tables, and better off as such: that has been tried.
+    is_table: bool,
     /// Tables, as far as the sample tells: see `Work::is_open`.
     pub is_open: bool,
     /// They look like tables, but LZ is better if it sees everything.
@@ -728,6 +730,47 @@ impl<'a> Pieces<'a> {
             let saved = recurring.saved(self.place_of(&works[p.first..p.last]));
             tables.add((k, saved, t.is_table(if least == NEVER { 0 } else { saved })));
         }
+        // The blocks of the quickest level see only themselves. If several tables are going to share one, they are tried together, both ways, as they may be versions of each other. One
+        // that has a block for itself is not: whoever packs it can do that, and nobody has to wait.
+        if least == NEVER {
+            let pieces_of = |k: usize| &works[parties[asked[k]].first..parties[asked[k]].last];
+            let size_of = |k: usize| pieces_of(k).iter().map(|w| w.piece.size as usize).sum::<usize>();
+            let mut blocks: Vec<(Vec<usize>, usize, Option<bool>)> = Vec::new();
+            for (i, &(k, ..)) in tables.iter().enumerate().filter(|(_, x)| x.2 != Some(false)) {
+                match blocks.last_mut().filter(|b| b.1 + size_of(k) <= Neighbours::MOST) {
+                    Some(b) => {
+                        b.0.add(i);
+                        b.1 += size_of(k);
+                    }
+                    None => blocks.add((heap::gather([i]), size_of(k), None)),
+                }
+            }
+            self.job.pool.each_of(&mut blocks, Priority::Urgent, |_, (all, _, are_tables)| {
+                self.job.check()?;
+                let pieces = || all.iter().flat_map(|i| pieces_of(tables[*i].0));
+                let first_two = pieces().take(2).map(|w| w.piece.size as usize);
+                if first_two.clone().count() < 2 || first_two.sum::<usize>() > Neighbours::MOST {
+                    return Ok(());
+                }
+                let _span = trace::span("trial");
+                let arena = arenas.take();
+                let _use = unsafe { arena.enter() };
+                let mut block = Neighbours::new();
+                for w in pieces() {
+                    let (size, mut room) = (w.piece.size as usize, Buffer::new());
+                    if !block.has_room_for(size) {
+                        break;
+                    }
+                    let (bytes, at) = sample(w, size, &mut room);
+                    block.add(bytes, w.table.as_ref().map(|t| (&t.0, at)));
+                }
+                *are_tables = Some(block.are_tables());
+                Ok(())
+            })?;
+            for (all, _, are_tables) in blocks.into_iter().filter(|b| b.2.is_some()) {
+                all.into_iter().for_each(|i| tables[i].2 = are_tables);
+            }
+        }
         self.job.pool.each_of(&mut tables, Priority::Urgent, |_, (k, _, is_table)| {
             // everything else waits for this at the quicker levels, so there it stays open
             if is_table.is_none() && effort != lz::Effort::Quick {
@@ -741,10 +784,13 @@ impl<'a> Pieces<'a> {
         for &(k, saved, is_table) in &tables {
             let (t, p) = (&mut trials[k], &mut parties[asked[k]]);
             if effort == lz::Effort::Quick {
-                p.is_open = is_table.is_none() || is_table == Some(true) && saved >= 40;
-                p.comes_again = is_table == Some(false) && t.is_table(0) != Some(false);
+                // with so much that stands elsewhere as well, a small sample says nothing
+                let comes_again = saved >= if least == NEVER { 20 } else { 40 };
+                p.is_open = is_table.is_none() || is_table == Some(true) && comes_again;
+                p.comes_again = is_table == Some(false) && t.is_table(0) != Some(false) && least != NEVER;
             }
-            if is_table != Some(true) {
+            p.is_table = is_table == Some(true);
+            if !p.is_table {
                 t.predicted = t.raw;
             }
         }
@@ -756,7 +802,7 @@ impl<'a> Pieces<'a> {
             let p = &mut parties[i];
             let own = &works[p.first..p.last];
             // a short sample says little about a sound, unless that is so simple that LZ hardly leaves anything of it
-            let lane = if own[0].is_sound && t.predicted <= t.sorted.min(t.matched) * 4 {
+            let lane = if p.is_table || (own[0].is_sound && t.predicted <= t.sorted.min(t.matched) * 4) {
                 Lane::Samples
             } else {
                 t.verdict(next_to_code, effort != lz::Effort::Quick)

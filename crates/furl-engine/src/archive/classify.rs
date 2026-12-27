@@ -606,6 +606,35 @@ fn code_table(data: &[u8], layout: &columns::Layout, at: usize) -> u64 {
     let coded = unsafe { columns::encode(data, &layout.moved(at as i64), &mut columns::Workspace::default()) };
     coded.map_or(data.len(), |x| x.len()) as u64
 }
+/// Tables that are going to share a block of the quick codec. That sees what they have in common, which may be nearly everything if they are versions of each other.
+pub struct Neighbours {
+    all: Buffer<u8>,
+    size: usize,
+    /// How many bytes they take as tables.
+    apart: u64,
+}
+impl Neighbours {
+    pub const MOST: usize = quick::MAX_BLOCK;
+    pub fn new() -> Self {
+        Self { all: Buffer::with_size(Self::MOST + SLACK), size: 0, apart: 0 }
+    }
+    pub fn has_room_for(&self, size: usize) -> bool {
+        self.size + size <= Self::MOST
+    }
+    pub fn add(&mut self, data: &[u8], table: Option<(&columns::Layout, usize)>) {
+        self.all[self.size..][..data.len()].copy_from_slice(data);
+        self.size += data.len();
+        self.apart += table.map_or(data.len() as u64, |(layout, at)| code_table(data, layout, at));
+    }
+    pub fn are_tables(mut self) -> bool {
+        self.all[self.size..].fill(0);
+        let _stage = unsafe { stage() };
+        let mut out = Buffer::<u8>::with_size(quick::bound(self.size) + SLACK);
+        let mut ws = quick::Workspace::default();
+        let coded = unsafe { quick::encode(self.all.ptr(), self.size, out.mut_ptr(), &mut ws) };
+        self.apart * 100 < or(coded, self.size) as u64 * 97
+    }
+}
 /// Whether a table is better off as one, if a small sample has not told: this one is larger. `before`: what the small one has said.
 pub fn is_table_in_more(
     before: &Trial, data: &[u8], (layout, at): (&columns::Layout, usize), effort: lz::Effort, ws: &mut TrialSpace,
