@@ -69,6 +69,8 @@ pub struct Work {
     pub shape: Option<samples::Shape>,
     /// When it could be records of numbers, and how many thousandths of it that would leave.
     pub table: Option<(columns::Layout, u32)>,
+    /// Whether that is worth it is still open: whoever packs the piece tries both.
+    pub is_open: bool,
     /// Whoever has made it says so: it is sound, or it is a picture.
     pub is_sound: bool,
     pub is_picture: bool,
@@ -89,6 +91,7 @@ impl Default for Work {
             leaf: None,
             shape: None,
             table: None,
+            is_open: false,
             is_sound: false,
             is_picture: false,
         }
@@ -314,7 +317,7 @@ pub enum Fate {
     Dense,
     Stored,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Party {
     pub first: usize,
     pub last: usize,
@@ -327,6 +330,10 @@ pub struct Party {
     pub asked: bool,
     /// ... but only to see whether it is worth strong coding.
     small: bool,
+    /// Tables, as far as the sample tells: see `Work::is_open`.
+    pub is_open: bool,
+    /// They look like tables, but LZ is better if it sees everything.
+    comes_again: bool,
 }
 /// For `Pieces::decide`: sorting is not considered at all.
 pub const NEVER: u64 = !0;
@@ -510,6 +517,11 @@ impl<'a> Pieces<'a> {
     pub fn find_table(
         size: usize, bytes: &[u8], copy: &dyn Fn(usize, &mut [u8]), arenas: &Stock<Arena>,
     ) -> Option<(columns::Layout, u32)> {
+        // To look for one takes as long as to pack so much, and TAR files are full of small stretches between texts.
+        const LEAST: usize = 32 << 10;
+        if size < LEAST {
+            return None;
+        }
         let _span = trace::span("find table");
         let arena = arenas.take();
         let _use = unsafe { arena.enter() };
@@ -581,8 +593,7 @@ impl<'a> Pieces<'a> {
         while i < works.len() {
             let (look, shaped, dense) = (works[i].look, works[i].numbers(0).is_some(), works[i].dense);
             let most = if look == Look::Random { together.max(8 << 20) } else { together };
-            let mut p =
-                Party { first: i, last: i, fate: Fate::Matched, percent: 40, code: false, asked: false, small: false };
+            let mut p = Party { first: i, last: i, fate: Fate::Matched, percent: 40, ..Default::default() };
             let (mut size, mut code, mut checked) = (0, 0, 0);
             let here = region(&works[i]);
             while let Some(w) = works.get(i) {
@@ -667,7 +678,9 @@ impl<'a> Pieces<'a> {
                 for k in 0..asked.len() {
                     let w = middle(k);
                     let useful = match way {
-                        Way::Sorting => w.look != Look::Random && !w.dense && !parties[asked[k]].small,
+                        Way::Sorting => {
+                            least != NEVER && w.look != Look::Random && !w.dense && !parties[asked[k]].small
+                        }
                         Way::Numbers => w.numbers(0).is_some(),
                         Way::Matches => true,
                     };
@@ -708,12 +721,16 @@ impl<'a> Pieces<'a> {
                 t.hopeless = t.best() * 100 > t.raw * 98;
             }
         }
-        let mut tables: Vec<(usize, Option<bool>)> = Vec::new();
+        // What looks like a table, and how many percent of it LZ would find elsewhere.
+        let mut tables: Vec<(usize, usize, Option<bool>)> = Vec::new();
         for (k, t) in trials.iter().enumerate().filter(|(k, _)| middle(*k).table.is_some()) {
-            tables.add((k, t.is_table()));
+            let p = &parties[asked[k]];
+            let saved = recurring.saved(self.place_of(&works[p.first..p.last]));
+            tables.add((k, saved, t.is_table(if least == NEVER { 0 } else { saved })));
         }
-        self.job.pool.each_of(&mut tables, Priority::Urgent, |_, (k, is_table)| {
-            if is_table.is_none() {
+        self.job.pool.each_of(&mut tables, Priority::Urgent, |_, (k, _, is_table)| {
+            // everything else waits for this at the quicker levels, so there it stays open
+            if is_table.is_none() && effort != lz::Effort::Quick {
                 *is_table =
                     Some(answer(&self.job, arenas, middle(*k), &sample, CLOSE_TRIAL, |w, (bytes, at), space| {
                         is_table_in_more(&trials[*k], bytes, (&w.table.as_ref().unwrap().0, at), effort, space)
@@ -721,8 +738,15 @@ impl<'a> Pieces<'a> {
             }
             Ok(())
         })?;
-        for (k, _) in tables.iter().filter(|x| x.1 != Some(true)) {
-            trials[*k].predicted = trials[*k].raw;
+        for &(k, saved, is_table) in &tables {
+            let (t, p) = (&mut trials[k], &mut parties[asked[k]]);
+            if effort == lz::Effort::Quick {
+                p.is_open = is_table.is_none() || is_table == Some(true) && saved >= 40;
+                p.comes_again = is_table == Some(false) && t.is_table(0) != Some(false);
+            }
+            if is_table != Some(true) {
+                t.predicted = t.raw;
+            }
         }
         for (t, &i) in trials.iter().zip(&asked) {
             let here = region(&works[parties[i].first]);
@@ -740,6 +764,10 @@ impl<'a> Pieces<'a> {
             p.fate = match lane {
                 Lane::Samples => Fate::Samples,
                 Lane::Table if least != NEVER => Fate::Table,
+                // whoever packs those tries LZ as well, but does not sort
+                _ if p.is_open => Fate::Samples,
+                // blocks that see only themselves would find little of that
+                _ if p.comes_again => Fate::Scattered,
                 _ => Fate::Matched,
             };
             // a sample does not show what repeats at a distance

@@ -388,7 +388,13 @@ unsafe fn mark(sample: &[u8], at: u64, marks: &mut Vec<Mark>) {
 pub struct Recurring {
     // Positions in the group, sorted: of all marks, and of those that come again.
     all: Vec<u32>,
-    again: Vec<u32>,
+    again: Vec<Again>,
+}
+#[derive(Clone, Copy)]
+struct Again {
+    at: u32,
+    /// How many hundredths of such marks need not be stored again: all but the first one.
+    saved: u8,
 }
 impl Recurring {
     /// What copies fill does not count, and neither do the holes.
@@ -415,7 +421,7 @@ impl Recurring {
             }
             Ok(())
         })?;
-        let mut parts: Vec<Vec<u32>> = heap::filled(Vec::new(), PARTS);
+        let mut parts: Vec<Vec<Again>> = heap::filled(Vec::new(), PARTS);
         pool.each_of(&mut parts, Priority::Urgent, |p, again| {
             let _span = trace::span("recurring");
             let of = |s: &Stretch| s.bounds[p]..s.bounds[p + 1];
@@ -425,24 +431,36 @@ impl Recurring {
             // What repeats itself nearby is a pattern, and shows in any sample. So each counts once within 64 KB.
             let near = |a: &Mark, b: &Mark| a.at >> 16 == b.at >> 16;
             for same in marks.chunk_by(|a, b| a.hash == b.hash).filter(|x| !near(&x[0], &x[x.len() - 1])) {
-                again.add_each(same.chunk_by(near).map(|x| x[0].at));
+                let places = same.chunk_by(near).count();
+                let saved = (100 - 100 / places.min(100)) as u8;
+                again.add_each(same.chunk_by(near).map(|x| Again { at: x[0].at, saved }));
             }
             Ok(())
         })?;
         let mut again = heap::list(parts.iter().map(Vec::len).sum());
         parts.iter().for_each(|x| again.extend_from_slice(x));
-        again.sort_unstable();
+        again.sort_unstable_by_key(|x| x.at);
         let mut all = heap::list(stretches.iter().map(|s| s.places.len()).sum());
         stretches.iter().for_each(|s| all.extend_from_slice(&s.places));
         Ok(Self { all, again })
     }
     /// How many percent of the marks in [begin, end) of the group come again elsewhere. A few of them say nothing.
     pub fn percent(&self, (begin, end): (u64, u64)) -> usize {
-        let within = |list: &[u32]| {
-            list.partition_point(|x| u64::from(*x) < end) - list.partition_point(|x| u64::from(*x) < begin)
-        };
-        let again = within(&self.again);
-        if again < 8 { 0 } else { again * 100 / within(&self.all) }
+        let again = self.again_in((begin, end)).len();
+        if again < 8 { 0 } else { again * 100 / self.marks_in((begin, end)) }
+    }
+    fn marks_in(&self, (begin, end): (u64, u64)) -> usize {
+        self.all.partition_point(|x| u64::from(*x) < end) - self.all.partition_point(|x| u64::from(*x) < begin)
+    }
+    fn again_in(&self, (begin, end): (u64, u64)) -> &[Again] {
+        let before = |to: u64| self.again.partition_point(|x| u64::from(x.at) < to);
+        &self.again[before(begin)..before(end)]
+    }
+    /// How many percent of [begin, end) need not be stored again if everything that comes again is found, however far away it is.
+    pub fn saved(&self, range: (u64, u64)) -> usize {
+        let again = self.again_in(range);
+        let all: usize = again.iter().map(|x| usize::from(x.saved)).sum();
+        if again.len() < 8 { 0 } else { all / self.marks_in(range) }
     }
 }
 
@@ -462,17 +480,23 @@ impl Trial {
         self.sorted.min(self.matched).min(self.predicted)
     }
     /// Whether something that looks like a table is better off as one, if that is clear. What repeats itself in a sample does so all the more in everything there is, unlike
-    /// what was measured: the more LZ finds there already, the less a sample says about what it is going to find.
-    pub fn is_table(&self) -> Option<bool> {
+    /// what was measured: the more LZ finds there already, the less a sample says about what it is going to find. `saved`: see `Recurring`; nothing if the other ways do not
+    /// see that far.
+    pub fn is_table(&self, saved: usize) -> Option<bool> {
         let enough = match self.matched * 100 / self.raw.max(1) {
             0..25 => 60,
             25..50 => 80,
             _ => 95,
         };
-        match self.predicted * 100 / self.matched.min(self.sorted).max(1) {
-            x if x < enough => Some(true),
-            x if x >= 105 => Some(false),
-            _ => None,
+        let others = self.matched.min(self.sorted);
+        // Tables in several versions, and those whose rows come again, lose half as much again as the marks say.
+        let of_all = others * 200u64.saturating_sub(saved as u64 * 3) / 200;
+        if self.predicted * 100 >= of_all * 105 {
+            Some(false)
+        } else if self.predicted * 100 < others * enough && self.predicted * 100 < of_all * 95 {
+            Some(true)
+        } else {
+            None
         }
     }
     /// LZ gains more from the full window than sorting does from full blocks, so it wins near-ties. Next to machine code it
@@ -829,8 +853,26 @@ mod tests {
                 for x in [percent[0], percent[2]] {
                     assert!(if again { (40..60).contains(&x) } else { x == 0 }, "{percent:?}");
                 }
+                // of two copies one has to be stored, but hardly anything of what stands in twenty places
+                let saved = [0, 1, 2].map(|i| found.saved((2 * i * m, 2 * (i + 1) * m)));
+                assert!(saved[1] <= percent[1] && saved[1] * 10 > percent[1] * 9, "{saved:?} of {percent:?}");
+                assert!([0, 2].iter().all(|&i| saved[i].abs_diff(percent[i] / 2) <= 1), "{saved:?} of {percent:?}");
             }
         }
+    }
+
+    #[test]
+    fn tables_or_not() {
+        let trial = |matched, predicted| Trial { raw: 1000, sorted: 900, matched, predicted, hopeless: false };
+        let all = |matched, saved, predicted: [u64; 3]| predicted.map(|x| trial(matched, x).is_table(saved));
+        const CLEAR_OPEN_NOT: [Option<bool>; 3] = [Some(true), None, Some(false)];
+        assert_eq!(all(500, 0, [470, 500, 530]), CLEAR_OPEN_NOT);
+        // the more LZ finds in a sample already, the clearer it has to be
+        assert_eq!(all(400, 0, [310, 330, 420]), CLEAR_OPEN_NOT);
+        assert_eq!(all(200, 0, [110, 130, 210]), CLEAR_OPEN_NOT);
+        // LZ would leave a quarter of it if it sees everything, and nothing in the end
+        assert_eq!(all(500, 50, [110, 125, 135]), CLEAR_OPEN_NOT);
+        assert_eq!(all(500, 70, [1, 100, 470]), [Some(false); 3]);
     }
 
     /// A smooth picture with some noise is better off without filters. Lines that repeat others only do that as long as nobody touches their filters.

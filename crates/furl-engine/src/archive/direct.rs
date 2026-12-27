@@ -308,7 +308,7 @@ impl<'a> Direct<'a> {
                 }
                 (way, lane) = (now, into);
                 for w in &mut works[x.first..x.last] {
-                    w.percent = x.percent;
+                    (w.percent, w.is_open) = (x.percent, x.is_open);
                     plan.works.add(core::mem::take(w));
                 }
             }
@@ -406,6 +406,7 @@ impl<'a> Direct<'a> {
     fn make(&self, t: &Task, place: usize, own: Own, slot: Slot) -> Res {
         self.begin(1);
         self.p.job.check()?;
+        let mut lane = t.lane;
         let (payload, codec) = {
             let arena = self.arenas.take();
             let _use = unsafe { arena.enter() };
@@ -415,13 +416,16 @@ impl<'a> Direct<'a> {
                 Way::Quick => (Payload::Own(self.matches(t, own)), Codec::Quick),
                 Way::Samples => {
                     let (payload, codec) = self.predict(&mut own[0])?;
+                    if matches!(codec, Codec::Lz | Codec::Quick) {
+                        lane = Lane::Code;
+                    }
                     (Payload::Own(payload), codec)
                 }
                 Way::Stored => (self.store_as_it_is(t, own), Codec::Stored),
             }
         };
         let pieces: Vec<Piece> = heap::gather(own.iter().map(|w| w.piece));
-        let block = Pieces::finish(codec, t.lane, pieces, payload.bytes());
+        let block = Pieces::finish(codec, lane, pieces, payload.bytes());
         self.p.job.done(t.size);
         self.p.sequence.put(slot, place, block, payload)
     }
@@ -584,17 +588,37 @@ impl<'a> Direct<'a> {
         done
     }
 
+    /// A piece that is a block of its own, with a search for matches and nothing else.
+    fn match_alone(&self, bytes: &[u8]) -> (Buffer<u8>, Codec) {
+        let _span = trace::span("matches");
+        let (n, strong) = (bytes.len(), self.manner.strong);
+        let mut coded = Buffer::<u8>::with_size(if strong { lz::bound(n) } else { quick::bound(n) } + SLACK);
+        let (from, to, of) = (bytes.as_ptr(), coded.mut_ptr(), lz::Contents::Other);
+        let packed = unsafe {
+            match strong {
+                true => lz::encode(from, 0, n, of, &[], lz::Effort::Quick, to, &mut lz::Workspace::default()),
+                false => quick::encode(from, n, to, &mut quick::Workspace::default()),
+            }
+        };
+        let payload = matched_payload(bytes, &coded[..packed], &ByteWriter::new());
+        (payload, if strong { Codec::Lz } else { Codec::Quick })
+    }
+
     fn predict(&self, w: &mut Work) -> Res<(Buffer<u8>, Codec)> {
         let mut raw = Buffer::new();
         let bytes = self.open(w, &mut raw);
         w.piece.coded = w.piece.size;
         if let Some(table) = w.table.take() {
             let _span = trace::span("columns");
-            if let Some(payload) = table_payload(bytes, &table.0, &mut columns::Workspace::default()) {
-                w.owner = None;
-                return Ok((payload, Codec::Columns));
+            let mut best =
+                table_payload(bytes, &table.0, &mut columns::Workspace::default()).map(|x| (x, Codec::Columns));
+            if w.is_open || best.is_none() {
+                let other = self.match_alone(bytes);
+                // LZ is much quicker to unpack
+                best = best.filter(|x| x.0.len() * 100 < other.0.len() * 97).or(Some(other));
             }
-            w.shape = Some(no_table());
+            w.owner = None;
+            return Ok(best.unwrap());
         }
         let _span = trace::span("samples");
         // The sample was taken somewhere in the middle: where the first number begins shows here. What the pieces have agreed

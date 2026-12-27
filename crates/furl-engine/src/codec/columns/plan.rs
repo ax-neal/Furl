@@ -384,14 +384,36 @@ pub unsafe fn find(
         x => x,
     };
     let most = coded as u64 * 1250 / n as u64;
-    records.into_iter().find_map(|record| with_record(record, size, copy, most, ws))
+    let mut hopeless = None;
+    for record in records {
+        // Several records at a time are no better than one. Only very short ones may be a part of something else.
+        if hopeless.is_some_and(|x| x >= 8 && record % x == 0) {
+            continue;
+        }
+        match with_record(record, size, copy, most, ws) {
+            Answer::Table(layout, left) => return Some((layout, left)),
+            Answer::No => {}
+            Answer::Hopeless => hopeless = Some(record),
+        }
+    }
+    None
+}
+enum Answer {
+    /// What it consists of, and what is left of it in thousandths.
+    Table(Layout, u32),
+    No,
+    /// Its bytes alone say so.
+    Hopeless,
 }
 /// `most`: thousandths that may be left of bytes that are looked at one by one.
 unsafe fn with_record(
     record: usize, size: usize, copy: &dyn Fn(usize, &mut [u8]), most: u64, ws: &mut Workspace,
-) -> Option<(Layout, u32)> {
+) -> Answer {
     // Fields may begin anywhere in a record, and end in the next one. So there is one more in front, and one behind.
-    let all = (size / record).checked_sub(2).filter(|n| *n >= LEAST_ROWS)?;
+    let all = (size / record).saturating_sub(2);
+    if all < LEAST_ROWS {
+        return Answer::No;
+    }
     let count = all.min((ROWS * 64 / record).clamp(LEAST_ROWS, ROWS)) / PLACES * PLACES;
     let together = count / PLACES;
     let mut some = Buffer::<u8>::with_size((count + 2) * record + SLACK);
@@ -407,18 +429,18 @@ unsafe fn with_record(
     some.look_at_bytes(0, 0);
     // those beside them seldom save half of it
     if some.least() * 1000 > most * whole * 2 {
-        return None;
+        return Answer::Hopeless;
     }
     some.look_at_bytes(1, -1);
     some.look_at_bytes(2, 1);
     if some.least() * 1000 > most * whole {
-        return None;
+        return Answer::Hopeless;
     }
     let mut certain = 0;
     let choices: Vec<Vec<Choice>> = heap::gather((0..record).map(|at| some.choices(at, &mut certain)));
-    let (price, skip, fields) = cheapest(&choices)?;
+    let Some((price, skip, fields)) = cheapest(&choices) else { return Answer::No };
     let left = price * 1000 / whole;
     // bytes alone are what others are good at
     let has_numbers = fields.iter().any(|f| matches!(f.kind, Kind::Whole(_) | Kind::Float(..)));
-    (has_numbers && left < 900).then_some((Layout { skip, fields }, left as u32))
+    if has_numbers && left < 900 { Answer::Table(Layout { skip, fields }, left as u32) } else { Answer::No }
 }

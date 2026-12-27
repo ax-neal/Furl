@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
+use furl_engine::archive::container::Container;
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{CASE_MATTERS, File, HAS_LINKS, View, never_map, part_size, set_part_size};
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
@@ -357,25 +358,26 @@ fn lists_of_keys() {
         }
     }
 }
+/// Somebody's way as a GPS receiver writes it down: time, position, height. Rows of 28 bytes.
+fn track(rng: &mut Rng, rows: usize) -> Vec<u8> {
+    let (mut b, mut now) = (Vec::new(), [1_700_000_000_000i64, 481_000_000, 115_000_000, 5200]);
+    for _ in 0..rows {
+        for (x, (least, most)) in now.iter_mut().zip([(995, 11), (-300, 601), (-300, 601), (-3, 7)]) {
+            *x += least + rng.below(most) as i64;
+        }
+        b.extend(now[0].to_le_bytes());
+        b.extend((now[1] as f64 / 1e7).to_le_bytes());
+        b.extend((now[2] as f64 / 1e7).to_le_bytes());
+        b.extend((now[3] as f32 / 10.0).to_le_bytes());
+    }
+    b
+}
 /// Tables of numbers go out column by column, wherever they lie: that is far less than LZ makes of them.
 #[test]
 fn tables_of_numbers() {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("tables"), Content::new("tables"));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
-    let track = |rng: &mut Rng, rows: usize| -> Vec<u8> {
-        let (mut b, mut now) = (Vec::new(), [1_700_000_000_000i64, 481_000_000, 115_000_000, 5200]);
-        for _ in 0..rows {
-            for (x, (least, most)) in now.iter_mut().zip([(995, 11), (-300, 601), (-300, 601), (-3, 7)]) {
-                *x += least + rng.below(most) as i64;
-            }
-            b.extend(now[0].to_le_bytes());
-            b.extend((now[1] as f64 / 1e7).to_le_bytes());
-            b.extend((now[2] as f64 / 1e7).to_le_bytes());
-            b.extend((now[3] as f32 / 10.0).to_le_bytes());
-        }
-        b
-    };
     let tables = [track(&mut c.rng, 100_000), track(&mut c.rng, 60_000)];
     let text = c.make(Kind::Text, 700_000);
     save(folder.join("track.bin"), [&b"a head"[..], &tables[0], b"and an end"].concat());
@@ -392,6 +394,48 @@ fn tables_of_numbers() {
     let _small = SmallGroups::of(1);
     for way in WAYS {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}, small groups"));
+    }
+}
+/// How many bytes of the contents went each way.
+fn ways_in(archive: &Path) -> BTreeMap<String, u64> {
+    let mut all = BTreeMap::new();
+    let archive = Container::open(archive, "", &StopToken::default()).ok().unwrap();
+    for b in archive.index.groups.iter().flat_map(|g| &g.blocks) {
+        *all.entry(format!("{:?}", b.codec)).or_insert(0) += b.content();
+    }
+    all
+}
+/// Rows of a table that come again, or other versions of it: no sample shows that, but LZ finds it where it sees everything. A block that sees only itself is
+/// packed both ways if that is open.
+#[test]
+fn tables_that_come_again() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("tables-again"), Content::new("tables-again"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let mut again = |count: usize, longest: usize| {
+        let (rows, mut b) = (track(&mut c.rng, count), Vec::new());
+        while b.len() < 2_800_000 {
+            let n = 1 + c.rng.below(longest);
+            b.extend_from_slice(&rows[c.rng.below(count - n) * 28..][..n * 28]);
+        }
+        b
+    };
+    // At -1 the first one has nothing but tables, and some blocks of the second one are better off with LZ. Everybody else gets by with half of that.
+    for (name, content, fast, others) in [("many", again(12_000, 12), 180, 90), ("few", again(9000, 60), 145, 85)] {
+        save(folder.join("table.bin"), &content);
+        for way in WAYS {
+            let what = format!("{name} rows, {way:?}");
+            round_trip(&s, &folder, &way.options(), &what);
+            let packed = good(pack(&archive, &folder, &way.options()), &what).bytes_packed as usize;
+            let (left, went) = (packed * 1000 / content.len(), ways_in(&archive));
+            let most = match way {
+                Store => 1001,
+                Fast => fast,
+                _ => others,
+            };
+            assert!(left <= most, "{what}: {left} thousandths instead of {most}, {went:?}");
+            assert_eq!(went.contains_key("Columns"), way == Fast, "{what}: {went:?}");
+        }
     }
 }
 /// The models of photos see nothing of what lies outside, and no other lane sees a photo. What a picture has in common with another one
