@@ -481,7 +481,8 @@ Sizes in KB, in pieces of 1 MB: tables that were made up for this (`bench/tables
 **Sorting tables.** The tables of a database (`osdb`) went to LZ at `-3` because both ways were close in the small sample. If they are, half a megabyte from 16 places decides now, as long as all of it is of one file: osdb 14.6 % smaller, silesia.tar 1.1 %. With blocks of 16 MB instead of 4 another 3.9 and 0.2 %. Sorting tables forwards instead of backwards: 0.4 % better for osdb,
 worse for the rest.
 
-**Data that nothing was made with** (27 December). 162 kinds from installed programs and development kits, a megabyte or two of each (`wide`), `dev` and this branch: the mean over all kinds is 1.1 % less at `-1`, 1.2 at `-2`, 1.3 at `-3`, and `-4` is another 7.5 % smaller than `-3`. The largest gains besides
+**Data that nothing was made with** (27 December). 162 kinds from installed programs and development kits, a megabyte or two of each (`wide`), `dev` and this branch: the mean over all kinds is 1.1 % less at `-1`, 1.2 at `-2`, 1.3 at `-3`, and `-4` is another 7.7 % smaller than `-3`. Of the 155 kinds
+in `blind`, which nobody had looked at before all of that was finished, it is 1.2, 1.0, 1.2 and 7.0 %: nothing was made to fit the test data. The largest gains besides
 tables are PNG (10 %), DDS (7), tracker music (7) and shaders (6). Larger by more than 0.2 %: at `-2` neural networks (0.6 %) and OneNote (0.5), at `-3` those (0.8) and packages of apps (1.3). Weights of neural networks are noise with a few bits of order, for which models that count learn a little too fast in
 the end; the packages are a tie between sorting and LZ that goes the other way.
 
