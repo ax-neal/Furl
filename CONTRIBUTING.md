@@ -1,6 +1,6 @@
 # Contributing to Furl
 
-For people and for AI agents. Both are welcome; Furl itself is developed with the help of one. What counts is the same for everybody: **one problem at a time, shown to be real, and a change that fits the project.**
+For people and for AI agents. Both are welcome; Furl itself is developed with the help of one. Everybody keeps to the [code of conduct](CODE_OF_CONDUCT.md). What counts is the same for all: **one problem at a time, shown to be real, and a change that fits the project.**
 
 ## What helps most
 
@@ -21,7 +21,7 @@ tables from projects whose licence does not allow it.
 - What happened, with the message word for word, and what you expected.
 - How to make it happen again. Best is a small script that makes the files. Never send files that are private or belong to somebody else.
 
-**If it is a security problem,** do not describe it in public. Use *Report a vulnerability* on the Security page if GitHub offers it to you. Otherwise open an issue that only says that you have found something, and wait for an answer.
+**If it is a security problem,** do not describe it in public. Use *Report a vulnerability* on the Security page, see [SECURITY.md](SECURITY.md).
 
 ## Pull requests
 
