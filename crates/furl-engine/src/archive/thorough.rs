@@ -394,7 +394,8 @@ impl<'a> Coder<'a> {
         order.sort_by_key(|&i| core::cmp::Reverse(jobs[i].symbols));
         // A few threads for every block and fewer blocks at a time: less memory, which costs as much as the sorting.
         let threads = job.pool.size();
-        let teams = (threads / 4).clamp(1, jobs.len());
+        let per_team = std::env::var("FURL_TEAM").ok().and_then(|x| x.parse().ok()).unwrap_or(4);
+        let teams = (threads / per_team).clamp(1, jobs.len());
         let helpers = (threads / teams).clamp(1, 8);
         self.sort_space.expect(jobs.len());
         self.buffers.expect(2 * jobs.len());

@@ -12,7 +12,11 @@ rows = [l.rstrip("\n").split("\t") for l in open(sys.argv[1] + ".ram")]
 columns = int(sys.argv[2]) if len(sys.argv) > 2 else 60
 course = [[float(x) for x in r[1:]] for r in rows if r[0] == "at"]
 at, most = next((float(r[1]), int(r[2])) for r in rows if r[0] == "most")
-stages = sorted(((int(r[2]), int(r[3]), r[1]) for r in rows if r[0] == "stage"), reverse=True)
+kinds = {}
+for r in rows:
+    if r[0] == "stage":
+        kinds.setdefault(r[1], []).append((int(r[2]), int(r[3])))
+stages = sorted(((sum(s * n for s, n in x), sum(n for _, n in x), name) for name, x in kinds.items()), reverse=True)
 end = course[-1][0]
 nearest = min(course, key=lambda x: abs(x[0] - at))
 mb = lambda x: f"{x / 1e6:8,.0f}"
@@ -20,7 +24,8 @@ print(f"most of all at {at:.0f} of {end:.0f} ms: working set {mb(most)} MB, its 
       f"blocks in use {mb(nearest[4])}, kept {mb(nearest[5])}, arenas {mb(nearest[6])}")
 for size, count, name in stages:
     if size > most / 200:
-        print(f"    {name:18}{mb(size)} MB in {count:5} blocks")
+        largest = sorted(kinds[name], key=lambda x: -x[0] * x[1])[:6]
+        print(f"    {name:18}{mb(size)} MB in {count:5} blocks: " + ", ".join(f"{n} x {s / 1e6:.1f}" for s, n in largest))
 print(f"\none column = {end / columns:.1f} ms, highest number = {mb(max(x[1] for x in course))} MB of working set")
 top = max(max(x[1:]) for x in course)
 for name, i in (("working set", 1), ("its own part", 2), ("asked for", 3), ("blocks in use", 4), ("kept", 5), ("arenas", 6)):

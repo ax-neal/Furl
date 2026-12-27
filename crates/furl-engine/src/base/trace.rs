@@ -65,8 +65,8 @@ mod on {
         arenas: isize,
         /// Every millisecond: milliseconds, working set, its private part, private bytes, and what the lines above say.
         course: Vec<[f64; 7]>,
-        /// What the blocks were for when the working set was largest.
-        most: (f64, usize, BTreeMap<&'static str, (usize, usize)>),
+        /// What the blocks were for when the working set was largest, by stage and size.
+        most: (f64, usize, BTreeMap<(&'static str, usize), usize>),
     }
     static LOG: Mutex<Option<Log>> = Mutex::new(None);
     thread_local! {
@@ -102,11 +102,8 @@ mod on {
                         let own = [log.in_use as f64, log.kept as f64, log.arenas as f64];
                         log.course.push([ms, all as f64, private as f64, asked as f64, own[0], own[1], own[2]]);
                         if all > log.most.1 + log.most.1 / 50 {
-                            let mut by_stage: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
-                            for (name, bytes) in log.blocks.values() {
-                                let x = by_stage.entry(name).or_default();
-                                (x.0, x.1) = (x.0 + bytes, x.1 + 1);
-                            }
+                            let mut by_stage: BTreeMap<(&'static str, usize), usize> = BTreeMap::new();
+                            log.blocks.values().for_each(|x| *by_stage.entry(*x).or_default() += 1);
                             log.most = (ms, all, by_stage);
                         }
                     });
@@ -204,7 +201,7 @@ mod on {
             let mut out = String::new();
             let (at, all, by_stage) = &log.most;
             let _ = writeln!(out, "most\t{at:.1}\t{all}");
-            for (name, (bytes, count)) in by_stage {
+            for ((name, bytes), count) in by_stage {
                 let _ = writeln!(out, "stage\t{name}\t{bytes}\t{count}");
             }
             for x in &log.course {
