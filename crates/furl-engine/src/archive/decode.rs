@@ -173,6 +173,9 @@ impl Ranges {
         // the last one that begins before the end
         size != 0 && self.0.range(..offset + size).next_back().is_some_and(|(_, &end)| end > offset)
     }
+    pub fn has_all_of(&self, offset: u64, size: u64) -> bool {
+        self.0.range(..=offset).next_back().is_some_and(|(_, &end)| end >= offset + size)
+    }
     /// Whether it has bytes that are made again there. What lies between slices is not: that is the file's own.
     pub fn has_some_of(&self, x: &Remake) -> bool {
         self.touches(x.to, x.end() - x.to) && x.places().any(|(at, size)| self.touches(at, size))
