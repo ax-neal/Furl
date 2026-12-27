@@ -395,6 +395,30 @@ fn variants_of_a_photo() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
+/// Programs that record into a pipe do not know how long that is going to take, so the head says that the sound never ends. In an archive or the image of a disc
+/// photos may come behind it. Up to 1.5.5 nobody could have opened such an archive of the highest level again, and Furl refused to make it.
+#[test]
+fn photos_behind_an_endless_sound() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("endless"), Content::new("endless"));
+    let folder = s.join("in");
+    let mut sound =
+        b"RIFF\xff\xff\xff\xffWAVEfmt \x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data\xff\xff\xff\xff"
+            .to_vec();
+    for i in 0..60_000 {
+        let wave = |pitch: i32| ((i * pitch % 4096 - 2048).abs() - 1024) * 9;
+        let noise = c.rng.below(32) as i32;
+        [wave(37) + noise, wave(53) - noise].iter().for_each(|x| sound.extend((*x as i16).to_le_bytes()));
+    }
+    let camera = Camera { width: 320, height: 200, restart: 0, progressive: false, ..Camera::any(&mut c.rng) };
+    let photos = [camera.shoot(&mut c.rng), camera.shoot(&mut c.rng)];
+    let text = c.make(Kind::Text, 90_000);
+    save(folder.join("disc.iso"), [&sound[..], &photos[0], &text, &sound, &[0; 700], &photos[1], &photos[0]].concat());
+    save(folder.join("sound.wav"), &sound);
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
 /// Two previews in every file, each behind the same words, which all files have. The second one repeats the words of another file and the preview of its own,
 /// and what is copied has to come from the right one.
 #[test]
