@@ -8,10 +8,11 @@ each of these numbers. The usual contents are always the same, so they never fin
 FURL_SEED=number shows it again, with the same build: a part of the contents comes from the test program itself.
 
 Builds with the profile `sizes`, which is there 8 seconds after a change in the engine; `quick`, with optimisation across crates, takes two minutes. It holds the
-lock of tools/benchlock.py while the tests run, not while they are built. What fails is run once more by itself in the end, because a busy PC can make a test
+lock of tools/benchlock.py while the tests run, not while they are built. With 16 processors or more, every program gets half of them, in turns: if all of them use all of
+them, a third of the time goes into the system, where they wait for each other (105 instead of 86 seconds). How many threads a job has if a test says so does not change. What fails is run once more by itself in the end, because a busy PC can make a test
 fail that only waited for too long. Temporary files go to TEMP, which should lie on an ordinary disk, not in a pool.
 """
-import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile, time
+import concurrent.futures, ctypes, itertools, json, os, re, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import benchlock
@@ -44,16 +45,42 @@ def build(extra):
     return found
 
 
+def halves():
+    """The processors that this script may use, in two halves, as the bits of a number; or nothing if there are few."""
+    if os.name == "nt":
+        k32, ours, all_of_them = ctypes.WinDLL("kernel32"), ctypes.c_size_t(), ctypes.c_size_t()
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.GetProcessAffinityMask(ctypes.c_void_p(k32.GetCurrentProcess()), ctypes.byref(ours), ctypes.byref(all_of_them))
+        there = [i for i in range(64) if ours.value >> i & 1]
+    else:
+        there = sorted(os.sched_getaffinity(0))
+    if len(there) < 16:
+        return []
+    middle = len(there) // 2
+    return [sum(1 << i for i in half) for half in (there[:middle], there[middle:])]
+
+
+TURN = itertools.count()
+
+
 def run_one(job):
     name, exe, folder, tests, seed, temp = job
     os.makedirs(temp, exist_ok=True)
     start = time.perf_counter()
-    p = subprocess.run([exe, *(["--exact", *tests] if tests else [])], cwd=folder, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", env=dict(os.environ, TMP=temp, TEMP=temp, **({"FURL_SEED": str(seed)} if seed else {})))
+    p = subprocess.Popen([exe, *(["--exact", *tests] if tests else [])], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                         errors="replace", env=dict(os.environ, TMP=temp, TEMP=temp, **({"FURL_SEED": str(seed)} if seed else {})))
+    if sides := halves():
+        mask = sides[next(TURN) % 2]
+        # before it has asked how many there are; if it was quicker than that, it only has more threads than processors
+        if os.name == "nt":
+            ctypes.WinDLL("kernel32").SetProcessAffinityMask(ctypes.c_void_p(int(p._handle)), ctypes.c_size_t(mask))
+        else:
+            os.sched_setaffinity(p.pid, {i for i in range(mask.bit_length()) if mask >> i & 1})
+    out, error = p.communicate()
     shutil.rmtree(temp, ignore_errors=True)
-    passed = sum(int(n) for n in re.findall(r"(\d+) passed", p.stdout))
-    failed = re.findall(r"^test (\S+) \.\.\. FAILED", p.stdout, re.M)
-    return name, exe, folder, time.perf_counter() - start, p.returncode, passed, failed, p.stdout + p.stderr
+    passed = sum(int(n) for n in re.findall(r"(\d+) passed", out))
+    failed = re.findall(r"^test (\S+) \.\.\. FAILED", out, re.M)
+    return name, exe, folder, time.perf_counter() - start, p.returncode, passed, failed, out + error
 
 
 def run_all(programs, only, seeds):

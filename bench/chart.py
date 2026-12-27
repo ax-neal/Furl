@@ -22,6 +22,7 @@ TOOLS = [
     (("Furl -1",), "Furl Fast", True),
     (("Furl -2 (default)",), "Furl Balanced", True),
     (("Furl -3",), "Furl Maximum", True),
+    (("Furl -4",), "Furl Ultra", True),
     (("zstd (default, -3)", "tar + zstd (default, -3)"), "zstd", False),
     (("7-Zip (default, -mx5)",), "7-Zip", False),
     (("7-Zip -mx9",), "7-Zip Ultra", False),
