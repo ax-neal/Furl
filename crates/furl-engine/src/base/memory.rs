@@ -148,8 +148,8 @@ pub fn take(bytes: usize) -> *mut u8 {
         s.usage.in_use += size;
         s.usage.peak = s.usage.peak.max(s.usage.in_use + s.usage.kept);
     }
-    trace::allocated(size, p.is_null());
-    if p.is_null() {
+    let is_fresh = p.is_null();
+    if is_fresh {
         p = fresh(size);
         if p.is_null() {
             make_way();
@@ -160,6 +160,7 @@ pub fn take(bytes: usize) -> *mut u8 {
             no_memory();
         }
     }
+    trace::allocated(p, size, is_fresh);
     unsafe { p.add(HEAD) }
 }
 
@@ -188,9 +189,11 @@ pub unsafe fn give(p: *mut u8, bytes: usize) {
             let i = s.free.partition_point(|x| x.0 <= size);
             s.free.insert(i, (size, Sent(block)));
             s.usage.kept += size;
+            trace::given_back(block, true);
             return;
         }
     }
+    trace::given_back(block, false);
     each_piece(block, |x| release(&x));
 }
 
@@ -199,6 +202,7 @@ pub unsafe fn give(p: *mut u8, bytes: usize) {
 pub fn drain() -> Vec<Piece> {
     let all = {
         let mut s = store();
+        trace::no_longer_kept(s.usage.kept);
         s.usage.kept = 0;
         core::mem::take(&mut s.free)
     };
@@ -227,6 +231,7 @@ pub fn make_way() {
         let Some((size, block)) = s.free.pop() else { return };
         s.usage.kept -= size;
         drop(s);
+        trace::no_longer_kept(size);
         unsafe { each_piece(block.get(), |piece| release(&piece)) };
     }
 }
@@ -315,6 +320,7 @@ impl Arena {
                 if refused(bytes) || !system::commit(base.add(there), more - there) {
                     return null_mut();
                 }
+                trace::committed((more - there) as isize);
                 self.there.set(more);
             }
             let block = base.add(used);
@@ -339,6 +345,7 @@ impl Arena {
 impl Drop for Arena {
     fn drop(&mut self) {
         if !self.base.get().is_null() {
+            trace::committed(-(self.there.get() as isize));
             unsafe { system::give_back(self.base.get(), Self::SIZE) };
         }
     }

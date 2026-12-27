@@ -10,7 +10,7 @@ publish.workspace = true
 
 [features]
 # Records what every thread does, see base/trace.rs
-trace = []
+trace = ["windows-sys/Win32_System_ProcessStatus"]
 # Writes down what the codecs are given, see base/capture.rs
 capture = []
 # Checks every step of the block sort and makes its rare cases common, for tests
