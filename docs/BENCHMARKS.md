@@ -13,7 +13,8 @@ the tables here; they are in `docs/benchmarks.json`.
 - **Large folders whose files have much in common.** 5.9 GB of what a compiler leaves behind come out 28 % smaller than with 7-Zip at its default and 17 % smaller than at its strongest setting, in 11 seconds instead of two and four minutes. Maximum gets another 3 %.
 - **Maximum** (`-3`) is 11 to 52 % smaller than 7-Zip's strongest setting on all of them, and 5 to 50 times as quick to pack.
 - **Fast** (`-1`) is smaller than zstd at its default on all of them, by 2 to 34 %. It packs 1.5 to 4.6 times and unpacks 1.1 to 5.4 times as fast.
-- **Where zstd stays ahead.** Its quickest setting (`-1`) packs single files in half to three quarters of the time that Balanced takes, for archives that are 30 to 80 % larger, and it needs far less memory.
+- **Where zstd stays ahead.** Its quickest setting (`-1`) packs single files in half to three quarters of the time that Balanced takes, for archives that are 30 to 80 % larger. With all threads (`-T0`),
+  its default level takes three quarters of that time for Silesia and for the source code in a tar file. And it needs far less memory.
 
 ## Conditions
 
