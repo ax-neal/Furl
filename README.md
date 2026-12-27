@@ -159,7 +159,8 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 - On Windows, links are followed: what they lead to goes into the archive. Those that lead to nothing, to a whole drive or back to a folder that they lie in are left out, and Furl names them, unless
   what they lead to is packed anyway. Behind a link to a folder, each place that others lead to comes once. Other names of the same file (hard links) become files of their own, which take next to
   no space in the archive.
-- A damaged archive loses the blocks that are damaged and what depends on them. There is no recovery record.
+- If a part of an archive is damaged, to extract all of it stops there. Files that do not depend on that part still come out if you name them, or choose them
+  in the app. There is no recovery record.
 
 ## Building
 

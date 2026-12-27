@@ -286,6 +286,8 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
 
 - With the contents an archive keeps names, the date of the last change, and attributes such as "hidden"; on Linux also who may do what with a file. It does
   not keep owners, access lists or the date when a file was made.
+- If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
+  in the app.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
   complete and has been checked.
 - Tests pack made-up files of every kind at all levels, unpack them and compare every byte. They change archives, cancel jobs at any moment, and break off
@@ -387,9 +389,9 @@ processor, disk and virus scanner.
 Open PowerShell from the Start menu and take a folder that you know, here `D:\Photos`:
 
 ```
-furl a test.furl D:\Photos          pack it
-furl t test.furl                    unpack it in memory and compare all checksums
-furl x test.furl -o D:\Unpacked     unpack it to another place, as D:\Unpacked\Photos
+furl a test.furl D:\Photos          # pack it
+furl t test.furl                    # unpack it in memory and compare all checksums
+furl x test.furl -o D:\Unpacked     # unpack it to another place, as D:\Unpacked\Photos
 ```
 
 (The installer can add the command `furl`; where the ZIP file was unpacked it is `.\furl.exe`.) Now compare the two folders. These lines let Windows, and not
