@@ -3,6 +3,7 @@
 //! Encoder and decoder of the adaptive ones are one kernel with two kinds of `Io`, so that they cannot drift apart.
 pub mod bwt;
 pub mod cdf;
+pub mod columns;
 pub mod deflate;
 pub mod exe;
 pub mod jpeg;

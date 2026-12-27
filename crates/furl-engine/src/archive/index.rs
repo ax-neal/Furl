@@ -12,7 +12,7 @@ use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::heap::{self, Roomy};
 pub use crate::codec::Vintage;
 use crate::codec::lines::{Lines, MOST_STEP};
-use crate::codec::{bwt, jpeg, lz, mix, quick, replay, samples};
+use crate::codec::{bwt, columns, jpeg, lz, mix, quick, replay, samples};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[repr(u8)]
@@ -47,9 +47,11 @@ pub enum Codec {
     Photos,
     /// Text foretold by many contexts; every block stands alone. From the latest version on.
     Mixed,
+    /// Records of numbers, column by column; always a single piece. From the latest version on.
+    Columns,
 }
 impl Codec {
-    pub const ALL: [Codec; 8] = [
+    pub const ALL: [Codec; 9] = [
         Codec::Stored,
         Codec::Sorted,
         Codec::Lz,
@@ -58,6 +60,7 @@ impl Codec {
         Codec::Quick,
         Codec::Photos,
         Codec::Mixed,
+        Codec::Columns,
     ];
 }
 
@@ -411,7 +414,7 @@ pub const WITH_FAR_COPIES: u8 = 2;
 pub const WITH_REMAKES: u8 = 3;
 /// Groups say of which vintage the codecs were, from Furl 1.5 on. Archives may keep versions, and photographs have a codec of their own.
 pub const WITH_VINTAGES: u8 = 4;
-/// Text foretold by many contexts, pictures without the filters of their lines, and other models for LZ.
+/// Text foretold by many contexts, tables column by column, pictures without the filters of their lines, and other models for LZ.
 pub const LATEST_VERSION: u8 = 5;
 /// Together with the vintage of a group: some of what has been opened are pictures whose lines have lost their filters.
 const WITH_PICTURES: u8 = 0x80;
@@ -419,8 +422,8 @@ const WITH_PICTURES: u8 = 0x80;
 const WITH_OVERLAPS: u8 = 4;
 /// The oldest one in which these groups can be written down, for tests: Furl made such archives up to version 1.4.
 pub fn oldest_version_for(groups: &[Group]) -> u8 {
-    let is_mixed = |g: &Group| g.blocks.iter().any(|b| b.codec == Codec::Mixed);
-    if groups.iter().any(|g| g.vintage == Vintage::Latest || g.has_pictures() || is_mixed(g)) {
+    let is_new = |g: &Group| g.blocks.iter().any(|b| matches!(b.codec, Codec::Mixed | Codec::Columns));
+    if groups.iter().any(|g| g.vintage == Vintage::Latest || g.has_pictures() || is_new(g)) {
         LATEST_VERSION
     } else if groups.iter().any(|g| g.vintage != Vintage::First) {
         WITH_VINTAGES
@@ -803,6 +806,12 @@ impl Index {
                     Codec::Samples => b.pieces.len() == 1 && content != 0 && content <= samples::MAX_BLOCK,
                     Codec::Photos => version >= WITH_VINTAGES && content <= jpeg::MAX_BLOCK,
                     Codec::Mixed => version >= LATEST_VERSION && content <= mix::MAX_BLOCK,
+                    Codec::Columns => {
+                        version >= LATEST_VERSION
+                            && b.pieces.len() == 1
+                            && content != 0
+                            && content <= columns::MAX_BLOCK
+                    }
                 })?;
             }
             check(dictionaries <= 1)?;

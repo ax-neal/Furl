@@ -20,7 +20,7 @@ use crate::base::pool::{Priority, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, exe, jpeg, lz, mix, runs, samples};
+use crate::codec::{bwt, columns, exe, jpeg, lz, mix, runs, samples};
 
 // How text is divided between sorting and LZ. A sample does not show what a block of several megabytes does for sorting,
 // nor what LZ finds farther away. In prose the first counts more, elsewhere the second.
@@ -922,8 +922,17 @@ impl<'a> Coder<'a> {
         job.pool.each_of(&mut works, Priority::Urgent, |i, w| {
             job.check()?;
             let _span = trace::span("samples");
+            let table = w.table.take();
+            let table = table.and_then(|t| table_payload(w.data(), &t.0, &mut columns::Workspace::default()));
+            if let Some(payload) = table {
+                w.piece.coded = w.piece.size;
+                let block = Pieces::finish(Codec::Columns, Lane::Samples, vec![w.piece], &payload);
+                job.done(w.piece.size.into());
+                w.release();
+                return sequence.put(Slot::Samples, i, block, Payload::Own(payload));
+            }
             let (mut space, mut coded) = (self.samples_space.take(), self.buffers.take());
-            let mut shape = w.shape.unwrap();
+            let mut shape = w.shape.unwrap_or_else(no_table);
             let first = shape;
             let mut payload = samples_payload(w.data(), &shape, &mut coded, &mut space)?;
             // Which of two channels comes first makes no difference for most sounds. But after something else, like the headers
@@ -1020,13 +1029,15 @@ impl<'a> Coder<'a> {
             if w.regions.is_empty() {
                 let data = w.data();
                 let copy = |from: usize, to: &mut [u8]| to.copy_from_slice(&data[from..][..to.len()]);
-                w.shape = Pieces::guess_shape(data.len(), 0, data, &copy, &arenas, true);
+                let shape = Pieces::guess_shape(data.len(), 0, data, &copy, &arenas, true);
+                let table = || Pieces::find_table(data.len(), data, &copy, &arenas);
+                (w.shape, w.table) = (shape, if shape.is_none() { table() } else { None });
             }
             Ok(())
         })?;
         let whole = usize::MAX;
         let effort = (self.t.search, self.t.together);
-        let parties = p.decide(survey, &mut works, |w, _| w.data(), whole, 2 * CELL, effort, &arenas, None)?;
+        let parties = p.decide(survey, &mut works, |w, _, _| (w.data(), 0), whole, 2 * CELL, effort, &arenas, None)?;
         let mut out = Binaries::default();
         for x in parties {
             let to = match x.fate {

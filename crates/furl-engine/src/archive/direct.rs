@@ -23,7 +23,7 @@ use crate::base::pool::Priority;
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, exe, lz, quick, runs, samples};
+use crate::codec::{bwt, columns, exe, lz, quick, runs, samples};
 
 const M: u64 = 1 << 20;
 
@@ -243,16 +243,16 @@ impl<'a> Direct<'a> {
         p.look_closer(&mut works, survey);
         // A sample from the middle of every piece. It begins at a multiple of 64, so that numbers begin at the same places as
         // counted from the beginning of the piece.
-        const WHOLE: u32 = TRIAL as u32;
-        let place = |w: &Work| w.piece.size.saturating_sub(WHOLE) / 2 & !63;
-        /// Whoever samples holds the owner of the group.
-        unsafe fn sample<'b>(p: &Pieces, w: &Work, place: u32, room: &'b mut Buffer<u8>) -> &'b [u8] {
-            let size = w.piece.size.min(WHOLE) as usize;
-            p.live.view(p.raw, w.piece.offset + u64::from(place), size, room)
+        /// Whoever samples holds the owner of the group. Also says where the sample begins.
+        unsafe fn sample<'b>(p: &Pieces, w: &Work, most: usize, room: &'b mut Buffer<u8>) -> (&'b [u8], usize) {
+            let size = w.piece.size as usize;
+            let place = size.saturating_sub(most) / 2 & !63;
+            (p.live.view(p.raw, w.piece.offset + place as u64, size.min(most), room), place)
         }
+        let place = |w: &Work| (w.piece.size as usize).saturating_sub(TRIAL) / 2 & !63;
         p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
             if let Some((shape, is_sound)) = p.shape_of(&w.piece) {
-                (w.shape, w.is_sound, w.is_picture) = (Some(shape.moved(place(w) as usize)), is_sound, !is_sound);
+                (w.shape, w.is_sound, w.is_picture) = (Some(shape.moved(place(w))), is_sound, !is_sound);
             }
             if w.look == Look::Random || w.shape.is_some() {
                 return Ok(());
@@ -261,9 +261,8 @@ impl<'a> Direct<'a> {
             let _span = trace::span("find code");
             thread_local!(static ROOM: PerThread<Buffer<u8>> = const { PerThread::new() });
             PerThread::with(&ROOM, |room| {
-                let at = place(w);
-                let bytes = unsafe { sample(p, w, at, room) };
-                Pieces::find_code(bytes, p.place_in_file(&w.piece).wrapping_add(at), &mut w.regions);
+                let (bytes, at) = unsafe { sample(p, w, TRIAL, room) };
+                Pieces::find_code(bytes, p.place_in_file(&w.piece).wrapping_add(at as u32), &mut w.regions);
                 if w.regions.is_empty() {
                     let copy = |from: usize, to: &mut [u8]| {
                         let mut room = Buffer::new();
@@ -271,7 +270,10 @@ impl<'a> Direct<'a> {
                         to.copy_from_slice(unsafe { p.live.view(p.raw, offset, to.len(), &mut room) });
                     };
                     let size = w.piece.size as usize;
-                    w.shape = Pieces::guess_shape(size, at as usize, bytes, &copy, self.arenas, false);
+                    w.shape = Pieces::guess_shape(size, at, bytes, &copy, self.arenas, false);
+                    if w.shape.is_none() {
+                        w.table = Pieces::find_table(size, bytes, &copy, self.arenas);
+                    }
                 }
             });
             Ok(())
@@ -323,7 +325,7 @@ impl<'a> Direct<'a> {
         let parties = p.decide(
             survey,
             &mut works,
-            |w, room| unsafe { sample(p, w, place(w), room) },
+            |w, most, room| unsafe { sample(p, w, most, room) },
             TRIAL,
             least,
             (lz::Effort::Quick, 4 << 20),
@@ -411,7 +413,10 @@ impl<'a> Direct<'a> {
                 Way::Sorted => (Payload::Own(self.sort(t, own)?), Codec::Sorted),
                 Way::Strong => (Payload::Own(self.matches(t, own)), Codec::Lz),
                 Way::Quick => (Payload::Own(self.matches(t, own)), Codec::Quick),
-                Way::Samples => (Payload::Own(self.predict(&mut own[0])?), Codec::Samples),
+                Way::Samples => {
+                    let (payload, codec) = self.predict(&mut own[0])?;
+                    (Payload::Own(payload), codec)
+                }
                 Way::Stored => (self.store_as_it_is(t, own), Codec::Stored),
             }
         };
@@ -579,9 +584,18 @@ impl<'a> Direct<'a> {
         done
     }
 
-    fn predict(&self, w: &mut Work) -> Res<Buffer<u8>> {
+    fn predict(&self, w: &mut Work) -> Res<(Buffer<u8>, Codec)> {
         let mut raw = Buffer::new();
         let bytes = self.open(w, &mut raw);
+        w.piece.coded = w.piece.size;
+        if let Some(table) = w.table.take() {
+            let _span = trace::span("columns");
+            if let Some(payload) = table_payload(bytes, &table.0, &mut columns::Workspace::default()) {
+                w.owner = None;
+                return Ok((payload, Codec::Columns));
+            }
+            w.shape = Some(no_table());
+        }
         let _span = trace::span("samples");
         // The sample was taken somewhere in the middle: where the first number begins shows here. What the pieces have agreed
         // on stays.
@@ -599,8 +613,7 @@ impl<'a> Direct<'a> {
             record_samples(bytes, &[shape], payload.as_ref().map_or(0, |p| p.len()));
         }
         w.owner = None;
-        w.piece.coded = w.piece.size;
-        payload
+        Ok((payload?, Codec::Samples))
     }
 
     fn store_as_it_is(&self, t: &Task, own: Own) -> Payload {

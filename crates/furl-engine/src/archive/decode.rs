@@ -22,7 +22,7 @@ use crate::card::{self, Help, Helper, LIMITS};
 use crate::codec::text::lzp::histogram;
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, exe, jpeg, lines, lz, mix, quick, replay, runs, samples};
+use crate::codec::{bwt, columns, exe, jpeg, lines, lz, mix, quick, replay, runs, samples};
 
 /// A part of a group that somebody wants.
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +124,7 @@ pub fn decode_group(
         everything: wanted.is_empty(),
         words: OnceLock::new(),
         samples_space: Stock::new(),
+        columns_space: Stock::new(),
         photos_space: Stock::new(),
         mix_space: Stock::new(),
         sort_space: Stock::new(),
@@ -219,6 +220,7 @@ struct Decoder<'a> {
     everything: bool,
     words: OnceLock<Res<Dictionary>>,
     samples_space: Stock<samples::Workspace>,
+    columns_space: Stock<columns::Workspace>,
     photos_space: Stock<jpeg::Workspace>,
     mix_space: Stock<mix::Workspace>,
     sort_space: Stock<bwt::Workspace>,
@@ -420,6 +422,17 @@ impl Decoder<'_> {
         })
     }
 
+    fn restore_columns(&self, index: usize) -> Res {
+        let data = self.checked(index)?;
+        let _span = trace::span("columns");
+        let mut space = self.columns_space.take();
+        PerThread::with(&SPACE, |own| {
+            self.restore(&self.group.blocks[index].pieces[0], &mut own.room.aside, |to| {
+                good(unsafe { columns::decode(&data, to, &mut space) })
+            })
+        })
+    }
+
     /// One part after the other, because the models learn from all of them. What nobody wants goes aside.
     fn restore_photos(&self, index: usize) -> Res {
         let data = self.checked(index)?;
@@ -562,6 +575,7 @@ impl Decoder<'_> {
     fn restore_alone(&self, index: usize) -> Res {
         match self.group.blocks[index].codec {
             Codec::Samples => self.restore_samples(index),
+            Codec::Columns => self.restore_columns(index),
             Codec::Quick => self.restore_quick(index),
             Codec::Photos => self.restore_photos(index),
             _ => self.restore_stored(index),
@@ -772,6 +786,8 @@ impl Decoder<'_> {
             let coded = match b.codec {
                 Codec::Stored => size / 32,
                 Codec::Photos => size * 10,
+                // every number takes its time, however few bits it has
+                Codec::Columns => b.content(),
                 // nothing takes longer than these, whatever little they are coded in
                 Codec::Mixed => size * 16 + b.content() * 2,
                 _ => size,
@@ -782,10 +798,12 @@ impl Decoder<'_> {
             tasks.add((if chained { u64::MAX } else { cost_of(code.block(k)) }, Task::Code(k)));
         }
         tasks.add_each((0..text.order.len()).map(|k| (u64::MAX, Task::Text(k)))); // only made in chains
-        let (mut samples_blocks, mut photos_blocks) = (0, 0);
+        let (mut samples_blocks, mut columns_blocks, mut photos_blocks) = (0, 0, 0);
         for (i, b) in blocks.iter().enumerate() {
-            if matches!(b.codec, Codec::Stored | Codec::Samples | Codec::Quick | Codec::Photos) && self.needs(b) {
+            let alone = [Codec::Stored, Codec::Samples, Codec::Columns, Codec::Quick, Codec::Photos];
+            if alone.contains(&b.codec) && self.needs(b) {
                 samples_blocks += usize::from(b.codec == Codec::Samples);
+                columns_blocks += usize::from(b.codec == Codec::Columns);
                 photos_blocks += usize::from(b.codec == Codec::Photos);
                 tasks.add((cost_of(b), Task::Other(i)));
             }
@@ -796,6 +814,7 @@ impl Decoder<'_> {
         self.mix_space.expect(tasks.len() - before);
         tasks.sort_by_key(|t| core::cmp::Reverse(t.0));
         self.samples_space.expect(samples_blocks);
+        self.columns_space.expect(columns_blocks);
         self.photos_space.expect(photos_blocks);
         self.sort_space.expect(sorted.len());
 

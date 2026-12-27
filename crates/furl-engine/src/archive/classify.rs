@@ -17,7 +17,7 @@ use crate::base::pool::{Pool, Priority};
 use crate::base::{Buffer, Res, SLACK, load, trace};
 use crate::codec::lines::Lines;
 use crate::codec::text::{wide, words};
-use crate::codec::{bwt, lz, mix, quick, runs, samples};
+use crate::codec::{bwt, columns, lz, mix, quick, runs, samples};
 
 /// Unit of the first look.
 pub const CELL: u64 = 64 * 1024;
@@ -461,6 +461,20 @@ impl Trial {
     pub fn best(&self) -> u64 {
         self.sorted.min(self.matched).min(self.predicted)
     }
+    /// Whether something that looks like a table is better off as one, if that is clear. What repeats itself in a sample does so all the more in everything there is, unlike
+    /// what was measured: the more LZ finds there already, the less a sample says about what it is going to find.
+    pub fn is_table(&self) -> Option<bool> {
+        let enough = match self.matched * 100 / self.raw.max(1) {
+            0..25 => 60,
+            25..50 => 80,
+            _ => 95,
+        };
+        match self.predicted * 100 / self.matched.min(self.sorted).max(1) {
+            x if x < enough => Some(true),
+            x if x >= 105 => Some(false),
+            _ => None,
+        }
+    }
     /// LZ gains more from the full window than sorting does from full blocks, so it wins near-ties. Next to machine code it
     /// always does: programs are full of tables that repeat each other in ways a sample does not show. `sees_all`: that window is all there
     /// is. Then a sample says still less about data that repeats itself so much that hardly anything of it is left.
@@ -479,7 +493,7 @@ impl Trial {
 pub const TRIAL: usize = 128 * 1024;
 pub const SHAPE_TRIAL: usize = 40 * 1024;
 /// If two ways are close to each other and there is time: so much, from so many places.
-const CLOSE_TRIAL: usize = 512 * 1024;
+pub const CLOSE_TRIAL: usize = 512 * 1024;
 const CLOSE_PARTS: usize = 16;
 
 /// What is tried. The memory for each way of doing it is only there while that lasts: in an arena, all of them use the same.
@@ -550,8 +564,50 @@ pub fn try_sorting(data: &[u8], ws: &mut TrialSpace) -> u64 {
     ws.take_sample(data);
     ws.sort(data.len())
 }
+/// How the numbers lie that something could consist of.
+#[derive(Clone, Copy)]
+pub enum Numbers<'a> {
+    Samples(&'a samples::Shape),
+    /// Seen from so many bytes in front of the data.
+    Table(&'a columns::Layout, usize),
+}
+/// What of a table takes column by column, from its middle. `at`: how much lies in front of `data`.
+fn code_table(data: &[u8], layout: &columns::Layout, at: usize) -> u64 {
+    let _stage = unsafe { stage() };
+    let coded = unsafe { columns::encode(data, &layout.moved(at as i64), &mut columns::Workspace::default()) };
+    coded.map_or(data.len(), |x| x.len()) as u64
+}
+/// Whether a table is better off as one, if a small sample has not told: this one is larger. `before`: what the small one has said.
+pub fn is_table_in_more(
+    before: &Trial, data: &[u8], (layout, at): (&columns::Layout, usize), effort: lz::Effort, ws: &mut TrialSpace,
+) -> bool {
+    let n = data.len().min(CLOSE_TRIAL);
+    let from = (data.len() - n) / 2;
+    let some = &data[from..][..n];
+    let predicted = code_table(some, layout, at + from);
+    let of = lz::Contents::Other;
+    let sorted = try_sorting(some, ws);
+    let matched = match effort {
+        lz::Effort::Quick => try_matches(some, false, ws),
+        _ => as_with(effort, or(ws.find_matches(n, of, lz::Effort::Fast) as usize, n) as u64, n as u64, of),
+    };
+    // What has gained from there being more is going to gain more.
+    let goes_on = |now: u64, before_that: u64| {
+        let expected = before_that * n as u64 / before.raw;
+        if now * 100 < expected * 95 { now * now / expected * now / expected } else { now }
+    };
+    predicted * 100 < goes_on(sorted, before.sorted).min(goes_on(matched, before.matched)) * 97
+}
 /// As numbers.
-pub fn try_numbers(data: &[u8], shape: &samples::Shape) -> u64 {
+pub fn try_numbers(data: &[u8], numbers: Numbers) -> u64 {
+    let shape = match numbers {
+        Numbers::Samples(shape) => shape,
+        Numbers::Table(layout, at) => {
+            let most = data.len().min(TRIAL);
+            let from = (data.len() - most) / 2;
+            return code_table(&data[from..][..most], layout, at + from) * data.len() as u64 / most as u64;
+        }
+    };
     // rows of pictures need some rows to learn from, and larger samples are fewer
     let frame = usize::from(shape.width) * usize::from(shape.channels);
     let least = SHAPE_TRIAL * usize::from(shape.width.max(2)) / 2;
@@ -681,10 +737,10 @@ pub fn try_text(
     [sorted, matched, mixed].map(|x| x as f32 / n.max(1) as f32)
 }
 
-/// Tries `most` bytes from the middle of `data`. `shape` is none unless the data looks like numbers. `effort`: with which LZ
+/// Tries `most` bytes from the middle of `data`. `numbers` is none unless it looks like some. `effort`: with which LZ
 /// will work if it is chosen. `alone`: all that is decided about comes from the same file.
 pub fn try_middle(
-    data: &[u8], most: usize, shape: Option<&samples::Shape>, effort: lz::Effort, alone: bool, ws: &mut TrialSpace,
+    data: &[u8], most: usize, numbers: Option<Numbers>, effort: lz::Effort, alone: bool, ws: &mut TrialSpace,
 ) -> Trial {
     let size = data.len().min(most);
     let middle = &data[(data.len() - size) / 2..][..size];
@@ -696,7 +752,7 @@ pub fn try_middle(
     // data, it is going to find still more in all there is, and no sample says how much.
     let of = lz::Contents::Other;
     let is_close = coded != 0 && t.sorted * 100 < as_with(effort, coded, n, of) * 112;
-    if effort == lz::Effort::Thorough && alone && shape.is_none() && is_close && data.len() >= 2 * most {
+    if effort == lz::Effort::Thorough && alone && numbers.is_none() && is_close && data.len() >= 2 * most {
         let more = ws.take_samples(data, CLOSE_TRIAL, CLOSE_PARTS);
         let of_size = |coded: u64| if coded == 0 { n } else { coded * n / more as u64 };
         let (sorted, matched) = (ws.sort(more), ws.find_matches(more, lz::Contents::Other, lz::Effort::Fast));
@@ -706,14 +762,14 @@ pub fn try_middle(
         }
     }
     if coded != 0 {
-        t.matched = if shape.is_some() {
+        t.matched = if matches!(numbers, Some(Numbers::Samples(_))) {
             numbers_as_with(effort, coded.min(n), n)
         } else {
             as_with(effort, coded, n, of).min(n)
         };
     }
-    if let Some(shape) = shape {
-        t.predicted = try_numbers(data, shape) * n / data.len() as u64;
+    if let Some(numbers) = numbers {
+        t.predicted = try_numbers(data, numbers) * n / data.len() as u64;
     }
     t.hopeless = t.sorted.min(if coded != 0 { coded } else { n }).min(t.predicted) * 100 > n * 98;
     t
