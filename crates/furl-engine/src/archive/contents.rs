@@ -53,6 +53,10 @@ pub trait Target: Sync {
     fn is_a_test(&self) -> bool {
         false
     }
+    /// Whether the system takes a while to write and close an item. Then there is something else to do meanwhile.
+    fn makes_wait(&self) -> bool {
+        false
+    }
 }
 
 /// What is in an archive.
@@ -662,6 +666,9 @@ impl FileTarget<'_> {
     }
 }
 impl Target for FileTarget<'_> {
+    fn makes_wait(&self) -> bool {
+        true
+    }
     unsafe fn write(&self, i: u32, offset: u64, data: &[u8]) -> Res {
         let Some(o) = self.opened(i)? else { return Ok(()) };
         if let Some(map) = &o.mapping {
