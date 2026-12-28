@@ -69,7 +69,7 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 
 Engine, tool, tests and fuzzer build there as well, the app does not: `cargo test --profile sizes -p furl-engine -p furl-cli -p furl-tests`, `cargo fuzz --quick`, and clippy with the same three packages. That needs `gcc`, and for the
 archives of others `libarchive13t64` and `7zip` (so they are called in Ubuntu 24.04). In WSL copy the sources to its own disk first (`rsync -a --delete --exclude /target /mnt/... ~/furl/`): the disks of Windows are slow there and never
-mapped, and `target\` of Windows stays as it is. On Windows
+mapped, and `target\` of Windows stays as it is. Without anything of that on the Linux side, `tools/linux/tests.sh` in Git Bash builds all tests on Windows and runs them in WSL, in four minutes. On Windows
 
 ```
 cargo check -p furl-engine -p furl-cli -p furl-tests --features furl-tests/fuzz --all-targets --target x86_64-unknown-linux-gnu
