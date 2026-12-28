@@ -99,7 +99,11 @@ mod tests {
     #[test]
     fn in_the_background_and_back() {
         use std::sync::mpsc::channel;
-        let before = Urgency::now();
+        // whoever has started this may have the least itself, and that comes along
+        let given = Urgency::now();
+        let before = Urgency { processor: NORMAL_PRIORITY_CLASS, disk: 2, memory: MEMORY_PRIORITY_NORMAL };
+        before.set();
+        assert_eq!(Urgency::now(), before);
         let (wake, wait) = channel();
         let (tell, hear) = channel();
         // what counts when this thread reads something
@@ -129,6 +133,7 @@ mod tests {
             run_in_background(false);
             assert_eq!((Urgency::now(), disk()), (before, usual));
         }
+        given.set();
         drop(wake);
         thread.join().unwrap();
     }
