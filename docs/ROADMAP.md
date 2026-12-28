@@ -100,6 +100,64 @@ commit each improvement once independently verified. Keep the documentation, thi
   - **Who gets it.** The installer, the updater and `release.ps1` know nothing of the second build. Whoever has it would be offered updates without it.
   - **How to test it before every release.** Nobody here has such a processor, so that takes an emulator.
 
+## Tests that are missing
+
+The owner's list of 28 December 2026, from a check of `main` and `dev` against a long list of what programs of this kind go wrong with: 22 proposals; only the first one has been tried. The first six are about lost data and about contents that somebody gets to see who should not. Use files that are made
+for it, and wait for something that can be observed instead of for a time when several jobs run at once. What turns out to be a mistake of Furl gets a line in `CHANGELOG.md`.
+
+### Protect existing files and backups
+- [ ] **Make sure `-p` protects the result.** Try `a` and `s` with `-p` on an existing unencrypted `.furl`, and an explicitly empty `-p` on creation. Reject unsupported requests without changing anything. If encryption succeeds, opening without the password must fail and the correct password must restore every expected file.
+  *Where:* `cli.rs`, `Writer::new` and `Writer::go_on`
+  **Tried on 28 December with 1.5.6, and it is a mistake of Furl:** `a` and `s` with `-p` for a `.furl` archive that has no password store everything openly, say nothing and end with 0. An empty `-p` makes an ordinary archive without a word. ZIP files are right: there the new file is protected.
+- [ ] **Protect files that appear after the overwrite check.** After one extraction checks a path, let another job create the file. Resume the first under the default noninteractive policy and under `-s`. For Keep both, occupy the proposed numbered name instead. Preserve the other job’s bytes in each case and verify the resulting names and status.
+  *Where:* `files_that_are_there_already` and `FileTarget::place_for`
+- [ ] **Open only the file the self-extractor actually wrote.** Start with an unrelated file matching the suggested name, size and timestamp. Choose Skip or Keep both. The mock host must never open the old file. With Replace and explicit approval, check that it receives the newly extracted file. Use inert test data throughout.
+  *Where:* `staged_tests::self_extracting` and `open_unpacked`
+- [ ] **Keep the last backup after an incomplete directory listing.** During a snapshot with `--keep 1`, add and remove entries, then inject a directory read error partway through the listing. Verify that files the scan missed retain their last good copies and that history stays available. A complete retry must capture the additions and deletions before trimming history.
+  *Where:* `links_and_all_else_together` and the fuzzer’s directory-read faults
+- [ ] **Catch lost updates to ordinary archives.** Have two CLI processes add distinct files to the same ordinary `.furl` from the same starting state. Repeat with a reader holding it open. Every reported success must survive reopening. A refused writer must report failure. Readers must see a complete state.
+  *Where:* `two_at_once` and `cli.rs`
+- [ ] **Recheck a link when its target changes.** On Windows, change the target of a link while the app asks about it. Never include bytes from a newly reached folder without approval. On Linux, change a destination subfolder to a link after the initial check. Verify that no file or metadata changes outside the chosen tree. Keep both trees inside the test folder.
+  *Where:* `links_behind_links` and `links_inside`
+
+### Recover from errors
+- [ ] **Protect prior output when a write fails.** Simulate a full disk while writing and during finalization, deny the final rename, or lock the destination. For encrypted output, also fail the request for random bytes. Require a reported failure, unchanged sources and prior output for the affected file, and no abandoned temporary files. Clear the fault and verify a complete retry.
+  *Where:* `failing_system` and `older_files_stay_until_new_ones_are_complete`
+- [ ] **Reserve temporary names safely.** Force two jobs to choose the same temporary name, then repeat with an unrelated file already there. Require a fresh name or a clear failure. Neither job may truncate, replace or clean up a file it did not create.
+  *Where:* `NewFile::new` in `archive/io/mod.rs`
+- [ ] **Handle short I/O and interrupted calls.** Make reads and writes complete only part of a request. On Linux also interrupt a call with `EINTR`. Compare every byte after retry. A zero-byte write with data left must produce an error without hanging or publishing incomplete output.
+  *Where:* `fuzz/system/linux.rs` and `fuzz/system/windows.rs`
+- [ ] **Prove that undamaged files can still be recovered.** Make an encrypted `.furl` with a file spanning blocks, a copy that depends on it and an independent file. Damage a late block shared by the first two. The integrity check must fail. The independent file must still extract byte for byte. Neither affected file may replace an older copy. Cancel a clean extraction mid-file and check for leftover partial plaintext.
+  *Where:* `damage`, `parts_of_an_archive` and `SmallGroups`
+- [ ] **Delete the last entry and use the archive again.** Start with one empty file. Replace it, delete it, reopen the archive and verify an empty listing and a successful integrity check. Add it back and compare bytes. A CLI deletion naming both a real and a missing entry must leave the archive untouched.
+  *Where:* `changes` and `cli.rs`
+- [ ] **Protect history from invalid CLI arguments.** Try negative and overflowing version numbers, invalid `--keep` counts and overlapping `f` ranges. Bad input must leave every version intact. Valid overlaps may only remove the requested versions. Test `-s` and `-y` in both orders and require the existing destination to survive.
+  *Where:* `snapshots` and `exit_codes`
+
+### Read what other systems write
+- [ ] **Read small entries beyond 4 GiB.** Make a sparse ZIP64 fixture with a first entry at offset zero, tiny entries straddling 2 GiB and 4 GiB, and the directory above 4 GiB. Verify the listing, integrity check and selected bytes. Delete all but the last entry and verify its bytes again. Removing the earlier entries avoids copying the sparse gaps.
+  *Where:* `file_of_unknown_size` and `zip_files_of_all_kinds`
+- [ ] **Restore a real tree in both directions between Windows and Linux.** Compare extracted `.furl` trees to explicit expectations for each OS. Include composed and decomposed Unicode names (NFC and NFD), case variants, an empty directory, a Linux link and representable dates past 2038 and 2106. Account for every rename or refusal. Also check the Windows System attribute on a Windows round trip.
+  *Where:* `released_archives`, `peculiar_files` and `system::attributes_of`
+- [ ] **Check what Linux actually creates.** Extract synthetic TAR entries under a restrictive `umask`. Check the ordinary executable’s bytes and mode, verify that privileged bits stay clear and confirm that the extractor reports unsupported device entries without creating them. Use archive records only.
+  *Where:* `tar_archives` and `links_modes_and_locks`
+- [ ] **Read encrypted archives split across numbered parts.** Divide an encrypted 7z file so its metadata spans two parts. Check selective extraction first. Then omit the last part, damage a part, swap two, duplicate one or substitute one from an unrelated archive. Opening or testing must report damage. Compare every recovered file with its original.
+  *Where:* `archives_in_parts`
+- [ ] **Verify foreign formats with a second reader.** Have Furl create and update archives. Read ZIP and TAR.GZ with Python’s `zipfile` and `tarfile`, and 7z with 7-Zip. Reverse the direction with the same small tree. Compare names, contents and supported metadata, including empty directories.
+  *Where:* `archives_we_make` and `updates`
+
+### Exercise the CLI and long-running jobs
+- [ ] **Interrupt the real CLI at a prompt and during work.** Use a test terminal. Submit a long Unicode password that spans several input reads. In separate runs, send Ctrl+C at the password prompt and repeated interrupts or Linux `SIGTERM` during extraction. Check exit 130 on cancellation, restored echo, no password in captured output, accurate progress and intact prior files.
+  *Where:* `cli.rs`, `console::answer` and `on_cancel`
+- [ ] **Check terminal output and early pipe closure.** Put control characters in names and comments. Check `l`, `i`, `v` and diagnostics for unescaped terminal commands or extra listing rows created by a name. Close the reader during a long listing. The CLI should exit promptly with an error.
+  *Where:* `plain`, `put` and `exit_codes`
+- [ ] **Check resource cleanup across repeated failures.** In one warmed-up process, alternate successful, cancelled and failed jobs, including worker failure. Track live allocations, file handles, threads and temporary files after each batch. In a child with a low open-file limit, exhaust it, release the handles and retry. Require bounded counts and a correct final extraction.
+  *Where:* `failing_system`, `faults_come_back` and `watch.rs`
+- [ ] **Exercise GPU fallback with work outstanding.** Limit the fake card to one slot, refuse further allocations and delay one result while the CPU finishes other blocks. Separately simulate a timeout and cancel with a block in flight. Verify byte-exact fallback, bounded shutdown, release of the helper and a successful next job in the same process.
+  *Where:* `Pretended`, `with_a_graphics_card` and `Program::GoesOn`
+- [ ] **Run unsafe decoder paths under AddressSanitizer.** Add an opt-in Linux run of the codec tests and reproducible decoder fuzz cases under AddressSanitizer. Exercise cleanup after errors as well as valid decoding. Keep the existing guard-page checks and turn any reproducible finding into a regression test.
+  *Where:* `tests/codecs` and `fuzz/codecs.rs`
+
 ## Branches and release status
 
 **Three branches.** `main` tracks releases, `dev` prepares the next release, and `experimental` takes longer trials and changes to the format.
@@ -187,6 +245,7 @@ What the goals for the other levels leave to do, after the tasks above:
 | 15 | Versions that could not be taken out of an archive, or not be added | done, in 1.5.3. Three causes, all since 1.5.0, each with a test that fails without its correction: a group that has nothing of its own left was asked for "nothing", which meant everything; copies of one to three bytes got a size below zero when they were shortened; and a file that goes on like the notes about a packer was copied from there, so that the notes had no room when the group was packed again. The check before a version counts has caught all of them, so nothing was lost, but it failed every time. A test on GitHub showed the first one because its program, and so its contents, had changed. Since then tests and the fuzzer run with checks for overflows, and `tools/suite.py --seeds` tries many contents |
 | 16 | Links on Windows lose their contents | done, in 1.5.5. Windows says that a link has 0 bytes, and what has 0 bytes is never opened: so every link to a file became an empty file in `.furl` archives, since 1.0.0, without a word. `facts_of` and `list_folder` now ask what is behind a link, also for its date, or versions would miss changes. Links to folders are followed as with 7-Zip: those that lie in what is packed all are, but of those behind another link each place comes once (`Links` and `Entered` in `io/scan.rs`). The first attempt (1417b34) went through all of them, and 25 parts of a project that have links to each other were more than it could ever finish. What is left out is told, each place once. `links_at_random` tries circles, links across, to nothing and in versions, with 40 other contents as well. Tried by hand: drives without a letter, whole shares, links into the network and on it, links of WSL (those that only Linux can follow are told as left out), and how OneDrive marks its files, which are no links |
 | 17 | The owner's audit of 1.5.4: a locked file or folder that a new version lost or had in an old state, names that Windows tells apart and Furl did not, a file that got the date of a folder, `furl t` without `-t`, folders of ZIP files without an entry of their own | done, in 1.5.5, each with a test. What cannot be read comes from the version before, and no longer from the one that is most alike. `--keep` waits then, and only then (`Stats::stale`): a link that has never led anywhere, or a file that is always locked, must not keep all versions for ever |
+| 18 | An external review of 1.5.6 before its release (28 December 2026): a snapshot that dropped the last copy of a file when somebody declined another link, folders left out with `-x` that came in through links, archives that had themselves in them, and five tools for tests and benchmarks that took failures for success | done, all of it real, in 1.5.6, each with a test that fails without its correction. The review asked for one test in which links, missing drives, files that are left out, versions that are forgotten and jobs that are cancelled come together: `links_and_all_else_together` in `tests/versions.rs` does that at random and compares every version with what a simple walk through the folders finds. It found two more mistakes at once, both older: a file that came back under an earlier name got the place in the archive that its contents had under another name by then, and no version could be added any more; and when a drive went away in the middle, its files counted as deleted. What the review says about images of whole disks concerns `experimental` |
 
 ## Research list
 

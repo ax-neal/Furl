@@ -88,12 +88,21 @@ pub fn refresh_size(file: &mut Found) {
     }
 }
 
+/// Whether something of this name is left out.
+fn is_excluded(leaf: &OsStr, exclude: &[String]) -> bool {
+    !exclude.is_empty() && {
+        let shown = archive_name(leaf);
+        exclude.iter().any(|p| wildcard_match(p, &shown))
+    }
+}
 /// Files and folders, as they are really called, and everything below them.
 #[derive(Default)]
 pub struct Places(BTreeSet<PathBuf>);
 impl Places {
-    fn have(&self, to: &Path) -> bool {
-        to.ancestors().any(|x| self.0.contains(x))
+    /// But not what is left out by its name, nor what lies in such a folder: nobody gets that by going to these places.
+    fn have(&self, to: &Path, exclude: &[String]) -> bool {
+        let is_open = |rest: &Path| !rest.components().any(|x| is_excluded(x.as_os_str(), exclude));
+        to.ancestors().any(|x| self.0.contains(x) && to.strip_prefix(x).is_ok_and(is_open))
     }
 }
 /// What becomes of links that lead out of what is packed.
@@ -110,15 +119,22 @@ pub enum Outward<'a> {
 /// Those that lie in what is packed all are, so that a folder comes out as people see it. Of others, which are only found behind a link, each place is
 /// entered once, and only if it is not packed anyway: projects can have hundreds of links to each other, and more ways through them than anybody
 /// can go. Whoever walks through folders looks at these when all else is done, in an order that does not depend on chance.
-pub struct Links {
+pub struct Links<'a> {
     /// What is packed.
     roots: Places,
+    /// Names that are left out.
+    exclude: &'a [String],
 }
-impl Links {
-    pub fn of(inputs: impl Iterator<Item = PathBuf>) -> Self {
-        let mut roots = Places::default();
-        inputs.for_each(|path| roots.0.extend(std::fs::canonicalize(path)));
-        Self { roots }
+impl<'a> Links<'a> {
+    /// `exclude`: names that are left out, those of inputs as well. An input that is missing counts like any other: what leads to it does not lead elsewhere, but is missing as well.
+    pub fn of(inputs: impl Iterator<Item = PathBuf>, exclude: &'a [String]) -> Self {
+        let named = inputs.filter(|path| !path.file_name().is_some_and(|leaf| is_excluded(leaf, exclude)));
+        let roots = named.map(|path| real_path(&std::path::absolute(&path).unwrap_or(path)));
+        Self { roots: Places(roots.collect()), exclude }
+    }
+    /// Whether what is there, as it is really called, is packed anyway.
+    fn pack(&self, to: &Path) -> bool {
+        self.roots.have(to, self.exclude)
     }
     /// An error if people have to be told that something is missing.
     pub fn look(&self, link: &Path, attributes: u32, folder: &Path) -> Result<Lead> {
@@ -162,7 +178,7 @@ impl Entered {
     }
     /// Whether what is there is packed already.
     fn knows(&self, to: &Path, links: &Links) -> bool {
-        links.roots.have(to) || self.0.have(to)
+        links.pack(to) || self.0.have(to, links.exclude)
     }
     /// For a link that was found behind another one: whether nobody has been there so far.
     pub fn enter(&mut self, to: PathBuf, links: &Links) -> bool {
@@ -176,21 +192,23 @@ struct Outside {
     real: PathBuf,
     /// It was found behind another one.
     behind: bool,
-    /// Something is there that could be packed.
+    /// Something comes into the archive if somebody goes there.
     can_follow: bool,
     link: LinkOutside,
     /// Where it leads, as that is really called.
     to: PathBuf,
 }
-/// What a link leads to, as that is really called, and whether it is there. None if this is no link. `here`: the folder that the link lies in.
-fn target_of(link: &Path, here: &Path) -> Option<(PathBuf, bool)> {
-    if let Ok(to) = std::fs::canonicalize(link) {
-        return Some((to, true));
-    }
-    let to = here.join(std::fs::read_link(link).ok()?);
-    // of what is not there any more, a part may be
-    let real = to.ancestors().find_map(|x| Some(std::fs::canonicalize(x).ok()?.join(to.strip_prefix(x).ok()?)));
-    Some((real.unwrap_or(to), false))
+/// What this is really called. Of what is not there any more, a part may be.
+fn real_path(path: &Path) -> PathBuf {
+    let real = path.ancestors().find_map(|x| {
+        let (there, rest) = (std::fs::canonicalize(x).ok()?, path.strip_prefix(x).ok()?);
+        Some(if rest.as_os_str().is_empty() { there } else { there.join(rest) })
+    });
+    real.unwrap_or_else(|| path.into())
+}
+/// What a link leads to, as that is really called, also if it is not there. None if this is no link. `here`: the folder that the link lies in.
+fn target_of(link: &Path, here: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(link).ok().or_else(|| Some(real_path(&here.join(std::fs::read_link(link).ok()?))))
 }
 /// A link that nobody can judge before all others have been followed.
 struct Later {
@@ -219,7 +237,7 @@ struct Scan<'a> {
     inputs: &'a [Input],
     outward: Outward<'a>,
     /// As soon as there is one.
-    links: OnceLock<Links>,
+    links: OnceLock<Links<'a>>,
     entered: Mutex<Entered>,
     /// Those that lie behind another one.
     later: Mutex<Vec<Later>>,
@@ -228,9 +246,9 @@ struct Scan<'a> {
     on_found: Mutex<&'a (dyn Fn(&Found) -> bool + Sync)>,
     cancelled: AtomicBool,
 }
-impl Scan<'_> {
-    fn links(&self) -> &Links {
-        self.links.get_or_init(|| Links::of(self.inputs.iter().map(source_of)))
+impl<'a> Scan<'a> {
+    fn links(&self) -> &Links<'a> {
+        self.links.get_or_init(|| Links::of(self.inputs.iter().map(source_of), self.exclude))
     }
     fn note(&self, f: &Found) -> bool {
         let on_found = lock(&self.on_found);
@@ -244,18 +262,18 @@ impl Scan<'_> {
         &self, link: &Path, facts: &Result<Facts>, lead: Option<&Result<Lead>>, folder: &Folder,
     ) -> Option<Outside> {
         let here = || std::fs::canonicalize(&folder.path).unwrap_or_else(|_| folder.path.clone());
-        let (to, is_there) = match (facts, lead) {
+        let to = match (facts, lead) {
             _ if HAS_LINKS => return None,
             (Ok(facts), None) if !facts.link => return None,
             (_, Some(Ok(Lead::Nowhere))) => return None,
-            (_, Some(Ok(Lead::To(to) | Lead::Back(to)))) => (to.clone(), true),
+            (_, Some(Ok(Lead::To(to) | Lead::Back(to)))) => to.clone(),
             // a link to a file, or one that nobody can follow
             _ => target_of(link, &here())?,
         };
-        if self.links().roots.have(&to) {
+        if self.links().pack(&to) {
             return None;
         }
-        let can_follow = is_there && facts.is_ok() && lead.is_none_or(|lead| matches!(lead, Ok(Lead::To(_))));
+        let can_follow = facts.is_ok() && lead.is_none_or(|lead| matches!(lead, Ok(Lead::To(_))));
         let real = here().join(link.file_name().unwrap_or_default());
         let link = LinkOutside { path: link.into(), to: usual_path(&to) };
         Some(Outside { real, behind: folder.behind, can_follow, link, to })
@@ -264,8 +282,8 @@ impl Scan<'_> {
         match self.outward {
             Outward::Follow => true,
             Outward::LeaveOut => false,
-            // of what nobody can follow, people hear in the same way as of everything else that is missing
-            Outward::Agreed(places) => !x.can_follow || places.have(&x.to),
+            // Of what nobody can follow, people hear in the same way as of everything else that is missing: they have not been asked about it, and an earlier version may have what is there.
+            Outward::Agreed(places) => !x.can_follow || places.have(&x.to, self.exclude),
         }
     }
     fn read(&self, folder: &Folder) -> Listing {
@@ -274,7 +292,7 @@ impl Scan<'_> {
         let done = list_folder(&folder.path, |leaf, facts| {
             let shown = archive_name(&leaf);
             let order = order_in_folder(&shown);
-            if self.exclude.iter().any(|p| wildcard_match(p, &shown)) {
+            if is_excluded(&leaf, self.exclude) {
                 return true;
             }
             let path = folder.path.join(&leaf);
@@ -380,15 +398,17 @@ pub fn name_of(input: &Input) -> String {
 pub struct Scanned {
     pub found: Vec<Found>,
     pub missed: Vec<Missed>,
-    /// Links that lead out of the inputs, each of them once. If these are not followed, also those that nobody can follow.
+    /// Links that lead out of the inputs, each of them once. If these are not followed, also those that nobody can follow, unless somebody has been asked: then these are among `missed`.
     pub outside: Vec<LinkOutside>,
     /// Those of them that could be followed, and where they lead, as that is really called.
     pub can_follow: Vec<(LinkOutside, PathBuf)>,
+    /// Links to folders that are packed under another name, by their names in the archive and on the disk. Nobody has gone there.
+    pub elsewhere: Vec<(String, PathBuf)>,
 }
 impl Scanned {
-    /// The links that could be followed, but lead to none of these places.
-    pub fn ways_out(&self, known: &Places) -> Vec<LinkOutside> {
-        heap::gather(self.can_follow.iter().filter(|(_, to)| !known.have(to)).map(|(link, _)| link.clone()))
+    /// The links that could be followed, but lead to none of these places, or to something in there that is left out.
+    pub fn ways_out(&self, known: &Places, exclude: &[String]) -> Vec<LinkOutside> {
+        heap::gather(self.can_follow.iter().filter(|(_, to)| !known.have(to, exclude)).map(|(link, _)| link.clone()))
     }
     /// Where they lead.
     pub fn places_outside(&self) -> Places {
@@ -399,7 +419,7 @@ impl Scanned {
 pub fn scan(
     inputs: &[Input], exclude: &[String], outward: Outward, pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
 ) -> Res<Scanned> {
-    let (mut found, mut missed) = (Vec::new(), Vec::new());
+    let (mut found, mut missed, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
     let scan = Scan {
         exclude,
         inputs,
@@ -415,9 +435,7 @@ pub fn scan(
     for input in inputs {
         let source = source_of(input);
         // What is named goes by the same rules as what lies in a folder: on Linux it is the shell that names everything there.
-        if let Some(leaf) = source.file_name().map(archive_name)
-            && exclude.iter().any(|p| wildcard_match(p, &leaf))
-        {
+        if source.file_name().is_some_and(|leaf| is_excluded(leaf, exclude)) {
             continue;
         }
         let facts = match facts_of(&source) {
@@ -451,6 +469,8 @@ pub fn scan(
         for Later { path, name, to } in later {
             if lock(&scan.entered).enter(to, scan.links()) {
                 folders.add(Arc::new(Folder { path, name, behind: true, listing: OnceLock::new() }));
+            } else {
+                elsewhere.add((name, path));
             }
         }
         walk(&scan, folders, pool, &mut found, &mut missed)?;
@@ -473,7 +493,7 @@ pub fn scan(
     all.dedup_by(|b, a| a.real == b.real);
     all.sort_unstable_by(|a, b| a.link.cmp(&b.link));
     let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| (x.link.clone(), x.to.clone())));
-    Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow })
+    Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow, elsewhere })
 }
 fn walk(
     scan: &Scan<'_>, folders: Vec<Arc<Folder>>, pool: &Pool, found: &mut Vec<Found>, missed: &mut Vec<Missed>,
@@ -495,7 +515,8 @@ mod tests {
     fn where_links_lead() {
         let (drive, share) = if cfg!(windows) { (r"\\?\X:\", r"\\?\UNC\pc\share\") } else { ("/", "/") };
         let at = |path: &str| Path::new(drive).join(path);
-        let links = Links { roots: Places(BTreeSet::from([at("p/a"), at("p/b/c/file"), at("p-/x")])) };
+        let roots = Places(BTreeSet::from([at("p/a"), at("p/b/c/file"), at("p-/x")]));
+        let links = Links { roots, exclude: &["*.tmp".into(), "omitted".into()] };
         let judge = |to: &Path, here: &str| links.judge(to.into(), &at(here), Some("link".as_ref()));
         // a whole drive or share, and one without a letter
         for to in [Path::new(drive), Path::new(share), &at("p/a/link")] {
@@ -518,5 +539,10 @@ mod tests {
         {
             assert_eq!(entered.enter(at(to), &links), new, "{to}");
         }
+        // but not what is left out there by its name, or lies in such a folder
+        for to in ["p/a/omitted", "p/a/x/omitted/y", "p/a/one.tmp", "far/omitted/x"] {
+            assert!(entered.enter(at(to), &links), "{to} is not packed");
+        }
+        assert!(!entered.enter(at("p/a/omitted-not"), &links));
     }
 }

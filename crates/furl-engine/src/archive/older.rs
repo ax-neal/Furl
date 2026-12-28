@@ -226,6 +226,10 @@ impl<'a> Older<'a> {
     pub fn reserved(&self, start: u64) -> bool {
         self.reserved.contains(&start)
     }
+    /// Whether the new version has a file there already.
+    pub fn taken(&mut self, start: u64) -> bool {
+        self.taken.get_mut().unwrap_or_else(|e| e.into_inner()).contains(&start)
+    }
     /// The new version has this file as it is.
     pub fn takes(&mut self, x: &Item) {
         if !x.folder && x.size != 0 {

@@ -78,34 +78,52 @@ def run_one(job):
             os.sched_setaffinity(p.pid, {i for i in range(mask.bit_length()) if mask >> i & 1})
     out, error = p.communicate()
     shutil.rmtree(temp, ignore_errors=True)
-    passed = sum(int(n) for n in re.findall(r"(\d+) passed", out))
+    passed, ignored = (sum(int(n) for n in re.findall(rf"(\d+) {what}", out)) for what in ("passed", "ignored"))
     failed = re.findall(r"^test (\S+) \.\.\. FAILED", out, re.M)
-    return name, exe, folder, time.perf_counter() - start, p.returncode, passed, failed, out + error
+    return name, exe, folder, time.perf_counter() - start, p.returncode, passed, ignored, failed, out + error
+
+
+def tests_of(name, exe, folder):
+    """All of them. A program that cannot say which ones it has must not pass for one whose tests are all good."""
+    p = subprocess.run([exe, "--list"], cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    tests = [t[:-6] for t in p.stdout.splitlines() if t.endswith(": test")]
+    said = re.search(r"^(\d+) tests?, ", p.stdout, re.M)
+    if p.returncode or not said or int(said[1]) != len(tests):
+        sys.exit(f"{name} does not say which tests it has (exit code {p.returncode}, {len(tests)} found): {(p.stdout + p.stderr)[-2000:]}")
+    return tests
 
 
 def run_all(programs, only, seeds):
-    temp = tempfile.mkdtemp(prefix="furl-suite-")
     known = {}
     if os.path.exists(TIMES):
         with open(TIMES, encoding="utf-8") as f:
             known = json.load(f)
-    jobs = []
+    jobs, counts, wanted = [], {}, {o: o not in programs for o in only}
     for name, (exe, folder) in programs.items():
-        listed = subprocess.run([exe, "--list"], cwd=folder, capture_output=True, text=True).stdout
-        tests = [t[:-6] for t in listed.splitlines() if t.endswith(": test")]
+        tests = tests_of(name, exe, folder)
+        counts[name] = len(tests)
         whole = not only or name in only
         if not whole:
             tests = [t for t in tests if any(o in t for o in only)]
+            wanted = {o: x and not any(o in t for t in tests) for o, x in wanted.items()}
         if tests:
             jobs += [(name, exe, folder, [t]) for t in tests] if name in ONE_BY_ONE else [(name, exe, folder, None if whole else tests)]
+    if unknown := [o for o, x in wanted.items() if x]:
+        sys.exit("no test is called like this: " + ", ".join(unknown))
+    if not jobs:
+        sys.exit("there are no tests")
     key = lambda name, tests: name if tests is None or len(tests) > 1 else f"{name}: {tests[0]}"
     jobs.sort(key=lambda j: -known.get(key(j[0], j[3]), 10.0))
     jobs = [(*j, seed) for j in jobs for seed in seeds or [None]]
+    temp = tempfile.mkdtemp(prefix="furl-suite-")
     jobs = [(*j, os.path.join(temp, str(i))) for i, j in enumerate(jobs)]
     start, bad, all_of = time.perf_counter(), [], {}
     with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-        for job, (name, exe, folder, took, code, passed, failed, text) in zip(jobs, pool.map(run_one, jobs)):
+        for job, (name, exe, folder, took, code, passed, ignored, failed, text) in zip(jobs, pool.map(run_one, jobs)):
             all_of.setdefault(name, []).append((took, passed, key(name, job[3])))
+            expected = counts[name] if job[3] is None else len(job[3])
+            if code == 0 and passed + ignored != expected:
+                code, text = 1, f"{passed} passed and {ignored} ignored, but there are {expected}\n{text}"
             if code:
                 bad.append((name, exe, folder, failed, job[4], text))
                 print(f"FAILED: {', '.join(failed) or key(name, job[3])}" + (f" with FURL_SEED={job[4]}" if job[4] else ""), flush=True)

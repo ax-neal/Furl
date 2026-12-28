@@ -308,19 +308,25 @@ impl File {
 }
 
 /// Which file on which disk.
-fn id_of(h: HANDLE) -> Option<(u64, [u8; 16])> {
+pub type Identity = (u64, [u8; 16]);
+fn id_of(h: HANDLE) -> Option<Identity> {
     let mut id = FILE_ID_INFO::default();
     let size = size_of::<FILE_ID_INFO>() as u32;
     let good = unsafe { GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut id).cast(), size) } != 0;
     good.then_some((id.VolumeSerialNumber, id.FileId.Identifier))
 }
-/// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
-pub fn same_file(a: &Path, b: &Path) -> bool {
-    let id = |p: &Path| {
-        let flags = FILE_FLAG_BACKUP_SEMANTICS;
-        File::open_handle(&name_for(p), 0, File::ALL, OPEN_EXISTING, flags).and_then(|h| id_of(h.as_raw_handle()))
-    };
-    id(a).is_some_and(|a| Some(a) == id(b))
+/// What tells a file or folder from all others, whatever it is called. None if the path leads nowhere.
+pub fn identity(path: &Path) -> Option<Identity> {
+    let flags = FILE_FLAG_BACKUP_SEMANTICS;
+    File::open_handle(&name_for(path), 0, File::ALL, OPEN_EXISTING, flags).and_then(|h| id_of(h.as_raw_handle()))
+}
+
+/// Whether this file has more than one name on its disk. If nobody can tell, it may.
+pub fn has_other_names(path: &Path) -> bool {
+    let mut d = BY_HANDLE_FILE_INFORMATION::default();
+    let h = File::open_handle(&name_for(path), 0, File::ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
+    let known = h.is_some_and(|h| unsafe { GetFileInformationByHandle(h.as_raw_handle(), &mut d) } != 0);
+    !known || d.nNumberOfLinks > 1
 }
 
 /// Reads through a handle that was opened for overlapped operations. Nothing if it fails; fewer bytes only at the end of

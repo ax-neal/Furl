@@ -130,7 +130,9 @@ def stored(path, name, raw, files):
         x = json.load(f)["inputs"].get(name, {})
     if (x.get("bytes"), x.get("files"), x.get("threads")) != (raw, files, processors()):
         return {}
-    return {tool: dict(size=t["size"], pack=t["pack"], unpack=t["unpack"], memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"],
+    # the best and the middle time are all that is left of the runs: like this they come out of `min` and `median` again as they were
+    times = lambda x: [x[0], x[1], x[1]]
+    return {tool: dict(size=t["size"], pack=times(t["pack"]), unpack=times(t["unpack"]), memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"],
                        version=t.get("version", "unknown"), command=t.get("command", "unknown"))
             for tool, t in x["tools"].items()}
 
@@ -299,4 +301,5 @@ def main():
             f.write("\n".join(lines))
 
 
-main()
+if __name__ == "__main__":
+    main()

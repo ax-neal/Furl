@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use super::attributes::is_link;
 use super::container::{Container, SIGNATURE};
 use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
@@ -181,11 +182,13 @@ pub fn look_around(
         [] => AboutLinks::Follow,
         _ => stop.while_asked(|| ask(links, more)),
     };
-    let first = scan(Outward::LeaveOut)?;
+    // Not simply without them: what is out of reach at the moment is not among those that people are shown, so their answer says nothing about it.
+    let nowhere = Places::default();
+    let first = scan(Outward::Agreed(&nowhere))?;
     if first.outside.is_empty() {
         return Ok(first);
     }
-    match ask(&first.ways_out(&Places::default()), false) {
+    match ask(&first.ways_out(&nowhere, &options.exclude), false) {
         AboutLinks::Follow => {}
         AboutLinks::LeaveOut => return Ok(first),
         AboutLinks::Abort => return Err(Fault::Cancelled),
@@ -194,7 +197,7 @@ pub fn look_around(
     drop(first);
     // Once more from the beginning: then the archive is the same as if nobody had been asked.
     let all = scan(Outward::Follow)?;
-    match ask(&all.ways_out(&agreed), true) {
+    match ask(&all.ways_out(&agreed, &options.exclude), true) {
         AboutLinks::Follow => Ok(all),
         AboutLinks::LeaveOut => {
             drop(all);
@@ -214,6 +217,32 @@ pub fn leave_out_names(found: &mut Vec<Found>, skipped: &mut Vec<Skipped>) {
         }
         fits
     });
+}
+
+/// Leaves out the archive itself, whatever it is called where it was found: links can lead to it, and a file can have several names. `stays`: it is changed where it lies, so all of its names lead to it
+/// afterwards. A new one only takes the place of the old one: what other names of that one lead to is a file like any other.
+pub fn leave_out_itself(found: &mut Vec<Found>, target: &Path, stays: bool) {
+    let (Some(own), Ok(facts)) = (io::identity(target), io::facts_of(target)) else { return }; // there is none so far
+    let leaf = |path: &Path| io::key_of(&path.file_name().unwrap_or_default().to_string_lossy());
+    let own_name = leaf(target);
+    // To look at every file takes long, and few have the same name or size. Only of a file with several names, folders can tell an older size.
+    let any = stays && io::has_other_names(target);
+    let may_be = |f: &Found| any || f.size == facts.size || leaf(&f.source) == own_name;
+    // a link is what gives way to a new archive, not the file that it leads to
+    let is_a_link = std::fs::symlink_metadata(target).is_ok_and(|m| m.is_symlink());
+    let place = |path: &Path| {
+        let path = std::path::absolute(path).ok()?;
+        let real = |path: &Path| std::fs::canonicalize(path).ok();
+        if is_a_link { Some(real(path.parent()?)?.join(leaf(&path))) } else { real(&path) }
+    };
+    let own_place = place(target);
+    let gives_way = |f: &Found| own_place.is_some() && place(&f.source) == own_place;
+    let is_it = |f: &Found| match is_link(f.attributes) {
+        // It goes into the archive as a link, and so does one that leads to the archive.
+        true => !stays && is_a_link && gives_way(f),
+        false => io::identity(&f.source) == Some(own) && (stays || gives_way(f)),
+    };
+    found.retain(|f| f.folder || !may_be(f) || !is_it(f));
 }
 
 /// Whether an existing archive is one of Furl's own.
@@ -271,10 +300,7 @@ impl Work<'_> {
         // ... and what other systems have written to the disk under names that open() would refuse is left out
         leave_out_names(&mut found, &mut stats.skipped);
         self.complain(&stats.skipped)?;
-        // never swallow the archive itself
-        let leaf = |p: &Path| io::key_of(&p.file_name().unwrap_or_default().to_string_lossy());
-        let own_name = leaf(target);
-        found.retain(|f| f.folder || leaf(&f.source) != own_name || !io::same_file(&f.source, target));
+        leave_out_itself(&mut found, target, false);
         status.phase(Phase::Compressing);
         let own = if request.is_some() { is_own(target)? } else { kind.is_own() };
         if !own {

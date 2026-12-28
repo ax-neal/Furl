@@ -24,6 +24,7 @@ python tools/check.py            THE ROUND BEFORE EVERY COMMIT: format, all lint
                                  --fuzz [SECONDS] and --sizes OLD.exe for more
 python tools/suite.py            all tests side by side, a minute; --only NAME,... for some. TEMP has to lie on an ordinary disk
                                  --seeds 2-41 for the same with other contents, once for each of these numbers
+python tools/selftest.py         whether the tools themselves notice what is wrong; a part of check.py. Whoever changes how a tool decides that something is right adds a mistake there
 python tools/app-test.py         the app's self-test, its parts side by side: 30 seconds instead of 140; with NAMEs for some of them. After every change to the app
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow
 python tools/fuzz.py             the stages of the fuzzer side by side, 40 seconds each; with --guard every block of memory ends at a page that nobody may touch
@@ -57,6 +58,9 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **The packer is checked with strict rules, whoever opens an archive may be lenient.** `can_be_opened()` in `archive/writer.rs` reads every new archive before it takes its place. Whatever old archives are forgiven must not be
   forgiven there.
 
+- **What works by itself has to work together.** A declined link, a drive that is away and `--keep` were each tested, and together they lost the last copy of a file. Whatever has to do with which files get into an archive
+  that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, drives that come and go, names that are left out, open files and cancelled jobs at random, and compares every version with
+  what a simple walk through the folders finds. After changes there: `python tools/suite.py --only together --seeds 2-60`.
 - **Many contents, not only the usual ones.** Contents are made up by chance, but always the same by default, so tests that pass every day say nothing about a folder in thirty. Furl 1.5.0 to 1.5.2 could not take some versions
   out of an archive: 7 of 200 contents showed it, and nobody had tried them. Before a release, and after changes to versions, copies or what is packed in files: `python tools/suite.py --only versions --seeds 2-41` (six minutes), and the other
   groups with a few numbers. What fails says with which one, and `FURL_SEED=number` shows it again. That takes the same test program: machine code in the contents comes from the program itself, so another build has other contents. A test

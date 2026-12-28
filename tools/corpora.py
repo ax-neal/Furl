@@ -75,8 +75,11 @@ def copy(source, target):
 
 
 def pack(name):
+    """The old master copy stays until the new one is complete and has been read again: it may be all that is left."""
     os.makedirs(MASTERS, exist_ok=True)
-    known = describe(name)
+    known, new = describe(name), master_of(name) + ".new"
+    if not known["files"]:
+        sys.exit(f"{name}: there are no files in {os.path.join(data.DATA, name)}. Nothing has changed.")
     with tempfile.TemporaryDirectory(prefix="furl-master-", dir=os.path.join(data.DATA)) as work:
         made = os.path.join(work, "x.tar")
         with tarfile.open(made, "w", format=tarfile.PAX_FORMAT) as t:
@@ -88,8 +91,10 @@ def pack(name):
                 info.pax_headers = {"mtime": f"{ns // 10**9}.{ns % 10**9 // 100:07}"}
                 with open(path, "rb") as f:
                     t.addfile(info, f)
-        known["master"] = copy(made, master_of(name))
-        known["master_bytes"] = os.path.getsize(made)
+        known["master"], known["master_bytes"] = copy(made, new), os.path.getsize(made)
+    if digest(new) != known["master"]:
+        sys.exit(f"{name}: {new} is not what has been written. Nothing else has changed.")
+    os.replace(new, master_of(name))
     return known
 
 
@@ -119,10 +124,11 @@ def main():
     for name in names or list(listed):
         start = time.perf_counter()
         if what == "pack":
-            listed[name] = pack(name)
+            before, listed[name] = listed.get(name), pack(name)
             with open(LIST, "w", encoding="utf-8", newline="\n") as f:
                 f.write("{\n" + ",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in sorted(listed.items())) + "\n}\n")
-            verdict = f"{listed[name]['files']:,} files, {listed[name]['bytes']:,} bytes"
+            count = lambda x: f"{x['files']:,} files, {x['bytes']:,} bytes"
+            verdict = count(listed[name]) + (f", before that {count(before)}" if before else "")
         elif what == "masters":
             verdict = "good" if digest(master_of(name)) == listed[name]["master"] else "DIFFERENT"
         else:
