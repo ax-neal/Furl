@@ -10,9 +10,9 @@ use furl_engine::codec::{Vintage, runs, weighed};
 use furl_tests::{Content, Guarded, Kind, Rng, any_shape, hard_content, or_long};
 
 /// Calls f(content, random numbers) with all small sizes and many others.
-fn with_contents(name: &str, rounds: usize, f: &mut dyn FnMut(&[u8], &mut Rng)) {
+fn with_contents(name: &str, rounds: impl Iterator<Item = usize>, f: &mut dyn FnMut(&[u8], &mut Rng)) {
     let (mut content, mut rng) = (Content::new(name), Rng::new(name));
-    for i in 0..rounds {
+    for i in rounds {
         let most = if i % 50 == 0 {
             3_000_000
         } else if i % 7 == 0 {
@@ -57,7 +57,7 @@ fn wrong_size(n: usize, rng: &mut Rng) -> usize {
 #[test]
 fn run_coder() {
     let mut space = runs::Workspace::default();
-    with_contents("runs", or_long(1500, 30_000), &mut |data, rng| unsafe {
+    with_contents("runs", 0..or_long(1500, 30_000), &mut |data, rng| unsafe {
         let n = data.len();
         let (from, mut out) = (Guarded::of(data, SLACK), Guarded::new(runs::bound(n), 0));
         let size = runs::encode(from.ptr(), n, out.mut_ptr(), &mut space);
@@ -89,11 +89,23 @@ fn unweigh(coded: &[u8], n: usize, space: &mut weighed::Workspace) -> Option<Vec
     good.then(|| back.to_vec())
 }
 
+// Every third round each, side by side: in one piece it took so long that all other tests were waiting for it.
 #[test]
-fn weighing_coder() {
+fn weighing_coder_1() {
+    weighing_coder(0);
+}
+#[test]
+fn weighing_coder_2() {
+    weighing_coder(1);
+}
+#[test]
+fn weighing_coder_3() {
+    weighing_coder(2);
+}
+fn weighing_coder(first: usize) {
     let mut space = weighed::Workspace::default();
     let mut used = weighed::Workspace::default();
-    with_contents("weighed", or_long(1500, 30_000), &mut |data, rng| {
+    with_contents(&format!("weighed {first}"), (first..or_long(1500, 30_000)).step_by(3), &mut |data, rng| {
         let n = data.len();
         let coded = weigh(data, &mut space);
         if coded.is_empty() {
@@ -169,7 +181,7 @@ fn frozen_weights() {
 #[test]
 fn long_repeats() {
     let mut space = lzp::Workspace::default();
-    with_contents("repeats", or_long(1500, 30_000), &mut |data, rng| unsafe {
+    with_contents("repeats", 0..or_long(1500, 30_000), &mut |data, rng| unsafe {
         let n = data.len();
         if n == 0 {
             return;
@@ -193,7 +205,7 @@ fn long_repeats() {
 fn frequent_words() {
     let pool = Pool::new(4).unwrap();
     let (mut used, mut texts) = (0, Content::new("texts"));
-    with_contents("words", or_long(1500, 30_000), &mut |data, rng| unsafe {
+    with_contents("words", 0..or_long(1500, 30_000), &mut |data, rng| unsafe {
         let n = data.len();
         let text = texts.make(*rng.pick(&[Kind::Text, Kind::Code, Kind::Foreign]), n);
         let data = if rng.one_in(2) { &text } else { data };
@@ -232,7 +244,7 @@ fn frequent_words() {
 #[test]
 fn numbers() {
     let mut space = samples::Workspace::default();
-    with_contents("samples", or_long(700, 20_000), &mut |data, rng| unsafe {
+    with_contents("samples", 0..or_long(700, 20_000), &mut |data, rng| unsafe {
         let n = data.len();
         if n == 0 {
             return;
@@ -325,7 +337,7 @@ fn frozen_samples() {
 #[test]
 fn wide_text() {
     let mut used = 0;
-    with_contents("wide", or_long(1500, 30_000), &mut |data, rng| unsafe {
+    with_contents("wide", 0..or_long(1500, 30_000), &mut |data, rng| unsafe {
         let mut wide = Vec::new();
         let kind = rng.below(5);
         let mut left = data;
