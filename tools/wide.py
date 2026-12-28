@@ -3,14 +3,18 @@ each, and `micro`, the smallest of `wide`. Some kinds are made from these files:
 if it is there). For the sets of that name in bench/sets.json; tools/corpora.py then writes down what they consist of.
 
     python tools/wide.py make FOLDER... [--not PART,...] [--name WORD,...]      --not: leaves out paths with such a part; --name: and files that contain one of these words
+    python tools/wide.py fetch                                                  adds what nobody has installed: small public files, listed in bench/downloads.json
     python tools/wide.py show                                                   what is there of each kind
 
 `wide` is for looking at and for choosing. `blind` has other files, from other programs wherever there are several, none that is called the same and none that has much in common
 with one of `wide`: nobody looks at it while choosing (see tools/sets.py).
 Which files are taken depends on their names alone, so the same folders give the same data. Nothing of it belongs into the repository: these are files of other people. Never
 give it a folder with documents, projects, logs, saved games or settings of anybody.
+
+`fetch` leaves all kinds alone that are there already. What it has downloaded stays in the folder `downloads`, and is only used if its checksum is the one in the list. If the list has none yet, it is
+written down.
 """
-import base64, collections, concurrent.futures, csv, hashlib, io, json, os, re, shutil, sqlite3, struct, subprocess, sys, tarfile, zipfile
+import base64, bz2, collections, concurrent.futures, csv, hashlib, io, json, os, re, shutil, sqlite3, struct, subprocess, sys, tarfile, urllib.request, zipfile, zlib
 
 import numpy
 
@@ -19,6 +23,10 @@ import benchlock, sets as data
 
 K, M = 1 << 10, 1 << 20
 LIST = os.path.join(data.DATA, "wide.json")
+DOWNLOADS = os.path.join(data.ROOT, "bench", "downloads.json")
+# the kinds in there, and their families
+FETCHED = {"camera-raw": "pictures", "maps-osm": "maps", "maps-shapes": "maps", "elevation": "maps", "spreadsheets": "documents", "hdf5": "science", "parquet": "science",
+           "genomes": "science", "sequencing": "science", "mail": "text", "server-logs": "text"}
 # never of use, or about somebody
 NOT = ("$recycle", "/logs/", "/log/", "crash", "dump", "userdata", "/cache", "cookies", "history", "/temp/", "/saved/", "serviceprofiles", "system32/config", "logfiles", "winevt",
        "/sru/", "system32/tasks", "/spool/", "catroot2", "/wdi/", "steam/config", "steam/appcache", "steam/depotcache", "installshield installation information", "/panther/")
@@ -500,10 +508,95 @@ def number_or_text(x):
     return x
 
 
-def make_micro():
+def download(x):
+    """A file of the list as it is there, or the part of it that is wanted."""
+    path = os.path.join(data.DATA, "downloads", x["kind"], x["side"], x["name"] + "." + x.get("unpack", "part" if "range" in x else "file"))
+    if not os.path.exists(path):
+        part = {"Range": "bytes={}-{}".format(*x["range"])} if "range" in x else {}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(x["url"], headers={"User-Agent": "test-data-fetch/1.0", "Accept": "*/*", **part}), timeout=90) as r:
+                if part and r.status != 206:
+                    sys.exit(f"{x['url']} only comes as a whole")
+                b = r.read(32 * M + 1)
+        except OSError as e:
+            sys.exit(f"{x['url']}: {e}")
+        if len(b) > 32 * M:
+            sys.exit(f"{x['url']} is too large")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b)
+    with open(path, "rb") as f:
+        b = f.read()
+    return path, b
+
+
+def unpacked(x, path, b):
+    """What is in it: names and contents. All of it stays in memory, whatever the names in there are."""
+    how = x.get("unpack")
+    if how == "gz":  # can consist of many, and end in the middle of one
+        out = bytearray()
+        while b.startswith(b"\x1f\x8b") and len(out) < 64 * M:
+            one = zlib.decompressobj(31)
+            out += one.decompress(b, 64 * M)
+            b = one.unused_data
+        return [(x["name"], bytes(out))]
+    if how == "z":
+        seven = os.path.join(os.environ.get("ProgramFiles", ""), "7-Zip", "7z.exe")
+        return [(x["name"], subprocess.run([seven, "x", "-so", "-tZ", path], capture_output=True, check=True).stdout)]
+    if how == "zip":
+        with zipfile.ZipFile(io.BytesIO(b)) as z:
+            return [(x["name"] + e, z.read(i)) for e in x["pick"] for i in z.infolist() if i.filename.lower().endswith(e) and i.file_size < 64 * M]
+    if how == "tar.bz2":
+        with tarfile.open(fileobj=io.BytesIO(bz2.decompress(b))) as t:
+            all_of_it = sorted((number(x["kind"], m.name), m) for m in t if m.isfile() and 2 * K <= m.size <= 200 * K)
+            return [(re.sub(r"[^\w.-]", "_", os.path.basename(m.name))[:40] + x["ending"], t.extractfile(m).read()) for _, m in all_of_it[:x["count"]]]
+    return [(x["name"], b)]
+
+
+def fetch():
+    with open(DOWNLOADS, encoding="utf-8") as f:
+        everything = json.load(f)
+    with open(LIST, encoding="utf-8") as f:
+        listed = json.load(f)
+    todo = [x for x in everything["files"] if not os.path.isdir(os.path.join(data.DATA, x["side"], x["kind"]))]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        there = list(pool.map(download, todo))
+    for x, (path, b) in zip(todo, there):
+        is_it = dict(sha256=hashlib.sha256(b).hexdigest(), bytes=len(b))
+        wrong = [k for k in is_it if k in x and x[k] != is_it[k]]
+        if wrong:
+            sys.exit(f"{x['kind']}/{x['side']}/{x['name']} is not what it was ({', '.join(wrong)})" + (": it changes after a while. The master copies have the old one" if x.get("changes") else ""))
+        x.update(is_it)
+    chooser, new = Chooser([]), collections.defaultdict(list)
+    for x, (path, b) in sorted(zip(todo, there), key=lambda t: t[0]["side"] != "wide"):  # so that nothing gets into `blind` that has something in common with `wide`
+        for name, content in unpacked(x, path, b):
+            size, cut = len(content), x.get("cut", 0)
+            if "first" in x:
+                content = content[:x["first"]]
+            elif cut and size > cut:  # the middle, as for all others
+                at = (size - cut) // 2 // (4 * K) * (4 * K)
+                content = content[at:at + cut]
+            # genomes have an alphabet of four letters, so short pieces of them are the same everywhere
+            if x["kind"] != "genomes" and not chooser.is_new(content, x["side"]):
+                print(f"left out, because something like it is there: {x['side']}/{x['kind']}/{name}")
+                continue
+            entry = new[f"{x['side']}/{x['kind']}"]
+            stem, ending = os.path.splitext(name)
+            put(x["side"], x["kind"], f"{len(entry):02}-{stem}{'.part' if len(content) < size or 'range' in x else ''}{ending}", content)
+            entry.append((name, x["url"], len(content)))
+    listed.update(new)
+    with open(LIST, "w", encoding="utf-8") as f:
+        json.dump(listed, f, indent=0)
+    with open(DOWNLOADS, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(everything, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    make_micro({k.partition("/")[2] for k in new})
+
+
+def make_micro(only=None):
     """Of every kind one file of about 64 KB, or as much of the smallest one."""
     root = os.path.join(data.DATA, "wide")
-    for kind in sorted(os.listdir(root)):
+    for kind in sorted(only or os.listdir(root)):
         files = [(e.path, e.stat().st_size) for e in os.scandir(os.path.join(root, kind))]
         path, size = min(files, key=lambda f: (abs(f[1] - 64 * K) if f[1] <= 160 * K else f[1], f[0]))
         to = os.path.join(data.DATA, "micro", kind + os.path.splitext(path)[1])
@@ -521,7 +614,7 @@ def show():
         for e in sorted(os.scandir(root), key=lambda e: e.name):
             files = [x.stat().st_size for x in os.scandir(e.path)] if e.is_dir() else [e.stat().st_size]
             kind = e.name if e.is_dir() else os.path.splitext(e.name)[0]
-            families[KINDS[kind][0] if kind in KINDS else "made"].append((kind, len(files), sum(files)))
+            families[KINDS[kind][0] if kind in KINDS else FETCHED.get(kind, "made")].append((kind, len(files), sum(files)))
         everything = [x for f in families.values() for x in f]
         print(f"{side}: {len(everything)} kinds, {sum(x[1] for x in everything):,} files, {sum(x[2] for x in everything) / 1e6:.0f} MB")
         if side != "micro":
@@ -532,6 +625,9 @@ def show():
 def main():
     rest = sys.argv[1:]
     if rest == ["show"]:
+        return show()
+    if rest == ["fetch"]:
+        fetch()
         return show()
     if len(rest) < 2 or rest.pop(0) != "make":
         sys.exit(__doc__)
