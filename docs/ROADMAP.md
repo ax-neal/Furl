@@ -99,7 +99,7 @@ Keep `dev` ready for release. The research tasks above belong on `experimental`.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
-**A review of `experimental`** on 28 December found seven mistakes, all of them real, none of them in a release. They are corrected, each with a test: [what they were](RESEARCH.md#looking-for-mistakes).
+**A review of `experimental`** on 28 December found seven mistakes, all of them real, none of them in a release. They are corrected, each with a test, and so are four more that a second look at the corrections found: [what they were](RESEARCH.md#looking-for-mistakes).
 
 **Format 5 on `experimental`.** The branch combines PNG line filters, revised LZ models, numeric columns and a text mixer. Only Ultra selects the mixer for new blocks.
 Maximum retains the other improvements. Furl 1.5 readers cannot open format 5 archives.

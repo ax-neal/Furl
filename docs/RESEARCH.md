@@ -905,6 +905,15 @@ itself without any partition in it kept `furl m` busy for ever. Forgetting a ver
   "I do not know" was taken for the answer that suited best.
 - *Ultra stayed on* for an archive that had been made without it, while the app showed Maximum, and *the last file that just fits* into the memory for letters stayed closed.
 
+**A second look at these corrections** the same day found four more:
+
+- *The header was written once more in place*, and if the power had failed in the middle of that, all versions would have been lost. The fuzzer lets the power fail, but its disk only ever lost whole sectors, and a header is smaller than one; and it only had new archives, whose header nobody writes again. Now half of them
+  are older ones, and a sector can be half written or full of rubbish. Without the copy that comes first it finds damaged archives at once, and it found a hole in the correction as well: if nothing but the signature got through, the rubbish behind it passed for a later version of the format.
+- *Links behind links*: whoever agreed to pack what one link leads to also got what others in there lead to, without hearing of it. The test with links at random had nobody who is asked.
+- *Drives that Windows fails to describe* were not copied, but read while in use, without a word. Nobody can make Windows fail at that in a test, so what follows from its answers is a function of its own now (`on_disk`), and the test makes up the answers. While that was written, another one came up: drives that are spread over
+  several places were passed over in the same way.
+- *An allowance in a test* that only Balanced needs counted for Ultra as well.
+
 **Benchmarks that had compared nothing** (27 December, found by a review from outside). `bench/trial.py` and `bench/compare.py` compared what was unpacked with `filecmp`, which remembers results by name, size and time, also with `shallow=False`. All programs restore the time, so when several
 unpacked to the same place in turns, only the first one was looked at. And folders called `.git` or `__pycache__` were passed over, of which `bigfolder` has one. `tools/alike.py` reads every byte, and has a test that the old way fails in four of six points. All twelve sets at all four levels, and `dev`
 at `-3`, were compared again: 60 of 60 are right.
