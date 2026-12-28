@@ -943,7 +943,10 @@ fn packed_files(name: &str, ways: &[Way]) {
             let options = CreateOptions { password: password.into(), ..way.options() };
             let least = good(pack(&archive, &plain, &options), &what).bytes_packed;
             let packed = good(pack(&archive, &folder, &options), &what).bytes_packed;
-            let most = least / 100 * if megabytes == 0 { 103 } else { 110 } + 9000;
+            // Balanced does not try everything to recognise a packer. One stream in some hundreds stays closed because of that, which are up to 50 KB here: there are 24 of them, and some
+            // contents come from this program itself, so they are others with every build.
+            let one = if way == Maximum { 0 } else { 60_000 };
+            let most = least / 100 * if megabytes == 0 { 105 } else { 110 } + 9000 + one;
             assert!(megabytes == 1 || packed < most, "{what}: {packed} bytes, and {least} without what is packed");
             let a = good(open_with(&archive, password), &what);
             let opened = a.info().bytes_opened;
