@@ -19,13 +19,14 @@ engine have threads of their own (`core/job.rs`, `worker.rs`) and report to it. 
 
 - Easy to read, and no space wasted. Everything that can be pressed shows clearly when the mouse is over it and when it is pressed, also with a contrast theme.
 - One entry in the right-click menu of Explorer, "Furl", with everything else in its submenu. Never a second one.
-- "Furl here" asks nothing and makes an ordinary archive. The kind that was chosen last is remembered, but never the self-extracting one: that is for one archive only.
+- "Furl here" makes an ordinary archive, and asks nothing but whether to include what lies elsewhere, if links lead there. The kind that was chosen last is remembered, but never the self-extracting one: that is for one archive only.
 - Nothing pops up by itself, nothing takes the focus, nothing is downloaded or installed without being told to.
 
 ## Work on it
 
 ```
-cargo run --profile quick -p furl-app --features mock -- --selftest [--only NAME]     drives the real window off screen, on a fake engine
+python tools/app-test.py [NAME...]                                                    the self-test: drives the real window off screen, on a fake engine
+cargo run --profile quick -p furl-app --features mock -- --selftest [--only NAME]     the same in one go, or one part of it with every check that it makes
 cargo run --profile quick -p furl-app --features mock -- --shot SCENE|all OUT         pictures of every state: look at them after a change
 cargo run --profile quick -p furl-app --features mock -- --monkey [SECONDS] [SEED]    clicks, types and drags at random, and says where that panics
 ```

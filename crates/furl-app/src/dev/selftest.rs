@@ -1,5 +1,6 @@
 //! ```text
 //! FurlApp.exe --selftest [--warp] [--brief] [--pickers] [--only TEST]
+//! FurlApp.exe --selftest --names
 //! FurlApp.exe --photo <out.png> [--mica] [arguments of the app...]
 //! ```
 //! Runs the real app in a real window that is never activated and sits far off screen, drives it with messages, and says what
@@ -46,6 +47,12 @@ pub fn run(arguments: &[String]) -> i32 {
     let has = |name: &str| arguments.iter().any(|a| a == name);
     let only = arguments.iter().position(|a| a == "--only").and_then(|i| arguments.get(i + 1));
     let wanted = |name: &str| only.is_none_or(|only| only == name);
+    if has("--names") {
+        #[cfg(feature = "mock")]
+        super::staged_tests::ALL.iter().for_each(|t| say(t.0));
+        super::window_tests::names().into_iter().for_each(say);
+        return 0;
+    }
     let (r, start) = (Report::default(), Instant::now());
     #[cfg(feature = "mock")]
     super::staged_tests::ALL.iter().filter(|t| wanted(t.0)).for_each(|t| (t.1)(&r));

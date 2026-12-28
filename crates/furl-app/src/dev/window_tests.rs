@@ -43,16 +43,11 @@ use crate::views::job_view::JobView;
 
 const FAKE: bool = cfg!(feature = "mock");
 /// `wanted`: whether a test is to be run, by its name.
-pub fn run<'a>(r: &'a Report, software: bool, wanted: &dyn Fn(&str) -> bool) {
-    let options = Options { software, ..Default::default() };
-    for (name, test) in [("two-windows", two_windows as fn(&Report, &Options)), ("desktop", other_desktop)] {
-        if FAKE && wanted(name) {
-            test(r, &options);
-        }
-    }
-    if FAKE && wanted("pickers") {
-        pickers(r);
-    }
+/// These have windows of their own.
+const APART: [(&str, fn(&Report, &Options)); 2] = [("two-windows", two_windows), ("desktop", other_desktop)];
+
+/// These share one window, but each can be run without the others.
+fn together<'a>() -> Vec<(&'static str, fn(&Test<'a>))> {
     // The long run needs the fake engine: its archives with a million entries, its slow jobs, its failures.
     let fake: &[(&str, fn(&Test<'a>))] = &[
         ("basics", Test::basics),
@@ -82,7 +77,24 @@ pub fn run<'a>(r: &'a Report, software: bool, wanted: &dyn Fn(&str) -> bool) {
         ("device", Test::device_loss),
         ("scales", Test::scales),
     ];
-    let tests: Vec<_> = if FAKE { fake } else { real }.iter().filter(|t| wanted(t.0)).collect();
+    if FAKE { fake } else { real }.to_vec()
+}
+/// All but what has to be asked for.
+pub fn names() -> Vec<&'static str> {
+    let apart = APART.iter().map(|t| t.0).filter(|_| FAKE);
+    apart.chain(together().iter().map(|t| t.0)).collect()
+}
+pub fn run<'a>(r: &'a Report, software: bool, wanted: &dyn Fn(&str) -> bool) {
+    let options = Options { software, ..Default::default() };
+    for (name, test) in APART {
+        if FAKE && wanted(name) {
+            test(r, &options);
+        }
+    }
+    if FAKE && wanted("pickers") {
+        pickers(r);
+    }
+    let tests: Vec<_> = together::<'a>().into_iter().filter(|t| wanted(t.0)).collect();
     if tests.is_empty() {
         return;
     }
@@ -1332,6 +1344,7 @@ impl<'a> Test<'a> {
         let focused = |all: &[Seen], name: &str| all.iter().any(|s| s.name == name && s.focused);
         let (button, item) = (UIA_ButtonControlTypeId, UIA_MenuItemControlTypeId);
 
+        self.open("D:\\Backups\\Harbour.furl"); // then it is on the start page
         app.show_home();
         self.pause(0.4);
         let home = self.everything();
