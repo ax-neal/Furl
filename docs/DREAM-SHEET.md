@@ -88,6 +88,13 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | A better coder behind the sort at `-4` | Done: eight opinions for every bit, 4.4 % smaller on average, 2 % for Dickens and 2.5 % for Webster. [How](RESEARCH.md#a-coder-that-weighs-27-december) |
 | Calls in programs for ARM64 | Done, at all levels: 5 to 6.6 % smaller, for hardly any time. [Numbers](RESEARCH.md#calls-in-programs-for-arm64-27-december) |
 | Fewer page faults | Done, in another way than planned: Furl asked Windows for pages of 64 KB, which cost it up to a third of the time when hardly any memory was free, and next to nothing otherwise. [What it was](RESEARCH.md#what-the-system-takes-27-december). Buffers that threads use again have not been tried |
+| Fill the threads at `-2` | Done: 4 to 11 % less time to pack, up to 15 % for single files of text, same sizes. Trials first, some threads kept free, better estimates, half the sample for text. On eight sets the level is ahead of zstd or within 4 % of it now, but for a small folder of XML. [What it was](RESEARCH.md#where-balanced-lost-its-time-28-december) |
+| Ultra packs what it needs only once | Done in a simpler way: the normal search instead of the thorough one, 3 to 10 % less time. And half the sample for text, another 5 to 37 % |
+| The coder that weighs at `-3` | No: 1.3 to 4.4 % smaller, but unpacking takes two to four times as long |
+| The text mixer asks less | No: 0.12 % in the real codec, 0.30 with tables of its own, instead of 1.3 in the test bench |
+| Begin with typical text in mind | No: 4 to 6 % for texts of 200 KB, less than 1 % from a megabyte on, and 16 KB more in every program |
+| A lighter mixer for few cores | No: a fifth less time is not what is missing there, it still takes twice as long as without |
+| Lines that are filled | No: 2.5 to 3 % for books, but 0.5 to 1 for documentation, and the limit was 1 |
 | Faster verification | Done: 85 instead of 112 s for the same 373 tests, by giving each program half of the processors. [Numbers](RESEARCH.md#looking-for-mistakes) |
 
 **Still open, or new:**
@@ -96,13 +103,9 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 |---|---|---|
 | Textures of games (DDS, BC1 to BC7) | Colours and indices of a block told from the blocks to the left and above, against LZ. Columns alone save 1% of such files on average, with up to 14% for some | Few people pack them unpacked, or the gain stays below 10% |
 | Numbers told from another field of the same record | Highest and lowest price from the last one, end from beginning. Try on made-up and real tables | Trying more pairs costs more time than tables are worth |
-| A lighter mixer for few cores | Eight contexts and half the memory: 1.5 to 2% larger, a fifth less time | It still takes twice as long as without |
 | Fewer, larger sorts at `-2` for large files | 3-byte positions for blocks of 2 MB | Sorting takes longer |
-| Ultra packs what it needs only once | Every block goes through thorough LZ and is foretold, and one of the two is thrown away. Decide with the normal search, which is off by 0.2 % | Less than 10 % of the time to pack |
-| The coder that weighs at `-3` | It would make everything that is sorted 4.4 % smaller there as well. What does it do to the time to unpack? | More than 25 % longer to unpack |
-| The text mixer asks less | `foretell` only asks whether a byte is the expected one if that is likely. In a test bench the same made mixed text 1.3 % smaller | Less than 1 % for real source code |
-| Pictures in GIF files | They are packed with LZW, which can be undone like DEFLATE. CompressionAlgo makes them 29 % smaller than Ultra | Hardly anybody packs them any more |
-| Lines that are filled | Take out the line breaks of a text that stand where a line is full. 2.5 to 3 % for books, 0.5 to 1 % for documentation | Less than 1 % for `wide/manuals` and `wide/markdown` |
+| Pictures in GIF files | They are packed with LZW, which can be undone like DEFLATE. In 40 files one plain packer makes 629 of 632 streams again, bit for bit, and with their dots the files get 30 % smaller at `-2` and `-3`, 36 at `-4`. 7-Zip and zstd get nothing out of them | The dots are 24 times as many bytes as the file, so what does it do to the time? |
+| Single files full of text at `-2` | 5 to 50 MB take 1.3 to 3 times as long to pack as with zstd, for archives that are a third to a half smaller | A fifth of a second at most, and there is nothing to be had without giving up size |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 
 ## How to judge a trial

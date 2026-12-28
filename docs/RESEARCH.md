@@ -39,6 +39,7 @@ Written while Furl was in C++ (up to version 1.1.1). The Rust version works the 
   So the large sample is only taken where a way is still open (`is_open()`; that counts what LZ may find beyond the sample). One folder came out 0.32 % larger all the same, because changing the way seemed to pay for a few pieces and did not: with 35,000 instead of 25,000 bytes as the
   price for that all 36 sets are as small as before. At `-2` the higher price makes samba 0.73 % larger, so that level keeps the lower one. Packing takes 6 to 12 % less time, and 1 to 15 % less memory. Not worth it: 256 instead of 512 KB for the second step (3 % less time, one set 1.9 % larger), and its three ways
   side by side (2 % less time, 6 % more memory).
+- **At Ultra** foretelling is so far ahead for text that 64 KB, and 256 where it is close, choose as before in all 194 sets but one of 157 KB. Packing takes 5 to 37 % less time. Without the second look webster goes the wrong way (10 % larger). At `-3` the same would make one set of XML 3 % larger, for 3 to 6 % less time.
 - The same for the small trial of `-2` (128 KB) changes nothing for most sets, makes JSON 0.55 % smaller, JavaScript 0.5 % and the documents of Rust packages 0.3 % larger. These
   are near ties. So that level keeps its sample from the middle.
 - What single pieces really cost when they go the other way shows that LZ is better for headers than even the trial of the whole piece says, by 10 to 20 KB per megabyte: they repeat
@@ -123,6 +124,12 @@ the other half of its core does the same. The text of py.tar takes 0.96 s with 1
   bytes that are not the first one, too few for a question of its own.
 - **LZ and mixing in one block.** Repeats of 16 bytes and more from other blocks cover 3 % of the bytes that are mixed, and those take 5.5 % of the bits: 2.8 to 3.6 % at most could be saved, before positions and lengths are paid for (1.2 to 1.6 % with 32 bytes and more). Not enough for blocks that would have to wait for each other.
 
+**Tried on 28 December, and left out:**
+
+- To ask whether a byte is the expected one only if that is likely, and to code it in two halves otherwise. In a test bench that had made 1.3 %. In the real codec it is 0.12 %, with tables of their own for such bytes 0.30 %, for three more branches in the innermost loop.
+- To begin with something: every block starts with a model that knows nothing. With 64 KB of typical source code, markup and prose in front of it (16 KB in the program), 50 kinds of text get 1.6 % smaller on average: 4 to 6 % at 200 KB, below 1 % from a megabyte on. That is not what CompressionAlgo is ahead with for little text.
+- The coder that weighs, at `-3`: 1.3 to 4.4 % smaller, but `silesia.tar` takes twice as long to unpack, and dickens four times.
+
 ## Programs and records, bit by bit
 
 (27 December, version 5 of the format, only Ultra.) CompressionAlgo was 12 % smaller than Ultra on average for 162 kinds of files ([below](#what-others-do-better-27-december)), and furthest ahead where Ultra still went through LZ: programs for phones, object files, Java classes, databases. The mixer for text as it is does not help
@@ -169,7 +176,8 @@ helps are tables that fit into the caches:
 - The rows of both halves of a byte side by side in 128 bytes: fewer lines, but they are used so badly that it is 1.2 % larger.
 - Rows without a mark, so that two contexts can share one: 0.7 % larger. One place for each instead of two: 0.6 %.
 - The new way for text, with the contexts of the mixer: 3 % larger than the mixer.
-- An estimate by quick LZ, so that thorough LZ is not run in vain: it is 3 to 65 % off. With the normal search it is off by 0.2 %, in 60 % of the time. That would save about 15 % of the time to pack at Ultra, but blocks that stay with LZ would have to be done twice. Not done yet.
+- An estimate by quick LZ, so that thorough LZ is not run in vain: it is 3 to 65 % off. With the normal search it is off by 0.2 %, in 60 % of the time. So since 28 December Ultra leaves it at that, for blocks that stay with LZ as well: 0.01 % larger over 162 kinds and 0.02 % for large programs, for 3 to 10 % less time to pack.
+A quicker one first, and the thorough one only where it is close, would save no more: 12 % of the time for 0.26 %.
 
 **A mistake that this brought to light.** The mixer for text was to share some code, and suddenly gave other sizes, by a few bytes. Two of its contexts can have the same slot, in long stretches of zeros. Then both counted how often it had learned, the count went to 16, and the 16th row of a table with 15 was what lay behind it. Unpacking did
 the same, so nothing was ever lost, but as soon as anybody had moved that table, older archives could not have been opened any more. No released version has the mixer. `slots_learn_so_often_and_no_more` fails without the correction. No other codec looks up a table by a count that is not limited there and then.
@@ -223,6 +231,7 @@ A table of 65,536 random values of 16 bytes, a million times one of them: `-3` l
   187 ms, three (3, 4, 6) 13.97 in 229, four (2, 3, 4, 6) 13.95 in 259, eight 13.87 in 397. Four are the normal search now.
 - What the search over the whole stream (`far.cpp`) looks for, on the same: repeats of 8 bytes 14.17 MB, of 6 bytes 14.10, of 6 and 12
   14.02, of 6 and 16 14.01, all in every second position. The six bytes in every position save another 0.4 %, a third length 0.1 %.
+  (With the models of version 5 it is 0.1 to 0.25 % for programs at `-3`, and nothing at `-2` and `-4`, which look at every second position now.)
 - Half of what it finds says the same as the match one position before, and what is closer than 16 KB the block's own tables find
   as well. Without both, coding takes 7 to 13 % less time for the same size.
 - Nothing but a comparison of what both compilers make finds decisions that depend on the compiler (`tools/same.py`).
@@ -316,9 +325,45 @@ In the morning of that day it was 11.9 % for `-4`, and smaller for 18 kinds. On 
 Furl is ahead for video that is cut (31 %) or not compressed (18 %), sound (21 to 24 %), packages for .NET and Python (17 %), and programs of Windows (4 to 9 %).
 
 **zstd** packs quicker than `-2` when nothing else is running and the disk is no obstacle: by 5 to 13 % on five of the eight sets, with a seventh to a third of the memory, and its archives are 34 to 99 % larger. `e-xml` even takes 88 ms instead of 54, because so little text goes through the thorough steps. Unpacking is quicker with Furl, except for `x64`, where it is a draw.
-Part of a folder's time is spent waiting: in `py`, for 40 of 540 ms seven threads look for the packer of the last streams, and the others have nothing to do. To leave those closed would make it 1 to 2 % larger.
+A day later most of that was made up for: see [below](#where-balanced-lost-its-time-28-december).
 
 **7-Zip** needs less memory to unpack, 30 to 270 MB instead of 70 to 460 at `-2`.
+
+### Where Balanced lost its time (28 December)
+
+Measured against zstd on a RAM disk with nothing else to do, `-2` took 5 to 13 % longer to pack on five of eight sets, although all 32 threads were there. The trace of what each does showed that a quarter to a half of them had nothing to do at times: in `e-dll` 43 of 97 ms, in x64 32 of 127, in `silesia.tar` 38 of 254.
+Milliseconds to pack, the best of 7 and of 9 runs, zstd taking turns with Furl:
+
+| | before | now | zstd | `-2` against zstd | MB of memory |
+|---|---:|---:|---:|---:|---:|
+| e-dll | 98 | 87 | 87 | the same (was +13 %) | 217 / 241 |
+| x64 | 126 | 115 | 126 | -9 % (was +5 %) | 363 / 322 |
+| silesia.tar | 247 | 238 | 232 | +3 % (was +7 %) | 567 / 550 |
+| py | 538 | 517 | 499 | +4 % (was +8 %) | 562 / 502 |
+| go | 631 | 604 | 1,099 | -45 % (was -42 %) | 555 / 544 |
+| e-js | 156 | 143 | 142 | +1 % (was +8 %) | 281 / 235 |
+| e-headers | 194 | 183 | 359 | -49 % (was -47 %) | 259 / 248 |
+| e-xml | 88 | 79 | 55 | +44 % (was +63 %) | 159 / 91 |
+
+What helped:
+
+- **The order in which work is handed out.** What becomes of most data depends on short trials, and these waited behind long blocks that had taken all threads a moment before. Now the trials are in the queue first, and an eighth of the threads only does what is urgent as long as there are steps that wait for each other (`Pool::keep_some_free`): 3 to 6 %.
+- **How long a block takes.** The longest go first, so that all threads come to an end together. Fitted to 700 measured blocks, LZ turned out to take 1.5 times as long as had been thought. And in the file a block lies where it is almost certain to be ready: one that is late holds up all others behind it, one that is early only itself.
+  With the middle of what was measured `packages2` had taken 5 % longer, as a single block kept 90 MB waiting.
+- **Smaller trials for text.** 64 instead of 128 KB, and an even smaller one for the trend, choose another way for 11 of 194 sets: +0.01 % in all, +0.03 % on average (samba +0.9 %, JSON -0.7 %). For the most part this is a wait of all threads at the same time.
+- **One look less.** The search over the whole stream looked at every place for six bytes if there was not much. At every second place `-2` finds as much within 0.07 %, 1 to 7 % sooner, and with up to half the memory. At `-3` that would cost 0.1 to 0.25 % for programs, so it stays there.
+- **The memory of the filter for programs.** It is 20 to 28 % quicker by itself now (starts of instructions found with one look instead of a search by halves, the lists of jump targets in one register each, four streams coded at once because every symbol waits for a division), and with 32 threads that made no difference at all. What counted there was
+  that each thread fetched 5 MB of new memory for it. Taken from the pile of the task, the next step gets the same pages: 8 % less time at `-1`, 6 at `-2`, a fifth fewer page faults, 6 to 18 % less memory for large sets and 11 to 14 % more for small ones.
+
+What did not:
+
+- Smaller blocks for LZ, so that 32 threads have something to do instead of 15: 1 to 3 % less time for 0.2 % more bytes. Pieces of files are not cut any further.
+- To try all 69 known packers of a stream side by side: 0.8 % less time for 1.7 % more work. While that phase lasts all threads are busy anyway.
+- Only one of the two searches over the whole stream: 8 to 15 % less time, but 0.3 to 0.8 % larger. Samples from every fourth place: 15 to 19 % and 0.6 to 1.2 %. That would be the next thing to trade, but go and JavaScript are only 1 % smaller than with 7-Zip as it is.
+- To ask Windows for many pages with one call (`VirtualLock`): with 32 threads 48 µs for a page instead of 1.5, as all wait for the same lock.
+
+**Single files are another matter.** Text of 5 to 50 MB in one file takes 1.3 to 3 times as long to pack as with zstd (webster 132 against 87 ms, samba 119 against 39, dickens 62 against 59), and nci, which repeats itself all the time, 227 against 33. The archives are a third to a half smaller. Up to 64 MB of text go the thorough way, because there are not enough blocks for all threads
+otherwise, and the least it takes is one long sort. The goal of the level has never been measured there; it is a fifth of a second at most.
 
 ## One level that is ahead of 7-Zip in size and of zstd in speed
 

@@ -26,7 +26,7 @@ each version, and the `frozen_*` tests in `tests/codecs` some data of each codec
 
 - **Whoever changes what a codec expects** does that for the latest `Vintage` (`archive/index.rs`) alone: every group says with which one it was made. Once a released
   version has made archives with that vintage, the next change needs another.
-- **`exe`** is frozen: old side streams must decode to the same bytes (`frozen-main.bin`, `frozen-side.bin`). Its detection may change.
+- **`exe`** is frozen: old side streams must decode to the same bytes (`frozen-main.bin`, `frozen-side.bin`, and `frozen-jumps.bin`, which tells sooner). Its detection may change.
 - **`replay`:** notes only make sense together with exactly the guesses of `foresight.rs`. Never change what a manner in `MANNERS` does, nor their order (`frozen_notes`). New
   ones come at the end.
 - **`samples/learn.rs`** adds up and solves in a fixed order. To add the same numbers in another one gives other weights, and nothing that was packed before can be

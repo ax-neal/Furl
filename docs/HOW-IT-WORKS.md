@@ -61,7 +61,7 @@ flowchart TD
   file would show it. A copy always refers to the first place that has the contents, so nobody has to follow chains of copies to take out a single file.
 - **Look.** Every 64 KB get a first look: how often does each of the 256 possible bytes occur? Text uses few of them; in what is packed already all are about
   equally frequent. Programs are recognised by their headers and their instructions. If there is much data, Fast and Balanced only look at an eighth of it.
-- **Choose.** A sample has 128 KB, for text at Maximum from 16 places. It is packed in two or three ways, and the smallest result wins. Where two ways are
+- **Choose.** A sample has 64 to 128 KB, for text at Maximum from 16 places. It is packed in two or three ways, and the smallest result wins. Where two ways are
   close to each other, Maximum tries once more with 512 KB. What gets less than 2 % smaller in all of them is stored as it is or goes the quickest way.
 - **Blocks.** They hold about 1 MB at Fast, 1 to 8 MB at Balanced, and up to 16 MB at Maximum. Large ones make a smaller archive, small ones give more cores
   something to do.

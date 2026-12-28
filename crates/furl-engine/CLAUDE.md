@@ -53,6 +53,10 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 **Speed**
 - First-touch page faults and memory bandwidth cost as much as the algorithms. Take working memory from a `Stock`, an `Arena` or a `PerThread`, and big buffers from
   `Buffer` (recycled by `base/memory.rs`), and give them back as soon as possible.
+- A step that needs a good deal of memory takes it from the arena of its task, inside of a `stage()`: the next step gets the same pages, which are there already. What has to
+  last longer is taken before that, or `outside()`.
+- Short steps that wait for each other must not stand behind long tasks. `Pool::each_while` puts them in the queue before the caller hands out anything else, and as long as
+  somebody has a `keep_some_free()` an eighth of the threads does nothing but what is urgent.
 - Nothing big in a plain `thread_local!`: the system destroys those of all threads one after the other.
 - Whatever changes the address space (mapping and unmapping files, big allocations, vectors that grow by megabytes) stops all other threads that need a fresh page. Do it
   once and early, never per block. The trace shows it as stages that are "running" much less than 90 % of their time.

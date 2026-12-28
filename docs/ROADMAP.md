@@ -36,13 +36,13 @@ Use the broader test data and the competitive benchmarks to decide where compres
 - [x] Use identical inputs and comparable conditions. Record versions, settings and thread counts. Report compression ratio, packing and extraction
   speed, and peak RAM in both directions for each dataset. Extract and compare every file byte for byte.
 - [x] Identify where competitors beat Furl and investigate why. **Skip PAQ8px benchmark runs this cycle** because of the time they take.
-  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text, GIF and base64; zstd packs 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk.
+  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text, GIF and base64. zstd packed 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk; a day later that was 0 to 4 % on four.
 
 ### 3. Balanced and Ultra research
 
 - [x] Improve compression, packing and extraction speed, and memory use at Balanced (`-2`) and Ultra (`-4`).
-  Ultra: 5 % smaller on average over 162 kinds, small databases up to a third, programs 5 to 9 %, books 2 to 4 %. Large files take longer for that, `silesia.tar` 2.0 instead of 1.4 s to pack and 1.0 instead of 0.5 to unpack. All levels: programs for ARM64 5 to 6 % smaller, and up to a third less time while hardly any
-  memory is free. Balanced itself gets neither smaller nor quicker beyond that.
+  Ultra: 5 % smaller on average over 162 kinds, small databases up to a third, programs 5 to 9 %, books 2 to 4 %. Large files take longer for that, `silesia.tar` 1.8 instead of 1.4 s to pack and 1.0 instead of 0.5 to unpack. All levels: programs for ARM64 5 to 6 % smaller, and up to a third less time while hardly any
+  memory is free. Balanced packs 4 to 11 % quicker on all eight sets, [as threads no longer wait for each other](RESEARCH.md#where-balanced-lost-its-time-28-december), and is ahead of zstd or within 4 % of it, but for one small folder.
 - [ ] Investigate the remaining [dream sheet experiments](DREAM-SHEET.md) and try original ideas informed by the benchmark results.
 - [x] Bring Ultra closer to the compressed sizes achieved by CompressionAlgo and PAQ8px. Use published PAQ8px results as a reference only.
   From 11.9 to 6.3 % larger than CompressionAlgo on average, and level with it in total.
