@@ -26,7 +26,7 @@ pub use names::{
     CASE_MATTERS, Name, archive_name, disk_name, key_of, key_of_path, name_for, name_for_others, name_from_outside,
     pattern_for, shown_path, usual_path, without_case,
 };
-pub use volumes::{paths_of, places_of, volumes};
+pub use volumes::{Place, paths_of, places_of, volumes};
 
 use super::scan::Facts;
 use super::{MadeUp, error_of, of_a_link};

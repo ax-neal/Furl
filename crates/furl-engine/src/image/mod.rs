@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::archive::crypto::random;
 use crate::archive::io::{File, Found, MadeUp, facts_of, now};
 #[cfg(windows)]
-use crate::archive::io::{paths_of, places_of, volumes};
+use crate::archive::io::{Place, paths_of, places_of, volumes};
 use crate::archive::versions;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::{attempt, lock};
@@ -238,44 +238,35 @@ impl Image {
     #[cfg(windows)]
     fn of_disk_in_use(number: u32, source: &Path) -> Res<(Self, ImageInfo)> {
         let whole = Arc::new(Aligned::new(Device::whole_disk(source)?));
-        // Those that lie on it in one piece can be copied. Of what is spread over several disks it is only good to know where it lies.
-        let (mut found, mut known) = (Vec::new(), Vec::new());
-        for name in volumes() {
-            let Some(places) = places_of(&name) else { continue };
-            let here = places.iter().filter(|p| p.disk == number);
-            known.add_each(here.map(|p| table::Part { at: p.at, size: p.size }));
-            if let [place] = places[..]
-                && place.disk == number
-            {
-                found.add((name, place));
-            }
-        }
-        found.sort_by_key(|(_, place)| place.at);
+        let all = volumes().map_err(|e| {
+            let detail = "Windows does not say which drives there are, and what others write to while this disk is read could be damaged in the image.";
+            Error { detail: detail.into(), path: source.into(), ..e }
+        })?;
+        let ask = |name: String| Volume { places: places_of(&name), paths: paths_of(&name), name };
+        let OnDisk { whole: mut found, known, mut in_use } = on_disk(number, all.into_iter().map(ask));
         // If Windows has a volume where nobody here sees a partition, the table is of another kind than those that are known. Then no gap is one for certain.
         let every_gap = !table::look(&*whole)?.0.has_all(&known);
         // Drives keep their letters, but disks do not keep their numbers. And in the next version the same disk should have the same name.
-        let paths: Vec<String> = found.iter().flat_map(|(name, _)| paths_of(name)).collect();
-        let letter = paths.iter().filter(|p| p.len() == 3 && p.ends_with(":\\")).min();
+        let paths = found.iter().flat_map(|(v, _)| v.paths.iter().flatten());
+        let letter = paths.filter(|p| p.len() == 3 && p.ends_with(":\\")).min();
         let name = letter.map_or_else(|| name_for(source), |letter| format!("Disk with {}.vhdx", &letter[..1]));
-        let copy_all = |found: &[(String, _)]| match found {
+        let copy_all = |found: &[(Volume, _)]| match found {
             [] => Ok(None),
-            _ => Shadow::of(&found.iter().map(|v| v.0.clone()).collect::<Vec<_>>(), source).map(Some),
+            _ => Shadow::of(&found.iter().map(|(v, _)| v.name.clone()).collect::<Vec<_>>(), source).map(Some),
         };
         let shadow = match copy_all(&found) {
             // A small partition for repairs may have no room for what changes in the meantime, and other systems have their own kinds. But nobody writes to what
             // people do not see, so that is read as it is.
             Err(Fault::Error(e)) if matches!(e.code, Errc::DiskFull | Errc::Unsupported) => {
-                found.retain(|(name, _)| !paths_of(name).is_empty());
+                found.retain(|(v, _)| v.called().is_some());
                 copy_all(&found)?
             }
             shadow => shadow?,
         };
         let mut copies: Vec<(u64, Arc<dyn Disk>)> = Vec::new();
-        let mut in_use = Vec::new();
-        for ((name, place), device) in found.iter().zip(shadow.iter().flat_map(Shadow::devices)) {
+        for ((v, place), device) in found.iter().zip(shadow.iter().flat_map(Shadow::devices)) {
             let Some(device) = device else {
-                // people should know if somebody may have written to it in the meantime
-                in_use.add_each(paths_of(name).into_iter().take(1));
+                in_use.add_each(v.called());
                 continue;
             };
             let copy = Arc::new(Aligned::new(Device::open(device, source)?));
@@ -501,6 +492,55 @@ fn name_for(source: &Path) -> String {
     };
     format!("{name}.vhdx")
 }
+/// What Windows says of a volume when a disk that it may lie on is to be read while it is in use.
+#[cfg(windows)]
+struct Volume {
+    name: String,
+    places: Result<Vec<Place>>,
+    /// Where people see it.
+    paths: Result<Vec<String>>,
+}
+#[cfg(windows)]
+impl Volume {
+    /// What to call it when somebody may have written to it while it was read, and people have to know. Nobody writes to what people do not see, but as long as Windows does not say so, they may.
+    fn called(&self) -> Option<String> {
+        match &self.paths {
+            Ok(paths) => paths.first().cloned(),
+            Err(_) => Some(self.name.clone()),
+        }
+    }
+}
+/// The volumes of a disk.
+#[cfg(windows)]
+#[derive(Default)]
+struct OnDisk {
+    /// Those that lie on it in one piece, one behind the other. Nothing else can be copied.
+    whole: Vec<(Volume, Place)>,
+    /// All places on it where Windows has a volume.
+    known: Vec<table::Part>,
+    /// What cannot be copied, but may be in use: because it is spread over several places, or because Windows does not say where it lies.
+    in_use: Vec<String>,
+}
+#[cfg(windows)]
+fn on_disk(number: u32, volumes: impl Iterator<Item = Volume>) -> OnDisk {
+    let mut on = OnDisk::default();
+    for v in volumes {
+        let Ok(places) = &v.places else {
+            on.in_use.add(v.called().unwrap_or(v.name));
+            continue;
+        };
+        let here = places.iter().filter(|p| p.disk == number);
+        on.known.add_each(here.clone().map(|p| table::Part { at: p.at, size: p.size }));
+        match (here.count(), &places[..]) {
+            (0, _) => {}
+            (_, &[place]) => on.whole.add((v, place)),
+            _ => on.in_use.add_each(v.called()),
+        }
+    }
+    on.whole.sort_by_key(|(_, place)| place.at);
+    on
+}
+
 /// The whole disk that a drive ("C:") lies on, as something to make an image of with `image()`: with the other volumes on it, and with everything that a PC
 /// needs to start from it.
 pub fn disk_of(drive: &Path) -> Result<PathBuf> {
@@ -509,10 +549,13 @@ pub fn disk_of(drive: &Path) -> Result<PathBuf> {
         return Err(Error::new(Errc::InvalidArgument, why, drive));
     }
     #[cfg(windows)]
-    return match volume_of(drive).and_then(|volume| places_of(&volume)).as_deref() {
-        None => Err(Error::new(Errc::NotFound, "There is no such drive, or it lies on no disk of this PC.", drive)),
-        Some([place]) => Ok(format!(r"\\.\PhysicalDrive{}", place.disk).into()),
-        Some(_) => Err(Error::new(Errc::Unsupported, "This drive is spread over several disks.", drive)),
+    return match volume_of(drive).map(|volume| places_of(&volume)) {
+        Some(Err(e)) if e.code != Errc::NotFound => Err(Error { path: drive.into(), ..e }),
+        places => match places.and_then(Result::ok).unwrap_or_default()[..] {
+            [] => Err(Error::new(Errc::NotFound, "There is no such drive, or it lies on no disk of this PC.", drive)),
+            [place] => Ok(format!(r"\\.\PhysicalDrive{}", place.disk).into()),
+            _ => Err(Error::new(Errc::Unsupported, "This drive is spread over several disks.", drive)),
+        },
     };
     #[cfg(not(windows))]
     Err(Error::new(Errc::Unsupported, "Images of drives that are in use are only made on Windows.", drive))
@@ -626,6 +669,43 @@ mod tests {
             assert!(x == y && x.iter().any(|b| *b != 0), "{}", e.path);
         }
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Which volumes can be copied, and which ones people have to hear of because others may write to them. None may get lost on the way.
+    #[test]
+    #[cfg(windows)]
+    fn volumes_of_a_disk() {
+        let place = |disk, at| Place { disk, at, size: 10 };
+        let failed = |code| Error { os_code: code, ..Errc::Io.into() };
+        let v = |name: &str, places: Result<Vec<Place>>, paths: Result<Vec<&str>>| {
+            let paths = paths.map(|all| all.into_iter().map(String::from).collect());
+            Volume { name: name.into(), places, paths }
+        };
+        let all = [
+            v("system", Ok(vec![place(2, 50)]), Ok(vec!["C:\\", "D:\\as a folder\\"])),
+            v("nobody sees it", Ok(vec![place(2, 5)]), Ok(vec![])),
+            v("elsewhere", Ok(vec![place(3, 5)]), Ok(vec!["E:\\"])),
+            v("CD", Ok(vec![]), Ok(vec!["F:\\"])),
+            v("over two disks", Ok(vec![place(2, 90), place(3, 90)]), Ok(vec!["G:\\"])),
+            v("in two parts", Ok(vec![place(2, 70), place(2, 110)]), Ok(vec!["H:\\"])),
+            v("in two parts elsewhere", Ok(vec![place(1, 70), place(3, 110)]), Ok(vec!["I:\\"])),
+            v("two parts, and nobody sees it", Ok(vec![place(2, 130), place(1, 0)]), Ok(vec![])),
+            v("no answer", Err(failed(31)), Ok(vec!["J:\\"])),
+            v("no answer, and nobody sees it", Err(failed(5)), Ok(vec![])),
+            v("no answer at all", Err(failed(5)), Err(failed(5))),
+            v("seen or not", Ok(vec![place(2, 150)]), Err(failed(5))),
+            v("seen or not, elsewhere", Ok(vec![place(3, 150)]), Err(failed(5))),
+        ];
+        let on = on_disk(2, all.into_iter());
+        let whole: Vec<_> = on.whole.iter().map(|(v, p)| (&v.name[..], p.at, v.called())).collect();
+        let c = |name: &str| Some(name.to_string());
+        assert_eq!(
+            whole,
+            [("nobody sees it", 5, None), ("system", 50, c("C:\\")), ("seen or not", 150, c("seen or not"))]
+        );
+        assert_eq!(on.in_use, ["G:\\", "H:\\", "J:\\", "no answer, and nobody sees it", "no answer at all"]);
+        let known: Vec<_> = on.known.iter().map(|p| p.at).collect();
+        assert_eq!(known, [50, 5, 90, 70, 110, 130, 150]);
     }
 
     /// Of a volume that has a copy nothing is read from the disk itself, and of all that belongs to no partition only the edges come along.
