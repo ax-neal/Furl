@@ -94,7 +94,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | The text mixer asks less | No: 0.12 % in the real codec, 0.30 with tables of its own, instead of 1.3 in the test bench |
 | Begin with typical text in mind | No: 4 to 6 % for texts of 200 KB, less than 1 % from a megabyte on, and 16 KB more in every program |
 | Small folders of text | Done: up to 2 MB go all ways at the same time, and the shortest counts. Up to 6 % smaller, up to 20 % quicker, never larger. [What was wrong with samples](RESEARCH.md#little-text-goes-all-ways-28-december) |
-| Bytes that stand as letters | Done, from Balanced on: base64 and hexadecimal numbers become bytes again, and what is packed in there is opened. A mailbox with attachments gets 19 to 37 % smaller, SVG drawings 11 to 15 %. [How](RESEARCH.md#bytes-that-stand-as-letters-28-december). Left: letters inside of something that is packed |
+| Bytes that stand as letters | Done, from Balanced on: base64 and hexadecimal numbers become bytes again, and what is packed in there is opened. A mailbox with attachments gets 19 to 37 % smaller, SVG drawings 12 to 18 %. [How](RESEARCH.md#bytes-that-stand-as-letters-28-december). Left: letters inside of something that is packed |
 | Pictures in GIF files | Done, from Balanced on: 23 % smaller there, 31 at Maximum and 38 at Ultra. [How](RESEARCH.md#pictures-in-gif-files-28-december) |
 | A lighter mixer for few cores | No: a fifth less time is not what is missing there, it still takes twice as long as without |
 | Lines that are filled | No: 2.5 to 3 % for books, but 0.5 to 1 for documentation, and the limit was 1 |
@@ -108,6 +108,10 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Numbers told from another field of the same record | Highest and lowest price from the last one, end from beginning. Try on made-up and real tables | Trying more pairs costs more time than tables are worth |
 | Fewer, larger sorts at `-2` for large files | 3-byte positions for blocks of 2 MB | Sorting takes longer |
 | Single files full of text at `-2` | 5 to 50 MB take 1.3 to 3 times as long to pack as with zstd, for archives that are a third to a half smaller | A fifth of a second at most, and there is nothing to be had without giving up size |
+| Programs' predictor for text at `-4` | `foretell` beats the text mixer for some: JavaScript and CSS 3.1 % smaller, XML 1.6, HTML 1.3, C# and PowerShell 1.2. In general the mixer is 2 to 4 % ahead, and nothing tells beforehand but a trial of both | The trial takes longer than 1 % is worth |
+| Letters inside of something packed | Base64 in a ZIP file or an Office document stays as it is. Needs a second list of notes in the index | Fewer than one set in a hundred has any |
+| Large mailboxes at `-2` | Runs of letters are only opened up to 16 MB and an eighth of the files. A mailbox of a gigabyte is all letters | Time to pack, against zstd |
+| Matches in what is nearly noise | Floating-point numbers get 0.3 to 0.6 % smaller without any match. Prices from what literals really cost would say so | It costs time for everything else |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 
 ## How to judge a trial

@@ -589,9 +589,9 @@ runs taken out into files of their own): 45 of 329 sets have some, and get up to
 | old models and maps with pictures in them | tune | -38.0 | -38.0 | -45.2 |
 | certificates | tune | -6.4 | -12.2 | -12.5 |
 | RTF | tune | -9.1 | -9.8 | -11.9 |
-| SVG drawings (`e-svg`) | check | -11.2 | -15.1 | -10.9 |
-| PowerShell and C# (`e-cs-ps1`) | check | -9.2 | -9.3 | |
-| web pages (`e-html`), JavaScript, Go | check | -1.8, -0.9, -1.7 | -1.7, -1.0, -1.7 | |
+| SVG drawings (`e-svg`) | check | -11.6 | -15.1 | -18.3 |
+| PowerShell and C# (`e-cs-ps1`) | check | -9.2 | -9.3 | -17.9 |
+| web pages (`e-html`), JavaScript, Go | check | -1.8, -0.9, -1.7 | -1.7, -1.0, -1.7 | -2.5, -2.9, -2.2 |
 | a mailbox of 13 MB, made of files of the sets with Python's library for e-mails | | -19.3 | -32.6 | -37.0 |
 
 7-Zip `-mx9` leaves 6.97 MB of that mailbox, Furl had 6.93 at `-3` before and has 4.67 now. No kind gets more than 0.02 % larger.
@@ -702,7 +702,19 @@ An image of `C:` alone does not start: the programs that begin, and the list of 
 - **The name** is "Disk with C.vhdx". Windows counts its disks anew when one is added, and under another name the next version would be another file.
 - **To put it back** is to extract it: a virtual PC starts from the file. Nothing here writes to a drive.
 
-`tools/boot-test.ps1` tries all of it with Windows PE on virtual disks, and has not run yet: it takes administrator rights.
+**It works** (28 December). `tools/boot-test.ps1` puts Windows PE on a virtual disk of 9 GB with four partitions, starts a virtual PC from it, and has `furl m ... --disk` make two versions while the disk is in use, somebody writes to it and a file is locked. Then the original goes, both versions are extracted,
+compared file by file on every partition, and a virtual PC starts from each. That for EFI and for BIOS, 21 minutes in all:
+
+| | EFI | BIOS |
+|---|---:|---:|
+| in the image: used of 9 GB, archive with one version | 2.58 GB, 720 MB | 2.58 GB, 722 MB |
+| what the second version adds | 4.5 MB | 4.2 MB |
+| files that are the same in both versions, the locked one among them | 24,231 | 24,142 |
+| a PC starts from version 1, and from version 2 | yes, in 13 s | yes, in 13 s |
+
+- One file on each disk could not even be read on the original by the script, and was compared by size and date.
+- It took nine runs until the script itself was right. `bcdboot` refuses to make a list of systems for another disk on a PC that is running, so the script makes one with `bcdedit`; and the system has to be found by a file (`locate`), as a partition named in that list is one of this PC. Furl was right in all nine.
+- **What the test does not show:** a real disk, one of hundreds of gigabytes, Windows itself instead of Windows PE, BitLocker. Every version still reads all of the disk that is in use: 9 s for these 2.6 GB.
 
 ## Tables of numbers
 
@@ -884,6 +896,14 @@ Found on the way, while asking why some sets grew:
 **Found by the fuzzer and by new contents** (27 December), the first two in released versions as well: a WAV file whose head says that it never ends (programs that record into a pipe write that) with photos behind it in the same TAR file or disc image. Both claimed the same bytes, and `can_be_opened()` refused every such archive at `-3`. A table of partitions whose chain leads back to
 itself without any partition in it kept `furl m` busy for ever. Forgetting a version of an archive with a damaged list of files ended with "Furl has made a mistake". The first one only showed because a new kind of made-up contents (`Kind::Readings`) shifted all others. Still open: in one of some 2,000 damaged archives, adding a version ends with
 "Furl or the disk has made a mistake", where the archive was damaged before; nothing is lost.
+
+**A review found seven mistakes in what is new here** (28 December), none of them in a released version. Each is corrected, with a test that fails without the correction. Why nobody had noticed:
+
+- *An archive that keeps versions stayed at version 4 in its header when something of version 5 came into it.* Furl 1.5 took that for damage, went on from the page before, and would have written over the new version. All tests of old archives had looked at whether this Furl can read them, none at what an older one does afterwards.
+- *A PNG picture that says it has 0 bits for a dot* ended Maximum with "Furl has made a mistake". Made-up pictures always had a head that made sense, so the fuzzer never saw one that did not. One in eight lies now. My first test for it did not notice anything either: its pictures were too small to be opened at all.
+- *A disk with an unknown table of partitions* came into the image with 16 MB at either end, as everything else passed for a gap; *a failure when Windows is asked whether it can copy a drive* passed for a no; and *`Furl.sfx` of an earlier build* passed for the right one, as its mark had the version of Furl and not that of the format. In all three
+  "I do not know" was taken for the answer that suited best.
+- *Ultra stayed on* for an archive that had been made without it, while the app showed Maximum, and *the last file that just fits* into the memory for letters stayed closed.
 
 **Benchmarks that had compared nothing** (27 December, found by a review from outside). `bench/trial.py` and `bench/compare.py` compared what was unpacked with `filecmp`, which remembers results by name, size and time, also with `shallow=False`. All programs restore the time, so when several
 unpacked to the same place in turns, only the first one was looked at. And folders called `.git` or `__pycache__` were passed over, of which `bigfolder` has one. `tools/alike.py` reads every byte, and has a test that the old way fails in four of six points. All twelve sets at all four levels, and `dev`

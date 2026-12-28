@@ -36,7 +36,7 @@ Use the broader test data and the competitive benchmarks to decide where compres
 - [x] Use identical inputs and comparable conditions. Record versions, settings and thread counts. Report compression ratio, packing and extraction
   speed, and peak RAM in both directions for each dataset. Extract and compare every file byte for byte.
 - [x] Identify where competitors beat Furl and investigate why. **Skip PAQ8px benchmark runs this cycle** because of the time they take.
-  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text and base64, and was for GIF until those pictures were opened as well. zstd packed 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk; a day later that was 0 to 4 % on four.
+  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text, and was for GIF and base64 until these were opened as well. zstd packed 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk; a day later that was 0 to 4 % on four.
 
 ### 3. Balanced and Ultra research
 
@@ -44,8 +44,11 @@ Use the broader test data and the competitive benchmarks to decide where compres
   Ultra: 5 % smaller on average over 162 kinds, small databases up to a third, programs 5 to 9 %, books 2 to 4 %. Large files take longer for that, `silesia.tar` 1.8 instead of 1.4 s to pack and 1.0 instead of 0.5 to unpack. All levels: programs for ARM64 5 to 6 % smaller, and up to a third less time while hardly any
   memory is free. Balanced packs 4 to 11 % quicker on all eight sets, [as threads no longer wait for each other](RESEARCH.md#where-balanced-lost-its-time-28-december), and is ahead of zstd or within 4 % of it, but for one small folder.
 - [ ] Investigate the remaining [dream sheet experiments](DREAM-SHEET.md) and try original ideas informed by the benchmark results.
+  All trials of the first plan are done. The benchmarks led to new ones: [pictures in GIF files](RESEARCH.md#pictures-in-gif-files-28-december) (a quarter to a third smaller), [what stands as letters](RESEARCH.md#bytes-that-stand-as-letters-28-december)
+  (mailboxes a fifth to a third), [little text all ways at once](RESEARCH.md#little-text-goes-all-ways-28-december) (up to 6 %), and two mistakes in what is new here, which had made neural networks larger than with 1.5.5.
+  What is left stands in the dream sheet under "Still open, or new".
 - [x] Bring Ultra closer to the compressed sizes achieved by CompressionAlgo and PAQ8px. Use published PAQ8px results as a reference only.
-  From 11.9 to 6.3 % larger than CompressionAlgo on average, and level with it in total.
+  From 11.9 to 4.9 % larger than CompressionAlgo on average over 162 kinds, and 0.6 % smaller in total.
 - [x] Document both successful and unsuccessful experiments in [RESEARCH.md](RESEARCH.md), including the measurements and the reasons for each decision.
 
 ### 4. Bootable drive imaging
@@ -55,10 +58,11 @@ Use the broader test data and the competitive benchmarks to decide where compres
 - [x] Extend the existing drive-to-`.furl` imaging work to back up and restore a complete bootable system. `furl m system.furl C: --disk` takes the whole disk, and `furl x` makes a virtual disk of it
   ([how](RESEARCH.md#a-disk-that-a-pc-starts-from-27-december)).
 - [x] Preserve the partition layout, bootloaders, EFI system partitions and filesystem metadata. Tested with made-up disks; on a real one only by the next step.
-- [ ] Restore to a fresh virtual disk, detach the original and boot the VM from the restored disk. Verify that the operating system starts and the files are intact.
-  **Waits for the owner:** `tools/boot-test.ps1` does all of that by itself, for EFI and for BIOS, but it needs an elevated PowerShell, and has never run.
-- [ ] Investigate incremental system backups using Furl's existing versioning. Check whether each saved version can be restored and booted independently.
-  Every image is another version, and the same script starts a PC from each of two. What is left: every version reads all of the disk.
+- [x] Restore to a fresh virtual disk, detach the original and boot the VM from the restored disk. Verify that the operating system starts and the files are intact.
+  `tools/boot-test.ps1` does all of that by itself, and has passed twice on 28 December, for EFI and for BIOS: some 24,000 files are what they were, also one that was locked
+  ([numbers](RESEARCH.md#a-disk-that-a-pc-starts-from-27-december)).
+- [x] Investigate incremental system backups using Furl's existing versioning. Check whether each saved version can be restored and booted independently.
+  Every image is another version, and the script starts a PC from each of two. The second one adds 4 to 5 MB to 720. What is left: every version reads all of the disk that is in use.
 
 ### 5. Native ARM64 build
 
@@ -77,8 +81,11 @@ Use the broader test data and the competitive benchmarks to decide where compres
 Put data integrity and backward compatibility first. Work autonomously through the backlog. Benchmark improvements, investigate regressions and
 commit each improvement once independently verified. Keep the documentation, this roadmap and the dream sheet up to date. **Do not push or release anything.**
 
-## Planned GitHub requests
+## Requests
 
+- [x] Links that lead out of the folders that somebody has chosen (discussion of [pull request 10](https://github.com/rockenrooster/Furl/pull/10)). On `dev` since 28 December: the app asks once, before it writes anything, and shows what they lead to.
+  The command line goes on as before, but says so; `--links-outside skip` leaves them out and names each. Nobody has been told on GitHub yet.
+- [x] Background mode, as in 7-Zip and WinRAR (the owner on 28 December). On `dev`: `Background` beside `Pause`, and `--background`. [What it does for others](RESEARCH.md#beside-other-programs-28-december). The window stays; WinRAR's goes to the notification area.
 - [ ] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). Add a language setting and support Simplified Chinese (`zh-CN`) in the app.
   Check menus, dialogs and error messages on Chinese Windows. Keep filename and archive encoding behaviour unchanged.
 - [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
@@ -92,6 +99,8 @@ Keep `dev` ready for release. The research tasks above belong on `experimental`.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
+**A review of `experimental`** on 28 December found seven mistakes, all of them real, none of them in a release. They are corrected, each with a test: [what they were](RESEARCH.md#looking-for-mistakes).
+
 **Format 5 on `experimental`.** The branch combines PNG line filters, revised LZ models, numeric columns and a text mixer. Only Ultra selects the mixer for new blocks.
 Maximum retains the other improvements. Furl 1.5 readers cannot open format 5 archives.
 
@@ -103,7 +112,8 @@ Measure today's Maximum and Ultra separately before quoting either level's perfo
 
 - **Compare Maximum and Ultra.** Test the same inputs with both levels, including source folders and TAR files. Report compressed size, both times and both memory peaks at 4, 8, 16 and 32 threads.
 - **Refresh published results.** Run `bench/compare.py` for all four compression levels, including `bigfolder`. Update the README, benchmark tables, chart and figures in [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
-- **Linux:** the tests have to run there once (`tools/linux`), not only compile.
+- **Linux:** the tests have to run there once: `tools/linux/tests.sh` builds them here and runs them in WSL, in four minutes. For all of them it needs `libarchive13t64` and `7zip` there.
+- **New pictures of the app** for the README: the window of a job has a third button now.
 - **After the release:** examples of version 5 for `tests/released`, made with the released program.
 - Small and older than this branch: in one of some 2,000 archives that the fuzzer has damaged, adding a version ends with "Furl or the disk has made a mistake", though the archive was damaged before (`fuzz --only versions`). It does no harm, but the message is wrong.
 
@@ -123,7 +133,7 @@ All are answered and closed since 27 December, as is #12. What is right has been
 
 What is not taken, and why:
 
-- **#10 as a whole:** it leaves out every file with a reparse point. Links are only one kind of those: on a volume with deduplication nearly all files would be missing. Links as links, as on Linux, would be another thing. Furl 1.5.5 follows links instead.
+- **#10 as a whole:** it leaves out every file with a reparse point. Links are only one kind of those: on a volume with deduplication nearly all files would be missing. Links as links, as on Linux, would be another thing. Furl 1.5.5 follows links instead, and the next version asks about those that lead outside.
 - **#4:** links in the folder that things go to are the owner's own, and cloud folders have the same mark. Equal names in the index may come from Furl 1.1, which could not write some names as they were. Payloads that overlap are refused already, a drive can be packed from its root, and the search among the entries goes by the order that they have.
 - **#5:** `7z.dll` beside the program comes first, because that is the one it was tested with.
 - **#6:** no more than 1,024 sections or 4,096 empty blocks: object files and valid GZIP files have more. Checks in the innermost loops cost time and change nothing. Searching the same code again and again does not happen, and a picture that is too wide is packed in another way. Prices that overflow: no difference on 36 sets.
