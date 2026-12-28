@@ -1098,13 +1098,15 @@ impl<'a> Test<'a> {
         r.section("Scaling");
         let at = rect_of_window(self.hwnd());
         for dpi in [144, 192, 120, 96] {
-            let want =
-                RECT { left: at.left, top: at.top, right: at.left + 1096 * dpi / 96, bottom: at.top + 728 * dpi / 96 };
+            // Windows makes no window wider than all screens together, and at 200 % this one would be on many
+            let wide = (1096 * dpi / 96).min(unsafe { GetSystemMetrics(SM_CXMAXTRACK) });
+            let want = RECT { left: at.left, top: at.top, right: at.left + wide, bottom: at.top + 728 * dpi / 96 };
+            let inside = (wide * 96 / dpi - 16) as f32;
             self.send(WM_DPICHANGED, (dpi << 16 | dpi) as usize, LPARAM(&raw const want as isize));
             self.pause(0.1);
             let (scale, wide) = (ui.scale(), ui.size().w);
             r.check(
-                (scale - dpi as f32 / 96.0).abs() < 0.01 && (wide - 1080.0).abs() < 14.0,
+                (scale - dpi as f32 / 96.0).abs() < 0.01 && (wide - inside).abs() < 14.0,
                 format!("{} % keeps the layout ({wide:.0} DIPs wide)", dpi * 100 / 96),
             );
         }
