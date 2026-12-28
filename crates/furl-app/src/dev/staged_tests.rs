@@ -1122,7 +1122,11 @@ fn links(r: &Report) {
     let said = listen(&s);
     s.app.show_create(Vec::new());
     create_view(&s).add_ready("D:\\Projects\\quick clean outside", true, Default::default());
-    s.app.draft_or_new().borrow_mut().folder = std::env::temp_dir();
+    {
+        let draft = s.app.draft_or_new();
+        let mut d = draft.borrow_mut();
+        (d.folder, d.folder_typed) = (std::env::temp_dir(), true);
+    }
     create_view(&s).create();
     s.wait_for(|| s.app.ui.modal());
     r.check(asks(&s) && s.host.taskbar.get() == TaskbarState::Paused, "the taskbar says that somebody is needed");
