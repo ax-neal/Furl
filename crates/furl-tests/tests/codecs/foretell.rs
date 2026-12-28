@@ -87,6 +87,27 @@ fn records_of_all_sizes() {
     }
 }
 
+/// Instructions of four bytes whose last one says what the others are about: from the end to the start they get smaller. And what is said first is better left as it is. In
+/// both cases also for blocks that are too large to try both ways in full.
+#[test]
+fn both_directions() {
+    let mut rng = Rng::new("directions");
+    let mut space = Workspace::default();
+    for n in [40_000, 400_000] {
+        let mut data = Vec::new();
+        while data.len() < n {
+            let what = rng.below(12) as u8;
+            // each kind has numbers of its own
+            let few = |rng: &mut Rng| what * 20 + rng.below(3) as u8;
+            data.extend([few(&mut rng), few(&mut rng) ^ 0x55, few(&mut rng) ^ 0xaa, 0xe0 | what]);
+        }
+        let first = |packed: &[u8]| packed[0] & 4 != 0;
+        assert!(first(&round_trip(&data, "the last one says it", &mut space)), "{n} bytes: forward");
+        data.reverse();
+        assert!(!first(&round_trip(&data, "the first one says it", &mut space)), "{n} bytes: backward");
+    }
+}
+
 /// Matches of all lengths that end anywhere, and that go on behind a byte that is another one.
 #[test]
 fn matches_that_go_on() {

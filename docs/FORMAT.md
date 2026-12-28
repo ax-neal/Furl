@@ -253,7 +253,7 @@ remember, makes the probabilities. In a match of 64 bytes and more a single symb
 **Foretold** (codec 9; from version 5 on). Programs and tables (`codec/foretell`), 8 MB at most. It stands in the stream of LZ blocks of its lane (codec 2) and looks like one of them: size of the coded data, these, then the operands of every
 piece that has any. It copies nothing from other blocks, but they may copy from it.
 
-The coded data begins with a byte for the size of the tables: 0, 1 or 2 for 2^13, 2^14 or 2^15 pairs of places in each table of the twelve contexts, and half as many pairs of rows in each of the eight. Then come the *periods* of all stretches of 4096 bytes: how many in a row have
+The coded data begins with a byte for the size of the tables: 0, 1 or 2 for 2^13, 2^14 or 2^15 pairs of places in each table of the twelve contexts, and half as many pairs of rows in each of the eight. If it has 4 more, the block is coded from its end to its start, and has to be turned round when it is complete. Then come the *periods* of all stretches of 4096 bytes: how many in a row have
 the same (a number), and which it is (a byte, 2 to 64). It says how many bytes further up the *byte above* stands. Then come segments as in codec 7.
 
 As in codec 7, twelve contexts remember what came after them, and so do the last byte alone and the latest place where the last five bytes stood before. When a match of 8 bytes or more breaks off, the place is followed for a while. The contexts are made of the last

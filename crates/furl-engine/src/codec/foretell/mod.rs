@@ -11,6 +11,8 @@ mod tables;
 use model::Memory;
 
 use super::segments;
+use crate::base::Buffer;
+use crate::base::SLACK;
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::heap;
 
@@ -23,12 +25,20 @@ const STRETCH: usize = 4096;
 /// Where nothing comes again at a certain distance, it counts as four: many processors have instructions of that size.
 const USUAL: u8 = 4;
 const LONGEST: usize = 64;
+/// Added to the size of the tables if a block goes from its end to its start.
+const BACKWARD: u8 = 4;
+/// The two directions are tried on so many pieces from all over a block, each of this size.
+const PIECES: usize = 16;
+const PIECE: usize = STRETCH;
 
 /// Scratch memory, reusable between calls.
 #[derive(Default)]
 pub struct Workspace {
     memory: Memory,
     space: segments::Space,
+    /// Bytes in another order, and what a trial makes of them.
+    turned: Buffer<u8>,
+    tried: Buffer<u8>,
 }
 
 /// The distance at which most bytes of a stretch come again.
@@ -48,6 +58,32 @@ fn period(text: &[u8]) -> u8 {
     }
     if most * 20 < text.len() { USUAL } else { best as u8 }
 }
+impl Workspace {
+    /// Whether a larger block gets smaller if it goes from its end to its start. The byte that says what a number or an instruction of four bytes is about often comes last: as the
+    /// first one it helps with the others.
+    fn is_better_backward(&mut self, content: &[u8]) -> bool {
+        let last = content.len() - PIECE;
+        let (mut sample, mut out) = (core::mem::take(&mut self.turned), core::mem::take(&mut self.tried));
+        sample.resize(PIECES * PIECE);
+        for (k, to) in sample.chunks_exact_mut(PIECE).enumerate() {
+            to.copy_from_slice(&content[last / (PIECES - 1) * k..][..PIECE]);
+        }
+        let size = sample.len();
+        out.resize(size + SLACK);
+        let mut sizes = [size; 2];
+        for of_way in &mut sizes {
+            sample.clear_slack();
+            let coded = unsafe { encode_one_way(sample.as_ptr(), size, 0, false, out.mut_ptr(), self) };
+            if coded != 0 {
+                *of_way = coded;
+            }
+            sample.reverse();
+        }
+        (self.turned, self.tried) = (sample, out);
+        sizes[1] * 200 < sizes[0] * 199
+    }
+}
+
 /// How many stretches in a row have the same period, and which it is.
 fn write_periods(all: &[u8], w: &mut ByteWriter) {
     for run in all.chunk_by(|a, b| a == b) {
@@ -92,9 +128,35 @@ pub unsafe fn encode(text: *const u8, n: usize, tables: usize, out: *mut u8, ws:
     if n == 0 {
         return 0;
     }
+    let content = core::slice::from_raw_parts(text, n);
+    let small = n <= PIECES * PIECE;
+    if !small && !ws.is_better_backward(content) {
+        return encode_one_way(text, n, tables, false, out, ws);
+    }
+    let (mut turned, mut other) = (core::mem::take(&mut ws.turned), core::mem::take(&mut ws.tried));
+    turned.resize(n);
+    turned.copy_from_slice(content);
+    turned.reverse();
+    turned.clear_slack();
+    let mut size = encode_one_way(turned.as_ptr(), n, tables, true, out, ws);
+    if small {
+        // not worth a trial of its own
+        other.resize(n);
+        let forward = encode_one_way(text, n, tables, false, other.mut_ptr(), ws);
+        if forward != 0 && (size == 0 || forward <= size) {
+            out.copy_from_nonoverlapping(other.as_ptr(), forward);
+            size = forward;
+        }
+    }
+    (ws.turned, ws.tried) = (turned, other);
+    size
+}
+unsafe fn encode_one_way(
+    text: *const u8, n: usize, tables: usize, backward: bool, out: *mut u8, ws: &mut Workspace,
+) -> usize {
     let periods = heap::gather(core::slice::from_raw_parts(text, n).chunks(STRETCH).map(period));
     let mut head = ByteWriter::new();
-    head.byte(tables as u32);
+    head.byte(tables as u32 | if backward { BACKWARD.into() } else { 0 });
     write_periods(&periods, &mut head);
     if head.len() >= n {
         return 0;
@@ -117,11 +179,16 @@ pub unsafe fn decode(input: *const u8, size: usize, out: *mut u8, n: usize, ws: 
         return n == 0 && size == 0;
     }
     let mut r = ByteReader::new(core::slice::from_raw_parts(input, size));
-    let tables = usize::from(r.byte());
+    let first = r.byte();
+    let tables = usize::from(first & !BACKWARD);
     let Some(periods) = read_periods(&mut r, n).filter(|_| tables < SIZES) else { return false };
     ws.memory.forget(tables);
     let run = |io: &mut segments::Decoder| model::run(io, &mut ws.memory, tables, out, n, &periods);
-    segments::decode(input.add(size - r.left()), r.left(), true, &mut |_| (), run)
+    let good = segments::decode(input.add(size - r.left()), r.left(), true, &mut |_| (), run);
+    if good && first & BACKWARD != 0 {
+        core::slice::from_raw_parts_mut(out, n).reverse();
+    }
+    good
 }
 
 #[cfg(test)]

@@ -121,6 +121,10 @@ adds up what each bit would cost, then in the real one.
 
 No single one of its twenty contexts is worth more than 0.8 %. Rows of probabilities are logarithms in a byte each, whose step depends on where they stand: 0.5 % larger than 12 bits with a count, but half the memory, and a third fewer instructions.
 
+**From the end to the start.** An instruction of four bytes, as ARM and others have them, says in its last byte what it does, and a number in its highest one what size it is. Read backward, that comes first and helps with the rest (an idea from the findings of CompressionAlgo). Mozilla's programs for
+the Alpha get 5.3 % smaller, tables of locales and models for games 4 %, ARM 2.6 to 2.8 %, programs by Intel and AMD nothing. All in all 0.98 % if the better way is known for every block, and 0.93 % if 16 pieces of 4 KB are tried both ways; 4 pieces of 16 KB find a little less. Only
+the bytes within each word of 4 or 2 turned round: larger for nearly all sets, up to 38 %.
+
 **Memory decides on the speed.** With one thread it hardly matters how large the tables are. With 32 threads half of the time was waiting: every byte touches about twenty lines all over the tables, which would be more than 100 GB in a second, and the PC manages half of that. Fetching lines early gave 10 to 15 %. What
 helps are tables that fit into the caches:
 
