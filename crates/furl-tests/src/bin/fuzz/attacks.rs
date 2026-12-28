@@ -18,13 +18,14 @@ use furl_engine::base::{SLACK, memory};
 use furl_engine::card::Program;
 use furl_engine::codec::lines::{Lines, redo};
 use furl_engine::codec::lz::Sequence;
+use furl_engine::codec::replay::letters::{self, Alphabet, Inner, Setting};
 use furl_engine::codec::{bwt, lz, replay};
 use furl_engine::*;
 use furl_tests::handmade::{Member, entry, gzip, member, program, seven_zip, tar, zip};
 use furl_tests::system::write_at;
 use furl_tests::{
-    Content, GifPacker, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, change, hard_content, input, make,
-    open_with,
+    Content, GifPacker, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, Typist, change, hard_content,
+    input, make, open_with,
 };
 
 use crate::damage::{below, odd_number};
@@ -303,19 +304,39 @@ fn gif_dots() -> Bytes {
 }
 /// Dots of three bits, a code at the beginning and one at the end, blocks of 255 bytes, a new table after 4086 codes.
 const GIF_NOTES: [u8; 7] = [255, 3, 3, 255, 0xf6, 0x1f, 0];
-/// A picture of a GIF file that is made again, with notes that somebody has written by hand, and a hundred other bytes.
+/// A picture of a GIF file that is made again, with notes that somebody has written by hand.
 fn picture_made_again(notes: &[u8], dots: &[u8], expected: Expected) -> Attack {
-    let mut m = made_again(&pattern(5000), 0);
     let stream = GifPacker::usual(3).pack(&gif_dots(), &mut Rng::from(1))[1..].to_vec();
+    made_again_by_hand(stream, notes, dots, expected)
+}
+/// The same for 800 letters of base64 in one line, or in lines of 80.
+fn letters_made_again(in_lines: bool, notes: &[u8], content: &[u8], expected: Expected) -> Attack {
+    let width = if in_lines { 80 } else { 0 };
+    let typist = Typist { letters: Typist::BASE64, fills: false, width, first: width, between: b"\n".to_vec() };
+    made_again_by_hand(typist.set(&pattern(600)), notes, content, expected)
+}
+/// Letters that stand for letters, and only those for bytes.
+fn letters_in_letters() -> Attack {
+    let typist = Typist { letters: Typist::BASE64, fills: false, width: 0, first: 0, between: Vec::new() };
+    let bytes = pattern(300);
+    let once = typist.set(&bytes);
+    let setting = Setting { alphabet: Alphabet::Base64, is_filled: false, width: 0, first: 0, between: Vec::new() };
+    let inner = Inner { size: once.len(), content: bytes.len(), notes: vec![254, 0, 0, 0], ..Default::default() };
+    let twice = typist.set(&[&once[..], &bytes].concat());
+    made_again_by_hand(twice, &letters::note(&setting, &[inner]), &[&bytes[..], &bytes].concat(), REFUSED)
+}
+/// A file that is made again, with notes that somebody has written by hand, and a hundred other bytes.
+fn made_again_by_hand(stream: Bytes, notes: &[u8], content: &[u8], expected: Expected) -> Attack {
+    let mut m = made_again(&pattern(5000), 0);
     let more = pattern(100);
-    let whole = [&more[..], dots, notes].concat();
+    let whole = [&more[..], content, notes].concat();
     let g = &mut m.index.groups[0];
-    (g.raw_size, g.opened) = (stream.len() as u64 + 100, (dots.len() + notes.len()) as u64);
-    let (size, content, notes_size) = (stream.len() as u64, dots.len() as u64, notes.len() as u64);
+    (g.raw_size, g.opened) = (stream.len() as u64 + 100, (content.len() + notes.len()) as u64);
+    let (size, content, notes_size) = (stream.len() as u64, content.len() as u64, notes.len() as u64);
     g.remakes = vec![Remake { size, from: g.raw_size, content, notes_size, ..Default::default() }];
     let n = whole.len() as u32;
     g.blocks = vec![block_of(Codec::Stored, Lane::Stored, vec![piece(0, n, n, 0)])];
-    m.index.items = vec![file_item("picture", 0, &stream), file_item("more", size, &more)];
+    m.index.items = vec![file_item("again", 0, &stream), file_item("more", size, &more)];
     m.payloads = vec![vec![whole]];
     attack(m, expected)
 }
@@ -1656,7 +1677,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 86] = [
+const ATTACKS: [(&str, How, bool); 94] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1711,6 +1732,14 @@ const ATTACKS: [(&str, How, bool); 86] = [
     ("everybody wants something of everybody", A(everybody_wants_something), false),
     ("a stream that is made again", A(|| attack(made_again(&pattern(5000), 0), GOOD_IN_ALL_WAYS)), false),
     ("a picture of a GIF file", A(|| picture_made_again(&GIF_NOTES, &gif_dots(), GOOD_IN_ALL_WAYS)), false),
+    ("letters", A(|| letters_made_again(false, &[254, 0, 0, 0], &pattern(600), GOOD_IN_ALL_WAYS)), false),
+    ("letters in lines", A(|| letters_made_again(true, &[254, 0, 80, 80, 1, 10, 0], &pattern(600), GOOD_IN_ALL_WAYS)), false),
+    ("letters of no alphabet", A(|| letters_made_again(false, &[254, 3, 0, 0], &pattern(600), REFUSED)), false),
+    ("letters whose first line is empty", A(|| letters_made_again(true, &[254, 0, 80, 0, 1, 10, 0], &pattern(600), REFUSED)), false),
+    ("letters in lines that nothing divides", A(|| letters_made_again(true, &[254, 0, 80, 80, 0, 0], &pattern(600), REFUSED)), false),
+    ("letters for fewer bytes than there are", A(|| letters_made_again(false, &[254, 0, 0, 0], &pattern(601), REFUSED)), false),
+    ("letters with a stream that is not there", A(|| letters_made_again(false, &[254, 0, 0, 1, 0, 9, 9, 0, 1, 0, 0], &pattern(600), REFUSED)), false),
+    ("letters that stand for letters", A(letters_in_letters), false),
     ("a picture with a new table after every code", A(|| picture_made_again(&[255, 3, 3, 255, 1, 0], &gif_dots(), REFUSED)), false),
     ("a picture whose tables never end", A(|| picture_made_again(&[255, 3, 3, 255, 0, 0], &vec![5; 1 << 20], REFUSED)), false),
     ("a picture that ends in the middle of its notes", A(|| picture_made_again(&[255, 3, 7, 255, 0, 3], &gif_dots(), REFUSED)), false),

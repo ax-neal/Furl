@@ -24,7 +24,7 @@ quick LZ codec with plain Huffman codes. The other levels differ only in how lar
 searches; a reader does not need to know the level.
 
 Before that, what is packed inside of files is opened (ZIP files and everything that is made like them, GZIP, PNG and GIF pictures, PDF
-documents), so that its content is packed like everything else, and long repeats anywhere in the archive (whole files, other
+documents), and what stands in them as letters becomes bytes again (base64, as in e-mails), so that its content is packed like everything else, and long repeats anywhere in the archive (whole files, other
 versions of a file) are found by content and kept only once. Everything is cut so that many threads can work at the same time,
 both when packing and when unpacking.
 
@@ -59,7 +59,7 @@ archives that keep versions. Groups of an older archive stay as they are when it
 both can stand next to each other.
 
 Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), another coder behind the block sort (codec 10), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
-vintage, see "Streams that are made again", as well as pictures of GIF files. Codecs 7 to 10 can stand in groups of any vintage.
+vintage, see "Streams that are made again", as well as pictures of GIF files and letters that stand for bytes. Codecs 7 to 10 can stand in groups of any vintage.
 
 Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
 stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
@@ -378,6 +378,19 @@ that, up to twelve. A table with 4,096 entries learns nothing any more. The note
 - with + 4: a byte whose lowest bits fill the last byte of the codes, how many bytes follow that, and these.
 
 Nothing may be left of the notes then, and the packed bytes have to be exactly as many as there should be. A reader may give up when strings are so odd that its table finds hardly any of them at the first try (more than 2^20 + 64 further tries for each dot); writers leave such pictures as they are.
+
+**Letters that stand for bytes** (`codec/replay/letters.rs`; from version 5 on) stand in the same list, too: base64 and hexadecimal numbers. What is made again are the letters, with all that stands between their lines, and the `=` at the end. There is nothing in front of the content, and there are
+no slices. The content is the bytes that the letters stand for, but for those of streams that have been opened in there, and behind them the contents of these streams, one after the other. Bits that are left over in the last letter are zero. The notes:
+
+- 254, where others have their manner;
+- 0 for base64, 1 and 2 for hexadecimal numbers with small and with capital letters; + 4 if `=` stand for the letters that the last four lack, which only base64 has;
+- how many letters a line has, 0: there is just one line. With several: how many the first one has, at least one and no more than the others, how many bytes stand between two lines, 1 to 64, and these bytes. Only the last line may be shorter;
+- how many streams have been opened in there, or parts of them, and one after the other of these numbers for all of them: how many bytes lie between the end of the one before and this one, how many packed bytes it has, how much content, how many bytes in front of its content belong to the same
+  stream and are needed as well, 32 KB at most, the size of its notes, and in how many slices it is cut, minus 1;
+- the sizes of all slices but the last one of each stream, none of them empty. 12 bytes lie between two of them, as above;
+- the notes of all these streams, one behind the other. They begin with a manner or with 255: letters within letters stay letters.
+
+Nothing may be left of the notes or of the content, and the letters have to take exactly as many bytes as there should be.
 
 ## Entropy coding
 

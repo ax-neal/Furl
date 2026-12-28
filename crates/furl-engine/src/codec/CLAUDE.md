@@ -17,7 +17,7 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `exe` | takes the operands of instructions out of programs for x86, and tables out of those for Windows |
 | `targets` | programs for ARM64: calls say whom they call, not how far away that is |
 | `jpeg` | photographs, at `-3` |
-| `replay`, `deflate` | streams of DEFLATE in files, and pictures of GIF files, which are opened and made again |
+| `replay`, `deflate` | streams of DEFLATE in files, pictures of GIF files, and bytes that stand there as letters, which are opened and made again |
 
 ## What must never change
 
@@ -36,7 +36,8 @@ each version, and the `frozen_*` tests in `tests/codecs` some data of each codec
 
 **`replay`.** `foresight.rs` does what the packer would have done (`MANNERS`: zlib, zlib-ng, .NET, ...), and the notes only say where that was wrong. For files of
 made-up packers in tests there are `Kind::Packed`, `Packer` and `Wrap`, for PNG pictures `Drawing`. `gif.rs` does the same for the LZW of GIF files, where hardly anything can differ;
-its notes begin with 255 instead of a manner, and its made-up packer is `GifPacker`.
+its notes begin with 255 instead of a manner, and its made-up packer is `GifPacker`. `letters.rs` turns base64 and hexadecimal numbers into bytes and back; its notes begin with 254 and have those of all streams in there inside. What only looks like such letters shows by where they come again
+(`comes_again_in_groups`). `Typist` sets bytes in letters for tests, `any_mail` makes e-mails of them.
 
 **`jpeg`.** `jpeg::find` cuts a scan into parts of some rows that can be made again by themselves; each is a piece of the lane for photos. `jpeg::encode` makes every part
 again while it codes it, and compares: a block that does not come out the same is stored as it is. `bits.rs` reads and writes the code, `head.rs` has the tables, `scans.rs`

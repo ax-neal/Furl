@@ -65,13 +65,16 @@ would never be seen.
 
 ## Files that are packed already (`opened.rs`, `codec/replay`)
 
-`-2` and `-3` open streams of DEFLATE that lie in files (ZIP members, GZIP, PNG, programs with such data), and the pictures of GIF files (`Stream::is_gif`). Their contents and *notes* come into the group behind all its files,
+`-2` and `-3` open streams of DEFLATE that lie in files (ZIP members, GZIP, PNG, programs with such data), the pictures of GIF files, and bytes that stand there as letters (`Kind`). Their contents and *notes* come into the group behind all its files,
 where they are found as copies or packed like anything else; the packed bytes become holes and are made again in the end (`Decoder::make_again`). `opened::find`
 follows the streams and decides, `Found::open` takes the notes.
 
 `-2` only opens what is worth its time (`the_best_of`, `Thrift`; the limits are in `group::PATIENCE`): streams with the least content for a packed byte come first, their sizes
 come from headers, and contents go right behind the files. A group has two sizes then: `raw_size` is what belongs to files, `whole()` all it has in memory; `start`
 counts the first, `held` the second, and far copies count in `held`.
+
+**Letters** (base64, hexadecimal numbers) become bytes first (`read_letters`), and what is packed in these is looked for as if every `Text` was one more file, behind the others: a `Stream` whose `file` is no smaller than the number of files lies in a text. All packers are found out together. Then `Text::join` puts
+the bytes and the contents of what can be made again into one content, and the notes about the streams into the notes about the letters: index, versions and readers know nothing of streams within streams. There was room for more than that takes, so everything behind it moves up (`Batch::close_gaps`).
 
 At `-3` pictures from PNG files lose the filters of their lines (`codec/lines.rs`) if that makes them smaller: `undo_lines` gives up to 1 MB of neighbours one answer (`classify::is_better_without_filters`),
 because variants of a picture have to go the same way. Then the filters of all lines lie there first and the dots behind them, which are samples of a known shape (`Known` in `sounds.rs`, like sounds).

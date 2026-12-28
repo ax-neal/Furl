@@ -4,6 +4,7 @@ mod block_sort;
 mod columns;
 mod foretell;
 mod gif;
+mod letters;
 mod lz;
 mod mix;
 mod photos;

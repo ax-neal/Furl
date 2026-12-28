@@ -21,6 +21,7 @@
 pub mod codes;
 pub mod foresight;
 pub mod gif;
+pub mod letters;
 
 use codes::{BitWriter, Codes, Often, distance_symbol, length_symbol, usual_codes};
 use foresight::{Chains, Foresight, LONGEST, MANNERS, Manner, PART, Token, WINDOW};
@@ -34,6 +35,8 @@ use crate::base::pool::cancel_point;
 
 /// How much of what came before a unit it may need.
 pub const MOST_WINDOW: u64 = WINDOW as u64;
+/// In PNG files a stream can be cut into slices. So many other bytes lie between two of them: checksum of a slice, size and name of the next one.
+pub const BETWEEN: u64 = 12;
 
 /// A stretch of whole blocks.
 #[derive(Clone, Default)]
@@ -473,8 +476,10 @@ pub fn note(
 
 /// Makes the bytes of a unit again. `bytes`: `window` bytes of what came before, then its content. False if the notes do not fit.
 pub fn play(notes: &[u8], bytes: &[u8], window: usize, to: &mut [u8]) -> bool {
-    if notes.first() == Some(&gif::GIF) {
-        return window == 0 && gif::play(notes, bytes, to);
+    match notes.first() {
+        Some(&gif::GIF) => return window == 0 && gif::play(notes, bytes, to),
+        Some(&letters::LETTERS) => return window == 0 && letters::play(notes, bytes, to),
+        _ => {}
     }
     PerThread::with(&SPACE, |space| {
         let Workspace { chains, written, .. } = space;

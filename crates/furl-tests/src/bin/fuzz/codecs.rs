@@ -8,13 +8,16 @@ use furl_engine::base::{Buffer, SLACK, system};
 use furl_engine::codec::exe::{self, Region};
 use furl_engine::codec::jpeg::{self, Decoder, Piece};
 use furl_engine::codec::quick::odd::odd_block;
-use furl_engine::codec::replay::{self, foresight::MANNERS, gif};
+use furl_engine::codec::replay::{self, foresight::MANNERS, gif, letters};
 use furl_engine::codec::samples;
 use furl_engine::codec::text::lzp;
 use furl_engine::codec::text::wide::{narrow, narrow_bound, widen};
 use furl_engine::codec::text::words::{self, Dictionary, WordCounter};
 use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs, targets, weighed};
-use furl_tests::{Content, GifPacker, Kind, Packer, Rng, any_dots, any_layout, any_shape, photo};
+use furl_tests::{
+    Content, GifPacker, Kind, Packer, Rng, Typist, any_dots, any_layout, any_shape, bytes_with_streams, opened_in,
+    photo, runs_of_letters,
+};
 
 use crate::damage::{below, odd_number, spoil_bytes};
 use crate::model::{Bytes, odd_sequences, with_slack, write_sequences};
@@ -157,6 +160,7 @@ impl Codecs {
             Self::small,
             Self::wide,
             Self::gif,
+            Self::letters,
             Self::replay,
             Self::replay,
         ];
@@ -746,6 +750,45 @@ impl Codecs {
         let to = std::slice::from_raw_parts_mut(self.target.place(size, rng), size);
         let ok = replay::play(self.source.exactly(&notes, rng), self.second.exactly(&content, rng), 0, to);
         judge("pictures of GIF files", ok, bad, to, &packed[1..]);
+    }
+
+    unsafe fn letters(&mut self, rng: &mut Rng) {
+        note("letters");
+        let (typist, count_of) = (Typist::any(rng), rng.below(3));
+        let (bytes, streams) = bytes_with_streams(&mut self.content, count_of, 20_000);
+        let mut text = typist.set(&bytes);
+        // whatever is found in letters that somebody has spoiled goes in again
+        if spoil(&mut text, rng) {
+            let whole = self.source.exactly(&text, rng);
+            for run in runs_of_letters(whole) {
+                let (bytes, mut again) = (letters::read(whole, &run), vec![0; run.size]);
+                let good = replay::play(&letters::note(&run.setting, &[]), &bytes, 0, &mut again);
+                check(good && again == whole[run.at..][..run.size], "letters: made again wrong");
+                count("letters, spoiled, something");
+            }
+            return;
+        }
+        let runs = runs_of_letters(&text);
+        // two `=` can stand in different lines
+        let Some(run) = runs.first().filter(|r| r.at == 0 && r.bytes == bytes.len()) else {
+            return count("letters, not all of them found");
+        };
+        let (inner, contents) = opened_in(&bytes, &streams, 1000 + rng.size(20_000) as u64);
+        let mut content = [letters::take_out(&bytes, &inner), contents].concat();
+        let mut notes = letters::note(&run.setting, &inner);
+        let mut bad = spoil(&mut notes, rng);
+        let (mut size, before) = (run.size, content.clone());
+        match rng.below(8) {
+            0 => size = rng.size(200_000),
+            1 => content.truncate(rng.below(content.len() + 1)),
+            2 => spoil_bytes(&mut content, rng),
+            _ => {}
+        }
+        content.truncate(MOST);
+        bad |= size != run.size || content != before;
+        let to = std::slice::from_raw_parts_mut(self.target.place(size, rng), size);
+        let ok = replay::play(self.source.exactly(&notes, rng), self.second.exactly(&content, rng), 0, to);
+        judge("letters", ok, bad, to, &text[..run.size]);
     }
 
     unsafe fn small(&mut self, rng: &mut Rng) {

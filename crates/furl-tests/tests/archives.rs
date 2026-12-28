@@ -961,6 +961,7 @@ fn only_what_is_worth_its_time() {
     let (s, mut c) = (Scratch::new("worth"), Content::new("worth"));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
     let (_, content) = packed_and_plain(&s, &mut c);
+    save(folder.join("mail.eml"), Typist::of_mail().set(&c.make(Kind::Random, 20_000)));
     let options = Much.options();
     let mut before = 0;
     for part in [0, content / 5, content / 2, content] {
@@ -975,6 +976,8 @@ fn only_what_is_worth_its_time() {
         );
         before = opened;
     }
+    // letters have less content than they take themselves
+    fs::remove_file(folder.join("mail.eml")).unwrap();
     for (ratio, opens) in [(1, false), (100, true)] {
         PATIENCE.ratio.store(ratio, Relaxed);
         good(pack(&archive, &folder, &options), "ratio");
@@ -1028,6 +1031,93 @@ fn pictures_that_move() {
         let odd = ["cut off.gif", "short.gif", "huge.gif"].map(|x| std::fs::metadata(folder.join(x)).unwrap().len());
         let most = least * 11 / 10 + odd.iter().sum::<u64>() + 20_000;
         assert!(size < most, "{what}: {size} bytes, and {least} with the dots alone; {odd:?} may stay closed");
+    }
+}
+/// Bytes that stand in files as letters become bytes again, and what is packed in there is opened, as in e-mails with something attached and in web pages with pictures.
+#[test]
+fn letters_for_bytes() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("letters"), Content::new("letters"));
+    let (plain, folder, archive) = (s.join("plain"), s.join("in"), s.join("a.furl"));
+    let mut letters = 0;
+    for i in 0..9 {
+        let kind = [Kind::Code, Kind::Table, Kind::Text][i % 3];
+        let (data, before, behind) = (c.make(kind, 150_000), c.make(Kind::Text, 500), c.make(Kind::Text, 300));
+        let stream = Packer::usual(5).pack(&data, &mut c.rng);
+        let attached = match i {
+            0..3 => data.clone(),
+            3..6 => Wrap::Zip.around(&stream, &data, &mut c.rng),
+            _ => GifPacker::usual(8).file(400, std::slice::from_ref(&data), &mut c.rng),
+        };
+        let typist = if i % 3 == 0 { Typist::of_mail() } else { Typist::any(&mut c.rng) };
+        let text = typist.set(&attached);
+        letters += text.len();
+        save(plain.join(format!("{i}.dat")), data);
+        save(folder.join(format!("{i}.eml")), [&before[..], b"\r\n\r\n", &text, b"\r\n--\r\n", &behind].concat());
+    }
+    let mail = fs::read(folder.join("3.eml")).unwrap();
+    let whole = Typist::of_mail().set(&mail);
+    let odd = letters + whole.len() + mail.len() / 2;
+    // cut off, letters that stand for letters, and what only begins like some
+    save(folder.join("cut off.eml"), &mail[..mail.len() / 2]);
+    save(folder.join("twice.eml"), &whole);
+    save(folder.join("short.eml"), "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+    save(folder.join("nothing.eml"), "=".repeat(5000));
+    for way in [Fast, Balanced, Little, Much, Folder, Maximum, Ultra] {
+        let what = format!("{way:?}");
+        round_trip(&s, &folder, &way.options(), &what);
+        let least = good(pack(&archive, &plain, &way.options()), &what).bytes_packed;
+        let size = good(pack(&archive, &folder, &way.options()), &what).bytes_packed;
+        let opened = good(open_with(&archive, ""), &what).info().bytes_opened;
+        if way == Fast {
+            assert_eq!(opened, 0, "the quickest level leaves them closed");
+            continue;
+        }
+        assert!(opened > letters as u64 && opened < odd as u64, "{what}: {opened} bytes opened, of {letters} to {odd}");
+        // the mail that has been cut off has some more, and what stands for letters is opened only once
+        let most = least * 11 / 10 + (mail.len() / 2 + mail.len()) as u64 + 20_000;
+        assert!(size < most, "{what}: {size} bytes, and {least} without any letters");
+    }
+}
+/// Whatever is attached to an e-mail and lies beside it as well is stored once.
+#[test]
+fn attached_and_beside_it() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("attached"), Content::new("attached"));
+    let (one, both, archive) = (s.join("one"), s.join("both"), s.join("a.furl"));
+    let mut mail = b"Content-Transfer-Encoding: base64\r\n\r\n".to_vec();
+    let data = c.make(Kind::Program, 400_000);
+    let stream = Packer::usual(5).pack(&c.make(Kind::Code, 400_000), &mut c.rng);
+    let files = [("program.dll", data.clone()), ("more.zip", Wrap::Zip.around(&stream, &data, &mut c.rng))];
+    for (name, bytes) in files {
+        mail.extend(Typist::of_mail().set(&bytes));
+        mail.extend_from_slice(b"\r\n--next--\r\n");
+        save(one.join(name), &bytes);
+        save(both.join(name), &bytes);
+    }
+    save(both.join("mail.eml"), mail);
+    for way in [Balanced, Little, Folder, Maximum, Ultra] {
+        let [one, both] = [&one, &both].map(|x| good(pack(&archive, x, &way.options()), "size").bytes_packed);
+        assert!(both < one * 103 / 100, "{way:?}: {one} bytes without the mail, {both} with it");
+        round_trip(&s, &s.join("both"), &way.options(), &format!("{way:?}"));
+    }
+}
+/// A page with pictures in it, and an archive that has the same page. In there nobody opens letters, so they stay as they are in the page as well, and it is stored once.
+#[test]
+fn letters_beside_themselves() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("beside"), Content::new("beside"));
+    let (one, both, archive) = (s.join("one"), s.join("both"), s.join("a.furl"));
+    let picture = Typist { width: 0, ..Typist::of_mail() }.set(&c.make(Kind::Random, 200_000));
+    let page = [&b"<html><img src=\"data:image/png;base64,"[..], &picture, b"\"></html>"].concat();
+    let zip = Wrap::Zip.around(&Packer::usual(5).pack(&page, &mut c.rng), &page, &mut c.rng);
+    save(one.join("site.zip"), &zip);
+    save(both.join("site.zip"), &zip);
+    save(both.join("page.html"), &page);
+    for way in [Balanced, Little, Folder, Maximum, Ultra] {
+        let [one, both] = [&one, &both].map(|x| good(pack(&archive, x, &way.options()), "size").bytes_packed);
+        assert!(both < one + 2000, "{way:?}: {one} bytes without the page, {both} with it");
+        round_trip(&s, &s.join("both"), &way.options(), &format!("{way:?}"));
     }
 }
 /// The lines of PNG pictures lose their filters in the archive, which makes it smaller, and get them back.

@@ -319,7 +319,7 @@ threads on a Ryzen 9 5950X with nothing else to do, everything on a RAM disk, th
 In the morning of that day it was 11.9 % for `-4`, and smaller for 18 kinds. On the 155 kinds that were kept aside and never used to choose anything, `-4` got 5.4 % smaller on average on that day, and none got larger at any level. In all, the 162 kinds take the same with both now (+0.1 %). It was ahead most where it does something that Furl does not:
 
 - **Little text:** 12 to 20 % for some hundred kilobytes of source code, markup or settings. It weighs many more contexts for every bit, and that is what its 4 to 16 MB/s with 32 threads go into. The more text there is, the less of that is left: 5 % for e-js and e-headers, 1 % for py and go.
-- **Packed in other ways:** pictures in GIF files (41 %), which it unpacks and packs again, as Furl does [since the day after](#pictures-in-gif-files-28-december); base64 (28 %, certificates 18 %), which it turns back into bytes.
+- **Packed in other ways:** pictures in GIF files (41 %), which it unpacks and packs again, as Furl does [since the day after](#pictures-in-gif-files-28-december); base64 (28 %, certificates 18 %), which it turns back into bytes, [as Furl does now](#bytes-that-stand-as-letters-28-december).
 - **Knowledge about one format:** programs for Android (24 %), old models of games (125 %, but that is 29 KB).
 
 Furl is ahead for video that is cut (31 %) or not compressed (18 %), sound (21 to 24 %), packages for .NET and Python (17 %), and programs of Windows (4 to 9 %).
@@ -572,6 +572,34 @@ Better numbers for these would help a little (that was tried before, for folders
   7 % less to 15 % more at `-2` (at most 4 ms), and up to 34 % less at `-3`. Of 68 kinds with 5 to 100 KB each 24 get smaller at `-2`, by 0.94 % on average over all of them, 22 at `-3` (0.80 %) and 6 at `-4` (0.17 %, there is a third way); of 162 kinds with 0.3 to 2 MB each 14, 10 and 15. None gets larger.
 - **How much is little?** 128 KB get 0.41 % of the 0.47 % that 4 MB get at `-2`; at `-4` the most comes between 512 KB and 2 MB (SVG 5.5 %, source maps 4.0, Base64 4.0). Above 2 MB next to nothing is left.
 - **A trap.** At Ultra a lane also leaves copies between its blocks in the group. When that way lost, they stayed, and bytes were missing. The assertion at the end of `encode_group` noticed, a test shows it now (`little_text_goes_all_ways`), and every way has a list of its own.
+
+### Bytes that stand as letters (28 December)
+
+After GIF the largest gap to CompressionAlgo was base64: 28 %, and 18 to 26 % for certificates, RTF, SVG and RESX, which have some of it. Six bits of every letter say something, and where they begin has nothing to do with the bytes, so no codec finds anything in there. A simulation came first (all such
+runs taken out into files of their own): 45 of 329 sets have some, and get up to 48 % smaller. So letters become bytes again from Balanced on, as contents of streams do, and what is packed in there is opened, too.
+
+| | sets | `-2` | `-3` | `-4` |
+|---|---|---|---|---|
+| base64 and hexadecimal numbers (`wide/base64-hex`, `micro/base64-hex`) | tune | -26.6, -42.0 % | -27.2, -42.7 % | -28.4, -44.5 % |
+| old models and maps with pictures in them | tune | -38.0 | -38.0 | -45.2 |
+| certificates | tune | -6.4 | -12.2 | -12.5 |
+| RTF | tune | -9.1 | -9.8 | -11.9 |
+| SVG drawings (`e-svg`) | check | -11.2 | -15.1 | -10.9 |
+| PowerShell and C# (`e-cs-ps1`) | check | -9.2 | -9.3 | |
+| web pages (`e-html`), JavaScript, Go | check | -1.8, -0.9, -1.7 | -1.7, -1.0, -1.7 | |
+| a mailbox of 13 MB, made of files of the sets with Python's library for e-mails | | -19.3 | -32.6 | -37.0 |
+
+7-Zip `-mx9` leaves 6.97 MB of that mailbox, Furl had 6.93 at `-3` before and has 4.67 now. No kind gets more than 0.02 % larger.
+
+- **Finding them.** 29 of 32 bytes are letters of base64: that is a run, or one of a few hundred odd places in a megabyte of text. From there on the lines tell: all as long as the second one, the same few bytes between them (also `\n` written out as in JSON, or quotes and spaces as in a list of strings). A megabyte takes 0.05 ms to
+  search and 0.1 to 2 to look at, if it is full of lines like that.
+- **What only looks like it.** Names of all letters in a font, one behind the other without spaces, passed every test for how many different letters there are, and got 1.2 % larger. But bytes that come again are the same letters only if they begin at the same place in their group of four. In real base64 0 to 3.5 % of all groups of four letters
+  that came before stand at another distance (groups with fewer than three different letters do not count, as zeros come anywhere), in words without spaces 24 to 80 %. The limit is 10.
+- **Streams within streams, without a new list in the index.** The notes about letters have the notes about all streams in there inside, and the content has their contents behind the bytes. So versions, copies and readers did not have to change. The other way around, letters in something packed, would need a second list. They stay as they are.
+- **First everything in one task for each run:** 10 to 26 % more time to pack three sets, as one run with a large picture took 62 ms while everybody waited. Now what is packed in letters is looked for together with all other streams, as if texts were files, so packers are found out side by side, and Balanced spends no more on it than on others. Web pages still take
+  30 ms longer, as much as if their pictures were files of their own.
+- **What is known stays as it is.** An older version can have a mailbox as letters. A new e-mail of 10 KB then took 330: everything was opened, and stored once more. Now a stream or a run of which seven eighths are known stays closed, whatever it is. And letters that also stand in the contents of something packed (a page beside a ZIP file with that page) stay
+  letters, so that one is a copy of the other. What is left: a page comes first, and a later version brings an archive with that page. Then its letters are stored as letters, too.
 
 ### Pictures in GIF files (28 December)
 

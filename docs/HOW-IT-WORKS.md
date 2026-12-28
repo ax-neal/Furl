@@ -268,6 +268,9 @@ In the source: [`photos.rs`](../crates/furl-engine/src/archive/photos.rs), [`cod
 In a ZIP file nothing repeats any more, because somebody has packed it before. So Furl unpacks it and packs the contents with its own methods. This goes for
 everything that is a ZIP file inside (DOCX, XLSX, JAR, APK), and for GZIP, PNG, GIF and PDF. If the contents also lie beside such a file, it takes next to no room.
 
+The same goes for files that stand in others as letters: what is attached to an e-mail, pictures within a web page or an SVG drawing, certificates. Such letters (base64) take a third more room
+than what they stand for, and nobody can see any more what that is. Furl turns them back, and opens what is packed in there, too.
+
 The hard part is to get the very same file back, as the same contents can be packed in many ways. But nearly all of these files were made by a few well-known
 programs. Furl does what they would have done, and keeps a short note wherever the original differs.
 
@@ -282,6 +285,9 @@ preflate. The code is Furl's own, but it follows zlib and its descendants step b
 
 GIF files are the exception: their pictures are packed in an older way, LZW. It leaves a program hardly any choice, so there is nothing to find out but when it began a new
 table. The dots alone get a quarter to a third smaller than the file.
+
+Letters are the other exception. In base64 every letter stands for six bits, in hexadecimal numbers for four. Furl looks for long lines of nothing else and notes how long they are and what stands between them, ten bytes or so for everything that is attached to an e-mail.
+Words that follow each other without spaces look much the same. But there the same letters come again at any distance, while bytes that come again are only the same letters after four, eight or twelve of them.
 
 PNG pictures have been through a filter before they were packed, line by line. Maximum undoes that as well where it helps, and applies it again when you
 unpack.

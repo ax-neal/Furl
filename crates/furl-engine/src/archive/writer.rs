@@ -1132,7 +1132,7 @@ impl Reading<'_> {
             let bytes = RawBytes::new(raw.ptr(), size);
             let unfinished = lock(&works.unfinished).take();
             let lead = self.go_on(&parts[0], &there, unfinished.as_ref());
-            let found = opened::find(bytes, &there, lead, room, thrift, &hands)?;
+            let found = opened::find(bytes, &there, lead, room, thrift, &[], &hands)?;
             if !found.enough
                 && let Some(earlier) = &mut earlier
             {
@@ -1266,7 +1266,7 @@ impl Reading<'_> {
                         other => _ = other?,
                     }
                 }
-                match opened::find(bytes, &planned(parts), None, room, thrift, &hands) {
+                match opened::find(bytes, &planned(parts), None, room, thrift, &[], &hands) {
                     Err(Fault::DiskFailed) => return Ok(Looked::Nothing(None)),
                     Ok(found) if found.is_empty() => return Ok(Looked::Nothing(still)),
                     other => found = Some(other?),
@@ -1282,7 +1282,7 @@ impl Reading<'_> {
         let bytes = RawBytes::new(raw.ptr(), size);
         let found = match found {
             Some(x) if there == planned(parts) => x,
-            _ => opened::find(bytes, &there, None, room, thrift, &hands)?,
+            _ => opened::find(bytes, &there, None, room, thrift, &[], &hands)?,
         };
         let mut opened = Opened::default();
         opened.add(found.open(bytes, &there, behind_files(&mut raw, behind), &hands)?);
@@ -1446,6 +1446,7 @@ impl Reading<'_> {
                 gone = self.leave_out_known(raw, &parts, [&mut good, &mut expected], &mut pieces)?;
             }
             let Compared { mut copies, new, .. } = self.compare(raw, &parts, &good, &pieces, earlier)?;
+            copies.sort_unstable_by_key(|c| c.to);
             let most_here = if is_limited { most_coded } else { most_of_all };
             let left = most_here.saturating_sub(end + opened.size());
             let lead = self.go_on(&parts[0], &good, unfinished.as_ref());
@@ -1453,7 +1454,7 @@ impl Reading<'_> {
             let opens = opens_files(works.options.level)
                 && (works.older.is_none() || parts.iter().any(|p| self.is_worth_opening(p.source)));
             let found = match opens {
-                true => opened::find(raw, &good, lead, left, self.thrift(end - fill, fill == 0), &hands)?,
+                true => opened::find(raw, &good, lead, left, self.thrift(end - fill, fill == 0), &copies, &hands)?,
                 false => opened::Found::nothing(),
             };
             // what there is to code if all goes well

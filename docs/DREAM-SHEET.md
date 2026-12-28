@@ -94,6 +94,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | The text mixer asks less | No: 0.12 % in the real codec, 0.30 with tables of its own, instead of 1.3 in the test bench |
 | Begin with typical text in mind | No: 4 to 6 % for texts of 200 KB, less than 1 % from a megabyte on, and 16 KB more in every program |
 | Small folders of text | Done: up to 2 MB go all ways at the same time, and the shortest counts. Up to 6 % smaller, up to 20 % quicker, never larger. [What was wrong with samples](RESEARCH.md#little-text-goes-all-ways-28-december) |
+| Bytes that stand as letters | Done, from Balanced on: base64 and hexadecimal numbers become bytes again, and what is packed in there is opened. A mailbox with attachments gets 19 to 37 % smaller, SVG drawings 11 to 15 %. [How](RESEARCH.md#bytes-that-stand-as-letters-28-december). Left: letters inside of something that is packed |
 | Pictures in GIF files | Done, from Balanced on: 23 % smaller there, 31 at Maximum and 38 at Ultra. [How](RESEARCH.md#pictures-in-gif-files-28-december) |
 | A lighter mixer for few cores | No: a fifth less time is not what is missing there, it still takes twice as long as without |
 | Lines that are filled | No: 2.5 to 3 % for books, but 0.5 to 1 for documentation, and the limit was 1 |

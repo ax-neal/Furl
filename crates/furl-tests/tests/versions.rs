@@ -699,7 +699,8 @@ fn contents_of_packed_files_are_known() {
     let _alone = alone();
     let s = Scratch::new("contents");
     let mut c = Content::new("contents");
-    let digits: Vec<u8> = (0..400_000).map(|_| b"0123456789abcdef"[c.rng.below(16)]).collect();
+    // no letters that could stand for bytes, see `letters_that_are_known`
+    let digits: Vec<u8> = (0..400_000).map(|_| b" .,;:!?-_()[]{}<"[c.rng.below(16)]).collect();
     let mut packed =
         |manner: usize, wrap: Wrap| wrap.around(&Packer::usual(manner).pack(&digits, &mut c.rng), &digits, &mut c.rng);
     let (one, other) = (packed(0, Wrap::Gzip), packed(1, Wrap::Zip));
@@ -729,6 +730,43 @@ fn contents_of_packed_files_are_known() {
         let v = good(keep(&archive, &folder, &o), &what).version.unwrap();
         assert!(v.added < 20_000, "{what}: {} bytes after versions have gone", v.added);
         good(good(open_with(&archive, ""), &what).check(), &what);
+    }
+}
+
+/// A mailbox that grows, with things attached to e-mails as letters. What came before is known, whether an older version has the letters as they are or the bytes that they stand for: letters that are there already
+/// would only be stored a second time if they were opened.
+#[test]
+fn letters_that_are_known() {
+    let _alone = alone();
+    let s = Scratch::new("known letters");
+    let mut c = Content::new("known letters");
+    let mut mail = |n: usize| -> Vec<u8> {
+        let (words, attached) = (c.make(Kind::Text, 300), c.make(Kind::Random, n));
+        [&words[..], b"\r\n\r\n", &Typist::of_mail().set(&attached), b"\r\n--next--\r\n"].concat()
+    };
+    let (inbox, new) = ((0..8).flat_map(|_| mail(40_000)).collect::<Vec<u8>>(), mail(10_000));
+    // at the first level nobody opens anything
+    for (first, second) in [
+        (Level::Fast, Level::Balanced),
+        (Level::Balanced, Level::Balanced),
+        (Level::Maximum, Level::Ultra),
+        (Level::Fast, Level::Maximum),
+    ] {
+        let what = format!("{first:?}, then {second:?}");
+        let (folder, archive) = (s.fresh(), s.fresh().join("a.furl"));
+        save(folder.join("Inbox"), &inbox);
+        let v = good(keep(&archive, &folder, &at_level(first)), &what).version.unwrap();
+        assert!(v.added > 320_000, "{what}: {} bytes", v.added);
+        let more = [&inbox[..], &new].concat();
+        save(folder.join("Inbox"), &more);
+        let v = good(keep(&archive, &folder, &at_level(second)), &what).version.unwrap();
+        assert!((10_000..30_000).contains(&v.added), "{what}: {} bytes for an e-mail with 10,000", v.added);
+        // everything is there, also when the first version has gone
+        good(good(open_with(&archive, ""), &what).check(), &what);
+        good(drop_versions(&archive, &[1], &at_level(second)), &what);
+        let out = s.fresh();
+        good(good(open_with(&archive, ""), &what).extract_all(&out), &what);
+        assert!(fs::read(out.join("Inbox")).unwrap() == more, "{what}: another mailbox");
     }
 }
 

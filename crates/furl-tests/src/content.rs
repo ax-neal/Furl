@@ -2,7 +2,7 @@
 use furl_engine::codec::columns::{self, Field, Layout, MOST_RECORD, Unit, Way};
 use furl_engine::codec::samples::{self, Shape};
 
-use crate::{Drawing, Packer, Rng, Wrap, any_gif, photo};
+use crate::{Drawing, Packer, Rng, Wrap, any_gif, any_mail, photo};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -213,6 +213,10 @@ impl Content {
                 while b.len() < n {
                     if self.rng.one_in(6) {
                         b.extend(any_gif(self, (3 * n).min(1 << 20)));
+                        continue;
+                    }
+                    if self.rng.one_in(6) {
+                        b.extend(any_mail(self, 1 + n.min(1 << 18)));
                         continue;
                     }
                     if self.rng.one_in(4) {

@@ -13,6 +13,7 @@ pub mod photos;
 pub mod pretended;
 pub mod relatives;
 pub mod system;
+pub mod typists;
 
 pub use content::*;
 pub use folders::*;
@@ -24,6 +25,7 @@ pub use pauses::{LetGo, with_pauses};
 pub use photos::{Camera, photo, with_previews};
 pub use pretended::{Mistake, Pretended};
 pub use relatives::{a_folder, with_relatives};
+pub use typists::{Typist, any_mail, bytes_with_streams, opened_in, runs_of_letters};
 
 use std::env::var;
 

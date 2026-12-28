@@ -197,8 +197,7 @@ impl Picture {
 }
 /// Bytes of content that one of them may have. To make them again can take hundreds of times as long as to unpack anything else.
 pub const MOST_CONTENT: u64 = 16 << 20;
-/// Checksum of a slice, size and name of the next one.
-pub const BETWEEN: u64 = 12;
+pub use crate::codec::replay::BETWEEN;
 impl Remake {
     pub fn end(&self) -> u64 {
         self.to.wrapping_add(self.size).wrapping_add(self.slices.len() as u64 * BETWEEN)
