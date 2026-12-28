@@ -1,6 +1,6 @@
 """Fair comparison of Furl, 7-Zip and zstd on the same input: size, time to pack and to unpack, memory.
 
-    python bench/compare.py [-n RUNS] [--reuse | --quick] [--slow] [--mmt N] [--levels 1,2,3] [--cores N] [--furl PATH] [--7z PATH] [--zstd PATH]
+    python bench/compare.py [-n RUNS] [--reuse | --quick] [--slow] [--mmt N] [--levels 1,2,3,4] [--cores N] [--furl PATH] [--7z PATH] [--zstd PATH]
                             [--out table.md] [--json FILE] input...
 
 Inputs are files or folders, or names of sets in bench/sets.json. For each of them the last line says whether -2 reaches the goal: smaller than 7-Zip
@@ -19,11 +19,12 @@ settings of the other tools. Windows Defender decides how long many small files 
 result says whether it was on, and is not valid if that has changed meanwhile. --cores gives every tool only so many cores, with both of
 their threads. --json brings a file with the numbers up to date, from which bench/chart.py draws the chart in the README.
 """
-import argparse, ctypes, filecmp, json, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, ctypes, json, os, shutil, statistics, subprocess, sys, tempfile, time
 from ctypes import wintypes
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import benchlock, sets as data
+from alike import same
 
 
 class Counters(ctypes.Structure):
@@ -72,17 +73,6 @@ def size_of(path):
             total += os.path.getsize(os.path.join(folder, n))
             files += 1
     return total, files
-
-
-def same(a, b):
-    if os.path.isfile(a):
-        return filecmp.cmp(a, b, shallow=False)
-    c = filecmp.dircmp(a, b)
-    if c.left_only or c.right_only or c.funny_files:
-        return False
-    if filecmp.cmpfiles(a, b, c.common_files, shallow=False)[1:] != ([], []):
-        return False
-    return all(same(os.path.join(a, d), os.path.join(b, d)) for d in c.common_dirs)
 
 
 def processors():
@@ -155,7 +145,7 @@ def main():
     a.add_argument("--slow", action="store_true")
     a.add_argument("--reuse", action="store_true")
     a.add_argument("--quick", action="store_true")
-    a.add_argument("--levels", default="1,2,3")
+    a.add_argument("--levels", default="1,2,3,4")
     a.add_argument("--others", default=os.path.join(root, "bench", "others.json"))
     a.add_argument("--cores", type=int, default=0)
     a.add_argument("--furl", default=os.path.join(root, "target", "release", "furl.exe"))
@@ -178,7 +168,7 @@ def main():
     seven = lambda *s: ([[o.seven, "a", *s, "-bso0", "-bsp0", "-y", "{o}.7z", "{i}"]], [[o.seven, "x", "-bso0", "-bsp0", "-y", "{o}.7z", "-o{d}"]], ".7z")
     zstd = lambda *s: (([[o.zstd, "-q", "-f", *s, "{i}", "-o", "{o}.zst"]], [[tar, "-cf", "-", "-C", "{p}", "{n}"], [o.zstd, "-q", "-f", *s, "-", "-o", "{o}.zst"]]),
                        ([[o.zstd, "-q", "-f", "-d", "{o}.zst", "-o", "{d}/{n}"]], [[o.zstd, "-q", "-d", "-c", "{o}.zst"], [tar, "-xf", "-", "-C", "{d}"]]), ".zst")
-    tools = [(n, *t) for l, n, *t in (("1", "Furl -1", furl("-1"), 1), ("2", "Furl -2 (default)", furl("-2"), 1), ("3", "Furl -3", furl("-3"), .5)) if l in o.levels.split(",")]
+    tools = [(n, *t) for l, n, *t in (("1", "Furl -1", furl("-1"), 1), ("2", "Furl -2 (default)", furl("-2"), 1), ("3", "Furl -3", furl("-3"), .5), ("4", "Furl -4", furl("-4"), .5)) if l in o.levels.split(",")]
     if o.zstd:
         tools += [("zstd (default, -3)", zstd(), 1), ("zstd -T0", zstd("-T0"), 1), ("zstd -1", zstd("-1"), 1),
                   ("zstd -19 -T0", zstd("-19", "-T0"), .12)]
