@@ -140,6 +140,16 @@ impl File {
         }
         Ok(Self { ours: true, ..file })
     }
+    /// For a file that another one is going to replace. As long as this one is open nobody can open it like this once more, or to change it. Everybody can read it.
+    pub fn open_to_replace(path: &Path) -> Result<Self> {
+        // The lock takes the right to write to the file. Who has only that to change its folder has to do without.
+        let file = Self::open_there(path, O_RDWR).or_else(|_| Self::open(path))?;
+        if file.lock(F_WRLCK, WRITER) { Ok(file) } else { Err(error_of(EAGAIN as u32, path)) }
+    }
+    /// Which file this is, whatever has its name by now.
+    pub fn identity(&self) -> Option<Identity> {
+        self.facts().ok().map(|s| (s.st_dev, s.st_ino))
+    }
     /// For an archive: as long as this file is open nobody else moves things around in it. False if somebody does so at the moment.
     pub fn held(&self) -> bool {
         self.ours || self.lock(F_RDLCK, READERS)
@@ -403,6 +413,10 @@ pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(),
     let mut s = unsafe { core::mem::zeroed() };
     if unsafe { lstat64(to, &mut s) } == 0 { Err(EEXIST as u32) } else { done(unsafe { libc::rename(from, to) }) }
 }
+/// The same for a file that is there. Whether somebody has it open does not matter here, so this always works like that.
+pub fn rename_over(from: &Name, to: &Name) -> core::result::Result<bool, u32> {
+    rename(from, to, true).map(|()| true)
+}
 pub fn delete(name: &Name) {
     unsafe { unlink(name.as_ptr()) };
 }
@@ -542,8 +556,12 @@ mod tests {
         assert!(File::open_to_change(&at("a"), false).is_err() && File::open(&at("a")).unwrap().held());
         drop((reader, writer));
         let alone = File::open_to_change(&at("a"), true).unwrap();
-        assert!(!File::open(&at("a")).unwrap().held());
+        assert!(!File::open(&at("a")).unwrap().held() && File::open_to_replace(&at("a")).is_err());
         drop(alone);
+        let old = File::open_to_replace(&at("a")).unwrap();
+        assert!(File::open_to_replace(&at("a")).is_err() && File::open_to_change(&at("a"), false).is_err());
+        assert_eq!((old.identity(), File::open(&at("a")).is_ok()), (identity(&at("a")), true));
+        drop(old);
 
         let (from, to) = (name_for(&at("a")), name_for(&at("b")));
         fs::write(at("b"), b"b").unwrap();

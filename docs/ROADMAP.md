@@ -120,8 +120,11 @@ for it, and wait for something that can be observed instead of for a time when s
   *Where:* `links_and_all_else_together` and the fuzzer’s directory-read faults
   **Furl was right:** everything in that folder stays as the version before has it, and so do all versions. Test: `a_listing_that_breaks_off`; listings also break off in `links_and_all_else_together` now.
   **But there was a mistake beside it, corrected on `dev`:** what cannot be read, but was reached through another link the time before, was lost with the version before. Test: `another_way_to_what_nobody_can_read`.
-- [ ] **Catch lost updates to ordinary archives.** Have two CLI processes add distinct files to the same ordinary `.furl` from the same starting state. Repeat with a reader holding it open. Every reported success must survive reopening. A refused writer must report failure. Readers must see a complete state.
+- [x] **Catch lost updates to ordinary archives.** Have two CLI processes add distinct files to the same ordinary `.furl` from the same starting state. Repeat with a reader holding it open. Every reported success must survive reopening. A refused writer must report failure. Readers must see a complete state.
   *Where:* `two_at_once` and `cli.rs`
+  **It was a mistake of Furl, for all kinds of archives; corrected on `dev`:** of five programs that added a file at the same moment all reported success, and the files of two were gone. Now whoever changes an archive holds a lock on it (`Original`), which nobody who only reads
+  it notices, and looks once more before the new one takes its place. New archives of the command line never replace one that somebody else has made meanwhile. Tests: `several_at_the_same_moment` in `cli.rs`, `several_that_change_the_same`, `an_archive_that_others_change_meanwhile`.
+  *What is left:* on disks that cannot replace a file while it is open (FAT, some network drives) the lock has to go a moment before that.
 - [ ] **Recheck a link when its target changes.** On Windows, change the target of a link while the app asks about it. Never include bytes from a newly reached folder without approval. On Linux, change a destination subfolder to a link after the initial check. Verify that no file or metadata changes outside the chosen tree. Keep both trees inside the test folder.
   *Where:* `links_behind_links` and `links_inside`
 

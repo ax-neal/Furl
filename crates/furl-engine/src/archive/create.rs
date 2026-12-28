@@ -9,7 +9,7 @@ use super::attributes::is_link;
 use super::container::{Container, SIGNATURE};
 use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
-use super::io::{self, File, Found, Outward, Places, Scanned};
+use super::io::{self, File, Found, Original, Outward, Places, Scanned, There};
 use super::other;
 use super::program;
 use super::progress::{Status, reporting};
@@ -302,6 +302,12 @@ impl Work<'_> {
                 return Err(Error::new(Errc::InvalidArgument, detail, &input.source).into());
             }
         }
+        let there = match request {
+            Some(_) => There::IsStill(Original::hold(target)?),
+            None if options.keep_existing => There::Stays,
+            None if options.only_new => There::IsStill(Original::default()),
+            None => There::Goes,
+        };
         let pool = Pool::new(thread_count(options.threads))?;
         let Scanned { mut found, missed, outside, .. } = look_around(inputs, options, &pool, status, stop)?;
         let mut stats = Stats { links_outside: outside, ..Default::default() };
@@ -313,7 +319,7 @@ impl Work<'_> {
         status.phase(Phase::Compressing);
         let own = if request.is_some() { is_own(target)? } else { kind.is_own() };
         if !own {
-            return self.write_other(found, &pool, stats, kind);
+            return self.write_other(found, &pool, stats, kind, there);
         }
 
         let old = match request {
@@ -381,7 +387,7 @@ impl Work<'_> {
                 w.keep(&old, g)?;
             }
             w.index.items = items;
-            // the old archive must be closed before it can be replaced, which happens here
+            // the old archive is closed here: not every disk can replace a file that is open
         }
         let known = stats.skipped.len();
         let items = w.add(found, |s, _| stats.skipped.add(s))?;
@@ -395,13 +401,15 @@ impl Work<'_> {
             stats.folders += u32::from(i.folder);
             stats.bytes_in += i.size;
         }
-        (stats.bytes_packed, stats.archive) = w.finish(items)?;
+        (stats.bytes_packed, stats.archive) = w.finish(items, there)?;
         stats.seconds = status.seconds();
         Ok(stats)
     }
 
     /// The same for archives of other kinds.
-    fn write_other(&self, mut found: Vec<Found>, pool: &Pool, mut stats: Stats, kind: Format) -> Res<Stats> {
+    fn write_other(
+        &self, mut found: Vec<Found>, pool: &Pool, mut stats: Stats, kind: Format, there: There,
+    ) -> Res<Stats> {
         let Self { target, options, status, stop, request } = *self;
         let mut format = kind;
         // of the old archive: as they stand there; in lower case
@@ -448,6 +456,7 @@ impl Work<'_> {
             options,
             found,
             update: going,
+            there,
             replacing,
             comment: request.and_then(|r| r.comment.clone()),
             pool,

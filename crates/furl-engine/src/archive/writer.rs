@@ -15,7 +15,7 @@ use super::earlier::{Earlier, Knife, Piece};
 use super::encode::encode_group;
 use super::group::{FilePart, GROUP_SIZES, Job, Owner, PATIENCE, RawBytes, RawGroup, pack_in_parts};
 use super::index::{Group, Index, Item, LATEST_VERSION, MOST_RAW, Remake, Repeat};
-use super::io::{self, File, Found, FrontToBack, Mapping, NewFile, View};
+use super::io::{self, File, Found, FrontToBack, Mapping, NewFile, There, View};
 use super::ledger::FIRST_DATA;
 use super::older::{Compared, Hands as Comparing, NewPart, NewPrint, Older, Print, SHORTEST};
 use super::opened::{self, Batch, Hands, Opened, Placed, Thrift, Unfinished};
@@ -754,11 +754,11 @@ impl<'a> Writer<'a> {
         })
     }
 
-    /// `items`: that part of the index, packed. Returns the size of the archive and where it is.
-    pub fn finish(self, items: Vec<u8>) -> Res<(u64, PathBuf)> {
+    /// `items`: that part of the index, packed. `there`: what is to become of an archive that has the name. Returns the size of the archive and where it is.
+    pub fn finish(self, items: Vec<u8>, there: There) -> Res<(u64, PathBuf)> {
         let _span = trace::span("finish");
         let Self { works, mut header, updates, index, position, .. } = self;
-        let Works { options, status, stop, out, cipher, pool, .. } = works;
+        let Works { status, stop, out, cipher, pool, .. } = works;
         status.phase(Phase::Finishing);
         let mut packed = Vec::new();
         {
@@ -794,7 +794,7 @@ impl<'a> Writer<'a> {
         let _span = trace::span("(close and rename)");
         // the old content comes from where it came from
         let mark = if updates { io::web_mark(new.target()) } else { Vec::new() };
-        let place = new.put_in_place(&mark, options.keep_existing && !updates)?;
+        let place = new.put_in_place(&mark, there)?;
         status.bytes_packed.store(total, Ordering::Relaxed);
         pool.trim_memory();
         Ok((total, place))

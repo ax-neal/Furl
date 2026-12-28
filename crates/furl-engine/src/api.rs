@@ -472,6 +472,8 @@ pub struct CreateOptions {
     /// When there is a file with the archive's name in the end, it stays, and the archive gets a number:
     /// `Stats::archive`. Otherwise it is replaced.
     pub keep_existing: bool,
+    /// If there is a file with the archive's name in the end, this fails. For whoever has seen that there is none.
+    pub only_new: bool,
     /// For archives that keep versions: reads all files, also those whose size and date are as before.
     pub read_all: bool,
     pub links_outside: LinksOutside,
@@ -488,6 +490,7 @@ impl Default for CreateOptions {
             skip_unreadable: true,
             open_after: String::new(),
             keep_existing: false,
+            only_new: false,
             read_all: false,
             links_outside: LinksOutside::Follow,
         }

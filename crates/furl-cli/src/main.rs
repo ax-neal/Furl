@@ -311,7 +311,9 @@ fn add(o: &Options) -> Code {
     let inputs: Vec<Input> = o.names[1..].iter().map(|n| PathBuf::from(n).into()).collect();
     let r = o.watch(|progress| {
         if !archive.exists() {
-            return create(archive, &inputs, &o.create, progress, stop());
+            // somebody else may be doing the same
+            let options = CreateOptions { only_new: true, ..o.create.clone() };
+            return create(archive, &inputs, &options, progress, stop());
         }
         let comment = o.comment.then(|| o.create.comment.clone());
         update(archive, &UpdateRequest { add: inputs, comment, ..Default::default() }, &o.create, progress, stop())

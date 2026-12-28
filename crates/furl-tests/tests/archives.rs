@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::io::{CASE_MATTERS, File, HAS_LINKS, View, never_map, part_size, set_part_size};
+use furl_engine::archive::io::{CASE_MATTERS, File, HAS_LINKS, IN_USE, View, never_map, part_size, set_part_size};
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
@@ -1862,6 +1862,110 @@ fn older_files_stay_until_new_ones_are_complete() {
         }
         assert!(cancelled != 0, "{name}: it was always too quick");
     }
+}
+
+/// Several that add something to the same archive at the same time, while others read it: every one that says it has worked is there in the end, and whoever reads sees all of one state.
+#[test]
+fn several_that_change_the_same() {
+    let _alone = alone();
+    let s = Scratch::new("same-time");
+    save(s.join("in/first.txt"), "first");
+    let count = or_long(4, 20);
+    for name in names_of_kinds() {
+        let archive = s.join(name);
+        good(pack(&archive, &s.join("in"), &at_level(Level::Fast)), name);
+        let (over, refused) = (AtomicBool::new(false), AtomicU32::new(0));
+        std::thread::scope(|scope| {
+            let adding: Vec<_> = (0..3)
+                .map(|t| {
+                    let (s, archive, refused) = (&s, &archive, &refused);
+                    scope.spawn(move || {
+                        for i in 0..count {
+                            let new = format!("{t} {i}.txt");
+                            save(s.join(&new), &new);
+                            let add = UpdateRequest { add: vec![s.join(&new).into()], ..Default::default() };
+                            while let Err(e) = change(archive, &add, &at_level(Level::Fast)) {
+                                assert_eq!((e.code, e.os_code), (Errc::AccessDenied, IN_USE[0]), "{name}: {e}");
+                                refused.fetch_add(1, Relaxed);
+                            }
+                        }
+                    })
+                })
+                .collect();
+            scope.spawn(|| {
+                let mut most = 0;
+                while !over.load(Relaxed) {
+                    let a = good(open_with(&archive, ""), &format!("{name}: read meanwhile"));
+                    let files = a.entries().len();
+                    assert!(files > most || files == most.max(1), "{name}: there were {most}, and now {files}");
+                    most = files;
+                    good(a.whole(files - 1), &format!("{name}: read meanwhile"));
+                }
+            });
+            let ends: Vec<_> = adding.into_iter().map(|t| t.join()).collect();
+            over.store(true, Relaxed);
+            assert!(ends.iter().all(|end| end.is_ok()), "{name}");
+        });
+        let all = (0..3).flat_map(|t| (0..count).map(move |i| format!("{t} {i}.txt")));
+        let mut want: Files = all.map(|name| (name.clone(), name.into_bytes())).collect();
+        want.insert("first.txt".into(), b"first".to_vec());
+        let to = s.fresh();
+        good(good(open_with(&archive, ""), name).extract_all(&to), name);
+        same_files(&files_in(&to), &want, name);
+        assert!(refused.into_inner() != 0, "{name}: nobody came in anybody's way, so this says nothing");
+    }
+}
+
+/// Another program changes or makes an archive while Furl is about to replace it, and Furl cannot keep it from that. What the other one has made stays, and nobody hears that all is well.
+#[test]
+fn an_archive_that_others_change_meanwhile() {
+    let _alone = alone();
+    let s = Scratch::new("others");
+    save(s.join("in/a.txt"), "a");
+    save(s.join("new.txt"), "new");
+    save(s.join("other/b.txt"), "something that somebody else has added");
+    let (inputs, o) = ([Input::from(s.join("new.txt"))], at_level(Level::Fast));
+    // The job stands still where it has found the first file, and so has looked at the archive. Then another file takes its place, and it goes on.
+    let at_once = |archive: &Path, run: &dyn Fn(ProgressFn, &StopToken) -> Result<Stats>| {
+        let (done, stop) = (AtomicBool::new(false), StopToken::new());
+        stop.pause();
+        let progress = |p: &Progress| {
+            if p.files_total != 0 && !done.swap(true, Relaxed) {
+                fs::copy(s.join("theirs"), s.join("copy")).unwrap();
+                fs::rename(s.join("copy"), archive).unwrap();
+                stop.resume();
+            }
+        };
+        (run(&progress, &stop), done.into_inner())
+    };
+    let is_told = |archive: &Path, (r, done): (Result<Stats>, bool), what: &str| {
+        assert!(done, "{what}: it was too quick");
+        let e = fails(r, Errc::InvalidArgument, what);
+        assert!(e.to_string().contains("in the meantime"), "{what}: {e}");
+        assert!(load(archive) == load(s.join("theirs")), "{what}: what somebody else has made is gone");
+        let left: Vec<_> = fs::read_dir(s.path()).unwrap().map(|x| x.unwrap().file_name()).collect();
+        assert!(!left.iter().any(|x| x.to_string_lossy().ends_with(".tmp")), "{what}: {left:?}");
+        fs::remove_file(archive).unwrap();
+    };
+    for name in names_of_kinds() {
+        let archive = s.join(name);
+        good(pack(&archive, &s.join("other"), &o), name);
+        fs::copy(&archive, s.join("theirs")).unwrap();
+        good(pack(&archive, &s.join("in"), &o), name);
+        let add = UpdateRequest { add: inputs.to_vec(), ..Default::default() };
+        let r = at_once(&archive, &|progress, stop| update(&archive, &add, &o, Some(progress), stop));
+        is_told(&archive, r, &format!("{name}, added"));
+        let new = CreateOptions { only_new: true, ..o.clone() };
+        let r = at_once(&archive, &|progress, stop| create(&archive, &inputs, &new, Some(progress), stop));
+        is_told(&archive, r, &format!("{name}, made"));
+        // whoever has not looked, or has been asked, wants it replaced
+        let (r, _) = at_once(&archive, &|progress, stop| create(&archive, &inputs, &o, Some(progress), stop));
+        good(r, name);
+        good(open_with(&archive, "").and_then(|a| a.check()), name);
+    }
+    let archive = s.join("v.furl");
+    let r = at_once(&archive, &|progress, stop| snapshot(&archive, &inputs, &o, Some(progress), stop));
+    is_told(&archive, r, "the first version");
 }
 
 /// An archive can have something in it that is called like itself, and somebody extracts it where it lies.

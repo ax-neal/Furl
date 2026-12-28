@@ -105,6 +105,57 @@ fn passwords() {
     }
 }
 
+/// Several programs add something to the same archive, or make it, at the same moment. What one of them says it has done is there afterwards, and whoever was refused says so.
+#[test]
+fn several_at_the_same_moment() {
+    let s = Scratch::new("cli-moment");
+    for i in 0..6 {
+        save(s.join(format!("{i}.txt")), format!("this is {i}"));
+    }
+    let (mut refused, rounds) = (0, furl_tests::or_long(15, 150));
+    for round in 0..rounds {
+        let archive = format!("{round}.furl");
+        let is_there = round % 3 != 0;
+        if is_there {
+            assert_eq!(furl(s.path(), &["a", &archive, "0.txt"]).0, 0);
+        }
+        // somebody who has it open does not matter
+        let reader = (round % 3 == 2).then(|| furl_engine::open(&s.join(&archive), "", &Default::default()).unwrap());
+        let start = |i: usize| {
+            let mut program = Command::new(env!("CARGO_BIN_EXE_furl"));
+            program.args(["a", &archive, &format!("{i}.txt"), "-q"]).current_dir(s.path());
+            program.stderr(std::process::Stdio::piped()).spawn().unwrap()
+        };
+        let all: Vec<_> = (1..6).map(|i| (i, start(i))).collect();
+        let mut want = std::collections::BTreeSet::from_iter(is_there.then_some(0));
+        for (i, program) in all {
+            let done = program.wait_with_output().unwrap();
+            let complaint = String::from_utf8(done.stderr).unwrap();
+            match done.status.code().unwrap() {
+                0 => _ = want.insert(i),
+                code => {
+                    let why = ["is open in another program", "in the meantime"];
+                    assert!(code == 1 && why.iter().any(|x| complaint.contains(x)), "{code}: {complaint}");
+                    refused += 1;
+                }
+            }
+        }
+        if let Some(a) = reader {
+            assert_eq!(
+                (a.entries().len(), a.read(0, 100).unwrap()),
+                (1, b"this is 0".to_vec()),
+                "{round}: reading goes on"
+            );
+        }
+        let to = s.fresh();
+        assert_eq!(furl(s.path(), &["x", &archive, "-o", to.to_str().unwrap()]).0, 0);
+        let there: Vec<String> = files_in(&to).into_keys().collect();
+        let want: Vec<String> = want.iter().map(|i| format!("{i}.txt")).collect();
+        assert_eq!(there, want, "round {round}: something is gone, or there although it was refused");
+    }
+    assert!(refused != 0, "nobody came in anybody's way, so this says nothing");
+}
+
 /// Nobody can be asked here, as in a script. Then only -y replaces what is there.
 #[test]
 fn files_that_are_there_already() {

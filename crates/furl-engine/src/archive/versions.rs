@@ -9,7 +9,7 @@ use super::container::{Container, HEADER_SIZE, Header};
 use super::contents::{Family, thread_count};
 use super::create::{Going, kind_of_new, leave_out_itself, leave_out_names, look_around, make_unique, refuse_password};
 use super::index::{Group, Item};
-use super::io::{self, File, Found, Scanned};
+use super::io::{self, File, Found, Original, Scanned, There};
 use super::ledger::{
     Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, VERSIONS, new_header, put_in_order, settle, turn_page,
 };
@@ -219,8 +219,8 @@ impl Work<'_> {
             _ => Ok(()),
         }
     }
-    /// The archive, if it is there. From here on nobody else can add a version.
-    fn open(&self) -> Res<Option<Container>> {
+    /// The archive, if it is there, and which file that is. From here on nobody else can add a version.
+    fn open(&self) -> Res<(Option<Container>, Original)> {
         let target = self.target;
         let only_own = "Only archives of Furl's own kind can keep versions.";
         let file = match File::open_to_change(target, false) {
@@ -229,7 +229,7 @@ impl Work<'_> {
                 if kind_of_new(target, self.options) != Format::Furl {
                     return Err(refused(only_own, target));
                 }
-                return Ok(None);
+                return Ok((None, Original::default()));
             }
             Err(e) => return Err(e.into()),
         };
@@ -242,7 +242,7 @@ impl Work<'_> {
         }
         let adds = !matches!(self.what, What::Changes(request) if request.add.is_empty());
         refuse_password(&c, self.options, adds)?;
-        Ok(Some(c))
+        Ok((Some(c), Original::of(target)))
     }
 
     /// `unread`: hears of everything that people miss, by its name in the archive.
@@ -360,7 +360,7 @@ impl Work<'_> {
             }
         }
         let pool = Pool::new(thread_count(options.threads))?;
-        let mut there = self.open()?;
+        let (mut there, original) = self.open()?;
         let began = io::now();
         let mut stats = Stats::default();
         // what stays because nobody has asked for anything else
@@ -473,7 +473,7 @@ impl Work<'_> {
         };
         status.phase(Phase::Finishing);
         let base = sorted.base.as_ref().map(|(k, list)| (*k, &list[..]));
-        let finished = finish(&mut there, written, kept, about, options, &items, base, prints, &pool, stop)?;
+        let finished = finish(&mut there, original, written, kept, about, options, &items, base, prints, &pool, stop)?;
         let v = finished.version;
         (stats.files, stats.folders, stats.bytes_in) = (v.files, v.folders, v.bytes);
         (stats.archive, stats.bytes_packed) = (finished.archive, finished.size);
@@ -489,12 +489,13 @@ struct Finished {
     archive: PathBuf,
     size: u64,
 }
-/// Writes down what there is now, and lets it count. `there`: the archive so far; it is closed if another file takes its place. `kept`: how
+/// Writes down what there is now, and lets it count. `there`: the archive so far; it is closed if another file takes its place, which only happens if it is still the `original`. `kept`: how
 /// many of the groups come from there in that case.
 #[expect(clippy::too_many_arguments)]
 fn finish(
-    there: &mut Option<Container>, mut written: Written, kept: usize, mut about: Version, options: &CreateOptions,
-    items: &[Item], base: Option<(usize, &[Item])>, prints: Option<Prints>, pool: &Pool, stop: &StopToken,
+    there: &mut Option<Container>, original: Original, mut written: Written, kept: usize, mut about: Version,
+    options: &CreateOptions, items: &[Item], base: Option<(usize, &[Item])>, prints: Option<Prints>, pool: &Pool,
+    stop: &StopToken,
 ) -> Res<Finished> {
     let _span = trace::span("(finish version)");
     let mut groups: Vec<Group> = Vec::new();
@@ -572,7 +573,7 @@ fn finish(
             // the old content comes from where it came from
             let mark = if there.is_some() { io::web_mark(new.target()) } else { Vec::new() };
             *there = None; // before it can be replaced
-            new.put_in_place(&mark, false)?
+            new.put_in_place(&mark, There::IsStill(original))?
         }
     };
     Ok(Finished { version: about, archive, size: ledger.end })
