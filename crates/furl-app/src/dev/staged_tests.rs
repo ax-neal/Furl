@@ -1105,6 +1105,14 @@ fn links(r: &Report) {
         s.app.view_as::<CreateView>().is_some() && *said.borrow() == "Cancelled. No archive was left behind.",
         format!("without an answer the form is back: {}", said.borrow()),
     );
+    create_view(&s).create();
+    s.wait_for(|| asks(&s));
+    s.app.cancel_job();
+    s.wait_for(|| !s.app.working());
+    r.check(
+        !s.app.ui.modal() && s.app.view_as::<CreateView>().is_some(),
+        "whoever cancels the job in another way gets rid of the question as well",
+    );
     open(&s, "D:\\Backups\\quick clean outside versions.furl");
     s.app.new_version();
     create_view(&s).add_ready("D:\\Projects\\Harbour", true, Default::default());
