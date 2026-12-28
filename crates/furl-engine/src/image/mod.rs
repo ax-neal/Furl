@@ -857,11 +857,22 @@ mod tests {
         for round in 0..400 {
             let mut there = BTreeMap::new();
             let size = if round % 4 == 0 {
-                // of the newer kind, on a disk that was smaller once
-                let f = table::frame((3 + below(60)) * MB, 512, [[1; 16], [2; 16]]);
-                there.insert(f.size - f.back.len() as u64, f.back);
-                there.insert(0, f.front);
-                f.size + below(300) * MB
+                // of the newer kind, on a disk that was smaller once, but had free room at its end by then
+                let table::Frame { mut front, mut back, size } =
+                    table::frame((3 + below(60)) * MB, 512, [[1; 16], [2; 16]]);
+                let end = size + below(100) * MB;
+                let (last, head) = (end / 512 - 1, back.len() - 512);
+                let says = |head: &mut [u8], what: &[(usize, u64)]| {
+                    what.iter().for_each(|(at, n)| head[*at..*at + 8].copy_from_slice(&n.to_le_bytes()));
+                    head[16..20].fill(0);
+                    let check = crate::archive::other::crc32(0, &head[..92]);
+                    head[16..20].copy_from_slice(&check.to_le_bytes());
+                };
+                says(&mut front[512..1024], &[(32, last)]);
+                says(&mut back[head..], &[(24, last), (72, last - 32)]);
+                there.insert(end - back.len() as u64, back);
+                there.insert(0, front);
+                end + below(300) * MB
             } else {
                 // some partitions, and then one with others in it
                 let (mut at, mut first) = (1, Vec::new());
