@@ -91,6 +91,14 @@ fn archives_that_unpack_themselves() {
     if !module.exists() {
         return println!("There is no {}", module.display());
     }
+    // One of an earlier build may not be able to read what this one makes, so Furl does not take it.
+    let mark = furl_engine::archive::program::MARK.as_bytes();
+    assert!(
+        load(&module).windows(mark.len()).any(|x| x == mark),
+        "{} is not of this build. Make it again: cargo build --profile sizes -p furl-app --features extractor --target-dir \
+         target/extractor, and copy target/extractor/sizes/FurlApp.exe there",
+        module.display()
+    );
     let s = Scratch::new("cli-self");
     save(s.join("in/one.txt"), "one");
     save(s.join("in/deep/zwei Käfer 🐞.txt"), "two");
