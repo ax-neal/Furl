@@ -17,7 +17,7 @@ use crate::base::bytes::ByteWriter;
 use crate::base::capture;
 use crate::base::hash::{HASH_LEAF, hash_leaf};
 use crate::base::heap::{self, Roomy};
-use crate::base::memory::{Arena, Stock, outside};
+use crate::base::memory::{Arena, Stock, outside, stage};
 use crate::base::per_thread::PerThread;
 use crate::base::pool::{Priority, SomeFree};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
@@ -145,7 +145,6 @@ struct Direct<'a> {
     manner: Manner,
     arenas: &'a Stock<Arena>,
     words: OnceLock<Dictionary>,
-    filters: Stock<Filter>,
     to_begin: AtomicI64,
     told: AtomicBool,
 }
@@ -164,7 +163,6 @@ impl<'a> Direct<'a> {
             manner,
             arenas,
             words: OnceLock::new(),
-            filters: Stock::new(),
             to_begin: AtomicI64::new(UNKNOWN),
             told: AtomicBool::new(false),
         }
@@ -521,7 +519,8 @@ impl<'a> Direct<'a> {
             n += w.piece.size as usize;
         }
         let mut plain = Buffer::<u8>::with_size(room + SLACK);
-        let mut sides = ByteWriter::new();
+        // what stands beside programs is a quarter of them, usually
+        let mut sides = ByteWriter::with_room(if t.code != 0 { n / 2 } else { 0 });
         let n = self.prepare_to_match(t, own, &mut plain, &mut sides);
         plain[n..n + SLACK].fill(0);
         let _span = trace::span("matches");
@@ -568,15 +567,30 @@ impl<'a> Direct<'a> {
                     Pieces::find_code(now, self.p.place_in_file(&w.piece), &mut w.regions);
                 }
                 let _span = trace::span("filter");
-                let _lasting = outside(); // others will use it after this task
-                let filter = &mut *self.filters.take();
-                let done = filter.run(now, self.p.place_in_file(&w.piece), &w.regions);
-                if done != 0 {
-                    size = filter.main.len(); // never more than the data was
-                    to[..size].copy_from_slice(&filter.main);
-                    w.piece.transform = done;
-                    there = true;
-                    sides.sized(&filter.side);
+                let mut late = None;
+                {
+                    // The filter needs several times as much memory as the piece, but only here: the search for matches gets the same.
+                    let _stage = unsafe { stage() };
+                    let mut filter = Filter::default();
+                    // of a piece never more is left than there was, and behind the last one there is some room
+                    assert!(to.len() >= now.len() + SLACK);
+                    let (done, left) =
+                        unsafe { filter.run_to(now, self.p.place_in_file(&w.piece), &w.regions, to.as_mut_ptr()) };
+                    if done != 0 {
+                        size = left;
+                        w.piece.transform = done;
+                        there = true;
+                        // What takes more room now would lose it with this step.
+                        if sides.has_room_for(filter.side.len()) {
+                            sides.sized(&filter.side);
+                        } else {
+                            let _lasting = outside();
+                            late = Some(filter.side.clone());
+                        }
+                    }
+                }
+                if let Some(late) = late {
+                    sides.sized(&late);
                 }
             }
             if !there {
@@ -795,7 +809,6 @@ impl<'a> Direct<'a> {
                 }
                 self.assign_leaves(&mut plan.works, 0, &mut done);
                 blocks += plan.tasks.len();
-                self.filters.expect(plan.tasks.len());
                 let owner = owner.clone();
                 let work = move || self.carry_out(plan, CERTAIN, Priority::Normal, owner, &[]);
                 early = Some(Aside::new(scope, work)?);
@@ -816,7 +829,6 @@ impl<'a> Direct<'a> {
             if from.last {
                 self.arenas.expect_at_most(self.to_begin.load(Ordering::Acquire).max(0) as usize);
             }
-            self.filters.expect(others.tasks.len());
             // blocks of little text take longer than all others
             let priority = if gap && !little { Priority::High } else { Priority::Normal };
             for w in &mut scattered {

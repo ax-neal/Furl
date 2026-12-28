@@ -52,7 +52,7 @@ pub enum Contents {
     Text,
     Other,
 }
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Effort {
     /// The search of the quick codec, only within a block and without far matches; for blocks up to `quick::MAX_BLOCK`.
     Quick,

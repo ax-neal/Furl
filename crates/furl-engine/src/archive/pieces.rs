@@ -58,6 +58,18 @@ impl Filter {
     /// Takes operands out of instructions for x86, and tables. In programs for ARM64 calls say whom they call, before that. `bytes`: a piece that begins at this
     /// place in its file, and `regions` what has been found in it. Returns which transforms that was; 0: there was nothing to do.
     pub fn run(&mut self, bytes: &[u8], place: u32, regions: &[exe::Region]) -> u8 {
+        self.main.resize(bytes.len());
+        let mut main = core::mem::take(&mut self.main);
+        let (done, size) = unsafe { self.run_to(bytes, place, regions, main.mut_ptr()) };
+        main.resize(size);
+        self.main = main;
+        done
+    }
+    /// The same, but what becomes of the piece goes to `to`. Returns its size as well.
+    ///
+    /// # Safety
+    /// There is room for the piece and `SLACK` more bytes.
+    pub unsafe fn run_to(&mut self, bytes: &[u8], place: u32, regions: &[exe::Region], to: *mut u8) -> (u8, usize) {
         let mut calls = Vec::new();
         if !regions.iter().any(|r| r.kind.is_code()) {
             targets::find(bytes, place, &mut calls);
@@ -73,22 +85,23 @@ impl Filter {
             &self.aside[..]
         };
         if regions.is_empty() {
-            if !calls.is_empty() {
-                core::mem::swap(&mut self.main, &mut self.aside);
-                self.side = list;
-                return TARGETS;
+            if calls.is_empty() {
+                return (0, 0);
             }
-            return 0;
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+            let size = bytes.len();
+            self.side = list;
+            return (TARGETS, size);
         }
-        unsafe { self.encoder.encode(bytes, regions, &mut self.main, &mut self.side) };
+        let size = self.encoder.encode_to(bytes, regions, to, &mut self.side);
         if calls.is_empty() {
-            return CODE;
+            return (CODE, size);
         }
         let mut both = ByteWriter::new();
         both.sized(&self.side);
         both.bytes(&list);
         self.side = both.into_data();
-        CODE | TARGETS
+        (CODE | TARGETS, size)
     }
 }
 /// A piece on its way through the transforms.
