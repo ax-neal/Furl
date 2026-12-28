@@ -824,6 +824,7 @@ fn released_archives() {
         for (i, n) in versions.iter().enumerate().take(versions.len().saturating_sub(1)) {
             let o = CreateOptions { password: password.into(), ..Balanced.options() };
             good(forget(&fewer, &[*n], &o, NO_PROGRESS, &never()), &format!("{what} without {n}"));
+            assert_eq!(good(open_with(&fewer, password), &what).info().format_version, 5, "{what} without {n}");
             for n in &versions[i + 1..] {
                 good(good(open_version(&fewer, password, *n, &never()), &what).check(), &what);
             }
@@ -839,8 +840,19 @@ fn released_archives() {
         let u = UpdateRequest { add, remove: vec![a.entries()[0].path.clone()], ..Default::default() };
         good(change(&changed, &u, &CreateOptions { password: password.into(), ..Balanced.options() }), &what);
         let a = good(open_with(&changed, password), &what);
-        assert!(a.info().format_version > 3, "{what}");
+        // An older Furl has to see that it cannot read that. One that keeps versions grows in place, and it would take the new one for damage and write over it.
+        assert_eq!(a.info().format_version, 5, "{what}");
         good(a.check(), &what);
+        if !versions.is_empty() {
+            assert_eq!(a.info().versions.len(), versions.len() + 1, "{what}");
+            // the power fails when it says so, but before the new version counts
+            let (before, after) = (load(&path), load(&changed));
+            let early = s.join("early.furl");
+            save(&early, [&after[..64], &before[64..]].concat());
+            let a = good(open_with(&early, password), &what);
+            assert_eq!((a.info().versions.len(), a.info().damaged), (versions.len(), false), "{what}");
+            good(a.check(), &what);
+        }
     }
     assert_eq!(count, 24);
 }

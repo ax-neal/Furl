@@ -13,14 +13,14 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - New, as an experiment: the level Ultra makes files smaller still, source code another 10 to 12 %, large programs 5 to 9 %, books 2 to 4 %, small databases up to a third. It takes longer for that, also to extract: up to five times as long, and more so on processors with few cores. A switch in
   the settings brings it into the app, for `.furl` archives; on the command line it is `-4`.
 - New in the command line, as an experiment: `furl m system.furl C: --disk` keeps an image of the whole disk that a drive lies on, with all its partitions as they were at the same moment, and with what a PC needs to start.
-  It is extracted as a virtual disk (.vhdx). Nothing is ever written to a real drive.
+  It is extracted as a virtual disk (.vhdx). Nothing is ever written to a real drive. Drives that Windows cannot copy as they are at one moment, such as those with FAT32, are named.
 - Linux: the command line tool can be built for ARM64 as well (`./build-linux.sh --arm64`), for servers and small computers with such a processor. Archives are the same as on a PC, and those of all earlier versions can be opened.
 - Small folders with text, such as a few files of source code or translations, get up to 6 % smaller from Balanced on, and are packed up to 20 % quicker.
 - Less memory: Maximum needs a quarter to a half less to pack. Balanced needs up to 40 % less to pack folders of small files.
 - Balanced packs 4 to 11 % quicker, single files full of text up to 15 %, for archives of the same size. Fast packs programs 5 to 9 % quicker.
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at the higher levels. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - Folders with thousands of small files are unpacked up to 12 % quicker.
-- Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened.
+- Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened. An archive that keeps versions gets version 5 as soon as you add something to it.
 
 ## 1.5.6
 

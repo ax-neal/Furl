@@ -143,7 +143,7 @@ ask for another. It is not written once and for all, but grows in place, and so 
 
 | At | Size | |
 |---:|---:|---|
-| 0 | 64 | header as above with flag 2, position and size of the index 4096. Nobody ever writes there again |
+| 0 | 64 | header as above with flag 2, position and size of the index 4096. Nobody ever writes there again, but for one thing: see below |
 | 4096 | 4096 | first page |
 | 8192 | 4096 | second page |
 | 12288 | | payloads of groups, and sheets, in any order |
@@ -154,6 +154,9 @@ versions, groups, fingerprints. A shelf says how many sheets there are on it, 24
 large it was before it was packed. Of the two pages that one counts whose checksum is right and whose count is higher. A change writes everything new behind what the current page
 knows of, makes sure that the disk has it, and then writes the other page (count modulo 2 says which) with the next count. So the current state is always there, whatever happens
 to that page while it is being written. If the newer page is right but what it tells of is not, the older one still counts, but the archive is damaged, and Furl says so.
+
+A reader that does not know what is new in a later version of the format would take it for such damage, go on from the older page, and write over the new version the next time. So
+whoever adds something that an older version of the format does not have first writes the header once more, with the new version, before the page that tells of it.
 
 **Sheets** are packed like half an index in version 2 and never change. No two in an archive ever have the same number, not even when one is gone.
 

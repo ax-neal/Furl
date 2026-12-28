@@ -107,12 +107,14 @@ An archive that keeps versions grows in place.
 - `forget.rs` takes versions out: `what_is_needed` goes through the groups from the last one on, `renew` packs one once more in place, `close_gaps` moves payloads.
 
 Whatever such an archive is changed by, `turn_page` is the only thing that makes it count, and before that it reads back what is `Fresh`: new sheets, and the files of a new
-version if they have 2 GB or less. `renew` compares checksums before and after, because the only other copy is about to go. Whoever opens an archive says how versions
+version if they have 2 GB or less. It also has the header say that the archive takes this version of the format (`renew_header`), before the page counts: an older Furl
+would take what it cannot read for damage and write over it. `renew` compares checksums before and after, because the only other copy is about to go. Whoever opens an archive says how versions
 are read (`container::Versions`): `open_own` does without, so `Furl.sfx` does not have any of that inside.
 
 ## Self-extracting archives (`program.rs`)
 
-They are a program with an archive behind it; `Container::start` says where that begins, and all positions in the index count from there. The program is `Furl.sfx`, see
+They are a program with an archive behind it; `Container::start` says where that begins, and all positions in the index count from there. The program has a mark inside with
+its version and that of the format (`program::MARK`), because no other one is certain to read what this Furl writes. It is `Furl.sfx`, see
 [the guide of the app](../../../furl-app/CLAUDE.md).
 
 ## Other kinds of archives (`other`)

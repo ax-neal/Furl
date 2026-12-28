@@ -4,7 +4,7 @@
 //! between, all versions that were there before are still there:
 //!
 //! ```text
-//!       0  header, like that of every archive; nobody ever writes there again
+//!       0  header, like that of every archive; nobody ever writes there again, but see `renew_header`
 //!    4096  first page   \  the newer one of these two counts
 //!    8192  second page  /
 //!   12288  payloads of groups, and sheets, in any order
@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use super::container::{Container, Header, Versions, corrupt, stored_size};
+use super::container::{Container, HEADER_SIZE, Header, Versions, corrupt, stored_size};
 use super::crypto::Cipher;
 use super::decode::unpack_parts;
 use super::group::pack_in_parts;
@@ -236,10 +236,27 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
     };
     look().map_err(|e| if matches!(e, Fault::Damaged) { mistake(file.path()) } else { e })?;
     file.flush()?;
+    renew_header(file)?;
     file.write_at(ledger.place(), &page)?;
     file.flush()?;
     let mut there = [0; PAGE];
     if file.read_at(ledger.place(), &mut there)? == PAGE && there == page { Ok(()) } else { Err(mistake(file.path())) }
+}
+
+/// An older Furl takes what a newer one has added for damage: it goes on from the page before, and the next time it writes over all that is new. So an archive says that it takes a newer one before
+/// anything new counts. That is the only time that somebody writes to its header, once for a version of the format, and no more than one sector of the disk changes. If the power fails right
+/// behind that, it still is the archive that it was.
+fn renew_header(file: &File) -> Res {
+    let mut old = [0; HEADER_SIZE];
+    refuse(file.read_at(0, &mut old)? == HEADER_SIZE)?;
+    let mut header = Header::unpack(&old, file.path())?;
+    if header.version == LATEST_VERSION {
+        return Ok(());
+    }
+    header.version = LATEST_VERSION;
+    file.write_at(0, &header.pack())?;
+    file.flush()?;
+    Ok(())
 }
 
 /// A version as it stands on a sheet.
