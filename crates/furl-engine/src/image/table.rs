@@ -21,6 +21,7 @@ pub enum Layout {
     Unknown,
 }
 
+#[cfg(any(windows, test))] // only Windows has anything to compare with
 impl Layout {
     /// Whether each of these volumes lies in one of the partitions.
     pub fn has_all(&self, volumes: &[Part]) -> bool {
