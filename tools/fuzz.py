@@ -56,7 +56,7 @@ def main():
     if p.returncode:
         sys.exit(p.returncode)
     plan = json.dumps([names.split(","), seconds, seed, more])
-    sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", plan], float(seconds) + 300, 40.0))
+    sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", plan], float(seconds) + 300, 40.0, False))
 
 
 main()

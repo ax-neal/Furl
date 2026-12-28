@@ -4,6 +4,7 @@
 #
 #   tools/linux/tests.sh [NAME of a test program...]          furl_engine cli archives codecs formats images inside versions
 #
+# CPUS=0-15 keeps it on these processors of the Linux side: which ones of the PC they are is up to Windows, but it leaves half of a PC with 32 to others.
 # LINUX=name says which system of WSL does it. It is not ended afterwards: wsl --terminate NAME. Tests of archives of other kinds need libarchive.so.13
 # and 7z.so there, and say so. A few look for files under the path of this PC, for which a folder with that name is made; only "cli: images" runs elsewhere
 # and does not find it.
@@ -27,7 +28,7 @@ system=(); [ -z "${LINUX:-}" ] || system=(-d "$LINUX")
 # the script for the other side comes from the end of this file
 sed '1,/^exit$/d' "$0" > "target/$target/tests.sh"
 here=$(wsl.exe "${system[@]}" -- wslpath -a "$root" | tr -d '\r\0')
-python tools/benchlock.py --limit 900 -- "$(cygpath -w "$SYSTEMROOT/System32/wsl.exe")" "${system[@]}" -- bash "$here/target/$target/tests.sh" "$here" "$root" "$@"
+python tools/benchlock.py --limit 900 -- "$(cygpath -w "$SYSTEMROOT/System32/wsl.exe")" "${system[@]}" -- ${CPUS:+taskset -c "$CPUS"} bash "$here/target/$target/tests.sh" "$here" "$root" "$@"
 exit
 # ---- on Linux: tests.sh SOURCES PATH-ON-WINDOWS [NAME...]
 here=$1 windows=${2//\//\\}; shift 2 # wsl.exe takes backslashes away

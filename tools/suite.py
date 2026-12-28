@@ -122,7 +122,7 @@ def main():
         else:
             extra.append(word)
     programs = {n: x for n, x in build(extra).items()}
-    sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", json.dumps([programs, only, seeds])], limit, 24.0))
+    sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", json.dumps([programs, only, seeds])], limit, 24.0, False))
 
 
 if __name__ == "__main__":
