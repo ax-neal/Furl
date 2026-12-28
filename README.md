@@ -13,15 +13,17 @@ PC, which takes administrator rights, and it can update itself afterwards. The Z
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmarks-dark.svg">
-  <img alt="Bars for size, time to pack and time to unpack. Source code, 101 MB: Furl Balanced 18.1 MB in 0.6 s, zstd 26.5 MB in 0.6 s, 7-Zip Ultra 20.0 MB in 25 s. One large file, 212 MB: 48.1 MB in 0.26 s, 66.2 MB in 0.26 s, 48.7 MB in 59 s. Packages, 260 MB: 220 MB in 0.46 s, 237 MB in 0.47 s, 228 MB in 27 s. A large folder, 5.9 GB: 785 MB in 10.8 s, 1,570 MB in 18.2 s, 947 MB in 256 s, and Furl Maximum 764 MB in 22 s." src="docs/images/benchmarks-light.svg" width="880">
+  <img alt="Bars for size, time to pack and time to unpack. Source code, 101 MB: Furl Balanced 18.1 MB in 0.64 s, zstd 26.5 MB in 0.59 s, 7-Zip Ultra 20.0 MB in 22 s. One large file, 212 MB: 48.1 MB in 0.29 s, 66.2 MB in 0.26 s, 48.7 MB in 47 s. Packages, 260 MB: 220 MB in 0.51 s, 237 MB in 0.40 s, 228 MB in 24 s. A large folder, 5.9 GB: 785 MB in 12.0 s, 1,680 MB in 9.3 s, 947 MB in 230 s, and Furl Maximum 764 MB in 22 s." src="docs/images/benchmarks-light.svg" width="880">
 </picture>
 
-Furl 1.5.0 (1.5.6 makes archives of the same size and takes no longer), 7-Zip 26.06 and zstd 1.5.7 at their defaults, 7-Zip also at `-mx9`, on the 16 cores of a Ryzen 9 5950X. zstd needs tar for folders. Best of several runs, and everything
+Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 at their defaults, 7-Zip also at `-mx9`, on the 12 cores of a Ryzen 9 3900X. zstd needs tar for folders. Best of several runs, and everything
 unpacked was compared with the original. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has all numbers as tables, the conditions, and the cases where Furl does not win.
 
-- **Balanced** (`-2`, default) is for almost everything: smaller than 7-Zip at its strongest setting, more than twenty times as quick to pack, and no slower than zstd in either direction.
-- **Maximum** (`-3`) is for archives that are kept or sent: 12 to 52 % smaller than 7-Zip at its strongest setting here, and 5 to 50 times as quick.
-- **Fast** (`-1`) is for when time counts: smaller than zstd, and more than twice as quick in both directions. It leaves packed files as they are.
+- **Balanced** (`-2`, default) is for almost everything: smaller than 7-Zip at its strongest setting and about twenty times as quick to pack, or more. zstd needs up to a quarter less time to pack these, for archives that are 8 to 114 % larger, and more time to unpack them.
+- **Maximum** (`-3`) is for archives that are kept or sent: 11 to 52 % smaller than 7-Zip at its strongest setting here, and 4 to 39 times as quick.
+- **Fast** (`-1`) is for when time counts: smaller than zstd, and up to nearly four times as quick in both directions. It leaves packed files as they are.
+
+The more cores a PC has, the better Furl does: with 16 of them Balanced was no slower than zstd nearly everywhere, with 8 it takes longer to pack ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
 
 ## How it works
 
