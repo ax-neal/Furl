@@ -16,6 +16,7 @@
 //!
 //! ```text
 //! runs      what the run coder is given, part by part
+//! weighed   the same for the coder that weighs
 //! sorted    blocks before they are sorted: the block sort and the run coder
 //! lz1       LZ with the search of the quick codec      lz2   the normal one     lz3   the thorough one
 //! mix       text foretold by many contexts
@@ -35,12 +36,13 @@ use furl_engine::archive::pieces::{lanes_for, part_begin, samples_payload};
 use furl_engine::base::Buffer;
 use furl_engine::base::pool::{Pool, Priority};
 use furl_engine::codec::samples::{self, Shape};
-use furl_engine::codec::{Vintage, bwt, foretell, lz, mix, quick, runs};
+use furl_engine::codec::{Vintage, bwt, foretell, lz, mix, quick, runs, weighed};
 use furl_tests::system::stay_on;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Test {
     Runs,
+    Weighed,
     Sorted,
     /// How the blocks are searched, and the whole stream.
     Lz(lz::Effort, lz::Effort, lz::Contents),
@@ -53,6 +55,7 @@ fn test_of(name: &str) -> Test {
     let of = if name.ends_with(".text") { lz::Contents::Text } else { lz::Contents::Other };
     match name.split('.').next().unwrap() {
         "runs" => Test::Runs,
+        "weighed" => Test::Weighed,
         "sorted" => Test::Sorted,
         "lz1" => Test::Lz(lz::Effort::Quick, lz::Effort::Quick, of),
         "lz2" => Test::Lz(lz::Effort::Normal, lz::Effort::Normal, of),
@@ -90,7 +93,7 @@ impl Record {
         let whole = |size: usize| vec![(0, bytes.len(), size)];
         let mut r = Self { test, bytes: own, blocks: Vec::new(), parts: 1, shapes: Vec::new() };
         match test {
-            Test::Runs | Test::Mix => r.blocks = whole(n(0)),
+            Test::Runs | Test::Weighed | Test::Mix => r.blocks = whole(n(0)),
             Test::Foretell => (r.parts, r.blocks) = (n(0), whole(n(1))),
             Test::Sorted => (r.parts, r.blocks) = (n(0), whole(n(1))),
             // borders of blocks, then their sizes
@@ -135,6 +138,7 @@ fn load(path: &Path) -> Vec<Record> {
 struct Space {
     sort: bwt::Workspace,
     runs: runs::Workspace,
+    weighed: weighed::Workspace,
     lz: lz::Workspace,
     mix: mix::Workspace,
     foretell: foretell::Workspace,
@@ -157,6 +161,10 @@ fn pack(r: &Record, block: usize, far: Option<&lz::FarIndex>, s: &mut Space) -> 
             Test::Runs => {
                 s.out.resize(runs::bound(n));
                 or_plain(runs::encode(from, n, s.out.mut_ptr(), &mut s.runs), n)
+            }
+            Test::Weighed => {
+                s.out.resize(n);
+                or_plain(weighed::encode(from, n, s.out.mut_ptr(), &mut s.weighed), n)
             }
             Test::Sorted => {
                 let mut starts = vec![0; lanes_for(n)];
@@ -344,7 +352,7 @@ fn pick(a: &Args) {
                 *sum += end - begin;
                 let (n, size) = ((end - begin) as u32, size as u32);
                 let numbers: Vec<u32> = match r.test {
-                    Test::Runs | Test::Mix => vec![size],
+                    Test::Runs | Test::Weighed | Test::Mix => vec![size],
                     Test::Sorted | Test::Foretell => vec![r.parts as u32, size],
                     Test::Lz(..) | Test::Quick => vec![0, n, size],
                     Test::Samples => {
@@ -453,6 +461,7 @@ fn unpack(r: &Record, input: &Buffer<u8>, starts: &[u32], to: &mut Buffer<u8>, s
     unsafe {
         match r.test {
             Test::Runs => runs::decode(from, size, to, n, &mut s.runs),
+            Test::Weighed => weighed::decode(from, size, to, n, &mut s.weighed),
             Test::Sorted => bwt::inverse(from, n, starts, to, &mut s.sort),
             Test::Lz(..) => {
                 s.copies.clear();

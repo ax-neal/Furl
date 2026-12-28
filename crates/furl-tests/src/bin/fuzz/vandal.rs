@@ -358,7 +358,7 @@ impl<'a> Vandal<'a> {
                 spoil_inside(&mut inside, rng);
                 *p = pack_small(&inside);
             }
-            Codec::Sorted => {
+            Codec::Sorted | Codec::Weighed => {
                 note("text");
                 if rng.one_in(3) && !k.pieces.is_empty() {
                     spoil_escapes(k, &mut inside, rng);
@@ -371,7 +371,7 @@ impl<'a> Vandal<'a> {
                 refit(k, inside.len());
                 let most = if rng.one_in(2) { bwt::MAX_LANES } else { 4 };
                 let lanes = 1 + rng.below(most);
-                *p = sort_block(&inside, lanes, rng.one_in(2));
+                *p = sort_block(&inside, lanes, if rng.one_in(2) { k.codec } else { Codec::Stored });
                 if rng.one_in(8) {
                     note("sorted text");
                     spoil_bytes(p, rng);

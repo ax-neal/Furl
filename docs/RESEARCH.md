@@ -8,9 +8,8 @@ Written while Furl was in C++ (up to version 1.1.1). The Rust version works the 
 
 ## Text
 
-- The run coder behind the block sort is close to what can be had: a much stronger model (more contexts, two passes) gained
-  0.7 %. What PPMd is ahead by on markup and tables with a structure (up to 15 % on XML) comes from contexts that a block
-  sort does not have.
+- The run coder behind the block sort is quick, but not close to what can be had, as it said here for a while: see [A coder that weighs](#a-coder-that-weighs-27-december). What PPMd is ahead by on markup and tables with a
+  structure (up to 15 % on XML) comes from contexts that a block sort does not have.
 - Sorting or LZ is decided for every piece on a sample, with what both really make of it, and a price for changing the way
   (`choose_ways()`). What a sample of 128 KB says is not what comes out in the end, though. By how many percent LZ needs more (+) or
   less (-) than sorting, for samples of 32, 128 and 1,024 KB, and in the end:
@@ -44,6 +43,31 @@ Written while Furl was in C++ (up to version 1.1.1). The Rust version works the 
   are near ties. So that level keeps its sample from the middle.
 - What single pieces really cost when they go the other way shows that LZ is better for headers than even the trial of the whole piece says, by 10 to 20 KB per megabyte: they repeat
   each other over many megabytes. Still, the choices were wrong for only 7 of 311 pieces in twelve sets, and only three of these cost more than 3 KB (3, 9 and 23), so that is not worth more effort.
+
+### A coder that weighs (27 December)
+
+(Version 5 of the format, only Ultra.) A much stronger model, with more contexts and two passes, had gained 0.7 % at some time, so the run coder passed for good. But of the very same text, sorted in one piece and without replacing words, it makes 4 % more than bsc: 2,351,901 bytes of `sil-dickens` against 2,259,134, and 1,022,096 of
+`sil-reymont` against 982,364. The model was not too weak, it had mixed probabilities as they are. Now eight of them are added up as logarithms, with weights that learn, for each bit of the next letter (`codec/weighed`). Tried on seven recordings of what stands behind the sort, against the old coder:
+
+| | |
+|---|---:|
+| Is it the letter that came last, or the one before that, ... one after the other | from -4.8 to +4.0 %. Where words are replaced by codes that takes 12 to 16 questions for a letter |
+| Bit by bit, with twelve contexts and what the last sixteen letters say | -3.7 % |
+| Only statistics that forget at six speeds | not even half of that |
+| **The seven that a search found, among 28 contexts and all speeds** | **-4.1 %** |
+| ... and an eighth, the letter before the last two | -4.1 to -4.2 % |
+| ... with half of the probability from what came of such ones before | -4.3 % |
+
+- One of the eight forgets nearly at once: without it 0.9 % is lost, more than with any other. Slower than 1/30 none needs to be, and 12 bits for a probability are enough.
+- No list of the last letters is needed. Their rank only chose weights, and a pattern of which ones are alike does the same.
+- Rows of logarithms, as for [programs](#programs-and-records-bit-by-bit), lose 0.5 %, because close to the middle they learn as quickly as in the beginning, however much they have seen. With a count for each row it is 0.1 %, and a third less work.
+- For the length of a run three opinions do: by the letter, by how long its runs usually are, by the last two lengths.
+
+17 recordings of `-3` get 4.4 % smaller, from 2.0 to 6.7 %. It takes 225 cycles for a letter instead of 37, so `sil-dickens` unpacks in 0.16 s instead of 0.04, still as quick as text that is mixed. Samples are coded with it as well, so whoever chooses between sorting, LZ and mixing sees what comes out. What samples say
+about sorting had counted 2.5 % less than that against mixing. With this XML came out 7 % larger, with 2 % more `sil-webster` 10 %, and from 1 % less to 1 % more none of 59 sets changes by even 0.05 %. So it counts as it is now. To let mixing win more easily instead looked just as good for the sets that were used
+for choosing, but not for the others: `e-svg` got 2 % larger.
+
+**Text with filled lines.** 85 % of the line breaks within the paragraphs of `sil-dickens` stand exactly where a line of 68 letters is full. To take them out and put them back would save an estimated 2.5 to 3 % for books, 0.5 to 1 % for documentation, and next to nothing for source code. Not built.
 
 ## Mixing contexts for text
 

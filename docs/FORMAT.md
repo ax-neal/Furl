@@ -58,8 +58,8 @@ its blocks were made: 0 for those of Furl up to 1.4, 1 for those of 1.5, 2 for t
 archives that keep versions. Groups of an older archive stay as they are when it is changed, so
 both can stand next to each other.
 
-Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
-vintage, see "Streams that are made again". Codecs 7 to 9 can stand in groups of any vintage.
+Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), another coder behind the block sort (codec 10), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
+vintage, see "Streams that are made again". Codecs 7 to 10 can stand in groups of any vintage.
 
 Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
 stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
@@ -261,6 +261,11 @@ five bytes, the one eight back, the one above, the one above that and the one ab
 the first symbol for a byte says whether it is right. If it is not, or was not asked for, a symbol follows for each half of the byte. The part of 32,768 that it has is worked out in four steps, one for every bit, the highest first: what is left is divided by
 how probable a one is, and neither side gets less than 16, 8, 4 and 2. That probability comes from a weighted sum of 24 numbers: eight contexts have a row with a number for each of the 15 bits that a half can still have to decide on, and
 the bytes that are remembered say something as long as they fit. The weights are the sum of three sets, chosen by the match and the bits so far, by the last byte, and by the one before it. In a match of 64 bytes and more a single symbol says that the next sixteen all come from there.
+
+**Weighed** (codec 10; from version 5 on). The same block as with codec 1, but its parts are coded in another way (`codec/weighed`). Such a part consists of segments as in codec 7 and codes run by run: first the letter, a symbol for each half, then the length. As in codec 9 the part of 32,768 that a half has
+is worked out in four steps. How probable a one is comes from a weighted sum of eight numbers, from rows for eight contexts: two that know nothing and forget at different speeds, the letter of the last run, of the one before it and of the one before that, the one that has come most often of late, and two pairs of these. The sum of three sets of weights
+is taken, by the bits so far, by the last letter, and by which of the last letters are alike and how long their runs were; then half of the probability comes from what has come of such ones before. The letter of the last run cannot come again, so a bit that is certain by that is not coded. The length is asked for step by step: is it more
+than 1, 2, ... 8, then more than 9, 11, 15, ... For the latter follow the bits that say which one of them it is, eight at a time.
 
 **Columns** (codec 8; from version 5 on). A table of numbers: records of the same size with the same fields at the same places (`codec/columns`). Always a single piece, 4 MB at most. First the layout:
 

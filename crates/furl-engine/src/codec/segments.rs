@@ -12,8 +12,10 @@ pub const LOW: usize = 2;
 const STATES: usize = 3;
 /// So many symbols are coded before the coder starts anew.
 pub const SEGMENT: usize = 1 << 17;
-/// What a byte takes at most.
+/// What a byte takes at most, on average over what is coded at once: a run of n bytes may have 4 n symbols.
 const MOST_SYMBOLS: usize = 4;
+/// So many more there may be once a segment is full.
+pub const MARGIN: usize = 64;
 
 /// The two directions. The kernel is written once; an `Io` either codes what is known or decodes and returns it.
 pub trait Io {
@@ -153,7 +155,7 @@ impl Io for Decoder<'_> {
 pub unsafe fn encode(
     n: usize, out: *mut u8, most: usize, space: &mut Space, run: impl FnOnce(&mut Encoder) -> bool,
 ) -> usize {
-    space.coded.resize((n * MOST_SYMBOLS).min(SEGMENT) + MOST_SYMBOLS);
+    space.coded.resize((n * MOST_SYMBOLS).min(SEGMENT) + MARGIN);
     space.stream.resize(Collector::<STATES>::worst_bytes(space.coded.len()));
     let mut io = Encoder {
         sink: Collector::default(),

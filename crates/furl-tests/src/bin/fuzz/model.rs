@@ -13,7 +13,7 @@ use furl_engine::base::bytes::{ByteReader, ByteWriter};
 use furl_engine::base::hash::{hash_bytes, hash_leaf};
 use furl_engine::base::{Buffer, SLACK};
 use furl_engine::codec::lz::Sequence;
-use furl_engine::codec::{Vintage, bwt, foretell, lz, quick, runs};
+use furl_engine::codec::{Vintage, bwt, foretell, lz, quick, runs, weighed};
 use furl_engine::{CreateOptions, Input, Level, StopToken};
 use furl_tests::{Rng, make};
 
@@ -31,7 +31,7 @@ pub fn with_slack(b: &[u8]) -> Buffer<u8> {
 
 // ---- payloads of blocks
 
-pub fn sort_block(text: &[u8], lanes: usize, coded: bool) -> Bytes {
+pub fn sort_block(text: &[u8], lanes: usize, behind: Codec) -> Bytes {
     let n = text.len();
     let input = with_slack(text);
     let mut symbols = Buffer::<u8>::with_size(n);
@@ -39,15 +39,18 @@ pub fn sort_block(text: &[u8], lanes: usize, coded: bool) -> Bytes {
     unsafe { bwt::forward(input.ptr(), n, symbols.mut_ptr(), &mut starts, &mut Default::default()) };
     symbols.clear_slack();
     let count = ((n + (1 << 19)) >> 20).max(1);
-    let mut space = runs::Workspace::default();
+    let (mut space, mut other) = (runs::Workspace::default(), weighed::Workspace::default());
     let parts: Vec<Bytes> = (0..count)
         .map(|k| {
             let part = &symbols[part_begin(n, k, count)..part_begin(n, k + 1, count)];
             let mut out = Buffer::<u8>::with_size(runs::bound(part.len()));
-            let size = if coded {
-                unsafe { runs::encode(part.as_ptr(), part.len(), out.mut_ptr(), &mut space) }
-            } else {
-                part.len()
+            let size = match behind {
+                Codec::Sorted => unsafe { runs::encode(part.as_ptr(), part.len(), out.mut_ptr(), &mut space) },
+                Codec::Weighed => {
+                    let size = unsafe { weighed::encode(part.as_ptr(), part.len(), out.mut_ptr(), &mut other) };
+                    if size == 0 { part.len() } else { size }
+                }
+                _ => part.len(),
             };
             if size < part.len() { out[..size].to_vec() } else { Bytes::new() }
         })
@@ -55,13 +58,13 @@ pub fn sort_block(text: &[u8], lanes: usize, coded: bool) -> Bytes {
     let parts: Vec<&[u8]> = parts.iter().map(|p| p.as_slice()).collect();
     sorted_payload(&symbols, &starts, &parts).to_vec()
 }
-fn unsort_block(payload: &[u8]) -> Bytes {
+fn unsort_block(payload: &[u8], behind: Codec) -> Bytes {
     let mut r = ByteReader::new(payload);
     let n = r.number() as usize;
     let starts: Vec<u32> = (0..r.number()).map(|_| u32::from_le_bytes(r.bytes(4).try_into().unwrap())).collect();
     let sizes: Vec<usize> = (0..r.number()).map(|_| r.number() as usize).collect();
     let mut symbols = Buffer::<u8>::with_size(n);
-    let mut space = runs::Workspace::default();
+    let (mut space, mut other) = (runs::Workspace::default(), weighed::Workspace::default());
     for (k, size) in sizes.iter().enumerate() {
         let place = part_begin(n, k, sizes.len())..part_begin(n, k + 1, sizes.len());
         if *size == 0 {
@@ -70,7 +73,11 @@ fn unsort_block(payload: &[u8]) -> Bytes {
         }
         let input = with_slack(r.bytes(*size as u64));
         let out = symbols[place.clone()].as_mut_ptr();
-        if !unsafe { runs::decode(input.ptr(), *size, out, place.len(), &mut space) } {
+        let good = match behind {
+            Codec::Weighed => unsafe { weighed::decode(input.ptr(), *size, out, place.len(), &mut other) },
+            _ => unsafe { runs::decode(input.ptr(), *size, out, place.len(), &mut space) },
+        };
+        if !good {
             die("a good block cannot be read", 1);
         }
     }
@@ -372,7 +379,7 @@ fn inside(k: &Block, payload: &[u8], stream: &mut Bytes) -> Bytes {
     match k.codec {
         Codec::Stored => payload.to_vec(),
         Codec::Samples | Codec::Photos | Codec::Mixed | Codec::Columns => Bytes::new(),
-        Codec::Sorted => unsort_block(payload),
+        Codec::Sorted | Codec::Weighed => unsort_block(payload, k.codec),
         Codec::Dictionary => unpack_small(payload).unwrap_or_else(|| die("a good dictionary cannot be read", 1)),
         Codec::Quick => {
             let z = Matched::parse(payload, n);
@@ -489,9 +496,10 @@ pub mod unlikely {
                 }
                 1 => {
                     let first = loose.len();
-                    cut(g, block_of(Codec::Sorted, lane, Vec::new()), &data, &mut loose, rng);
+                    let codec = *rng.pick(&[Codec::Sorted, Codec::Weighed]);
+                    cut(g, block_of(codec, lane, Vec::new()), &data, &mut loose, rng);
                     let text = transform(g.blocks.last_mut().unwrap(), &loose[first..], rng);
-                    payloads.push(sort_block(&text, 1 + rng.below(20), rng.one_in(2)));
+                    payloads.push(sort_block(&text, 1 + rng.below(20), *rng.pick(&[codec, Codec::Stored])));
                 }
                 6..=7 => {
                     let size = 1 + rng.size(300_000);

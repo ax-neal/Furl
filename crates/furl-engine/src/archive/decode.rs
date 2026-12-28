@@ -22,7 +22,7 @@ use crate::card::{self, Help, Helper, LIMITS};
 use crate::codec::text::lzp::histogram;
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, foretell, jpeg, lines, lz, mix, quick, replay, runs, samples};
+use crate::codec::{bwt, columns, exe, foretell, jpeg, lines, lz, mix, quick, replay, runs, samples, weighed};
 
 /// A part of a group that somebody wants.
 #[derive(Clone, Copy, Debug)]
@@ -128,6 +128,7 @@ pub fn decode_group(
         photos_space: Stock::new(),
         mix_space: Stock::new(),
         foretell_space: Stock::new(),
+        weigh_space: Stock::new(),
         sort_space: Stock::new(),
         help,
     };
@@ -228,6 +229,7 @@ struct Decoder<'a> {
     photos_space: Stock<jpeg::Workspace>,
     mix_space: Stock<mix::Workspace>,
     foretell_space: Stock<foretell::Workspace>,
+    weigh_space: Stock<weighed::Workspace>,
     sort_space: Stock<bwt::Workspace>,
     help: Option<&'a Help>,
 }
@@ -744,7 +746,7 @@ impl Decoder<'_> {
         // Large blocks have several parts, which are tasks of their own. Any others are read by the thread that decodes them,
         // so that few are in memory at a time.
         let is_large = |b: &Block| b.content() > 3 << 20;
-        let sorted = (0..blocks.len()).filter(|&i| blocks[i].codec == Codec::Sorted && self.needs(&blocks[i]));
+        let sorted = (0..blocks.len()).filter(|&i| blocks[i].codec.is_sorted() && self.needs(&blocks[i]));
         let sorted: Vec<(usize, OnceLock<SortedBlock>)> = heap::gather(sorted.map(|i| (i, OnceLock::new())));
         self.job.pool.each(sorted.len(), Priority::Urgent, |i| {
             let (index, slot) = &sorted[i];
@@ -777,11 +779,13 @@ impl Decoder<'_> {
         if blocks.iter().flat_map(|b| &b.pieces).any(|p| p.transform & WORDS != 0 && self.needed(p)) {
             tasks.add((u64::MAX, Task::Words)); // others will wait for it
         }
+        let weight = |index: usize| if blocks[index].codec == Codec::Weighed { 6 } else { 2 };
         for (i, (index, slot)) in sorted.iter().enumerate() {
             match slot.get() {
-                None => tasks.add((u64::from(blocks[*index].size) * 2, Task::Sorted(i))),
+                None => tasks.add((u64::from(blocks[*index].size) * weight(*index), Task::Sorted(i))),
                 Some(x) => {
-                    let cost = |c: &Coded| if in_order { u64::MAX / 2 - i as u64 } else { c.size as u64 * 2 };
+                    let cost =
+                        |c: &Coded| if in_order { u64::MAX / 2 - i as u64 } else { c.size as u64 * weight(*index) };
                     tasks.add_each(x.coded.iter().enumerate().map(|(k, c)| (cost(c), Task::Part(i, k))))
                 }
             }
@@ -819,6 +823,12 @@ impl Decoder<'_> {
         let before = tasks.len();
         tasks.add_each(mixed.map(|i| (cost_of(&blocks[i]), Task::Mixed(i))));
         self.mix_space.expect(tasks.len() - before);
+        let parts = |x: &(usize, OnceLock<SortedBlock>)| match x.1.get() {
+            Some(x) => x.coded.len(),
+            None => 1 + (blocks[x.0].content() >> 20) as usize,
+        };
+        let weighed = sorted.iter().filter(|x| blocks[x.0].codec == Codec::Weighed);
+        self.weigh_space.expect(weighed.map(parts).sum());
         tasks.sort_by_key(|t| core::cmp::Reverse(t.0));
         self.samples_space.expect(samples_blocks);
         self.columns_space.expect(columns_blocks);
@@ -866,6 +876,10 @@ impl Decoder<'_> {
             let n = c.symbols.len();
             if c.plain {
                 unsafe { core::ptr::copy_nonoverlapping(from.as_ptr(), to, n) };
+            } else if x.block.codec == Codec::Weighed {
+                let _span = trace::span("weigh");
+                let space = &mut self.weigh_space.take();
+                good(unsafe { weighed::decode(from.as_ptr(), from.len(), to, n, space) })?;
             } else {
                 PerThread::with(&SPACE, |space| {
                     good(unsafe { runs::decode(from.as_ptr(), from.len(), to, n, &mut space.runs) })
@@ -998,7 +1012,7 @@ fn is_for_card(symbols: u64) -> bool {
 }
 /// How much there is in these groups that a card could help with.
 pub fn symbols_for_card(groups: &[Group]) -> u64 {
-    let sorted = groups.iter().flat_map(|g| &g.blocks).filter(|b| b.codec == Codec::Sorted);
+    let sorted = groups.iter().flat_map(|g| &g.blocks).filter(|b| b.codec.is_sorted());
     sorted.map(Block::content).filter(|n| is_for_card(*n)).sum()
 }
 /// Tasks that look at a block from the card.

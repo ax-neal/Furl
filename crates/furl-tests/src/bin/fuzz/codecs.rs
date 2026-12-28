@@ -13,7 +13,7 @@ use furl_engine::codec::samples;
 use furl_engine::codec::text::lzp;
 use furl_engine::codec::text::wide::{narrow, narrow_bound, widen};
 use furl_engine::codec::text::words::{self, Dictionary, WordCounter};
-use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs};
+use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs, weighed};
 use furl_tests::{Content, Kind, Packer, Rng, any_layout, any_shape, photo};
 
 use crate::damage::{below, odd_number, spoil_bytes};
@@ -137,6 +137,7 @@ impl Codecs {
     fn one(&mut self, rng: &mut Rng) {
         let cases = [
             Self::runs,
+            Self::weighed,
             Self::sorted,
             Self::repeats,
             Self::words,
@@ -176,6 +177,27 @@ impl Codecs {
         let to = self.target.place(n, rng);
         let ok = runs::decode(self.source.with_slack(&coded, rng), coded.len(), to, n, &mut space);
         judge("runs", ok, spoiled, bytes(to, n), &data);
+    }
+
+    unsafe fn weighed(&mut self, rng: &mut Rng) {
+        note("weighed runs");
+        let data = self.some_data(rng, 40_000);
+        let (input, mut space) = (with_slack(&data), weighed::Workspace::default());
+        let mut out = Buffer::<u8>::with_size(data.len());
+        let size = weighed::encode(input.ptr(), data.len(), out.mut_ptr(), &mut space);
+        if size == 0 {
+            return;
+        }
+        let mut coded = out[..size].to_vec();
+        let mut spoiled = spoil(&mut coded, rng);
+        let mut n = data.len();
+        if rng.one_in(8) {
+            n = 1 + rng.size(60_000);
+            spoiled |= n != data.len();
+        }
+        let to = self.target.place(n, rng);
+        let ok = weighed::decode(self.source.with_slack(&coded, rng), coded.len(), to, n, &mut space);
+        judge("weighed runs", ok, spoiled, bytes(to, n), &data);
     }
 
     unsafe fn sorted(&mut self, rng: &mut Rng) {

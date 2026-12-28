@@ -8,9 +8,10 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `quick` | everything at `-1`: LZ77 with static Huffman codes |
 | `lz` | programs, small text, whatever is full of repeats |
 | `text`, `bwt`, `runs` | text: a dictionary of words, the block sort, and the coder behind it |
+| `weighed` | another coder behind the block sort, at `-4`: eight opinions for every bit |
 | `mix` | text at `-4`: twelve contexts foretell every byte |
 | `foretell` | programs and tables at `-4`, bit by bit |
-| `contexts`, `segments` | what these two have in common: what contexts remember, and the stream |
+| `contexts`, `segments` | what these three have in common: what contexts remember, and the stream |
 | `samples` | sound, pictures and measurements without compression |
 | `columns` | tables of numbers, and the unit that is hidden in floating point numbers |
 | `exe` | takes the operands of instructions out of programs |
@@ -51,6 +52,9 @@ bytes and floats become numbers of 24 bits with some noise below (`wide.rs`); `S
 
 **`foretell`.** Like `mix`, but only what is likely is asked for, and all other bytes are decided bit by bit, with rows of logarithms and sets of weights. A block lies in the stream of LZ blocks, where other threads write before it and behind it: it may
 not look there. How large its tables are follows from the number and the size of blocks (`size_for`), as all that work at the same time should find room in the caches.
+
+**`weighed`.** Does what `runs` does, for the same parts of a block. Rows of logarithms as in `foretell`, but each of them counts what it has seen and learns the less the more that is (`MOST`, `STEPS`). The letter of the last run cannot come again, so its last bit is not coded where only
+that letter would be left. A run may have more symbols than bytes, and many between two looks at the end of the input: `ROOM` and `UNSEEN` say how many.
 
 **`contexts`.** `Contexts::new` says of which bytes of a state each context is made. A line of the cache is known a byte before it is needed, so what goes into `State::vec` must not depend on the last byte.
 

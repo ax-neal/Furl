@@ -159,7 +159,7 @@ fn swollen(codec: Codec, blocks: usize) -> Attack {
     let mut m = one_file(0);
     let (n, lane, transform, payload) = if codec == Codec::Sorted {
         let n = bwt::MAX_BLOCK;
-        (n, Lane::Text, REPEATS, sort_block(&vec![b'a'; n], 1, true))
+        (n, Lane::Text, REPEATS, sort_block(&vec![b'a'; n], 1, Codec::Sorted))
     } else {
         let mut payload = long_run(lz::MAX_BLOCK, false);
         payload.push(0); // no operands
@@ -494,7 +494,7 @@ fn big_pieces() -> Model {
         at += SHORTEST + 199;
     }
     text.resize(text.len() + SIZE - at, b'a');
-    let payload = sort_block(&text, 1, true);
+    let payload = sort_block(&text, 1, Codec::Sorted);
     let checksum = hash_bytes(&vec![b'a'; SIZE]);
     let mut m = Model::default();
     for i in 0..40u64 {
@@ -1180,7 +1180,7 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
         m.index.items.push(file_item(g.blocks.len().to_string(), g.raw_size, content));
         g.raw_size += u64::from(n);
     };
-    let (sorted, matched) = (sort_block(&text, 64, true), Matched::plain(program.clone()).join());
+    let (sorted, matched) = (sort_block(&text, 64, Codec::Sorted), Matched::plain(program.clone()).join());
     (0..16).for_each(|_| add(Codec::Sorted, Lane::Text, &text, &sorted));
     (0..4).for_each(|_| add(Codec::Lz, Lane::Code, &program, &matched));
     save_file(&desk.archive, &write(&mut m, &mut honestly));

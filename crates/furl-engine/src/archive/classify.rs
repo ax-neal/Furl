@@ -17,7 +17,7 @@ use crate::base::pool::{Pool, Priority};
 use crate::base::{Buffer, Res, SLACK, load, trace};
 use crate::codec::lines::Lines;
 use crate::codec::text::{wide, words};
-use crate::codec::{bwt, columns, lz, mix, quick, runs, samples};
+use crate::codec::{bwt, columns, lz, mix, quick, runs, samples, weighed};
 
 /// Unit of the first look.
 pub const CELL: u64 = 64 * 1024;
@@ -552,14 +552,19 @@ impl TrialSpace {
         self.sample[size..].fill(0);
         size
     }
-    /// What the first n bytes of the sample take, sorted.
-    fn sort(&self, n: usize) -> u64 {
+    /// What the first n bytes of the sample take, sorted. `weighs`: also with the coder for those who have the time.
+    fn sort(&self, n: usize, weighs: bool) -> u64 {
         let _stage = unsafe { stage() };
         let mut sorted = Buffer::<u8>::with_size(n + SLACK);
         let mut start = [0];
         unsafe { bwt::forward(self.sample.ptr(), n, sorted.mut_ptr(), &mut start, &mut bwt::Workspace::default()) };
         let mut out = Buffer::<u8>::with_size(runs::bound(n) + SLACK);
-        or(unsafe { runs::encode(sorted.ptr(), n, out.mut_ptr(), &mut runs::Workspace::default()) }, n) as u64
+        let quick = or(unsafe { runs::encode(sorted.ptr(), n, out.mut_ptr(), &mut runs::Workspace::default()) }, n);
+        if !weighs {
+            return quick as u64;
+        }
+        let space = &mut weighed::Workspace::default();
+        or(unsafe { weighed::encode(sorted.ptr(), n, out.mut_ptr(), space) }, n).min(quick) as u64
     }
     /// The same with a search for matches; 0: it does not shrink.
     fn find_matches(&self, n: usize, of: lz::Contents, effort: lz::Effort) -> u64 {
@@ -591,7 +596,7 @@ const fn or(coded: usize, size: usize) -> usize {
 /// Sorted.
 pub fn try_sorting(data: &[u8], ws: &mut TrialSpace) -> u64 {
     ws.take_sample(data);
-    ws.sort(data.len())
+    ws.sort(data.len(), false)
 }
 /// How the numbers lie that something could consist of.
 #[derive(Clone, Copy)]
@@ -788,13 +793,13 @@ fn numbers_as_with(effort: lz::Effort, coded: u64, size: u64) -> u64 {
     let most = as_with(effort, coded, size, lz::Contents::Other);
     most + (coded - most) * (2 * coded).saturating_sub(size) / size.max(1)
 }
-/// Tries text sorted, with LZ and, if somebody has the time, foretold by many contexts: `size` bytes of it, from as many places as there are
+/// Tries text sorted, with LZ and, if somebody has the time (`mixes`), foretold by many contexts: `size` bytes of it, from as many places as there are
 /// `parts`, because a piece can hold files that have little in common. Returns what is left of a byte in each way.
 pub fn try_text(
     data: &[u8], size: usize, parts: usize, effort: lz::Effort, mixes: bool, ws: &mut TrialSpace,
 ) -> [f32; 3] {
     let n = ws.take_samples(data, size, parts);
-    let (sorted, coded) = (ws.sort(n), ws.find_matches(n, lz::Contents::Text, lz::Effort::Fast));
+    let (sorted, coded) = (ws.sort(n, mixes), ws.find_matches(n, lz::Contents::Text, lz::Effort::Fast));
     let matched = if coded != 0 { as_with(effort, coded, n as u64, lz::Contents::Text) } else { n as u64 };
     let mixed = if mixes { ws.mix(n) } else { n as u64 };
     [sorted, matched, mixed].map(|x| x as f32 / n.max(1) as f32)
@@ -818,7 +823,7 @@ pub fn try_middle(
     if effort == lz::Effort::Thorough && alone && numbers.is_none() && is_close && data.len() >= 2 * most {
         let more = ws.take_samples(data, CLOSE_TRIAL, CLOSE_PARTS);
         let of_size = |coded: u64| if coded == 0 { n } else { coded * n / more as u64 };
-        let (sorted, matched) = (ws.sort(more), ws.find_matches(more, lz::Contents::Other, lz::Effort::Fast));
+        let (sorted, matched) = (ws.sort(more, false), ws.find_matches(more, lz::Contents::Other, lz::Effort::Fast));
         let (sorted, matched) = (of_size(sorted), of_size(matched));
         if sorted * 100 < as_with(effort, matched, n, of) * 95 && matched * 100 > coded * 90 {
             (t.sorted, coded) = (sorted, matched);

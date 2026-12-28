@@ -20,7 +20,7 @@ use crate::base::pool::{Priority, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, foretell, jpeg, lz, mix, runs, samples};
+use crate::codec::{bwt, columns, exe, foretell, jpeg, lz, mix, runs, samples, weighed};
 
 // How text is divided between sorting and LZ. A sample does not show what a block of several megabytes does for sorting,
 // nor what LZ finds farther away. In prose the first counts more, elsewhere the second.
@@ -29,7 +29,6 @@ const LZ_HANDICAP_IN_PROSE: f32 = 1.07;
 /// Samples show less of what sorting makes of a large block than of what mixing does. The more text there is, the more that counts.
 const MIX_HANDICAP: f32 = 1.05;
 const MIX_HANDICAP_ALONE: f32 = 1.03;
-const SORT_AGAINST_MIX: f32 = 0.975;
 /// What foretelling a program has to save at least against LZ, in percent. It takes many times as long.
 const LEAST_GAIN: usize = 1;
 /// Two ways are close if neither of them takes so many times as much as the other.
@@ -64,7 +63,7 @@ struct Tuning {
     text_trial: usize,
     trial_parts: usize,
     close_trial: usize,
-    /// Whether there is time to foretell text by many contexts, and programs bit by bit.
+    /// Whether there is time to foretell text by many contexts, and programs bit by bit, and to weigh opinions behind the sort.
     mixes: bool,
     /// Pieces have words and phrases in common, which is only saved when they go the same way. So changing the way costs something, in bytes.
     change_of_way: f32,
@@ -148,7 +147,7 @@ fn against_mix(all: usize, size: usize) -> (f32, f32) {
 
 /// Whether it is open which way a text goes, because another one is close to the best.
 fn is_open(&[sorted, matched, mixed]: &Prices, look: Look) -> bool {
-    let (sorted, mixed) = (sorted * SORT_AGAINST_MIX, mixed * MIX_HANDICAP);
+    let mixed = mixed * MIX_HANDICAP;
     let best = sorted.min(mixed);
     // what LZ is worth depends on where the others go
     let (least, most) = match look {
@@ -180,6 +179,7 @@ struct Coder<'a> {
     // Working memory, shared by all lanes.
     sort_space: Stock<bwt::Workspace>,
     run_space: Stock<runs::Workspace>,
+    weigh_space: Stock<weighed::Workspace>,
     repeat_space: Stock<lzp::Workspace>,
     lz_space: Stock<lz::Workspace>,
     samples_space: Stock<samples::Workspace>,
@@ -228,6 +228,7 @@ impl<'a> Coder<'a> {
             bring,
             sort_space: Stock::new(),
             run_space: Stock::new(),
+            weigh_space: Stock::new(),
             repeat_space: Stock::new(),
             lz_space: Stock::new(),
             samples_space: Stock::new(),
@@ -394,26 +395,48 @@ impl<'a> Coder<'a> {
         }
         let symbols = &sorted[..n];
         let parts = ((n + s.part / 2) / s.part).max(1);
-        let mut coded: Vec<Buffer<u8>> = Vec::new();
-        coded.resize_with(parts, Buffer::new);
+        // with the quick coder, and at the highest level with the one that weighs as well
+        let mut coded: Vec<[Buffer<u8>; 2]> = Vec::new();
+        coded.resize_with(parts, Default::default);
         self.run_space.expect(parts);
-        job.pool.each_of(&mut coded, Priority::Urgent, |k, coded| {
+        self.weigh_space.expect(if self.t.mixes { parts } else { 0 });
+        job.pool.each_of(&mut coded, Priority::Urgent, |k, [quick, weighed]| {
             job.check()?;
             let part = &symbols[part_begin(n, k, parts)..part_begin(n, k + 1, parts)];
-            let _span = trace::span("runs");
-            let mut space = self.run_space.take();
-            coded.resize(runs::bound(part.len()));
-            // each part may read a little past its end, which is the next part or slack
-            let size = unsafe { runs::encode(part.as_ptr(), part.len(), coded.mut_ptr(), &mut space) };
-            coded.resize(if size < part.len() { size } else { 0 }); // empty: goes out as it is
+            {
+                let _span = trace::span("runs");
+                let mut space = self.run_space.take();
+                quick.resize(runs::bound(part.len()));
+                // each part may read a little past its end, which is the next part or slack
+                let size = unsafe { runs::encode(part.as_ptr(), part.len(), quick.mut_ptr(), &mut space) };
+                quick.resize(if size < part.len() { size } else { 0 }); // empty: goes out as it is
+            }
+            if self.t.mixes {
+                let _span = trace::span("weigh");
+                let mut space = self.weigh_space.take();
+                weighed.resize(part.len());
+                let size = unsafe { weighed::encode(part.as_ptr(), part.len(), weighed.mut_ptr(), &mut space) };
+                weighed.resize(size);
+            }
             Ok(())
         })?;
-        let spans: Vec<&[u8]> = coded.iter().map(|c| &c[..]).collect();
+        let spans = |way: usize| -> Vec<&[u8]> { heap::gather(coded.iter().map(|c| &c[way][..])) };
+        let size = |spans: &[&[u8]]| -> usize {
+            let of = |(k, s): (usize, &&[u8])| {
+                if s.is_empty() { part_begin(n, k + 1, parts) - part_begin(n, k, parts) } else { s.len() }
+            };
+            spans.iter().enumerate().map(of).sum()
+        };
         if capture::wanted() {
-            record_sorting(lane, &text[..n], symbols, &spans);
+            record_sorting(lane, &text[..n], symbols, &spans(0));
         }
-        let payload = sorted_payload(symbols, starts, &spans);
-        let block = Pieces::finish(Codec::Sorted, lane, pieces, &payload);
+        let (mut codec, mut best) = (Codec::Sorted, spans(0));
+        // tiny blocks end before weights have learned anything
+        if self.t.mixes && size(&spans(1)) < size(&best) {
+            (codec, best) = (Codec::Weighed, spans(1));
+        }
+        let payload = sorted_payload(symbols, starts, &best);
+        let block = Pieces::finish(codec, lane, pieces, &payload);
         job.done(bytes);
         Ok((block, payload))
     }
@@ -525,7 +548,7 @@ impl<'a> Coder<'a> {
                     _ => 1.0,
                 };
                 match mixes {
-                    true => [sorted * SORT_AGAINST_MIX, matched * handicap, mixed * mix_handicap],
+                    true => [sorted, matched * handicap, mixed * mix_handicap],
                     false => [sorted, matched * handicap, f32::INFINITY],
                 }
             }));

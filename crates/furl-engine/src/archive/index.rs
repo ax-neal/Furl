@@ -52,9 +52,11 @@ pub enum Codec {
     /// Programs and tables foretold bit by bit. Such a block refers to no other, but belongs to the stream of LZ blocks of its lane, and those may refer
     /// to it. From the latest version on.
     Foretold,
+    /// A block sort like `Sorted`, but with the coder behind it that weighs opinions. From the latest version on.
+    Weighed,
 }
 impl Codec {
-    pub const ALL: [Codec; 10] = [
+    pub const ALL: [Codec; 11] = [
         Codec::Stored,
         Codec::Sorted,
         Codec::Lz,
@@ -65,10 +67,15 @@ impl Codec {
         Codec::Mixed,
         Codec::Columns,
         Codec::Foretold,
+        Codec::Weighed,
     ];
     /// Whether blocks of a lane that have it form one stream.
     pub const fn is_in_stream(self) -> bool {
         matches!(self, Codec::Lz | Codec::Foretold)
+    }
+    /// Whether a block has been sorted.
+    pub const fn is_sorted(self) -> bool {
+        matches!(self, Codec::Sorted | Codec::Weighed)
     }
 }
 
@@ -430,8 +437,9 @@ const WITH_PICTURES: u8 = 0x80;
 const WITH_OVERLAPS: u8 = 4;
 /// The oldest one in which these groups can be written down, for tests: Furl made such archives up to version 1.4.
 pub fn oldest_version_for(groups: &[Group]) -> u8 {
-    let is_new =
-        |g: &Group| g.blocks.iter().any(|b| matches!(b.codec, Codec::Mixed | Codec::Columns | Codec::Foretold));
+    let is_new = |g: &Group| {
+        g.blocks.iter().any(|b| matches!(b.codec, Codec::Mixed | Codec::Columns | Codec::Foretold | Codec::Weighed))
+    };
     if groups.iter().any(|g| g.vintage == Vintage::Latest || g.has_pictures() || is_new(g)) {
         LATEST_VERSION
     } else if groups.iter().any(|g| g.vintage != Vintage::First) {
@@ -788,7 +796,7 @@ impl Index {
                 check(!b.codec.is_in_stream() || matches!(b.lane, Lane::Text | Lane::Code))?;
                 check(b.codec != Codec::Mixed || b.lane == Lane::Text)?;
                 let allowed = match b.codec {
-                    Codec::Sorted => REVERSED | WORDS | REPEATS | NARROW,
+                    Codec::Sorted | Codec::Weighed => REVERSED | WORDS | REPEATS | NARROW,
                     Codec::Lz | Codec::Quick | Codec::Foretold => CODE | WORDS | NARROW,
                     Codec::Mixed => WORDS | NARROW,
                     _ => 0,
@@ -809,6 +817,7 @@ impl Index {
                 }
                 check(match b.codec {
                     Codec::Sorted => content <= bwt::MAX_BLOCK,
+                    Codec::Weighed => version >= LATEST_VERSION && content <= bwt::MAX_BLOCK,
                     Codec::Lz => content <= lz::MAX_BLOCK,
                     Codec::Quick => content <= quick::MAX_BLOCK,
                     Codec::Stored => content == b.size as usize,

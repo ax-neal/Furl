@@ -106,8 +106,8 @@ With thousands of small files, most of the time goes into opening them. Balanced
   folders of more than about 300 MB whose files have 2 MB or less on average, and usually for text if there is no more than 64 MB of it.
 - **Maximum** tries both ways for every piece of text: sorting in blocks of up to 16 MB, and searching for repeats. It searches the whole group for them, and
   has a method for photographs.
-- **Ultra** tries a third way for text, and a second one for programs and other data that is no text: foretelling what comes next (see below). Everything
-  else is as with Maximum.
+- **Ultra** tries a third way for text, and a second one for programs and other data that is no text: foretelling what comes next (see below). What is sorted
+  is written down with more care. Everything else is as with Maximum.
 - `-0` only puts files together and adds checksums.
 
 An archive says of every block how it was made. Whoever unpacks it need not know the level.
@@ -168,9 +168,12 @@ order can be worked out from the new one, exactly.
   saves at least 3 to 5 %.
 - **Tables.** Data that is no text but full of short patterns is sorted as well, turned back to front, because what stands before a number says more about it
   than what follows.
+- **More care behind the sort.** At Ultra eight opinions are weighed for every bit of a letter in what comes out of the sort. That saves another 2 to 6 % for
+  about six times the work.
 
 In the source: [`codec/text`](../crates/furl-engine/src/codec/text), [`codec/bwt`](../crates/furl-engine/src/codec/bwt),
-[`runs.rs`](../crates/furl-engine/src/codec/runs.rs), [`codec/mix`](../crates/furl-engine/src/codec/mix).
+[`runs.rs`](../crates/furl-engine/src/codec/runs.rs), [`weighed.rs`](../crates/furl-engine/src/codec/weighed.rs),
+[`codec/mix`](../crates/furl-engine/src/codec/mix).
 
 </details>
 
