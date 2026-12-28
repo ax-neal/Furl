@@ -439,6 +439,9 @@ Found on the way, while asking why some sets grew:
 
 ## Speed
 
+- **Pages of 64 KB cost more than they save** (27 December). Since 1.0 Furl asked Windows for them (`MEM_64K_PAGES`), as new memory costs half as much that way. So it does while a good part of the memory is free. But after some hours files fill it, and then Windows looks for sixteen
+  pages in a row at every touch and finds none. To touch 16 MB of new memory in each of 32 threads took 24.2 ms with ordinary pages and 70.3 with those, while nothing was free; 13.3 and 14.4 ms with 23 GB free. Without them x64.tar, go.tar and py took 14 % less time to pack at `-3` on average on one evening, and 24 % less to
+  unpack, `silesia.tar` with 8 threads even 33 and 39 %. Three hours later, when more memory could be had, it was 5 and 2 %. `-1` and `-2` got 2 to 21 % quicker on that evening and stayed as they were later. It has never cost more than 2 %, but for `-1` with 8 threads (3 and 9 %).
 - Stereo sound packed with either channel first: 0.3 % between them for single files, up to 30 % for a megabyte of a tar file. The filter that predicts
   sounds loses its balance at every header between two of them, and how soon it recovers depends on the order. `-3` tries both.
 - The thorough way holds a group several times over: its bytes, the streams made of them, and what the search over the whole stream

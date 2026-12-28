@@ -11,6 +11,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Maximum could not pack a TAR file or the image of a disc in which photos come after a recording that does not say how long it is, as programs write it that record into a pipe. Furl said that it had made a mistake and
   kept no archive. Archives that it did make were never affected.
 - An image of a disk whose table of partitions was damaged in a certain way kept Furl busy for ever.
+- Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at Maximum. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - A theme that you choose in one window is there in all others at once. Until now, a window that had been open before could bring the old one back when it was closed.
 
 ## 1.5.5
