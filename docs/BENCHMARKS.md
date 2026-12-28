@@ -3,6 +3,9 @@
 Furl 1.5.0 against 7-Zip 26.06 and zstd 1.5.7, measured on 25 December 2026 with `bench/compare.py`. `bench/chart.py` draws the chart in the README from the same numbers and writes
 the tables here; they are in `docs/benchmarks.json`.
 
+They hold for 1.5.6 as well. On 28 December 2026 both versions took turns with `bench/ab.py` on all sets but the large folder: the archives have the same size but for a few bytes, packing at Maximum took up to 13 % less time, and nothing
+else took more than 4 % longer or shorter, except that packages and programs came out up to 9 % quicker.
+
 ## In short
 
 - **Balanced** (`-2`, the default level) is meant to be smaller than 7-Zip at its strongest setting and no slower than zstd at its default, in both directions. On eight of the nine sets here it is. Python's source code comes out 10 % smaller than with 7-Zip, Silesia 1, Windows programs 3,
