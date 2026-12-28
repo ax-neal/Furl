@@ -12,7 +12,10 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    PROCESS_CREATION_FLAGS, SetPriorityClass,
+};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -737,8 +740,20 @@ impl<'a> Test<'a> {
             "closes the question, and returns to the archive",
         );
 
+        let priority = || unsafe { GetPriorityClass(GetCurrentProcess()) };
+        let set = |class: u32| _ = unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_CREATION_FLAGS(class)) };
+        let given = priority(); // whoever has started this may have a low one
+        set(NORMAL_PRIORITY_CLASS.0);
         app.test_archive();
+        self.until(6.0, || self.view::<JobView>().is_some());
+        self.click("background");
+        r.check(
+            priority() == IDLE_PRIORITY_CLASS.0 && self.working(),
+            "in the background, Windows lets others go first",
+        );
         r.check(self.finished(10.0) == "No problems found", "a good archive passes its test");
+        r.check(priority() == NORMAL_PRIORITY_CLASS.0, "and then everything is as before");
+        set(given);
         self.pause(0.3);
         self.click("done");
         self.open("D:\\Backups\\quick damaged.furl");

@@ -6,7 +6,7 @@ use std::process::Command;
 
 use furl_engine::archive::other::crc32;
 use furl_tests::handmade::{Member, member, zip};
-use furl_tests::{Scratch, files_in, in_old_letters, load, make, save};
+use furl_tests::{Content, Kind, Scratch, files_in, in_old_letters, load, make, save};
 
 /// Exit code, output, complaints.
 fn furl(folder: &Path, args: &[impl AsRef<OsStr>]) -> (i32, String, String) {
@@ -381,6 +381,38 @@ fn versions_and_links_to_nothing() {
         let (code, _, complaint) = run(&["s", "h.furl", "in", "--read-all", "--keep", "1"]);
         assert!(code == 1 && complaint.contains("skipped: in\\locked"), "{complaint}");
         assert_eq!((complaint.contains("all versions are kept"), versions("h.furl")), (is_known, left), "{complaint}");
+    }
+}
+
+/// The whole program lets others go first, and makes the same archive.
+#[test]
+fn in_the_background() {
+    let s = Scratch::new("cli-background");
+    save(s.join("in/much"), Content::new("background").make(Kind::Code, 30_000_000));
+    let archive = |name: &str, options: &[&str]| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_furl"));
+        furl_tests::system::at_usual_priority(&mut program);
+        let mut running =
+            program.args(["a", name, "in", "-3", "-q"]).args(options).current_dir(s.path()).spawn().unwrap();
+        let mut gave_way = false;
+        let code = loop {
+            gave_way |= furl_tests::system::lets_others_go_first(&running);
+            if let Some(code) = running.try_wait().unwrap() {
+                break code;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        assert!(code.success());
+        gave_way
+    };
+    let usual = archive("a.furl", &[]);
+    assert!(archive("b.furl", &["--background"]));
+    // on Linux nobody can get back what whoever has started this test has given away
+    assert!(!usual || cfg!(not(windows)), "without being asked");
+    for name in ["a.furl", "b.furl"] {
+        let to = s.fresh();
+        assert_eq!(furl(s.path(), &["x", name, "-o", to.to_str().unwrap(), "--background"]).0, 0);
+        assert!(files_in(&to.join("in")) == files_in(&s.join("in")), "{name}");
     }
 }
 

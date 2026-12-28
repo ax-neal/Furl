@@ -33,10 +33,11 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 12] = [
+pub const ALL: [(&str, fn(&Report)); 13] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
+    ("background", background),
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
@@ -412,24 +413,23 @@ fn small_window(r: &Report) {
     }
 }
 
-/// Choosing what kind of archive to create.
-/// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
+/// For long enough that something would have happened.
+fn wait(s: &Stage) {
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(10));
+        s.host.run_posted();
+        s.advance(0.01);
+    }
+}
+fn stands(s: &Stage) -> bool {
+    wait(s); // what was on its way
+    let before = (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()));
+    wait(s);
+    s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
+}
+/// A job can stand still, for as long as somebody wants.
 fn pausing(r: &Report) {
     r.section("Pausing");
-    // for long enough that something would have happened
-    let wait = |s: &Stage| {
-        for _ in 0..30 {
-            std::thread::sleep(Duration::from_millis(10));
-            s.host.run_posted();
-            s.advance(0.01);
-        }
-    };
-    let stands = |s: &Stage| {
-        wait(s); // what was on its way
-        let before = (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()));
-        wait(s);
-        s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
-    };
     for small in [false, true] {
         let place = if small { "in the small window" } else { "in the large one" };
         let s = if small {
@@ -515,6 +515,77 @@ fn pausing(r: &Report) {
     }
 }
 
+/// A job can let everything else on the PC go first.
+fn background(r: &Report) {
+    r.section("In the background");
+    let done = |s: &Stage| job_view(s).map_or(0, |v| v.headline().trim_end_matches('%').parse().unwrap_or(100));
+    for small in [false, true] {
+        let place = if small { "in the small window" } else { "in the large one" };
+        let begin = || {
+            let s = if small {
+                command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"])
+            } else {
+                let s = stage();
+                open(&s, "D:\\Backups\\Harbour clean.furl");
+                s.app.test_archive();
+                s
+            };
+            if small {
+                s.resize(s.app.small_size());
+            }
+            s.wait_for(|| done(&s) > 2);
+            s.advance(0.1);
+            s
+        };
+        let s = begin();
+        let said = listen(&s);
+        let rects = || ["background", "pause", "cancel"].map(|tag| s.find(tag).unwrap().rect());
+        let before = rects();
+        r.check(
+            before.windows(2).all(|x| x[0].right() + 8.0 <= x[1].x && x[0].y == x[1].y) && before[0].w > 90.0,
+            format!("the button stands beside Pause and Cancel {place}"),
+        );
+        r.check(!s.host.in_background.get(), "a job begins at full speed");
+        s.click("background");
+        r.check(s.host.in_background.get() && *said.borrow() == "In the background", "one click, and others go first");
+        r.check(
+            text_of(&s, "background") == "Full speed" && rects() == before,
+            "the button says what it will do next, and nothing moves",
+        );
+        let so_far = done(&s);
+        s.wait_for(|| done(&s) > so_far);
+        r.check(
+            done(&s) > so_far && job_view(&s).unwrap().value().ends_with("%, in the background"),
+            "the job goes on",
+        );
+        s.click("pause");
+        r.check(s.host.in_background.get() && stands(&s), "it can be paused as well");
+        s.click("pause");
+        s.click("background");
+        r.check(
+            !s.host.in_background.get()
+                && text_of(&s, "background") == "Background"
+                && *said.borrow() == "At full speed",
+            "another click takes it back",
+        );
+        s.click("background");
+        r.check(finished(&s).contains(if small { "Unfurled in" } else { "No problems" }), "it comes to its end");
+        r.check(!s.host.in_background.get() && !shows(&s, "background"), "and what comes then is as quick as always");
+        if !small {
+            s.click("done");
+            s.app.test_archive();
+            s.wait_for(|| done(&s) > 2);
+            r.check(!s.host.in_background.get() && text_of(&s, "background") == "Background", "also the next job");
+        }
+        let s = begin();
+        s.click("background");
+        s.click("cancel");
+        r.check(!s.host.in_background.get() && !enabled(&s, "background"), "nobody has to wait long after Cancel");
+        s.wait_for(|| !s.app.working());
+    }
+}
+
+/// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
 fn self_extracting(r: &Report) {
     r.section("Self-extracting archives");
     let folder = std::env::temp_dir().join(format!("furl-selftest-self-{}", std::process::id()));
@@ -740,6 +811,7 @@ fn filetime(t: u64) -> std::time::Duration {
     std::time::Duration::from_nanos((t - BETWEEN) * 100)
 }
 
+/// Choosing what kind of archive to create.
 fn formats(r: &Report) {
     r.section("Kinds of new archives");
     let temp = std::env::temp_dir();

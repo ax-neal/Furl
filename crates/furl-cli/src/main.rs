@@ -51,6 +51,7 @@ Options
                   leaves them out and names them, ask waits for an answer
   -sfx            make an archive that unpacks itself, whatever its name
   --open <name>   a file in there that is to be opened when it has unpacked itself, for example setup.exe
+  --background    let everything else go first that needs the processor or the disk
   -y              replace existing files without asking
   -s              skip existing files
   --no-card       do without the graphics card, which helps to extract a gigabyte of text and more
@@ -712,6 +713,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "-sfx" | "--sfx" => o.unpacks_itself = true,
             "--no-card" => o.no_card = true,
             "--read-all" => o.create.read_all = true,
+            "--background" => run_in_background(true), // at once: on Linux it only counts for threads that come later
             "--links-outside" => {
                 let Some(v) = value() else { return Some(2) };
                 o.create.links_outside = match &text(v)[..] {

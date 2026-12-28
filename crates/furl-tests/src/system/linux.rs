@@ -121,3 +121,12 @@ pub fn hide_link(_link: &Path) {}
 pub fn junction_to(there: &Path, link: &Path) -> bool {
     link_to(there, link)
 }
+
+/// Only an administrator can take back what others have given away.
+pub fn at_usual_priority(_program: &mut std::process::Command) {}
+/// Whether a program that is running takes the processor only while nobody else wants it.
+pub fn lets_others_go_first(program: &std::process::Child) -> bool {
+    let status = fs::read_to_string(format!("/proc/{}/stat", program.id())).unwrap_or_default();
+    // behind the name, which can have blanks in it: nice is the 19th of all fields
+    status.rsplit(')').next().and_then(|rest| rest.split_whitespace().nth(16)) == Some("19")
+}

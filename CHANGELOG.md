@@ -9,6 +9,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Links in a folder can lead to something outside of it, which then goes into the archive as well. Now the app asks before it does that: it shows these links and what they lead to, and you can include
   what is there or leave it out. The command line goes on as before, but says so, and names one of them; `--links-outside skip` leaves them all out and names each, `--links-outside ask` asks. Files in
   the cloud (OneDrive) and on volumes with deduplication are no links and are always packed.
+- New: background mode. `Background` stands beside `Pause` while Furl works, in the small window as well: the job goes on, but everything else on the PC gets the processor and the disk first, so that
+  nothing stutters. Another click brings back full speed. On the command line it is `--background`, for backups that run on the side.
 - When a job is done, Furl shows everything that it knows about it: files and folders, sizes, speed, how much of the processor was in use on average and at most, and the most memory.
 - New: "Compact UI" in the settings makes everything smaller, in all windows, so that more fits into them. Text only gets a little smaller, so that it stays easy to read.
 - Maximum could not pack a TAR file or the image of a disc in which photos come after a recording that does not say how long it is, as programs write it that record into a pipe. Furl said that it had made a mistake and

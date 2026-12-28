@@ -464,6 +464,25 @@ Found on the way, while asking why some sets grew:
 - With all threads at work an eighth of the time goes into fresh pages. Most of that is the memory itself, which is busy; to have
   other threads touch the pages beforehand changes nothing.
 
+### Beside other programs (28 December)
+
+`run_in_background()` puts the whole process into the lowest class for the processor, and its reading and writing behind that of all others. Measured on a PC with 16 cores, while `furl a -3` packs the same
+folder again and again:
+
+| | alone | beside Furl | beside Furl in the background |
+|---|---:|---:|---:|
+| 4 ms of work in each of 8 threads, 60 times a second: done after, 99 of 100 | 6.2 ms | 21.7 | 7.1 |
+| later than the next picture | 0 | 3.4 % | 0 |
+| 64 KB from the same SSD, 99 of 100 | 0.5 ms | 11.0 | 0.9 |
+| a program that keeps 32 threads busy itself: its share of the PC | 100 % | 50 % | 88 % |
+
+- Furl itself takes as long as ever if nobody else wants anything: `silesia.tar`, `go` and `x64` from a RAM disk within 0.2 %. But 410 MB from an SSD that Windows does not have in memory take 0.64 instead of
+  0.42 s. That is the price for the third line of the table.
+- **Fewer threads on top of that** hardly change anything: 6.7 ms with 16, 6.4 with 8. What is left is that others share cores, caches and memory with Furl: `zstd -15` with 16 threads takes 8.9 instead of 4.9 s beside
+  Furl, in the background or not.
+- **Windows has a mode of its own for that** (`PROCESS_MODE_BACKGROUND_BEGIN`). It leaves a process 32 MB of memory at a time: to write to one gigabyte five times took 2.1 s instead of 0.26, with a
+  million page faults. Useless for Furl.
+
 ## The graphics card
 
 At `-3` more than half of the time that it takes to unpack text goes into undoing block sorts of 16 MB, and that is waiting for memory. A graphics card waits for thousands of places at a time. All of this with a Radeon RX 9070 XT beside a

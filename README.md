@@ -90,6 +90,7 @@ has it as it was the last time, and all earlier versions stay. The next complete
 
 `-1`, `-2` (default) and `-3` choose between fast, balanced and maximum, `-p` sets a password, `furl` alone lists the rest.
 A self-extracting archive can be told what to do as well: `photos.furl.exe -s -o D:\Restored` works without a window, `-y` without questions, `-?` lists all.
+`--background` lets everything else on the PC go first, for a backup that runs on the side.
 Before you pass on a folder: `furl a project.furl D:\Project --links-outside skip` leaves out links in there that lead to something outside of it, and names them.
 The exit code is 0 if all went well, 1 if something failed or files had to be left out, 2 if the command makes no sense, and 130 after Ctrl+C.
 

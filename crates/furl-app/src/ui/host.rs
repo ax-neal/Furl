@@ -124,6 +124,8 @@ pub trait Host {
     }
     /// In the browser.
     fn open_page(&self, _: &str) {}
+    /// Everything that goes on in this program lets others go first, as long as they need the processor or the disk.
+    fn run_in_background(&self, _: bool) {}
     /// Several windows of Furl know nothing of each other, except whether one is in the middle of a job.
     fn set_busy(&self, _: bool) {}
     fn others_busy(&self) -> bool {

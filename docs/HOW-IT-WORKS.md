@@ -382,6 +382,10 @@ source code, for Windows and Linux, is public under the MIT licence, and anybody
 details it points to the code. Every new version has to open the archives of all earlier ones, and tests see to that. For archives that other programs can
 open, choose ZIP, 7z or TAR. Furl makes these as well.
 
+**Can I go on working while Furl packs?** Yes. It uses all that the PC has, so a large job can make other programs stutter. Press *Background* then, or add `--background` on the command line:
+everything else gets the processor and the disk first. In a test with a picture to draw 60 times a second, 3 of 100 came too late beside Furl, and none beside Furl in the background. If the PC
+has nothing else to do, the job takes no longer that way, unless its files have to be read from an SSD: that can take half as long again.
+
 **Why should I believe the benchmarks?** You need not. They come from the project itself, from one PC and with data that it has chosen. That is why
 [BENCHMARKS.md](BENCHMARKS.md) names the conditions, and the cases that Furl loses. Sizes should come out the same on every PC. Times will not: they depend on
 processor, disk and virus scanner.

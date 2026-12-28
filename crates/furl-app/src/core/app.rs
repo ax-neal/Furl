@@ -791,6 +791,7 @@ impl App {
         drop(job); // its thread has nothing left to do
         let host = self.host();
         host.set_busy(false);
+        host.run_in_background(false);
         self.updates_changed();
         self.ui.cancel_timers(self.job_timer);
         self.close_question();

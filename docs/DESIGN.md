@@ -194,7 +194,7 @@ Images of drives are for the command line only so far (`furl m`). In the app suc
 ### Job
 Centre: the roll at work, with the percentage. Under it a small throughput graph (area, last 30 s), then four facts:
 speed, elapsed, left, "212 MB to 43 MB", and two thin meters side by side: `CPU` with "87%", `RAM` with "1.2 GB". The current file name on one line, shortened in the middle.
-`Pause` and `Cancel`.
+`Background`, `Pause` and `Cancel`.
 Finished, same place: **Furled in 0.31 s** and "212 MB became 43 MB, 80% smaller", or **Unfurled in 0.31 s** and
 "1,284 files, 212 MB, extracted to Harbour", then `Open archive`, `Show in folder`, `Done`. For another version the line says "Version 15. 882 KB were new or had changed and take up 3.1 KB".
 Between that line and the buttons there is everything else that is known, as a row of numbers with small names under them. It never repeats what the lines above say: files, folders, "202 MB"
@@ -204,6 +204,9 @@ Skipped files and errors list below when there are any. Taskbar shows progress; 
 than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and is done a moment later: it brings back the view
 before, filled in as it was, with the message "Cancelled. No archive was left behind." Escape asks first once a job has run for
 more than 5 s.
+
+`Background` lets everything else on the PC go first, as 7-Zip's button of that name does; the window stays where it is. Then it says `Full speed`, and nothing moves: a button that changes its words has room for both
+from the beginning. Every job begins at full speed, and after `Cancel` it is back at it, so that nobody waits long. Screen readers find "42%, in the background".
 
 `Pause` becomes `Resume` and keeps its size. Meanwhile "Paused" stands where the file name was, there is no speed, and the clock stops, so that what is left stays right.
 The taskbar shows its yellow bar, and the title says "Paused, 42% Harbour.furl". A pause ends with `Resume` or when the job is cancelled, never by itself. Pauses do not count in "Furled in 0.31 s".
@@ -233,8 +236,8 @@ Jobs from the right-click menu do not need all of that. "Furl here", "Unfurl her
 460 x 238 with a title bar that can only minimise and close. It opens in the middle of the monitor with the pointer, and its place is
 not remembered. When it has something to ask (a password, a file that exists, links that lead outside) it grows for as long as that takes.
 
-Running: the roll on the left, beside it what is being done ("Unfurling Harbour.zip"), "42%, 90 MB of 212 MB", the current file and a
-bar, and under that the meters; below, "0:12 left, 320 MB/s", `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
+Running: the roll on the left, beside it what is being done ("Unfurling Harbour.zip"), "42%, 90 MB of 212 MB, 320 MB/s", the current file and a
+bar, and under that the meters; below, "0:12 left", `Background`, `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
 coming in, "Looking inside..." or "Looking at the files...".
 
 Finished: the same headline and summary as in the job view, the other numbers in two small lines ("1,284 files, 96 folders, 430 MB/s", "CPU 71%, at most 87%. RAM at most 1.2 GB"),
