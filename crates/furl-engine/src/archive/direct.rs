@@ -19,7 +19,7 @@ use crate::base::hash::{HASH_LEAF, hash_leaf};
 use crate::base::heap::{self, Roomy};
 use crate::base::memory::{Arena, Stock, outside};
 use crate::base::per_thread::PerThread;
-use crate::base::pool::Priority;
+use crate::base::pool::{Priority, SomeFree};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
@@ -66,13 +66,19 @@ struct Task {
     code: u64,
 }
 impl Task {
-    /// About how many nanoseconds it takes. What does not shrink takes longer, and so does code, because of the filter.
+    /// About how many nanoseconds it takes while all threads are busy. What does not shrink takes longer, and so does code, because of the filter. Fitted to the blocks
+    /// of seven sets: half of them take between 0.8 and 1.2 times as long.
     fn cost(&self) -> u64 {
-        const READ: [u64; 5] = [20, 5, 8, 12, 1];
-        const WRITTEN: [u64; 5] = [40, 28, 0, 35, 0];
-        const FILTER: u64 = 10;
+        const READ: [u64; 5] = [24, 19, 10, 14, 1];
+        const WRITTEN: [u64; 5] = [42, 15, 0, 32, 0];
+        const FILTER: u64 = 14;
         let way = self.way as usize;
         self.size * READ[way] + self.left * WRITTEN[way] + self.code * FILTER
+    }
+    /// The same, but only one in ten takes longer.
+    fn cost_at_most(&self) -> u64 {
+        const PERCENT: [u64; 5] = [140, 135, 135, 125, 100];
+        self.cost() * PERCENT[self.way as usize] / 100
     }
 }
 
@@ -107,12 +113,14 @@ impl Plan {
     /// must not depend on it.
     fn put_in_order(&mut self) {
         self.tasks.sort_by_key(|t| core::cmp::Reverse(t.cost()));
-        const THREADS: usize = 32;
+        const THREADS: usize = 28; // some of 32 stay free at first
         let mut busy = [0u64; THREADS];
         let mut end_of = |t: &Task| {
             let first = busy.iter_mut().min_by_key(|x| **x).unwrap(); // the first of the least
+            // whoever is ready sooner than expected only waits itself, but for one that is late all behind it have to wait
+            let end = *first + t.cost_at_most();
             *first += t.cost();
-            *first
+            end
         };
         let ends: Vec<u64> = heap::gather(self.tasks.iter().map(&mut end_of));
         let mut order: Vec<usize> = heap::gather(0..self.tasks.len());
@@ -275,7 +283,7 @@ impl<'a> Direct<'a> {
         let most_sorted = (total / 64).clamp(step, self.manner.table.max(step));
         let strong = self.manner.strong;
         // What follows each other and is of the same kind shares blocks.
-        let arrange = |parties: &[Party], works: &mut [Work], belongs: &dyn Fn(&Party) -> bool| {
+        let arrange = |parties: &[Party], works: Apart<Work>, belongs: &dyn Fn(&Party) -> bool| {
             let mut plan = Plan::default();
             let (mut way, mut lane, mut first) = (Way::Sorted, Lane::Stored, 0);
             let close = |plan: &mut Plan, way: Way, lane: Lane, first: &mut usize| {
@@ -300,7 +308,7 @@ impl<'a> Direct<'a> {
                     close(&mut plan, way, lane, &mut first);
                 }
                 (way, lane) = (now, into);
-                for w in &mut works[x.first..x.last] {
+                for w in unsafe { works.part(x.first, x.last - x.first) } {
                     (w.percent, w.is_open) = (x.percent, x.is_open);
                     plan.works.add(core::mem::take(w));
                 }
@@ -310,7 +318,7 @@ impl<'a> Direct<'a> {
         };
         let early = certain.is_some();
         let mut certain = certain;
-        let mut hand_over = |parties: &[Party], works: &mut [Work]| match &mut certain {
+        let mut hand_over = |parties: &[Party], works: Apart<Work>| match &mut certain {
             Some(certain) => certain(arrange(parties, works, &|x| !x.asked)),
             None => Ok(()),
         };
@@ -336,7 +344,7 @@ impl<'a> Direct<'a> {
                 scattered.add(core::mem::take(w));
             }
         }
-        Ok((arrange(&parties, &mut works, &|x| (x.asked || !early) && !apart(x)), scattered))
+        Ok((arrange(&parties, Apart::new(&mut works), &|x| (x.asked || !early) && !apart(x)), scattered))
     }
 
     // ---- work
@@ -737,9 +745,9 @@ impl<'a> Direct<'a> {
         let (plain, binary): (Vec<Extent>, Vec<Extent>) = p.extents(survey).into_iter().partition(|e| e.look.is_text());
         let amount: u64 = plain.iter().map(|e| e.size).sum();
         let little = self.manner.text != 0 && from.alone && PATIENCE.has_little_text(amount, p.live.size());
-        // What had to be tried first goes before the rest, because it is worked on before the rest as well.
-        const TRIED: Slot = Slot::Table;
-        const CERTAIN: Slot = Slot::Code;
+        // What is certain is begun while the rest is still being tried, so it can go to the file first.
+        const CERTAIN: Slot = Slot::Table;
+        const TRIED: Slot = Slot::Code;
         const SCATTERED: Slot = Slot::Stored;
         for slot in Slot::ALL {
             let of_text = little && matches!(slot, Slot::MatchedText | Slot::MixedText);
@@ -758,6 +766,9 @@ impl<'a> Direct<'a> {
         }
         let mut done = heap::filled(false, self.leaves.len());
         self.assign_leaves(&mut text.works, HASH_LEAF as u32 / 2, &mut done);
+        // for all that takes several steps: what becomes of the rest, and what is little
+        let some_free = p.job.pool.keep_some_free();
+        let free_for_text = little.then(|| p.job.pool.keep_some_free());
         let mut blocks = text.tasks.len();
         let gap = text.tasks.is_empty();
         std::thread::scope(|scope| {
@@ -768,10 +779,9 @@ impl<'a> Direct<'a> {
                 let words = self.words.get_or_init(|| found);
                 std::thread::scope(|scope| {
                     let other = Aside::new(scope, || put_dictionary(words, p.sequence))?;
-                    let done = if little {
-                        self.make_little_text(text.works, words, kept)
-                    } else {
-                        self.carry_out(text, Slot::Text, Priority::High, kept, &[])
+                    let done = match free_for_text {
+                        Some(some_free) => self.make_little_text(text.works, words, kept, some_free),
+                        None => self.carry_out(text, Slot::Text, Priority::High, kept, &[]),
                     };
                     done.and(other.get())
                 })
@@ -812,9 +822,12 @@ impl<'a> Direct<'a> {
             for w in &mut scattered {
                 w.owner = Some(owner.clone());
             }
-            let streams = match scattered.is_empty() {
-                true => p.sequence.expect(SCATTERED, 0).map(|()| None)?,
-                false => Some(Aside::new(scope, || encode_scattered(p, scattered, SCATTERED, &|w| self.bring(w)))?),
+            let streams = if scattered.is_empty() {
+                drop(some_free);
+                p.sequence.expect(SCATTERED, 0).map(|()| None)?
+            } else {
+                let work = || encode_scattered(p, scattered, SCATTERED, &|w| self.bring(w), some_free);
+                Some(Aside::new(scope, work)?)
             };
             let rest = self.carry_out(others, TRIED, priority, owner, &leaves);
             let early = early.map_or(Ok(()), Aside::get);
@@ -822,12 +835,14 @@ impl<'a> Direct<'a> {
             texts.get().and(early).and(streams).and(rest)
         })
     }
-    fn make_little_text(&self, mut works: Vec<Work>, words: &Dictionary, owner: Arc<Owner>) -> Res {
+    fn make_little_text(
+        &self, mut works: Vec<Work>, words: &Dictionary, owner: Arc<Owner>, some_free: SomeFree,
+    ) -> Res {
         for w in &mut works {
             w.owner = Some(owner.clone());
         }
         drop(owner);
-        encode_little_text(self.p, works, words, &|w| self.bring(w))
+        encode_little_text(self.p, works, words, &|w| self.bring(w), some_free)
     }
     /// For the steps of the thorough way: puts the bytes of a piece where these look for them.
     fn bring(&self, w: &mut Work) {

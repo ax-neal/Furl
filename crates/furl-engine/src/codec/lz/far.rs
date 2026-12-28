@@ -28,7 +28,7 @@ const NEAR_LONG: u32 = 1 << 11;
 const CHUNK_BITS: u32 = 17; // chunks are small enough to spread evenly over the threads
 const MIN_PARTITION_BITS: u32 = 6;
 const MAX_PARTITION_BITS: u32 = 12;
-const SMALL: usize = 64 << 20; // a stream that is searched more closely
+const SMALL: usize = 64 << 20; // a stream that is searched more closely, if there is time for that
 
 // ---- which positions are sampled
 //
@@ -714,10 +714,10 @@ impl FarIndex {
         if row > 2 {
             look(0, if row == 8 { sample::<8, 8> } else { sample::<4, 8> }, NEAR_LONG, row / 2)?;
         } else {
-            // The latest place with the same six bytes is the nearest one, that with the same sixteen often better. To look
-            // at every position is worth 0.3 %, but takes five bytes of memory for each of them.
-            let small = stream.len() <= SMALL;
-            look(0, if small { sample::<1, 6> } else { sample::<2, 6> }, NEAR_SHORT, 1)?;
+            // The latest place with the same six bytes is the nearest one, that with the same sixteen often better. To look at every
+            // position is worth 0.1 to 0.25 % more, but takes five bytes of memory for each of them, and time.
+            let closely = effort == Effort::Thorough && stream.len() <= SMALL;
+            look(0, if closely { sample::<1, 6> } else { sample::<2, 6> }, NEAR_SHORT, 1)?;
             look(1, sample::<2, 16>, NEAR_LONG, 1)?;
         }
         for (_, s) in scratch.0.into_inner().unwrap_or_else(|e| e.into_inner()) {

@@ -19,7 +19,7 @@ use crate::base::hash::hash_leaf;
 use crate::base::heap::{self, Roomy};
 use crate::base::memory::{Arena, Stock, outside};
 use crate::base::pool::{Pool, Priority, lock};
-use crate::base::{Buffer, Res, trace};
+use crate::base::{Apart, Buffer, Res, trace};
 use crate::codec::text::words::{Dictionary, WordCounter};
 use crate::codec::{bwt, columns, exe, lz, samples, targets};
 use crate::{Errc, Error};
@@ -385,9 +385,9 @@ pub struct Party {
 }
 /// For `Pieces::decide`: sorting is not considered at all.
 pub const NEVER: u64 = !0;
-/// Gets all parties before any sample is tried. What happens to those that are not `asked` is clear by then, and their
-/// pieces can be taken away.
-pub type Certain<'a> = &'a mut dyn FnMut(&[Party], &mut [Work]) -> Res;
+/// Gets all parties while samples are tried. What happens to those that are not `asked` is clear by then, and their
+/// pieces can be taken away; nobody else may touch the others.
+pub type Certain<'a> = &'a mut dyn FnMut(&[Party], Apart<Work>) -> Res;
 
 impl<'a> Pieces<'a> {
     /// What is left between the repeats and the photos, neighbours of the same kind joined.
@@ -679,14 +679,20 @@ impl<'a> Pieces<'a> {
             }
             parties.add(p);
         }
-        if let Some(certain) = certain {
-            certain(&parties, works)?;
-        }
-        let works = &*works;
-        let recurring = Recurring::find(survey, &self.live, self.job.pool)?;
+        let apart = Apart::new(works);
         let middle = |k: usize| {
             let p = &parties[asked[k]];
-            &works[(p.first + p.last) / 2]
+            // those that somebody takes away meanwhile are not asked
+            unsafe { &*apart.at((p.first + p.last) / 2) }
+        };
+        let mut recurring = None;
+        // Trials have to be in the queue before that: everything else waits for them, and what is certain keeps all threads busy for a long time.
+        let meanwhile = || {
+            if let Some(certain) = certain {
+                certain(&parties, apart)?;
+            }
+            recurring = Some(Recurring::find(survey, &self.live, self.job.pool)?);
+            Ok(())
         };
         // Calls f(work, sample, space) for a question.
         fn answer<R>(
@@ -703,15 +709,18 @@ impl<'a> Pieces<'a> {
         }
         let mut trials = heap::filled(Trial::default(), asked.len());
         if effort != lz::Effort::Quick {
-            self.job.pool.each_of(&mut trials, Priority::Urgent, |k, t| {
+            let results = Apart::new(&mut trials);
+            let trial = |k: usize| {
                 let p = &parties[asked[k]];
-                let alone = self.are_of_one_file(&works[p.first..p.last]);
+                let (own, t) = unsafe { (&*apart.part(p.first, p.last - p.first), results.at(k)) };
+                let alone = self.are_of_one_file(own);
                 *t = answer(&self.job, arenas, middle(k), &sample, TRIAL, |w, (bytes, at), space| {
                     let most = if w.shape.is_some() { SHAPE_TRIAL } else { TRIAL };
                     try_middle(bytes, most, w.numbers(at), effort, alone, space)
                 })?;
                 Ok(())
-            })?;
+            };
+            self.job.pool.each_while(asked.len(), Priority::Urgent, trial, meanwhile)?;
         } else {
             // Everything else may have to wait for this, so all ways are tried side by side, the slowest first.
             #[derive(Clone, Copy, PartialEq, Eq)]
@@ -737,7 +746,9 @@ impl<'a> Pieces<'a> {
                     }
                 }
             }
-            self.job.pool.each_of(&mut list, Priority::Urgent, |_, (way, k, result)| {
+            let (n, questions) = (list.len(), Apart::new(&mut list));
+            let trial = |i: usize| {
+                let (way, k, result) = unsafe { questions.at(i) };
                 let small = parties[asked[*k]].small;
                 *result = answer(&self.job, arenas, middle(*k), &sample, TRIAL, |w, (mut bytes, at), space| {
                     if small {
@@ -755,7 +766,8 @@ impl<'a> Pieces<'a> {
                     size * WHOLE / bytes.len() as u64
                 })?;
                 Ok(())
-            })?;
+            };
+            self.job.pool.each_while(n, Priority::Urgent, trial, meanwhile)?;
             trials.fill(Trial { raw: WHOLE, sorted: WHOLE, matched: WHOLE, predicted: WHOLE, hopeless: false });
             for (way, k, result) in list {
                 let t = &mut trials[k];
@@ -769,6 +781,7 @@ impl<'a> Pieces<'a> {
                 t.hopeless = t.best() * 100 > t.raw * 98;
             }
         }
+        let (recurring, works) = (recurring.unwrap(), unsafe { &*apart.part(0, apart.len()) });
         // What looks like a table, and how many percent of it LZ would find elsewhere.
         let mut tables: Vec<(usize, usize, Option<bool>)> = Vec::new();
         for (k, t) in trials.iter().enumerate().filter(|(k, _)| middle(*k).table.is_some()) {

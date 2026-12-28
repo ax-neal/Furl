@@ -16,7 +16,7 @@ use crate::base::bytes::ByteWriter;
 use crate::base::capture;
 use crate::base::heap::{self, Roomy};
 use crate::base::memory::{Arena, Lease, Stock};
-use crate::base::pool::{Priority, lock};
+use crate::base::pool::{Priority, SomeFree, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
@@ -88,8 +88,9 @@ const MAXIMUM: Tuning = Tuning {
     mixes: false,
     change_of_way: 35_000.0,
 };
-/// It takes a multiple of the time to foretell what comes next with many contexts, for whoever unpacks it as well.
-const ULTRA: Tuning = Tuning { mixes: true, ..MAXIMUM };
+/// It takes a multiple of the time to foretell what comes next with many contexts, for whoever unpacks it as well. Little is left for LZ then, so its search
+/// over the whole stream need not be the closest.
+const ULTRA: Tuning = Tuning { mixes: true, index: lz::Effort::Normal, ..MAXIMUM };
 /// For the standard level, when time is not what counts most.
 const STANDARD: Tuning = Tuning {
     text_block: 8 * M,
@@ -105,7 +106,7 @@ const STANDARD: Tuning = Tuning {
     search: lz::Effort::Normal,
     index: lz::Effort::Normal,
     together: 4 * M as u64,
-    text_trial: M / 8,
+    text_trial: M / 16,
     trial_parts: 1,
     close_trial: 0,
     mixes: false,
@@ -564,7 +565,7 @@ impl<'a> Coder<'a> {
         judge(false, true)
     }
 
-    fn text_lane(&self, mut works: Vec<Work>, words: &Dictionary) -> Res {
+    fn text_lane(&self, mut works: Vec<Work>, words: &Dictionary, some_free: Option<SomeFree>) -> Res {
         // Replace the words, then see on a sample what sorting and LZ make of the piece. Sorting is best for prose and
         // markup; LZ for data tables, generated files and code that keeps repeating its neighbours. Many contexts are ahead of
         // both wherever there is a structure, if there is time for that.
@@ -604,7 +605,7 @@ impl<'a> Coder<'a> {
             to.add(w);
         }
         std::thread::scope(|scope| {
-            let matched = Aside::new(scope, || self.lz_stream(matched, Lane::Text, Slot::MatchedText))?;
+            let matched = Aside::new(scope, || self.lz_stream(matched, Lane::Text, Slot::MatchedText, some_free))?;
             let mixed = Aside::new(scope, || self.mix_all(mixed, words))?;
             self.sort_all(sorted, Lane::Text).and(matched.get()).and(mixed.get())
         })
@@ -870,12 +871,12 @@ impl<'a> Coder<'a> {
             }
             Ok(())
         })?;
-        self.lz_stream(works, Lane::Code, Slot::Code)
+        self.lz_stream(works, Lane::Code, Slot::Code, None)
     }
 
     /// Codes the transformed pieces with LZ. Together they form one stream whose blocks may refer to all of it. Pieces that nobody has
     /// opened yet come as they are.
-    fn lz_stream(&self, mut works: Vec<Work>, lane: Lane, slot: Slot) -> Res {
+    fn lz_stream(&self, mut works: Vec<Work>, lane: Lane, slot: Slot, some_free: Option<SomeFree>) -> Res {
         let (job, sequence) = (&self.p.job, self.p.sequence);
         if works.is_empty() {
             return sequence.expect(slot, 0);
@@ -927,6 +928,7 @@ impl<'a> Coder<'a> {
         self.buffers.expect(n + tried);
         let works = Apart::new(&mut works);
         let sizes: Vec<AtomicU32> = (0..if capture::wanted() { n } else { 0 }).map(|_| AtomicU32::new(0)).collect();
+        drop(some_free);
         // Nothing takes longer than such a block, so everything else can wait.
         job.pool.each(n, Priority::High, |b| {
             job.check()?;
@@ -1202,7 +1204,7 @@ impl<'a> Coder<'a> {
         }
         std::thread::scope(|scope| {
             // each lane is a chain of parallel steps; their own threads only wait
-            let a = Aside::new(scope, || self.text_lane(texts, words))?;
+            let a = Aside::new(scope, || self.text_lane(texts, words, None))?;
             let kept = owner.clone();
             let photos = Aside::new(scope, move || self.photos_lane(kept))?;
             let b = Aside::new(scope, move || {
@@ -1265,16 +1267,18 @@ pub fn encode_thoroughly(
 
 /// Text gains a good deal from larger blocks and from repeats far away. As long as there is only little of it, not all
 /// threads would have something to do anyway if every block was a task of its own; here they share the steps of each.
-pub fn encode_little_text(p: &Pieces, works: Vec<Work>, words: &Dictionary, bring: Bring) -> Res {
-    Coder::new(p, &STANDARD, false, Some(bring)).text_lane(works, words)
+/// `some_free`: threads for the steps before the long ones.
+pub fn encode_little_text(p: &Pieces, works: Vec<Work>, words: &Dictionary, bring: Bring, some_free: SomeFree) -> Res {
+    Coder::new(p, &STANDARD, false, Some(bring)).text_lane(works, words, Some(some_free))
 }
 /// Values that come again all over the group, see `Fate::Scattered`.
-pub fn encode_scattered(p: &Pieces, works: Vec<Work>, slot: Slot, bring: Bring) -> Res {
+pub fn encode_scattered(p: &Pieces, works: Vec<Work>, slot: Slot, bring: Bring, some_free: SomeFree) -> Res {
     let nothing_else = works.iter().all(|w| w.percent >= 90);
     Coder::new(p, if nothing_else { &SCATTERED } else { &STANDARD }, false, Some(bring)).lz_stream(
         works,
         Lane::Code,
         slot,
+        Some(some_free),
     )
 }
 

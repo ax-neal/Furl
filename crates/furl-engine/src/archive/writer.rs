@@ -1632,10 +1632,13 @@ impl Reading<'_> {
             Files(core::ops::Range<usize>),
         }
         let mut tasks = Vec::new();
+        // The smaller they are, the sooner all threads come to an end together. But the knife begins anew with every slice.
+        let step = if knife.is_some() { SLICE } else { HASH_LEAF };
         let mut i = 0;
         while i < parts.len() {
             if parts[i].size > SLICE as u64 {
-                tasks.add_each(slices_of(&parts[i]).map(|(at, size)| Task::Slice { part: i, at, size }));
+                let slices = slices(parts[i].file_offset, parts[i].size, step);
+                tasks.add_each(slices.map(|(at, size)| Task::Slice { part: i, at, size }));
                 i += 1;
                 continue;
             }
@@ -1702,7 +1705,7 @@ impl Reading<'_> {
                 arrived(rest, place + got as u64);
             }
             if let Some(knife) = knife {
-                for (skip, n) in slices(p.file_offset + at, got as u64) {
+                for (skip, n) in slices(p.file_offset + at, got as u64, SLICE) {
                     knife.cut(unsafe { bytes.part((place + skip) as usize, n) }, place + skip, pieces);
                 }
             }
@@ -1753,12 +1756,12 @@ impl Reading<'_> {
 }
 /// Cuts a part of a big file, always at the same places in the file, wherever the group begins. Position and size.
 fn slices_of(p: &PartRef) -> impl Iterator<Item = (u64, usize)> + use<> {
-    slices(p.file_offset, p.size)
+    slices(p.file_offset, p.size, SLICE)
 }
-fn slices(first: u64, size: u64) -> impl Iterator<Item = (u64, usize)> {
+fn slices(first: u64, size: u64, step: usize) -> impl Iterator<Item = (u64, usize)> {
     let mut at = 0;
     core::iter::from_fn(move || {
-        let n = (SLICE as u64 - (first + at) % SLICE as u64).min(size - at);
+        let n = (step as u64 - (first + at) % step as u64).min(size - at);
         at += n;
         (n != 0).then_some((at - n, n as usize))
     })
