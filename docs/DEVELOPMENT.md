@@ -99,6 +99,7 @@ It also undoes the lowest disk and memory priority that programs started from a 
 | Where does the time go? | a furl.exe built with `--features trace`, `FURL_TRACE=log.txt furl.exe a x.furl input`, then `python tools/trace.py log.txt` shows what every thread did when |
 | How fast is each codec by itself? | `cargo run --release -p furl-tests --bin bench -- files...` |
 | How does Furl compare with 7-Zip and zstd? | `python bench/compare.py input...`: size, time and memory, and whether `-2` reaches the goal; with `--quick` it takes the results of the others from `bench/others.json` |
+| ... and with CompressionAlgo? | `sh bench/compressionalgo/build.sh FOLDER` makes a program for Windows from its sources, then `python bench/compare.py --algo FOLDER/fast.exe input...`. It has no licence: measure it, and take nothing from it |
 
 The profile `sizes` checks every number for overflow and is not optimised across crates: never time with it.
 

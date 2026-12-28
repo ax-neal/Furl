@@ -1,7 +1,7 @@
-"""Fair comparison of Furl, 7-Zip and zstd on the same input: size, time to pack and to unpack, memory.
+"""Fair comparison of Furl, 7-Zip, zstd and CompressionAlgo on the same input: size, time to pack and to unpack, memory.
 
     python bench/compare.py [-n RUNS] [--reuse | --quick] [--slow] [--mmt N] [--levels 1,2,3,4] [--cores N] [--furl PATH] [--7z PATH] [--zstd PATH]
-                            [--out table.md] [--json FILE] input...
+                            [--algo PATH] [--out table.md] [--json FILE] input...
 
 Inputs are files or folders, or names of sets in bench/sets.json. For each of them the last line says whether -2 reaches the goal: smaller than 7-Zip
 -mx9, and quicker than zstd at its default in both directions (best times).
@@ -12,12 +12,14 @@ takes all of them from there and only runs Furl: then their times are a rough gu
 measured and written down. Numbers for the documentation come from runs without either.
 
 zstd only knows single files, so for a folder it works together with the tar.exe of Windows, connected
-by a pipe: tar | zstd to pack, zstd | tar to unpack. The tools take turns, run one at a time a little above normal priority (tools/benchlock.py), read from and
+by a pipe: tar | zstd to pack, zstd | tar to unpack. CompressionAlgo (--algo, bench/compressionalgo/build.sh makes the program) knows single files as well,
+but no pipes: for a folder there is a TAR first, on the same disk, and the time counts. The tools take turns, run one at a time a little above normal priority (tools/benchlock.py), read from and
 write to the same disk, and everything unpacked is compared with the original. Files are in the system's cache for all
 of them. The best and the middle one of all runs are shown; slow settings run less often. --slow adds the strongest
 settings of the other tools. Windows Defender decides how long many small files take, and Windows switches it on again by itself: every
 result says whether it was on, and is not valid if that has changed meanwhile. --cores gives every tool only so many cores, with both of
-their threads. --json brings a file with the numbers up to date, from which bench/chart.py draws the chart in the README.
+their threads. --json brings a file with the numbers up to date, from which bench/chart.py draws the chart in the README. It has the version of every
+program and the command it was given as well.
 """
 import argparse, ctypes, json, os, shutil, statistics, subprocess, sys, tempfile, time
 from ctypes import wintypes
@@ -64,6 +66,23 @@ def run(commands):
     return wall, cpu, peak
 
 
+def steps(commands):
+    """The same for steps that follow each other: times are added up, and the most memory is that of the largest step."""
+    took = [run(c) for c in commands]
+    return sum(t[0] for t in took), sum(t[1] for t in took), max(t[2] for t in took)
+
+
+def version_of(program):
+    """What a program says about itself."""
+    beside = os.path.join(os.path.dirname(program), "version.txt")
+    if os.path.exists(beside):
+        with open(beside, encoding="utf-8") as f:
+            return f.read().strip()
+    said = subprocess.run([program] if "7z" in os.path.basename(program).lower() else [program, "--version"], capture_output=True, text=True).stdout
+    first = next((line.strip(" *") for line in said.splitlines() if line.strip()), "unknown")
+    return first.split(" : ")[0].split(", by ")[0]
+
+
 def size_of(path):
     if os.path.isfile(path):
         return os.path.getsize(path), 1
@@ -106,7 +125,8 @@ def stored(path, name, raw, files):
         x = json.load(f)["inputs"].get(name, {})
     if (x.get("bytes"), x.get("files")) != (raw, files):
         return {}
-    return {tool: dict(size=t["size"], pack=t["pack"], unpack=t["unpack"], memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"])
+    return {tool: dict(size=t["size"], pack=t["pack"], unpack=t["unpack"], memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"],
+                       version=t.get("version", "unknown"), command=t.get("command", "unknown"))
             for tool, t in x["tools"].items()}
 
 
@@ -121,7 +141,7 @@ def write_down(path, name, raw, files, results, o):
     everything["inputs"][name] = dict(
         bytes=raw, files=files, furl=version, day=time.strftime("%Y-%m-%d"), threads=processors(), scanner=scanner(),
         tools={tool: dict(size=r["size"], pack=rounded(r["pack"]), unpack=rounded(r["unpack"]), memory=[round(r["memory"] / 1e6), round(r["memory_x"] / 1e6)],
-                          runs=r.get("count") or len(r["pack"])) for tool, r in results.items()})
+                          runs=r.get("count") or len(r["pack"]), version=r["version"], command=r["command"]) for tool, r in results.items()})
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(everything, f, indent=1)
         f.write("\n")
@@ -151,6 +171,7 @@ def main():
     a.add_argument("--furl", default=os.path.join(root, "target", "release", "furl.exe"))
     a.add_argument("--7z", dest="seven", default=r"C:\Program Files\7-Zip\7z.exe")
     a.add_argument("--zstd", default=shutil.which("zstd") or "")
+    a.add_argument("--algo", default="", help="CompressionAlgo's fast.exe, see bench/compressionalgo/build.sh")
     a.add_argument("--work", default=tempfile.gettempdir())
     a.add_argument("--out")
     a.add_argument("--json")
@@ -161,24 +182,33 @@ def main():
         k32.SetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
         k32.SetProcessAffinityMask(k32.GetCurrentProcess(), (1 << 2 * o.cores) - 1)
 
-    # Commands to pack and to unpack, end of the name; {i} input, {p} folder it is in, {n} its name, {o} archive, {d} empty folder.
-    # With tar, the first one of them for a file and the second one for a folder.
+    # Steps to pack and to unpack, end of the name; {i} input, {p} folder it is in, {n} its name, {o} archive, {d} empty folder.
+    # A step is a program, or several that are connected by pipes. With tar, the first steps are for a file and the second ones for a folder.
     tar = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")
-    furl = lambda level: ([[o.furl, "a", "-q", level, "{o}.furl", "{i}"]], [[o.furl, "x", "-q", "-y", "{o}.furl", "-o", "{d}"]], ".furl")
-    seven = lambda *s: ([[o.seven, "a", *s, "-bso0", "-bsp0", "-y", "{o}.7z", "{i}"]], [[o.seven, "x", "-bso0", "-bsp0", "-y", "{o}.7z", "-o{d}"]], ".7z")
-    zstd = lambda *s: (([[o.zstd, "-q", "-f", *s, "{i}", "-o", "{o}.zst"]], [[tar, "-cf", "-", "-C", "{p}", "{n}"], [o.zstd, "-q", "-f", *s, "-", "-o", "{o}.zst"]]),
-                       ([[o.zstd, "-q", "-f", "-d", "{o}.zst", "-o", "{d}/{n}"]], [[o.zstd, "-q", "-d", "-c", "{o}.zst"], [tar, "-xf", "-", "-C", "{d}"]]), ".zst")
+    furl = lambda level: ([[[o.furl, "a", "-q", level, "{o}.furl", "{i}"]]], [[[o.furl, "x", "-q", "-y", "{o}.furl", "-o", "{d}"]]], ".furl")
+    seven = lambda *s: ([[[o.seven, "a", *s, "-bso0", "-bsp0", "-y", "{o}.7z", "{i}"]]], [[[o.seven, "x", "-bso0", "-bsp0", "-y", "{o}.7z", "-o{d}"]]], ".7z")
+    zstd = lambda *s: (([[[o.zstd, "-q", "-f", *s, "{i}", "-o", "{o}.zst"]]],
+                        [[[tar, "-cf", "-", "-C", "{p}", "{n}"], [o.zstd, "-q", "-f", *s, "-", "-o", "{o}.zst"]]]),
+                       ([[[o.zstd, "-q", "-f", "-d", "{o}.zst", "-o", "{d}/{n}"]]], [[[o.zstd, "-q", "-d", "-c", "{o}.zst"], [tar, "-xf", "-", "-C", "{d}"]]]), ".zst")
+    algo = (([[[o.algo, "c", "{i}", "{o}.fst"]]], [[[tar, "-cf", "{o}.tar", "-C", "{p}", "{n}"]], [[o.algo, "c", "{o}.tar", "{o}.fst"]]]),
+            ([[[o.algo, "d", "{o}.fst", "{d}/{n}"]]], [[[o.algo, "d", "{o}.fst", "{o}.tar"]], [[tar, "-xf", "{o}.tar", "-C", "{d}"]]]), ".fst")
     tools = [(n, *t) for l, n, *t in (("1", "Furl -1", furl("-1"), 1), ("2", "Furl -2 (default)", furl("-2"), 1), ("3", "Furl -3", furl("-3"), .5), ("4", "Furl -4", furl("-4"), .5)) if l in o.levels.split(",")]
     if o.zstd:
         tools += [("zstd (default, -3)", zstd(), 1), ("zstd -T0", zstd("-T0"), 1), ("zstd -1", zstd("-1"), 1),
                   ("zstd -19 -T0", zstd("-19", "-T0"), .12)]
     tools += [("7-Zip (default, -mx5)", seven("-mx5"), .12), ("7-Zip -mx9", seven("-mx9", *([f"-mmt={o.mmt}"] if o.mmt else [])), .01)]
+    if o.algo:
+        tools += [("CompressionAlgo", algo, .01)]
+        os.environ["OMP_NUM_THREADS"] = str(processors())  # it does not notice a limit itself
     if o.slow:
         if o.zstd:
             tools += [("zstd --ultra -22 -T0", zstd("--ultra", "-22", "-T0"), .01)]
         tools += [("7-Zip -mx9, one solid block", seven("-mx9", "-ms=on", "-md=256m"), .01)]
 
-    lines, verdicts, sets = [], [], data.load()
+    program = lambda name: o.furl if name.startswith("Furl") else o.seven if name.startswith("7-Zip") else o.algo if name == "CompressionAlgo" else o.zstd
+    versions = {p: version_of(p) for p in {program(name) for name, *_ in tools}}
+    lines, verdicts, sets = [", ".join(f"{os.path.basename(p)}: {v}" for p, v in sorted(versions.items())) + f"; {processors()} threads", ""], [], data.load()
+    print(lines[0] + "\n", flush=True)
     for source in o.inputs:
         label = source if source in sets and not os.path.exists(source) else os.path.basename(os.path.abspath(source))
         source = os.path.abspath(data.path_of(source, sets) if label == source and source in sets else source)
@@ -189,14 +219,16 @@ def main():
         try:
             results = {}
             for name, (pack, unpack, end), share in tools:
+                version = versions[program(name)]
                 if isinstance(pack, tuple):
                     pack, unpack = pack[os.path.isdir(source)], unpack[os.path.isdir(source)]
-                    name = name.replace("zstd", "tar + zstd") if os.path.isdir(source) else name
+                    name = f"tar + {name}" if os.path.isdir(source) else name
                 ours = name.startswith("Furl")
                 if name in known and not ours and (o.quick or (o.reuse and "zstd (default" not in name)):
                     results[name] = known[name]
                     continue
-                results[name] = dict(pack=[], unpack=[], size=0, memory=0, runs=max(1, round(o.n * share)), commands=(pack, unpack, end))
+                said = " | ".join(" ".join([os.path.basename(c[0]), *c[1:]]) for c in pack[-1])
+                results[name] = dict(pack=[], unpack=[], size=0, memory=0, runs=max(1, round(o.n * share)), commands=(pack, unpack, end), version=version, command=said)
             for turn in range(o.n):
                 for name, r in results.items():
                     if turn >= r["runs"]:
@@ -205,18 +237,22 @@ def main():
                     archive = os.path.join(work, "archive")
                     folder = os.path.join(work, "unpacked")
                     os.mkdir(folder)
-                    fill = lambda commands: [[x.format(i=source, p=os.path.dirname(source), o=archive, d=folder, n=os.path.basename(source)) for x in c] for c in commands]
-                    wall, cpu, memory = run(fill(pack))
+                    fill = lambda what: [[[x.format(i=source, p=os.path.dirname(source), o=archive, d=folder, n=os.path.basename(source)) for x in c] for c in step] for step in what]
+                    wall, cpu, memory = steps(fill(pack))
                     r["pack"].append(wall)
                     r["cpu"] = cpu
                     r["memory"] = memory
                     r["size"] = os.path.getsize(archive + end)
-                    wall, cpu, r["memory_x"] = run(fill(unpack))
+                    if os.path.exists(archive + ".tar"):
+                        os.remove(archive + ".tar")
+                    wall, cpu, r["memory_x"] = steps(fill(unpack))
                     r["unpack"].append(wall)
                     if turn == 0:
                         if not same(source, os.path.join(folder, os.path.basename(source))):
                             sys.exit(f"{name}: what was unpacked differs from the original")
-                    os.remove(archive + end)
+                    for x in (end, ".tar"):
+                        if os.path.exists(archive + x):
+                            os.remove(archive + x)
                     shutil.rmtree(folder)
             title = f"{label}: {raw:,} bytes" + (f" in {files:,} files" if files > 1 else "")
             lines += [f"### {title}", "", "| | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
