@@ -22,7 +22,7 @@ new ones. Pushing and releasing is left to the owner.
 **1.5.6 is ready on `dev`** since 28 December and waits for the owner's word: the right-click menu for any number of files, meters, everything that is known about a job when it is done, a compact look, links that lead out of a folder (wished for by the
 author of #10), background mode, and corrections. Its archives have the size of those of 1.5.0, and it takes no longer. The version is raised, the installer has been tried with a real setup (`installer/test.ps1`), and `CHANGELOG.md` has all that is new.
 
-**Not answered yet:** issues #13 (the app in Chinese) and #14 (an entry in the new right-click menu of Windows 11). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead, and 1.5.6 asks about those that lead outside.
+**Not answered yet:** issues #13 and #14 and pull request #15, see [Requests](#requests). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead, and 1.5.6 asks about those that lead outside.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
@@ -81,6 +81,82 @@ Not decided: a mistake in a job of the app leaves its window working for ever (#
 
 **For version 5 of the format** (#9): a longer context for encrypted blocks (kind, start of the group, number of the block), and the header as part of the context of the index. Neither is a hole: a group would need 65,537 blocks for every byte, blocks have checksums in the encrypted index, and whoever changes the header without the password
 can only keep the archive from opening, or lead to an earlier index that is still in the file.
+
+## Requests
+
+- [x] Links that lead out of the folders that somebody has chosen (discussion of [pull request 10](https://github.com/rockenrooster/Furl/pull/10)). On `dev` since 28 December: the app asks once, before it writes anything, and shows what they lead to.
+  The command line goes on as before, but says so; `--links-outside skip` leaves them out and names each. Nobody has been told on GitHub yet.
+- [x] Background mode, as in 7-Zip and WinRAR (the owner on 28 December). On `dev`: `Background` beside `Pause`, and `--background`. [What it does for others](RESEARCH.md#beside-other-programs-28-december). The window stays; WinRAR's goes to the notification area.
+- [ ] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). Add a language setting and support Simplified Chinese (`zh-CN`) in the app.
+  Check menus, dialogs and error messages on Chinese Windows. Keep filename and archive encoding behaviour unchanged.
+- [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
+  Verify that users can start compression from a selection of files or folders without opening “Show more options”.
+- [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. A pull request against `dev` since 28 December, with a second build of Furl for these; `furl.exe` and the app start that one
+  if they find such a processor. It has been read here, but neither tried nor answered. First the owner decides whether Furl is to support them at all. Then there is to check:
+  - **It would be there twice.** On `experimental`, `base/simd` takes the place of the same instructions already, for ARM64, and in the same way: one of 32 bytes is two of 16 (`wide`). Both change the import in the same 37 files, so only one can stay. With the 16-byte instructions of x86-64 below
+    `wide`, a build for these processors may take little more than that. Tests that compare every instruction with the real one are there as well.
+  - **What its author could not measure:** whether everything is as quick as before with AVX2. Of 325 tests 13 fail on the author's PC, 12 of them because the library of that Windows cannot make 7z and TAR.XZ files, as the text says.
+  - **A program that starts another one beside it,** before anything else runs: who may have put `furl-avx.exe` there, and what Ctrl+C does.
+  - **Who gets it.** The installer, the updater and `release.ps1` know nothing of the second build. Whoever has it would be offered updates without it.
+  - **How to test it before every release.** Nobody here has such a processor, so that takes an emulator.
+
+## Tests that are missing
+
+The owner's list of 28 December 2026, from a check of `main` and `dev` against a long list of what programs of this kind go wrong with: 22 proposals; only the first one has been tried. The first six are about lost data and about contents that somebody gets to see who should not. Use files that are made
+for it, and wait for something that can be observed instead of for a time when several jobs run at once. What turns out to be a mistake of Furl gets a line in `CHANGELOG.md`.
+
+### Protect existing files and backups
+- [ ] **Make sure `-p` protects the result.** Try `a` and `s` with `-p` on an existing unencrypted `.furl`, and an explicitly empty `-p` on creation. Reject unsupported requests without changing anything. If encryption succeeds, opening without the password must fail and the correct password must restore every expected file.
+  *Where:* `cli.rs`, `Writer::new` and `Writer::go_on`
+  **Tried on 28 December with 1.5.6, and it is a mistake of Furl:** `a` and `s` with `-p` for a `.furl` archive that has no password store everything openly, say nothing and end with 0. An empty `-p` makes an ordinary archive without a word. ZIP files are right: there the new file is protected.
+- [ ] **Protect files that appear after the overwrite check.** After one extraction checks a path, let another job create the file. Resume the first under the default noninteractive policy and under `-s`. For Keep both, occupy the proposed numbered name instead. Preserve the other job’s bytes in each case and verify the resulting names and status.
+  *Where:* `files_that_are_there_already` and `FileTarget::place_for`
+- [ ] **Open only the file the self-extractor actually wrote.** Start with an unrelated file matching the suggested name, size and timestamp. Choose Skip or Keep both. The mock host must never open the old file. With Replace and explicit approval, check that it receives the newly extracted file. Use inert test data throughout.
+  *Where:* `staged_tests::self_extracting` and `open_unpacked`
+- [ ] **Keep the last backup after an incomplete directory listing.** During a snapshot with `--keep 1`, add and remove entries, then inject a directory read error partway through the listing. Verify that files the scan missed retain their last good copies and that history stays available. A complete retry must capture the additions and deletions before trimming history.
+  *Where:* `links_and_all_else_together` and the fuzzer’s directory-read faults
+- [ ] **Catch lost updates to ordinary archives.** Have two CLI processes add distinct files to the same ordinary `.furl` from the same starting state. Repeat with a reader holding it open. Every reported success must survive reopening. A refused writer must report failure. Readers must see a complete state.
+  *Where:* `two_at_once` and `cli.rs`
+- [ ] **Recheck a link when its target changes.** On Windows, change the target of a link while the app asks about it. Never include bytes from a newly reached folder without approval. On Linux, change a destination subfolder to a link after the initial check. Verify that no file or metadata changes outside the chosen tree. Keep both trees inside the test folder.
+  *Where:* `links_behind_links` and `links_inside`
+
+### Recover from errors
+- [ ] **Protect prior output when a write fails.** Simulate a full disk while writing and during finalization, deny the final rename, or lock the destination. For encrypted output, also fail the request for random bytes. Require a reported failure, unchanged sources and prior output for the affected file, and no abandoned temporary files. Clear the fault and verify a complete retry.
+  *Where:* `failing_system` and `older_files_stay_until_new_ones_are_complete`
+- [ ] **Reserve temporary names safely.** Force two jobs to choose the same temporary name, then repeat with an unrelated file already there. Require a fresh name or a clear failure. Neither job may truncate, replace or clean up a file it did not create.
+  *Where:* `NewFile::new` in `archive/io/mod.rs`
+- [ ] **Handle short I/O and interrupted calls.** Make reads and writes complete only part of a request. On Linux also interrupt a call with `EINTR`. Compare every byte after retry. A zero-byte write with data left must produce an error without hanging or publishing incomplete output.
+  *Where:* `fuzz/system/linux.rs` and `fuzz/system/windows.rs`
+- [ ] **Prove that undamaged files can still be recovered.** Make an encrypted `.furl` with a file spanning blocks, a copy that depends on it and an independent file. Damage a late block shared by the first two. The integrity check must fail. The independent file must still extract byte for byte. Neither affected file may replace an older copy. Cancel a clean extraction mid-file and check for leftover partial plaintext.
+  *Where:* `damage`, `parts_of_an_archive` and `SmallGroups`
+- [ ] **Delete the last entry and use the archive again.** Start with one empty file. Replace it, delete it, reopen the archive and verify an empty listing and a successful integrity check. Add it back and compare bytes. A CLI deletion naming both a real and a missing entry must leave the archive untouched.
+  *Where:* `changes` and `cli.rs`
+- [ ] **Protect history from invalid CLI arguments.** Try negative and overflowing version numbers, invalid `--keep` counts and overlapping `f` ranges. Bad input must leave every version intact. Valid overlaps may only remove the requested versions. Test `-s` and `-y` in both orders and require the existing destination to survive.
+  *Where:* `snapshots` and `exit_codes`
+
+### Read what other systems write
+- [ ] **Read small entries beyond 4 GiB.** Make a sparse ZIP64 fixture with a first entry at offset zero, tiny entries straddling 2 GiB and 4 GiB, and the directory above 4 GiB. Verify the listing, integrity check and selected bytes. Delete all but the last entry and verify its bytes again. Removing the earlier entries avoids copying the sparse gaps.
+  *Where:* `file_of_unknown_size` and `zip_files_of_all_kinds`
+- [ ] **Restore a real tree in both directions between Windows and Linux.** Compare extracted `.furl` trees to explicit expectations for each OS. Include composed and decomposed Unicode names (NFC and NFD), case variants, an empty directory, a Linux link and representable dates past 2038 and 2106. Account for every rename or refusal. Also check the Windows System attribute on a Windows round trip.
+  *Where:* `released_archives`, `peculiar_files` and `system::attributes_of`
+- [ ] **Check what Linux actually creates.** Extract synthetic TAR entries under a restrictive `umask`. Check the ordinary executable’s bytes and mode, verify that privileged bits stay clear and confirm that the extractor reports unsupported device entries without creating them. Use archive records only.
+  *Where:* `tar_archives` and `links_modes_and_locks`
+- [ ] **Read encrypted archives split across numbered parts.** Divide an encrypted 7z file so its metadata spans two parts. Check selective extraction first. Then omit the last part, damage a part, swap two, duplicate one or substitute one from an unrelated archive. Opening or testing must report damage. Compare every recovered file with its original.
+  *Where:* `archives_in_parts`
+- [ ] **Verify foreign formats with a second reader.** Have Furl create and update archives. Read ZIP and TAR.GZ with Python’s `zipfile` and `tarfile`, and 7z with 7-Zip. Reverse the direction with the same small tree. Compare names, contents and supported metadata, including empty directories.
+  *Where:* `archives_we_make` and `updates`
+
+### Exercise the CLI and long-running jobs
+- [ ] **Interrupt the real CLI at a prompt and during work.** Use a test terminal. Submit a long Unicode password that spans several input reads. In separate runs, send Ctrl+C at the password prompt and repeated interrupts or Linux `SIGTERM` during extraction. Check exit 130 on cancellation, restored echo, no password in captured output, accurate progress and intact prior files.
+  *Where:* `cli.rs`, `console::answer` and `on_cancel`
+- [ ] **Check terminal output and early pipe closure.** Put control characters in names and comments. Check `l`, `i`, `v` and diagnostics for unescaped terminal commands or extra listing rows created by a name. Close the reader during a long listing. The CLI should exit promptly with an error.
+  *Where:* `plain`, `put` and `exit_codes`
+- [ ] **Check resource cleanup across repeated failures.** In one warmed-up process, alternate successful, cancelled and failed jobs, including worker failure. Track live allocations, file handles, threads and temporary files after each batch. In a child with a low open-file limit, exhaust it, release the handles and retry. Require bounded counts and a correct final extraction.
+  *Where:* `failing_system`, `faults_come_back` and `watch.rs`
+- [ ] **Exercise GPU fallback with work outstanding.** Limit the fake card to one slot, refuse further allocations and delay one result while the CPU finishes other blocks. Separately simulate a timeout and cancel with a block in flight. Verify byte-exact fallback, bounded shutdown, release of the helper and a successful next job in the same process.
+  *Where:* `Pretended`, `with_a_graphics_card` and `Program::GoesOn`
+- [ ] **Run unsafe decoder paths under AddressSanitizer.** Add an opt-in Linux run of the codec tests and reproducible decoder fuzz cases under AddressSanitizer. Exercise cleanup after errors as well as valid decoding. Keep the existing guard-page checks and turn any reproducible finding into a regression test.
+  *Where:* `tests/codecs` and `fuzz/codecs.rs`
 
 ## Tasks
 
