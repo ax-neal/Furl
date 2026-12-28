@@ -89,8 +89,14 @@ const MAXIMUM: Tuning = Tuning {
     change_of_way: 35_000.0,
 };
 /// It takes a multiple of the time to foretell what comes next with many contexts, for whoever unpacks it as well. Little is left for LZ then, so its search
-/// over the whole stream need not be the closest.
-const ULTRA: Tuning = Tuning { mixes: true, index: lz::Effort::Normal, ..MAXIMUM };
+/// over the whole stream need not be the closest. And that way is so far ahead for most text that half a sample shows it.
+const ULTRA: Tuning = Tuning {
+    mixes: true,
+    index: lz::Effort::Normal,
+    text_trial: MAXIMUM.text_trial / 2,
+    close_trial: MAXIMUM.close_trial / 2,
+    ..MAXIMUM
+};
 /// For the standard level, when time is not what counts most.
 const STANDARD: Tuning = Tuning {
     text_block: 8 * M,
@@ -919,6 +925,8 @@ impl<'a> Coder<'a> {
             unsafe { lz::FarIndex::new(&stream, &borders, self.t.index, job.pool, Priority::Urgent) }?
         };
         let of = if lane == Lane::Text { lz::Contents::Text } else { lz::Contents::Other };
+        // Two thirds of the blocks are foretold in the end. The most thorough search makes 0.2 % more of the others, for 11 % of the time of all of them.
+        let search = if self.t.mixes { self.t.search.min(lz::Effort::Normal) } else { self.t.search };
         let n = borders.len() - 1;
         sequence.expect(slot, n)?;
         self.lz_space.expect(n);
@@ -939,7 +947,7 @@ impl<'a> Coder<'a> {
             let mut room = core::mem::take(&mut space.hints);
             let hints = far.matches(b, &mut room);
             let mut packed =
-                unsafe { lz::encode(stream.ptr(), begin, end, of, hints, self.t.search, coded.mut_ptr(), &mut space) };
+                unsafe { lz::encode(stream.ptr(), begin, end, of, hints, search, coded.mut_ptr(), &mut space) };
             space.hints = room;
             if capture::wanted() {
                 sizes[b].store(if packed == 0 { end - begin } else { packed } as u32, Ordering::Relaxed);
@@ -980,7 +988,7 @@ impl<'a> Coder<'a> {
             sequence.put(slot, b, block, Payload::Own(payload))
         })?;
         if capture::wanted() {
-            let name = match (self.t.search, self.t.index) {
+            let name = match (search, self.t.index) {
                 (lz::Effort::Thorough, _) => "lz3",
                 (lz::Effort::Fast, _) => "lz-scattered",
                 (_, lz::Effort::Quick) => "lz-much",
