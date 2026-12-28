@@ -516,7 +516,7 @@ fn only_ultra_foretells() {
         text += &format!("{{\"id\": {i}, \"user\": \"name{b}\", \"score\": {a}, \"active\": {on}}},\n");
     }
     save(folder.join("all.json"), &text);
-    save(folder.join("program.dll"), c.make(Kind::Program, 1_500_000));
+    save(folder.join("program.dll"), c.code(1_500_000));
     let mut sizes = BTreeMap::new();
     for way in WAYS {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
@@ -537,7 +537,7 @@ fn copies_of_what_is_foretold() {
     let (s, mut c) = (Scratch::new("foretold"), Content::new("foretold"));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
     // the second one has short stretches of the first one, in an order of its own
-    let first = c.make(Kind::Program, 5 << 20);
+    let first = c.code(5 << 20);
     let mut second = Vec::new();
     while second.len() < 5 << 20 {
         let n = 60 + c.rng.below(300);

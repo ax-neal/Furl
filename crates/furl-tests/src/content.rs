@@ -41,6 +41,22 @@ pub struct Content {
     /// This one, and some of Windows if they are there: also for 32 bits.
     programs: Vec<Vec<u8>>,
 }
+/// The largest part of a program that is there to be run: of one for Windows, or for Linux with 64 bits.
+fn code_in(program: &[u8]) -> &[u8] {
+    let number = |at: usize, n: usize| program[at..at + n].iter().rev().fold(0, |x, b| x << 8 | *b as usize);
+    let part = |head: usize, at: usize, size: usize, n: usize| (number(head + size, n), number(head + at, n));
+    let (size, at) = if program.starts_with(b"\x7fELF") {
+        let heads = (0..number(56, 2)).map(|i| number(32, 8) + i * number(54, 2));
+        let runs = heads.filter(|h| number(*h, 4) == 1 && number(h + 4, 4) & 1 != 0);
+        runs.map(|h| part(h, 8, 32, 8)).max()
+    } else {
+        let head = number(60, 4);
+        let heads = (0..number(head + 6, 2)).map(|i| head + 24 + number(head + 20, 2) + 40 * i);
+        heads.filter(|h| number(h + 36, 4) & 0x2000_0000 != 0).map(|h| part(h, 20, 16, 4)).max()
+    }
+    .unwrap();
+    &program[at..at + size]
+}
 impl Content {
     /// Numbers of a neural network, four bytes each: in every layer they lie around zero, some closer and some further away.
     pub fn weights(&mut self, count: usize) -> Vec<u8> {
@@ -70,6 +86,16 @@ impl Content {
     fn word(&mut self) -> &str {
         let most = 1 + self.rng.below(self.words.len());
         &self.words[self.rng.below(most)]
+    }
+    /// What the processor runs of this program, and nothing else. `Kind::Program` can be any part of a file, and in one for Linux two thirds are something else.
+    pub fn code(&mut self, n: usize) -> Vec<u8> {
+        let (code, mut b) = (code_in(&self.programs[0]), Vec::with_capacity(n));
+        while b.len() < n {
+            let left = n - b.len();
+            let at = if code.len() > left { self.rng.below(code.len() - left) } else { 0 };
+            b.extend_from_slice(&code[at..code.len().min(at + left)]);
+        }
+        b
     }
     pub fn any(&mut self, n: usize) -> Vec<u8> {
         let kind = *self.rng.pick(&Kind::ALL);
