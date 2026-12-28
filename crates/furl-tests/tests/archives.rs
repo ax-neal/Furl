@@ -1706,6 +1706,75 @@ fn files_that_are_there_already() {
     }
 }
 
+/// Another job makes files where this one is about to, when it has looked already and found nothing. Nobody has said that these may go, so whoever decides is asked about them as well. The question about the last
+/// file is where the other job comes in: by then the others have been looked at, and nothing has been written.
+#[test]
+fn files_that_come_after_a_look() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("come-later"), Content::new("come-later"));
+    let folder = s.join("in");
+    save(folder.join("empty.txt"), "");
+    save(folder.join("large.bin"), c.make(Kind::Random, 3_000_000));
+    save(folder.join("small.txt"), "small");
+    save(folder.join("w.txt"), "w");
+    save(folder.join("z.txt"), "z");
+    let new = files_in(&folder);
+    let late = ["empty.txt", "large.bin", "small.txt"];
+    for name in names_of_kinds() {
+        good(pack(s.join(name), &folder, &Fast.options()), name);
+        let a = good(open_with(s.join(name), ""), name);
+        for choice in [Conflict::Skip, Conflict::Rename, Conflict::Replace, Conflict::Abort] {
+            let (what, to, asked) = (format!("{name}, {choice:?}"), s.fresh(), Mutex::new(Vec::new()));
+            save(to.join("w.txt"), "mine");
+            save(to.join("z.txt"), "mine");
+            let ask = |i: &ConflictInfo| {
+                asked.lock().unwrap().push(i.incoming.path.clone());
+                match &i.incoming.path[..] {
+                    "w.txt" => return Conflict::Rename,
+                    "z.txt" => {}
+                    _ => {
+                        assert_eq!(i.existing_size, 6, "{what}");
+                        return choice;
+                    }
+                }
+                late.iter().for_each(|name| save(to.join(name), "theirs"));
+                // the first number that is free, and the next one
+                save(to.join("w (2).txt"), "theirs");
+                save(to.join("w (3).txt"), "theirs");
+                Conflict::Skip
+            };
+            let options = ExtractOptions { on_conflict: Some(&ask), ..Default::default() };
+            let r = a.extract(&[], &to, &options, NO_PROGRESS, &never());
+            let mut asked = asked.into_inner().unwrap();
+            let mut expected = files(["w.txt", "z.txt"].map(|name| (name, "mine")));
+            expected.extend(files(late.iter().chain(&["w (2).txt", "w (3).txt"]).map(|name| (name, "theirs"))));
+            if choice == Conflict::Abort {
+                fails(r, Errc::Cancelled, &what);
+                assert_eq!(asked.len(), 3, "{what}: nobody is asked again after that");
+                let mut there = files_in(&to);
+                there.remove("w (4).txt"); // it may have been complete already
+                same_files(&there, &expected, &what);
+                continue;
+            }
+            let r = good(r, &what);
+            asked.sort();
+            assert!(asked.iter().eq(new.keys()), "{what}: {asked:?}");
+            expected.insert("w (4).txt".into(), b"w".to_vec());
+            for name in late {
+                match choice {
+                    Conflict::Rename => expected.insert(name.replace('.', " (2)."), new[name].clone()),
+                    Conflict::Replace => expected.insert(name.into(), new[name].clone()),
+                    _ => None,
+                };
+            }
+            same_files(&files_in(&to), &expected, &what);
+            assert!(r.skipped.is_empty(), "{what}: {:?}", r.skipped);
+            assert_eq!(r.files, if choice == Conflict::Skip { 1 } else { 4 }, "{what}");
+            remove_all(&to).unwrap();
+        }
+    }
+}
+
 /// Kinds of archives that can be made here, by their names.
 fn names_of_kinds() -> Vec<&'static str> {
     let all = ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz"];

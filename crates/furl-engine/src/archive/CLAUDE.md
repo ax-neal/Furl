@@ -146,6 +146,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **What somebody has already**
 - A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
+- What was free when somebody looked may be taken when it is written. Whatever has not been allowed to replace something is made in a way that fails if there is a file already (`FileTarget::make_new`), and then the question
+  is asked again, or the next number tried. A look beforehand is only there to ask early.
 - Extracting never replaces a file that the archive lies in (`is_own`), whatever somebody has answered. A kind that opens more files than the first one names them (`more_files`).
 - What cannot be read stays in the next version as it was in the one before (`keep_unread`), even when an ordinary archive becomes version 1. The open index has that list.
   The base for storing differences may be much older. While a file may still need its previous copy, `Older` reserves that place in the stream for it alone. Links that lead to nothing count as unread:

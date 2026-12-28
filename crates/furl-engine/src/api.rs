@@ -725,7 +725,7 @@ pub struct ConflictInfo<'a> {
 #[derive(Clone)]
 pub struct ExtractOptions<'a> {
     pub threads: u32,
-    /// Asked once per existing file, never concurrently. None = replace.
+    /// Asked once per existing file, never concurrently: before anything is written, and in the middle of the work about files that others have made meanwhile. None = replace.
     pub on_conflict: Option<&'a (dyn Fn(&ConflictInfo<'_>) -> Conflict + Sync)>,
     /// Removed from entry paths, for example the folder being browsed.
     pub strip_prefix: String,

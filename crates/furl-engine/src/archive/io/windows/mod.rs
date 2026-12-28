@@ -377,8 +377,8 @@ pub fn set_attributes(path: &Path, attributes: u32) {
         unsafe { SetFileAttributesW(name_for(path).as_ptr(), attributes & (KEEP | ARCHIVE)) };
     }
 }
-/// Puts a link in the place of a file.
-pub fn make_link(_target: &[u8], path: &Path, _modified: Option<u64>) -> Result {
+/// Makes a link.
+pub fn make_link(_target: &[u8], path: &Path, _modified: Option<u64>, _replace: bool) -> Result {
     Err(crate::Error::new(Errc::Unsupported, "Links are not extracted.", path))
 }
 /// False if there is something already.
