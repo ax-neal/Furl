@@ -159,7 +159,8 @@ impl Going {
 }
 
 /// Lists what is to be packed. If somebody wants to be asked about links that lead out of it, this is where that happens: before anything is written, and with all of them at once. Behind them there
-/// can be links to other places again. Whoever has agreed to the first ones has not heard of these, so they are asked about as well, however deep they lie: that makes two questions at most.
+/// can be links to other places again. Whoever has agreed to the first ones has not heard of these, so they are asked about as well, however deep they lie: that makes two questions at most, unless somebody
+/// changes where links lead while people think about the answer.
 pub fn look_around(
     inputs: &[Input], options: &CreateOptions, pool: &Pool, status: &Status, stop: &StopToken,
 ) -> Res<Scanned> {
@@ -190,20 +191,25 @@ pub fn look_around(
     }
     match ask(&first.ways_out(&nowhere, &options.exclude), false) {
         AboutLinks::Follow => {}
-        AboutLinks::LeaveOut => return Ok(first),
+        // One that led to something that is packed anyway was in no question. If it leads elsewhere by now, files would be read from there.
+        AboutLinks::LeaveOut if first.links_are_as_before() => return Ok(first),
+        AboutLinks::LeaveOut => return scan(Outward::Agreed(&nowhere)),
         AboutLinks::Abort => return Err(Fault::Cancelled),
     }
-    let agreed = first.places_outside();
+    let mut agreed = first.places_outside();
     drop(first);
-    // Once more from the beginning: then the archive is the same as if nobody had been asked.
-    let all = scan(Outward::Follow)?;
-    match ask(&all.ways_out(&agreed, &options.exclude), true) {
-        AboutLinks::Follow => Ok(all),
-        AboutLinks::LeaveOut => {
-            drop(all);
-            scan(Outward::Agreed(&agreed))
+    loop {
+        // Once more from the beginning: then the archive is the same as if nobody had been asked.
+        let all = scan(Outward::Follow)?;
+        match ask(&all.ways_out(&agreed, &options.exclude), true) {
+            AboutLinks::Follow if all.links_are_as_before() => return Ok(all),
+            AboutLinks::Follow => agreed.add(all.places_outside()),
+            AboutLinks::LeaveOut => {
+                drop(all);
+                return scan(Outward::Agreed(&agreed));
+            }
+            AboutLinks::Abort => return Err(Fault::Cancelled),
         }
-        AboutLinks::Abort => Err(Fault::Cancelled),
     }
 }
 

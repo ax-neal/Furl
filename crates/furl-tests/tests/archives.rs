@@ -1115,6 +1115,89 @@ fn links_that_lead_outside() {
     let r = good(make(s.join("c.furl"), &[s.join("chosen").into()], &options(LinksOutside::LeaveOut)), "a chosen link");
     assert_eq!((r.files, r.links_outside.len(), r.skipped.len()), (1, 0, 0));
 }
+/// While somebody thinks about the answer, somebody else lets a link lead to another place. Whatever the answer is, nothing goes in from there: nobody has heard of it.
+#[test]
+fn links_that_change_while_somebody_is_asked() {
+    let _alone = alone();
+    // The first link that is changed was in no question, as it leads to something that is packed anyway. `at`: the question after which that happens.
+    for (link, was, at, answers, want) in [
+        ("in/inner", "in/own", 0, &[AboutLinks::LeaveOut][..], &["in/own"][..]),
+        ("in/inner folder", "in/sub", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/plans", "far", 0, &[AboutLinks::Follow, AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        (
+            "in/inner",
+            "in/own",
+            1,
+            &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
+            &["in/own", "in/plans/file"],
+        ),
+        (
+            "in/plans",
+            "far",
+            1,
+            &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
+            &["in/inner", "in/own"],
+        ),
+        (
+            "far/more",
+            "other",
+            1,
+            &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
+            &["in/inner", "in/own", "in/plans/file"],
+        ),
+    ] {
+        for kind in ["a.furl", "a.zip", "v.furl"] {
+            let what = format!("{kind}, {link} after question {at}");
+            let s = Scratch::new("links-change");
+            for name in ["in/own", "in/sub/file", "far/file", "other/file"] {
+                save(s.join(name), name);
+            }
+            // the same names, and the same size
+            save(s.join("private/file"), "PRIVATE");
+            save(s.join("private/letter"), "PRIVATE");
+            if HAS_LINKS || !link_to(&s.join("in/own"), &s.join("in/inner")) {
+                return println!("Links go into archives as links here, or nobody may make any");
+            }
+            for (link, there) in [("in/inner folder", "in/sub"), ("in/plans", "far"), ("far/more", "other")] {
+                assert!(link_to(&s.join(there), &s.join(link)), "{link}");
+            }
+            assert!(real(&s.join(link)) == real(&s.join(was)));
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let (count, says) = (asked.clone(), answers.to_vec());
+            let (path, to) = (s.join(link), s.join(if s.join(was).is_dir() { "private" } else { "private/letter" }));
+            let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], _| {
+                let mut asked = count.lock().unwrap();
+                if asked.len() == at {
+                    fs::remove_dir(&path).or_else(|_| fs::remove_file(&path)).unwrap();
+                    assert!(link_to(&to, &path));
+                }
+                asked.push(links.iter().map(|x| x.path.clone()).collect::<Vec<_>>());
+                says.get(asked.len() - 1).copied().unwrap_or(AboutLinks::Abort)
+            }));
+            let options = CreateOptions { links_outside: ask, ..at_level(Level::Fast) };
+            let (archive, inputs) = (s.join(kind), [Input::from(s.join("in"))]);
+            let r = match kind {
+                "v.furl" => snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()),
+                _ => make(&archive, &inputs, &options),
+            };
+            let (r, asked) = (good(r, &what), asked.lock().unwrap().clone());
+            let to = s.fresh();
+            good(good(open_with(&archive, ""), &what).extract_all(&to), &what);
+            let there = files_in(&to);
+            assert!(!there.values().any(|x| x == b"PRIVATE"), "{what}: nobody has agreed to this: {:?}", there.keys());
+            for name in want {
+                assert!(there.contains_key(*name), "{what}: {name} is missing: {:?}", there.keys());
+            }
+            assert_eq!(asked.len(), answers.len(), "{what}: {asked:?}");
+            // whoever said no in the end is told what has been left out, and whoever was asked once more, about this link
+            assert!(
+                r.links_outside.iter().any(|x| x.path.ends_with(Path::new(link).file_name().unwrap())),
+                "{what}: {:?}",
+                r.links_outside
+            );
+        }
+    }
+}
 /// Links to one place, and in there others to other places. Whoever has agreed to the first one has not heard of those, so there is a second question about them, and nothing goes in that nobody has seen.
 #[test]
 fn links_behind_links() {
