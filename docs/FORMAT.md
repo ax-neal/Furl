@@ -143,7 +143,7 @@ ask for another. It is not written once and for all, but grows in place, and so 
 
 | At | Size | |
 |---:|---:|---|
-| 0 | 64 | header as above with flag 2, position and size of the index 4096. Nobody ever writes there again, but for one thing: see below |
+| 0 | 64 | header as above with flag 2, position and size of the index 4096. Nobody ever writes there again, but for one thing: see "The header is written once more" |
 | 4096 | 4096 | first page |
 | 8192 | 4096 | second page |
 | 12288 | | payloads of groups, and sheets, in any order |
@@ -151,12 +151,18 @@ ask for another. It is not written once and for all, but grows in place, and so 
 **Pages.** Eight bytes with the checksum of the rest, eight with a count, four with the size of what follows, then six numbers and lists: the end of the
 stream, the end of all that groups have in memory, the number of the next version, that of the next sheet, where the next data goes, and three shelves:
 versions, groups, fingerprints. A shelf says how many sheets there are on it, 24 at most, and for each its position, its size, its checksum (8 bytes), its number, and how
-large it was before it was packed. Of the two pages that one counts whose checksum is right and whose count is higher. A change writes everything new behind what the current page
+large it was before it was packed. From version 5 on, the last 64 bytes of a page are a copy of the header. Of the two pages that one counts whose checksum is right and whose count is higher. A change writes everything new behind what the current page
 knows of, makes sure that the disk has it, and then writes the other page (count modulo 2 says which) with the next count. So the current state is always there, whatever happens
 to that page while it is being written. If the newer page is right but what it tells of is not, the older one still counts, but the archive is damaged, and Furl says so.
 
-A reader that does not know what is new in a later version of the format would take it for such damage, go on from the older page, and write over the new version the next time. So
-whoever adds something that an older version of the format does not have first writes the header once more, with the new version, before the page that tells of it.
+**The header is written once more.** A reader that does not know what is new in a later version of the format would take it for such damage, go on from the older page, and write over the new version the next time. So
+whoever adds something that an older version of the format does not have first writes the header once more, with the new version, before the page that tells of it. If the power fails in the middle of that, there may be nothing left of
+the header. So this is the order, and after each step the disk has to have it: the copy of the new header, at the end of the page that is written next, with zeros in front of it; the header; the page. A copy that is there already is
+not written again, because it may be the only one.
+
+If the header cannot be read, or its signature or checksum is wrong, a copy takes its place, but only if there is a page with the right checksum where one with its count belongs (another file may have such an archive inside). Of two copies the one with the higher version
+counts, and if a reader does not know that version, it must not open the archive. The same goes for a header whose checksum is right. So all later versions of the format have to leave the signature, the version, the checksum of the header and the copies where
+they are.
 
 **Sheets** are packed like half an index in version 2 and never change. No two in an archive ever have the same number, not even when one is gone.
 

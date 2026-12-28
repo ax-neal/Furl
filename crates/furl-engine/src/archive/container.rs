@@ -18,7 +18,7 @@ use super::crypto::Cipher;
 use super::decode::{unpack_parts, unpack_small};
 use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION, WITH_VINTAGES};
 use super::io::{File, IN_USE, error_of};
-use super::ledger::{Book, VERSIONS, is_book, pieces_of};
+use super::ledger::{Book, VERSIONS, copy_of_header, is_book, pieces_of};
 use super::program::archive_behind;
 use crate::base::hash::hash_leaf;
 use crate::base::{Buffer, Fault, Res};
@@ -114,6 +114,22 @@ impl Header {
         }
         Ok(header)
     }
+    /// Whether these bytes are as somebody has written them, whatever version that was.
+    pub fn is_whole(h: &[u8; HEADER_SIZE]) -> bool {
+        h.starts_with(&SIGNATURE) && h[56..] == hash_leaf(&h[..56], 0).to_le_bytes()
+    }
+    /// The one that stands there in a file. An archive that keeps versions has copies of it, and if the beginning of the file cannot be used, one of these counts. But not if it is as it should be, only of a
+    /// version that nobody here knows.
+    pub fn read(file: &File, start: u64) -> Res<Self> {
+        let mut h = [0; HEADER_SIZE];
+        let read = file.read_at(start, &mut h).map_err(Fault::from);
+        match read.and_then(|n| Self::unpack(&h[..n], file.path())) {
+            Err(Fault::Error(e)) if start == 0 && !Self::is_whole(&h) => {
+                copy_of_header(file).unwrap_or(Err(Fault::Error(e)))
+            }
+            header => header,
+        }
+    }
 }
 
 /// How to read an archive that keeps versions. Whoever opens one says so, because then programs that never have to do with one do not
@@ -149,23 +165,20 @@ impl Container {
         let file = Arc::new(file);
         let path = file.path();
         let file_size = file.size()?;
-        let mut head = [0; HEADER_SIZE];
-        let mut got = file.read_at(0, &mut head)?;
-        let mut start = 0;
-        if head.starts_with(b"MZ")
+        let (mut head, mut start) = ([0; 2], 0);
+        if file.read_at(0, &mut head).is_ok()
+            && head == *b"MZ"
             && let Some(behind) = archive_behind(&file)?.filter(|b| b.own)
         {
             start = behind.start;
-            got = file.read_at(start, &mut head)?;
         }
-        let mut header = Header::unpack(&head[..got], path)?;
+        let mut header = Header::read(&file, start)?;
         if header.keeps_versions {
             if !file.held() {
                 return Err(error_of(IN_USE[0], path).into());
             }
             // somebody may have moved things until now
-            got = file.read_at(start, &mut head)?;
-            header = Header::unpack(&head[..got], path)?;
+            header = Header::read(&file, start)?;
         }
         let (at, size) = (header.index_at, header.index_size);
         let there = file_size.saturating_sub(start);

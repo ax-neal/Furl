@@ -34,6 +34,10 @@ pub fn keep_away_from(path: &Path) -> Option<File> {
         (libc::fcntl(file.as_raw_fd(), libc::F_SETLEASE, libc::F_WRLCK) == 0).then_some(file)
     }
 }
+/// As long as the result lives nobody can write to the first bytes of the file, but to all others. None if that cannot be had.
+pub fn keep_the_beginning(_path: &Path, _bytes: u32) -> Option<File> {
+    None
+}
 /// To write to a file, as programs do that let others read and write at the same time.
 pub fn open_to_write(path: &Path, append: bool, _delete: bool) -> std::io::Result<File> {
     let mut how = File::options();

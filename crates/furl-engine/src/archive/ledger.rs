@@ -10,7 +10,7 @@
 //!   12288  payloads of groups, and sheets, in any order
 //! ```
 //!
-//! A page is a small list of sheets, with a checksum, and a number that goes up with every change. New data goes behind everything that the
+//! A page is a small list of sheets, with a checksum, a number that goes up with every change, and a copy of the header at its end. New data goes behind everything that the
 //! current page knows of. When all of it is on the disk for sure, the other page is written, and from then on that one counts. If anything
 //! happens before, or to that page while it is being written, the current one still does, and nothing that it knows of has been touched.
 //!
@@ -39,6 +39,8 @@ use crate::{Errc, Error, Level, StopToken, Version};
 pub const PAGE: usize = 4096;
 /// Where everything else begins.
 pub const FIRST_DATA: u64 = 3 * PAGE as u64;
+/// Where the copy of the header lies on a page.
+const COPY: usize = PAGE - HEADER_SIZE;
 /// On one shelf. Each has at least twice as much on it as the one behind it, so this is more than anybody will ever need, and as many
 /// as fit on a page.
 const MOST_SHEETS: usize = 24;
@@ -103,8 +105,9 @@ impl Ledger {
     pub fn place(&self) -> u64 {
         PAGE as u64 * (1 + self.count % 2)
     }
-    /// Check, count, size, and what is on it.
-    pub fn page(&self, cipher: Option<&Cipher>) -> Res<[u8; PAGE]> {
+    /// Check, count, size, and what is on it. `header`: as it stands at the beginning of the file. Without it nobody could read anything, least of all if there is a password, whose salt it has. So each
+    /// page ends with a copy.
+    pub fn page(&self, header: &[u8; HEADER_SIZE], cipher: Option<&Cipher>) -> Res<[u8; PAGE]> {
         let mut w = ByteWriter::new();
         for n in [self.stream, self.held, self.next_version, self.next_serial, self.end] {
             w.number(n);
@@ -122,6 +125,7 @@ impl Ledger {
         let mut page = [0; PAGE];
         page[8..16].copy_from_slice(&self.count.to_le_bytes());
         page[16..20].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        page[COPY..].copy_from_slice(header);
         page[20..20 + data.len()].copy_from_slice(&data); // it always fits, see `MOST_SHEETS`
         let check = hash_leaf(&page[8..], 0);
         page[..8].copy_from_slice(&check.to_le_bytes());
@@ -216,7 +220,8 @@ pub struct Fresh<'a> {
 /// Makes a page the one that counts. Everything that it knows of has been written by then: somebody reads what is fresh, because after that
 /// there is no way back.
 pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>, fresh: Fresh) -> Res {
-    let page = ledger.page(cipher.as_deref())?;
+    let header = Header { version: LATEST_VERSION, ..Header::read(file, 0)? }.pack();
+    let page = ledger.page(&header, cipher.as_deref())?;
     let look = || {
         let mut index = Index::default();
         let (file_size, header) = (file.size()?, Header::default());
@@ -236,7 +241,7 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
     };
     look().map_err(|e| if matches!(e, Fault::Damaged) { mistake(file.path()) } else { e })?;
     file.flush()?;
-    renew_header(file)?;
+    renew_header(file, &header, ledger.place())?;
     file.write_at(ledger.place(), &page)?;
     file.flush()?;
     let mut there = [0; PAGE];
@@ -244,19 +249,54 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
 }
 
 /// An older Furl takes what a newer one has added for damage: it goes on from the page before, and the next time it writes over all that is new. So an archive says that it takes a newer one before
-/// anything new counts. That is the only time that somebody writes to its header, once for a version of the format, and no more than one sector of the disk changes. If the power fails right
-/// behind that, it still is the archive that it was.
-fn renew_header(file: &File) -> Res {
-    let mut old = [0; HEADER_SIZE];
-    refuse(file.read_at(0, &mut old)? == HEADER_SIZE)?;
-    let mut header = Header::unpack(&old, file.path())?;
-    if header.version == LATEST_VERSION {
+/// anything new counts. That is the only time that somebody writes to its header: once for a version of the format, and if it was damaged. Should the power fail in the middle of that, there may be
+/// nothing left of it. So its copy goes to the disk first, where the next page is to be: nobody needs what is there, and it shares nothing with the header that a disk writes at once. Whenever this
+/// ends, the archive still is what it was.
+fn renew_header(file: &File, header: &[u8; HEADER_SIZE], next_page: u64) -> Res {
+    let is_at = |at: u64| {
+        let mut there = [0; HEADER_SIZE];
+        file.read_at(at, &mut there).is_ok_and(|n| n == HEADER_SIZE) && there == *header
+    };
+    let write = |at: u64, data: &[u8], of_header: usize| -> Res {
+        file.write_at(at, data)?;
+        file.flush()?;
+        if is_at(at + of_header as u64) { Ok(()) } else { Err(mistake(file.path())) }
+    };
+    if is_at(0) {
         return Ok(());
     }
-    header.version = LATEST_VERSION;
-    file.write_at(0, &header.pack())?;
-    file.flush()?;
-    Ok(())
+    // if somebody was interrupted before, it may be the only one
+    if !is_at(next_page + COPY as u64) {
+        let mut page = [0; PAGE];
+        page[COPY..].copy_from_slice(header);
+        write(next_page, &page, COPY)?;
+    }
+    write(0, header, 0)
+}
+/// What stands at the end of the pages, for an archive whose beginning cannot be used. None if there is no such copy, or if this is something else: a page has to be where it belongs, because a file that holds
+/// an archive somewhere inside may have such copies as well. If they differ, somebody was about to write the higher version, and then an older Furl must not go on from what the other one says.
+pub fn copy_of_header(file: &File) -> Option<Res<Header>> {
+    let mut pages = [0; 2 * PAGE];
+    if file.read_at(PAGE as u64, &mut pages).ok()? != pages.len() {
+        return None;
+    }
+    let is_page = |(i, page): (usize, &[u8])| {
+        let number = |at: usize| u64::from_le_bytes(page[at..at + 8].try_into().unwrap());
+        number(0) == hash_leaf(&page[8..], 0) && number(8) % 2 == i as u64
+    };
+    if !pages.chunks(PAGE).enumerate().any(is_page) {
+        return None;
+    }
+    let mut best: Option<Header> = None;
+    let copies = pages.chunks(PAGE).filter_map(|page| page.last_chunk()).filter(|h| Header::is_whole(h));
+    for copy in copies {
+        match Header::unpack(copy, file.path()) {
+            Ok(x) if x.keeps_versions && best.as_ref().is_none_or(|b| b.version < x.version) => best = Some(x),
+            Err(Fault::Error(e)) if e.code == Errc::UnsupportedVersion => return Some(Err(Fault::Error(e))),
+            _ => {}
+        }
+    }
+    best.map(Ok)
 }
 
 /// A version as it stands on a sheet.
@@ -709,4 +749,25 @@ pub fn new_header(header: &mut Header) {
 }
 pub fn is_book(header: &Header) -> bool {
     header.keeps_versions && (header.index_at, header.index_size) == (PAGE as u64, PAGE as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the numbers are, a page has room for as many sheets as there can be, and for the copy of the header.
+    #[test]
+    fn the_fullest_page() {
+        let sheet = Sheet { at: u64::MAX, size: u64::MAX, check: 1, serial: u64::MAX, plain: u64::MAX };
+        let shelf = || vec![sheet; MOST_SHEETS];
+        let (n, versions, groups, prints) = (u64::MAX, shelf(), shelf(), shelf());
+        let ledger =
+            Ledger { count: n, stream: n, held: n, next_version: n, next_serial: n, end: n, versions, groups, prints };
+        let (header, cipher) = (Header::default().pack(), Cipher::new("secret", &[0; Cipher::SALT], 1).ok());
+        for cipher in [None, cipher.as_ref()] {
+            let page = ledger.page(&header, cipher).ok().unwrap();
+            assert!(20 + u32::from_le_bytes(page[16..20].try_into().unwrap()) as usize <= COPY);
+            assert_eq!(page[COPY..], header);
+        }
+    }
 }

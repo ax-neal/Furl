@@ -9,9 +9,10 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SetFileAttributesW,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, LOCKFILE_FAIL_IMMEDIATELY,
+    LockFileEx, SetFileAttributesW,
 };
-use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
 use windows_sys::Win32::System::Ioctl::{FSCTL_SET_REPARSE_POINT, FSCTL_SET_SPARSE};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
@@ -38,6 +39,14 @@ pub fn set_attributes(path: &Path, read_only: bool, hidden: bool) {
 /// As long as the result lives nobody can read the file. None if that cannot be had.
 pub fn keep_away_from(path: &Path) -> Option<File> {
     Some(File::options().read(true).share_mode(0).open(path).unwrap())
+}
+/// As long as the result lives nobody can write to the first bytes of the file, but to all others. None if that cannot be had.
+pub fn keep_the_beginning(path: &Path, bytes: u32) -> Option<File> {
+    let file = File::options().read(true).open(path).unwrap();
+    let mut place = OVERLAPPED::default();
+    let done = unsafe { LockFileEx(file.as_raw_handle(), LOCKFILE_FAIL_IMMEDIATELY, 0, bytes, 0, &mut place) };
+    assert_ne!(done, 0);
+    Some(file)
 }
 /// To write to a file, as programs do that let others read and write at the same time. With `delete` they may even delete it.
 pub fn open_to_write(path: &Path, append: bool, delete: bool) -> std::io::Result<File> {

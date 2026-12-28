@@ -7,8 +7,10 @@ use std::sync::{Mutex, MutexGuard};
 
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{self, IN_USE, never_map};
+use furl_engine::archive::versions::keeps_versions;
+use furl_engine::base::hash::hash_leaf;
 use furl_engine::*;
-use furl_tests::system::{add_peculiar_files, keep_away_from};
+use furl_tests::system::{add_peculiar_files, keep_away_from, keep_the_beginning};
 use furl_tests::*;
 
 /// One test at a time: some change how the engine goes about its work.
@@ -911,4 +913,113 @@ fn damage_is_found() {
         }
         remove_all(bad.parent().unwrap()).unwrap();
     });
+}
+
+/// The first change by a Furl with a newer format writes the header once more, in place. The power can fail in the middle of that, and what the disk makes of it then is up to the disk: every version is still there
+/// all the same, and the archive can go on.
+#[test]
+fn the_header_is_written_once_more() {
+    const HEADER: usize = 64;
+    const PAGE: usize = 4096;
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("header"), Content::new("header"));
+    for (name, password) in [("1.5.0-2-versions", ""), ("1.5.0-3-versions-secret", "secret"), ("1.5.2-2-notes", "")] {
+        let before = load(format!("tests/released/{name}.furl"));
+        let options = CreateOptions { password: password.into(), level: Level::Fast, ..Default::default() };
+        let request = UpdateRequest { add: vec![input("Cargo.toml", "one more")], ..Default::default() };
+        let change = |archive: &Path| update(archive, &request, &options, NO_PROGRESS, &never());
+        let files_of =
+            |a: &dyn Archive| -> Vec<_> { a.entries().iter().map(|e| (e.path.clone(), e.checksum)).collect() };
+        // the versions, and what is in the latest one
+        let look_at = |archive: &Path, what: &str| {
+            assert_eq!(keeps_versions(archive), Some(true), "{name}, {what}");
+            let a = good(open_with(archive, password), what);
+            assert!(!a.info().damaged, "{name}, {what}");
+            (a.info().versions.iter().map(|v| v.number).collect::<Vec<_>>(), files_of(&*a))
+        };
+        // what is in all of them, and whether it comes out
+        let contents = |archive: &Path, what: &str| -> Vec<_> {
+            let of = |n: u32| {
+                let a = good(open_at(archive, n, password), what);
+                good(a.check(), what);
+                (n, files_of(&*a))
+            };
+            look_at(archive, what).0.into_iter().map(of).collect()
+        };
+        let archive = s.join("a.furl");
+        save(&archive, &before);
+        let (was, latest) = (contents(&archive, "as it was"), look_at(&archive, "as it was"));
+        good(change(&archive), name);
+        let (after, now) = (load(&archive), contents(&archive, "changed"));
+        assert!(now[..was.len()] == was && now.len() == was.len() + 1);
+        let (old, header) = (&before[..HEADER], &after[..HEADER]);
+        assert!(old[7] == 4 && header[7] == 5);
+
+        // Before anybody touches it, there is a copy where the next page goes, and nothing else has changed.
+        let is_new = |at: &usize| after[*at..at + PAGE] != before[*at..at + PAGE];
+        let next = [PAGE, 2 * PAGE].into_iter().find(is_new).unwrap();
+        let mut stopped = before.clone();
+        stopped[next..next + PAGE].fill(0);
+        stopped[next + PAGE - HEADER..next + PAGE].copy_from_slice(header);
+        save(&archive, &before);
+        if let Some(lock) = keep_the_beginning(&archive, HEADER as u32) {
+            assert!(change(&archive).is_err(), "{name}: nobody can write to the header");
+            drop(lock);
+            assert!(load(&archive) == stopped, "{name}: the copy does not come first");
+        }
+        // cut anywhere, or nothing that anybody has ever written
+        let mut broken: Vec<Vec<u8>> = (0..=HEADER).map(|n| [&header[..n], &old[n..]].concat()).collect();
+        broken.extend([vec![0; HEADER], vec![0xff; HEADER], c.make(Kind::Random, HEADER)]);
+        let try_it = |i: usize, archive: &Path| {
+            let what = format!("header {i}");
+            save(archive, [&broken[i], &stopped[HEADER..]].concat());
+            assert!(look_at(archive, &what) == latest, "{name}, {what}");
+            if [8, 32, 56, 63].contains(&i) || i > HEADER {
+                assert!(contents(archive, &what) == was, "{name}, {what}");
+                good(change(archive), &what);
+                assert!(load(archive)[..HEADER] == *header, "{name}, {what}: it is not repaired");
+                assert!(contents(archive, &what) == now, "{name}, {what}");
+            }
+        };
+        // each has a file of its own, so they need not wait for each other
+        let turn = AtomicUsize::new(0);
+        std::thread::scope(|all| {
+            for k in 0..12 {
+                let (try_it, turn, count, archive) = (&try_it, &turn, broken.len(), s.join(format!("{k}.furl")));
+                all.spawn(move || {
+                    while let Some(i) = Some(turn.fetch_add(1, Relaxed)).filter(|i| *i < count) {
+                        try_it(i, &archive);
+                    }
+                });
+            }
+        });
+        // What happens to it later does no harm either, whatever comes next.
+        let damaged = [&broken[HEADER + 3], &after[HEADER..]].concat();
+        save(&archive, &damaged);
+        assert!(contents(&archive, "damaged later") == now, "{name}");
+        good(drop_versions(&archive, &[now[0].0], &options), name);
+        assert!(contents(&archive, "without the first") == now[1..] && load(&archive)[..HEADER] == *header, "{name}");
+        // Somebody was about to write a version that nobody here knows: this Furl must not take the older copy for what counts.
+        let mut newer = damaged.clone();
+        let other = 3 * PAGE - next; // the page before
+        newer[other..other + PAGE].fill(0);
+        let mut copy = header.to_vec();
+        copy[7] = 6;
+        let check = hash_leaf(&copy[..HEADER - 8], 0);
+        copy[HEADER - 8..].copy_from_slice(&check.to_le_bytes());
+        for (at, what) in [(other + PAGE - HEADER, "only a copy"), (0, "and the header itself")] {
+            newer[at..at + HEADER].copy_from_slice(&copy);
+            save(&archive, &newer);
+            fails(open_with(&archive, password).map(drop), Errc::UnsupportedVersion, what);
+            assert_eq!(keeps_versions(&archive), None, "{name}, {what}");
+        }
+        // but if only its version is damaged, it is not of another one
+        save(&archive, [&header[..7], &[6], &header[8..], &after[HEADER..]].concat());
+        assert!(contents(&archive, "another version by mistake") == now, "{name}");
+        // a file that has such an archive inside is something else, wherever that lies
+        for at in [HEADER, 512, PAGE, 2 * PAGE] {
+            save(&archive, [&vec![b'x'; at][..], &after].concat());
+            fails(open_with(&archive, password).map(drop), Errc::NotAnArchive, name);
+        }
+    }
 }

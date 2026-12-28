@@ -4,7 +4,7 @@ use core::sync::atomic::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::container::{Container, HEADER_SIZE, Header};
+use super::container::{Container, Header};
 use super::contents::{Family, thread_count};
 use super::create::{Going, kind_of_new, leave_out_names, look_around, make_unique};
 use super::index::{Group, Item};
@@ -38,9 +38,7 @@ enum What<'a> {
 
 /// Reads the beginning of a file: whether it is an archive that keeps versions. None: it is none of Furl's own kind at all.
 pub fn keeps_versions(path: &Path) -> Option<bool> {
-    let mut head = [0; HEADER_SIZE];
-    let n = File::open(path).ok()?.read_at(0, &mut head).ok()?;
-    Some(Header::unpack(&head[..n], path).ok()?.keeps_versions)
+    Some(Header::read(&File::open(path).ok()?, 0).ok()?.keeps_versions)
 }
 pub fn refused(why: &str, path: &Path) -> Fault {
     Error::new(Errc::InvalidArgument, why, path).into()

@@ -371,7 +371,8 @@ PC goes off in the middle, all earlier versions are still there.
 <summary><b>In more detail</b></summary>
 
 - Such an archive grows at its end. Two small pages at its beginning take turns to say what counts. Furl writes everything new first, makes sure that the disk
-  has it, and only then writes the page that is not in use. Whatever happens before that, the other page still describes the state before.
+  has it, and only then writes the page that is not in use. Whatever happens before that, the other page still describes the state before. Each page also has a
+  copy of the first bytes of the archive, without which nobody could read any of it.
 - Changed files are compared with their older selves. Pieces of about 64 KB are also known by a fingerprint (SHA-256), so contents are found again if a file
   has moved or has another name.
 - From the second version on, new files are read back and checked before the version counts, if they have no more than 2 GB together.

@@ -108,7 +108,7 @@ An archive that keeps versions grows in place.
 
 Whatever such an archive is changed by, `turn_page` is the only thing that makes it count, and before that it reads back what is `Fresh`: new sheets, and the files of a new
 version if they have 2 GB or less. It also has the header say that the archive takes this version of the format (`renew_header`), before the page counts: an older Furl
-would take what it cannot read for damage and write over it. `renew` compares checksums before and after, because the only other copy is about to go. Whoever opens an archive says how versions
+would take what it cannot read for damage and write over it. A header that is only half written would cost all versions, so its copy goes to the disk before it. Whoever wants the header of a file asks `Header::read`, which knows the copies. `renew` compares checksums before and after, because the only other copy is about to go. Whoever opens an archive says how versions
 are read (`container::Versions`): `open_own` does without, so `Furl.sfx` does not have any of that inside.
 
 ## Self-extracting archives (`program.rs`)
