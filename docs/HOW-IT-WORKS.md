@@ -63,6 +63,7 @@ flowchart TD
   equally frequent. Programs are recognised by their headers and their instructions. If there is much data, Fast and Balanced only look at an eighth of it.
 - **Choose.** A sample has 64 to 128 KB, for text at Maximum from 16 places. It is packed in two or three ways, and the smallest result wins. Where two ways are
   close to each other, Maximum tries once more with 512 KB. What gets less than 2 % smaller in all of them is stored as it is or goes the quickest way.
+  Up to 2 MB of text need no sample: from Balanced on Furl packs all of it in every way, at the same time, and keeps the smallest.
 - **Blocks.** They hold about 1 MB at Fast, 1 to 8 MB at Balanced, and up to 16 MB at Maximum. Large ones make a smaller archive, small ones give more cores
   something to do.
 - **The same archive every time.** No decision depends on how many cores there are or how quick they are. Tests pack the same files with 1, 2, 5, 32 and 100

@@ -458,6 +458,51 @@ fn calls_in_programs_for_arm64() {
         assert!(sizes[0] * 100 < sizes[1] * 97, "{way:?}: {sizes:?}");
     }
 }
+/// A megabyte or two of text goes all ways at the same time, and the shortest counts. A sample decided that before, with a bonus for LZ, and was wrong for every third small folder.
+#[test]
+fn little_text_goes_all_ways() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("little-text"), Content::new("little-text"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    // Words of random letters that come again far away: LZ sees all of them, and a block that foretells what comes next only its own. Such text takes long, so there are several blocks, with
+    // copies between them that are for nothing in the end.
+    let words: Vec<String> = (0..20_000)
+        .map(|_| (0..24).map(|_| (b'a' + c.rng.below(26) as u8) as char).collect::<String>() + " ")
+        .collect();
+    let mut far = String::new();
+    for _ in 0..1_900_000 / 25 / 116 {
+        (0..100).for_each(|_| far.push_str(c.rng.pick(&words)));
+        let from = c.rng.below(far.len() / 25 - 16) * 25;
+        far.extend_from_within(from..from + 16 * 25);
+    }
+    // prose with a rich vocabulary, in which every word has some that often follow it
+    let letter = |c: &mut Content| (b'a' + c.rng.below(26).min(c.rng.below(26)) as u8) as char;
+    let words: Vec<String> =
+        (0..2000).map(|_| (0..2 + c.rng.below(8)).map(|_| letter(&mut c)).collect::<String>() + " ").collect();
+    let next: Vec<[usize; 3]> = words.iter().map(|_| [(); 3].map(|()| c.rng.below(words.len()))).collect();
+    let (mut rich, mut word) = (String::new(), 0);
+    while rich.len() < 30_000 {
+        let often = 1 + c.rng.below(words.len());
+        word = if c.rng.below(3) < 2 { c.rng.below(often) } else { *c.rng.pick(&next[word]) };
+        rich += &words[word];
+    }
+    let poor = c.make(Kind::Text, 40_000);
+    for (name, text, best, at_ultra) in [
+        ("far", far.as_bytes(), "Lz", "Lz"),
+        ("rich", rich.as_bytes(), "Lz", "Mixed"),
+        ("poor", &poor, "Sorted", "Mixed"),
+    ] {
+        fs::remove_dir_all(&folder).ok();
+        save(folder.join("text.txt"), text);
+        for way in [Balanced, Little, Folder, Maximum, Ultra] {
+            let what = format!("{name}, {way:?}");
+            round_trip(&s, &folder, &way.options(), &what);
+            good(pack(&archive, &folder, &way.options()), &what);
+            let (all, best) = (ways_in(&archive), if way == Ultra { at_ultra } else { best });
+            assert!(all.contains_key(best), "{what}: {all:?}, but {best} is shorter");
+        }
+    }
+}
 /// To foretell text by many contexts takes whoever unpacks it many times as long, so only Ultra does it, and makes text a good deal smaller.
 #[test]
 fn only_ultra_foretells() {
@@ -611,7 +656,9 @@ fn ultra_for_a_small_folder() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
         sizes.push(good(pack(&archive, &folder, &way.options()), "size").bytes_packed);
     }
-    assert!(ways_in(&archive).contains_key("Mixed") && sizes[1] < sizes[0], "{sizes:?}, {:?}", ways_in(&archive));
+    let ways = ways_in(&archive);
+    let is_foretold = ways.contains_key("Mixed") || ways.contains_key("Foretold");
+    assert!(is_foretold && sizes[1] * 100 < sizes[0] * 80, "{sizes:?}, {ways:?}");
 }
 /// The models of photos see nothing of what lies outside, and no other lane sees a photo. What a picture has in common with another one
 /// must not be stored twice for that.

@@ -319,6 +319,10 @@ impl<'a> Sequence<'a> {
         }
         ready.iter_mut().try_for_each(write)
     }
+    /// All blocks of a slot that others in front of it have held up: every one if nobody has said how many the first slot has.
+    pub fn held_up(&self, slot: Slot) -> Vec<(Block, Payload)> {
+        heap::gather(core::mem::take(&mut lock(&self.state).slots[slot as usize]).into_iter().flatten())
+    }
     /// The blocks of the group and the size of all payloads.
     pub fn into_blocks(self) -> (Vec<Block>, u64) {
         let s = self.state.into_inner().unwrap_or_else(|e| e.into_inner());

@@ -13,6 +13,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - New in the command line, as an experiment: `furl m system.furl C: --disk` keeps an image of the whole disk that a drive lies on, with all its partitions as they were at the same moment, and with what a PC needs to start.
   It is extracted as a virtual disk (.vhdx). Nothing is ever written to a real drive.
 - Linux: the command line tool can be built for ARM64 as well (`./build-linux.sh --arm64`), for servers and small computers with such a processor. Archives are the same as on a PC, and those of all earlier versions can be opened.
+- Small folders with text, such as a few files of source code or translations, get up to 6 % smaller from Balanced on, and are packed up to 20 % quicker.
 - Less memory: Maximum needs a quarter to a half less to pack. Balanced needs up to 40 % less to pack folders of small files.
 - Balanced packs 4 to 11 % quicker, single files full of text up to 15 %, for archives of the same size. Fast packs programs 5 to 9 % quicker.
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at the higher levels. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.

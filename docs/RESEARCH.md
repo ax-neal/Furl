@@ -351,6 +351,8 @@ What helped:
 - **How long a block takes.** The longest go first, so that all threads come to an end together. Fitted to 700 measured blocks, LZ turned out to take 1.5 times as long as had been thought. And in the file a block lies where it is almost certain to be ready: one that is late holds up all others behind it, one that is early only itself.
   With the middle of what was measured `packages2` had taken 5 % longer, as a single block kept 90 MB waiting.
 - **Smaller trials for text.** 64 instead of 128 KB, and an even smaller one for the trend, choose another way for 11 of 194 sets: +0.01 % in all, +0.03 % on average (samba +0.9 %, JSON -0.7 %). For the most part this is a wait of all threads at the same time.
+  The data that had been kept aside told the rest: one of its 155 kinds got 10.7 % larger. A small sample is wrong now and then, and where there are only one or two pieces that is all there is. That was the reason for the next step: [little text goes all ways](#little-text-goes-all-ways-28-december).
+  A second look where two ways are close, as at `-3`, would help as well, but takes the time back, as all threads wait for whoever has to look twice.
 - **One look less.** The search over the whole stream looked at every place for six bytes if there was not much. At every second place `-2` finds as much within 0.07 %, 1 to 7 % sooner, and with up to half the memory. At `-3` that would cost 0.1 to 0.25 % for programs, so it stays there.
 - **The memory of the filter for programs.** It is 20 to 28 % quicker by itself now (starts of instructions found with one look instead of a search by halves, the lists of jump targets in one register each, four streams coded at once because every symbol waits for a division), and with 32 threads that made no difference at all. What counted there was
   that each thread fetched 5 MB of new memory for it. Taken from the pile of the task, the next step gets the same pages: 8 % less time at `-1`, 6 at `-2`, a fifth fewer page faults, 6 to 18 % less memory for large sets and 11 to 14 % more for small ones.
@@ -552,6 +554,24 @@ program of 56 MB with the same files in it once more, and another program, packe
 - **How long to search.** Most streams take less than five places for every byte of content then, some pictures and packages 30. More than 48 is refused, or a small archive could keep a reader busy for minutes.
 
 **No waiting for the slowest packer** (27 December). First all packers were recognised, then all notes taken. One stream of py took 46 to 57 ms to find out about, the other 19 were done after 13, and 790 units waited. Now every stream goes on as soon as its own packer is known: 5 % less time for py and go at `-2`, 3 % for packages.
+
+### Little text goes all ways (28 December)
+
+Which way text goes was decided by samples at all levels. What if somebody knew it in advance? All sets were packed three times: as Furl decided, with all text sorted, and with all text through LZ.
+
+| | sets | wrong by more than 0.1 % | mean | worst |
+|---|---|---|---|---|
+| `-2`, less than 1 MB | 112 | 29 | 0.60 % | 6.2 % |
+| `-3`, less than 1 MB | 112 | 25 | 0.52 % | 6.0 % |
+| `-2`, 8 MB and more | 26 | 1 | | |
+
+So samples are good where there is much text, and wrong for every fourth small folder, though they see all of such a text. Three things that are right for much text are not for little: LZ is judged by the quick search times 0.9, it has a bonus of 7 % because it finds more in all of the text than in a sample, or in prose a handicap of 7 %.
+Better numbers for these would help a little (that was tried before, for folders of a megabyte: four kinds smaller, four larger). But little text needs no judge:
+
+- **Up to 2 MB of text go all ways at the same time, and the shortest counts.** That takes both ways together as long as the longer one, instead of a trial and one of them: in 31 runs in turns with 32 threads, folders of 60 to 80 KB take 13 to 17 % less time to pack at `-2` and 13 to 20 % less at `-3`; those of 0.5 to 2 MB
+  7 % less to 15 % more at `-2` (at most 4 ms), and up to 34 % less at `-3`. Of 68 kinds with 5 to 100 KB each 24 get smaller at `-2`, by 0.94 % on average over all of them, 22 at `-3` (0.80 %) and 6 at `-4` (0.17 %, there is a third way); of 162 kinds with 0.3 to 2 MB each 14, 10 and 15. None gets larger.
+- **How much is little?** 128 KB get 0.41 % of the 0.47 % that 4 MB get at `-2`; at `-4` the most comes between 512 KB and 2 MB (SVG 5.5 %, source maps 4.0, Base64 4.0). Above 2 MB next to nothing is left.
+- **A trap.** At Ultra a lane also leaves copies between its blocks in the group. When that way lost, they stayed, and bytes were missing. The assertion at the end of `encode_group` noticed, a test shows it now (`little_text_goes_all_ways`), and every way has a list of its own.
 
 ### Pictures in GIF files (28 December)
 

@@ -1,11 +1,11 @@
 //! The thorough way to pack a group: lanes for text, tables, programs, numbers and the rest run side by side, and each is a
 //! chain of steps in which all threads take part.
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::classify::{CELL, Look, Survey, TrialSpace, try_text};
 use super::direct::encode_dense;
-use super::group::{Owner, RawBytes};
+use super::group::{Job, Owner, RawBytes};
 use super::index::{Block, Codec, Lane, NARROW, Piece, REPEATS, REVERSED, Repeat, WITH_SIDE, WORDS};
 use super::photos::{Photo, size_of_parts};
 use super::pieces::*;
@@ -128,6 +128,9 @@ const SCATTERED: Tuning =
 const MUCH: Tuning =
     Tuning { least_lz_block: M, lz_block: M, index: lz::Effort::Quick, together: 16 * M as u64, ..STANDARD };
 
+/// So little text goes all ways. For up to 128 KB the shortest one is known no later than a sample would tell which one that may be, and up to this limit nearly as soon.
+const LITTLE: u64 = 2 << 20;
+
 /// What becomes of `now`, when a quarter of the data had `less`, if there is 2^(more / 16) times as much of it: the same factor again for
 /// every four times as much. Square roots are exact, unlike powers, so that all machines come to the same result.
 fn follow_trend(now: f32, less: f32, more: u32) -> f32 {
@@ -172,6 +175,10 @@ type Bring<'a> = &'a (dyn Fn(&mut Work) + Sync);
 struct Coder<'a> {
     p: &'a Pieces<'a>,
     t: &'static Tuning,
+    // Those of the pieces, unless it is still open what becomes of the blocks.
+    job: &'a Job<'a>,
+    sequence: &'a Sequence<'a>,
+    late: &'a Mutex<Vec<Repeat>>,
     /// Whether the group's memory may be overwritten.
     scratch: bool,
     /// For pieces that do not lie in the group's memory.
@@ -225,6 +232,9 @@ impl<'a> Coder<'a> {
         Self {
             p,
             t,
+            job: &p.job,
+            sequence: p.sequence,
+            late: &p.late,
             scratch,
             bring,
             sort_space: Stock::new(),
@@ -308,8 +318,8 @@ impl<'a> Coder<'a> {
         self.repeat_space.expect(works.len());
         self.buffers.expect(works.len());
         let shortest = if lane == Lane::Table { self.t.table_repeat } else { self.t.text_repeat };
-        self.p.job.pool.each_of(works, Priority::Urgent, |_, w| {
-            self.p.job.check()?;
+        self.job.pool.each_of(works, Priority::Urgent, |_, w| {
+            self.job.check()?;
             let _span = trace::span("repeats");
             if lane == Lane::Table {
                 // what precedes a value says more about it than what follows
@@ -355,7 +365,7 @@ impl<'a> Coder<'a> {
     }
 
     fn sort_and_code(&self, s: &SortJob, works: &mut [Work], lane: Lane, helpers: usize) -> Res<(Block, Buffer<u8>)> {
-        let job = &self.p.job;
+        let job = self.job;
         job.check()?;
         let (mut text, mut sorted) = (self.buffers.take(), self.buffers.take());
         text.resize(s.symbols + SLACK);
@@ -443,7 +453,7 @@ impl<'a> Coder<'a> {
     }
 
     fn sort_all(&self, mut works: Vec<Work>, lane: Lane) -> Res {
-        let (job, sequence) = (&self.p.job, self.p.sequence);
+        let (job, sequence) = (self.job, self.sequence);
         let slot = if lane == Lane::Table { Slot::Table } else { Slot::Text };
         if works.is_empty() {
             return sequence.expect(slot, 0);
@@ -455,8 +465,7 @@ impl<'a> Coder<'a> {
         order.sort_by_key(|&i| core::cmp::Reverse(jobs[i].symbols));
         // A few threads for every block and fewer blocks at a time: less memory, which costs as much as the sorting.
         let threads = job.pool.size();
-        let per_team = std::env::var("FURL_TEAM").ok().and_then(|x| x.parse().ok()).unwrap_or(4);
-        let teams = (threads / per_team).clamp(1, jobs.len());
+        let teams = (threads / 4).clamp(1, jobs.len());
         let helpers = (threads / teams).clamp(1, 8);
         self.sort_space.expect(jobs.len());
         self.buffers.expect(2 * jobs.len());
@@ -575,13 +584,14 @@ impl<'a> Coder<'a> {
         // Replace the words, then see on a sample what sorting and LZ make of the piece. Sorting is best for prose and
         // markup; LZ for data tables, generated files and code that keeps repeating its neighbours. Many contexts are ahead of
         // both wherever there is a structure, if there is time for that.
+        let is_little = works.iter().map(|w| u64::from(w.piece.size)).sum::<u64>() <= LITTLE;
         let mut prices = heap::filled(Prices::default(), works.len());
         self.buffers.expect(works.len());
         let arenas = Stock::new();
         arenas.expect(works.len());
         let pieces = Apart::new(&mut works);
-        self.p.job.pool.each_of(&mut prices, Priority::Urgent, |i, price| {
-            self.p.job.check()?;
+        self.job.pool.each_of(&mut prices, Priority::Urgent, |i, price| {
+            self.job.check()?;
             let w = unsafe { pieces.at(i) };
             self.open(w);
             self.make_narrow(w);
@@ -596,10 +606,16 @@ impl<'a> Coder<'a> {
                     w.piece.transform |= WORDS;
                 }
             }
-            let _span = trace::span("trial");
-            *price = self.guess(w, &arenas);
+            if !is_little {
+                let _span = trace::span("trial");
+                *price = self.guess(w, &arenas);
+            }
             Ok(())
         })?;
+        if is_little {
+            drop(some_free);
+            return self.all_ways(&works, words);
+        }
         let (mut sorted, mut matched, mut mixed) = (Vec::new(), Vec::new(), Vec::new());
         let ways = self.judge(&works, &prices);
         for (w, way) in works.into_iter().zip(ways) {
@@ -617,12 +633,76 @@ impl<'a> Coder<'a> {
         })
     }
 
+    /// Packs text in all ways, one beside the other. The shortest one counts.
+    fn all_ways(&self, works: &[Work], words: &Dictionary) -> Res {
+        /// Of one way.
+        #[derive(Default)]
+        struct Outcome {
+            blocks: Vec<(Block, Payload)>,
+            late: Vec<Repeat>,
+            bytes_done: u64,
+        }
+        impl Outcome {
+            fn size(&self) -> u64 {
+                self.blocks.iter().map(|(b, _)| u64::from(b.size)).sum()
+            }
+        }
+        // Nothing changes the text itself, so nobody needs a copy. `works` keeps it until all are done.
+        let kept = Owner::new(|| ());
+        let same = || -> Vec<Work> {
+            heap::gather(works.iter().map(|w| Work {
+                piece: w.piece,
+                look: w.look,
+                separators: w.separators,
+                percent: w.percent,
+                data: Bytes::There(RawBytes::new(w.data().as_ptr(), w.data().len())),
+                owner: Some(kept.clone()),
+                ..Work::default()
+            }))
+        };
+        // Nothing gets to the archive or to the others from in here.
+        let pack = |slot: Slot, pack: &(dyn Fn(&Coder, Vec<Work>) -> Res + Sync)| -> Res<Outcome> {
+            let (bytes_done, late) = (AtomicU64::new(0), Mutex::default());
+            let job = Job { bytes_done: &bytes_done, ..*self.job };
+            // it holds up all blocks, because nobody tells how many the first slot has
+            let sequence = Sequence::new(&|_, _, _| Ok(()), job.pool, Slot::ALL);
+            let coder =
+                Coder { job: &job, sequence: &sequence, late: &late, ..Coder::new(self.p, self.t, false, None) };
+            pack(&coder, same())?;
+            let late = core::mem::take(&mut *lock(&late));
+            Ok(Outcome { blocks: sequence.held_up(slot), late, bytes_done: bytes_done.load(Ordering::Relaxed) })
+        };
+        let ways = std::thread::scope(|scope| -> Res<_> {
+            let sorted = Aside::new(scope, || pack(Slot::Text, &|c, all| c.sort_all(all, Lane::Text)))?;
+            let mixed = Aside::new(scope, || match self.t.mixes {
+                true => pack(Slot::MixedText, &|c, all| c.mix_all(all, words)),
+                false => Ok(Outcome::default()),
+            })?;
+            let matched = pack(Slot::MatchedText, &|c, all| c.lz_stream(all, Lane::Text, Slot::MatchedText, None));
+            let (sorted, mixed) = (sorted.get(), mixed.get());
+            // the first one is unpacked soonest, in case that two are equally short
+            Ok([(Slot::MatchedText, matched?), (Slot::Text, sorted?), (Slot::MixedText, mixed?)])
+        })?;
+        let done = ways.iter().filter(|(_, x)| !x.blocks.is_empty());
+        let best = done.min_by_key(|(_, x)| x.size()).map(|(slot, _)| *slot);
+        for (slot, way) in ways {
+            let way = if Some(slot) == best { way } else { Outcome::default() };
+            self.job.done(way.bytes_done);
+            lock(self.late).add_all(&way.late);
+            self.sequence.expect(slot, way.blocks.len())?;
+            for (k, (block, payload)) in way.blocks.into_iter().enumerate() {
+                self.sequence.put(slot, k, block, payload)?;
+            }
+        }
+        Ok(())
+    }
+
     // ---- text that is mixed
 
     /// Blocks know nothing of each other, and one takes half a second. So all of them should take equally long, in both directions, and be as many as
     /// a large processor has threads, unless there is too little text for that: the more a block has, the less it takes.
     fn mix_all(&self, works: Vec<Work>, words: &Dictionary) -> Res {
-        let (job, sequence) = (&self.p.job, self.p.sequence);
+        let (job, sequence) = (self.job, self.sequence);
         if works.is_empty() {
             return sequence.expect(Slot::MixedText, 0);
         }
@@ -672,7 +752,7 @@ impl<'a> Coder<'a> {
         const LEAST: u64 = 10_000_000;
         /// Where exactly a piece can be cut shows later.
         const ROOM: usize = mix::MAX_BLOCK - (256 << 10);
-        let job = &self.p.job;
+        let job = self.job;
         // what every piece costs up to each step
         let mut costs: Vec<Vec<u64>> = heap::filled(Vec::new(), works.len());
         let pieces = Apart::new(&mut works);
@@ -738,7 +818,7 @@ impl<'a> Coder<'a> {
     fn copy_between(
         &self, mut works: Vec<Work>, first: Vec<usize>, words: &Dictionary,
     ) -> Res<(Vec<Work>, Vec<usize>)> {
-        let (p, job) = (self.p, &self.p.job);
+        let (p, job) = (self.p, self.job);
         if p.between.is_empty() || first.len() == 2 {
             return Ok((works, first));
         }
@@ -797,7 +877,7 @@ impl<'a> Coder<'a> {
             let offset = w.piece.offset;
             *w = self.with_words(w, offset, &plain, words);
             copied.fetch_add(copies.iter().map(|c| c.size).sum(), Ordering::Relaxed);
-            lock(&p.late).add_all(&copies);
+            lock(self.late).add_all(&copies);
             Ok(())
         })?;
         job.done(copied.into_inner());
@@ -865,8 +945,8 @@ impl<'a> Coder<'a> {
 
     fn code_lane(&self, mut works: Vec<Work>) -> Res {
         self.filters.expect(works.len());
-        self.p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
-            self.p.job.check()?;
+        self.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
+            self.job.check()?;
             let _span = trace::span("filter");
             let filter = &mut *self.filters.take();
             let done = filter.run(w.data(), self.p.place_in_file(&w.piece), &w.regions);
@@ -883,7 +963,7 @@ impl<'a> Coder<'a> {
     /// Codes the transformed pieces with LZ. Together they form one stream whose blocks may refer to all of it. Pieces that nobody has
     /// opened yet come as they are.
     fn lz_stream(&self, mut works: Vec<Work>, lane: Lane, slot: Slot, some_free: Option<SomeFree>) -> Res {
-        let (job, sequence) = (&self.p.job, self.p.sequence);
+        let (job, sequence) = (self.job, self.sequence);
         if works.is_empty() {
             return sequence.expect(slot, 0);
         }
@@ -1005,7 +1085,7 @@ impl<'a> Coder<'a> {
     // ---- pictures and sound
 
     fn samples_lane(&self, mut works: Vec<Work>) -> Res {
-        let (job, sequence, n) = (&self.p.job, self.p.sequence, works.len());
+        let (job, sequence, n) = (self.job, self.sequence, works.len());
         sequence.expect(Slot::Samples, n)?;
         self.samples_space.expect(n);
         self.buffers.expect(n);
@@ -1153,7 +1233,7 @@ impl<'a> Coder<'a> {
 
     /// Small stretches share a block.
     fn stored_lane(&self, mut works: Vec<Work>) -> Res {
-        let (job, sequence) = (&self.p.job, self.p.sequence);
+        let (job, sequence) = (self.job, self.sequence);
         let mut borders = vec![0];
         let mut size = 0;
         for (i, w) in works.iter().enumerate() {

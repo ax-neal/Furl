@@ -27,6 +27,9 @@ Scan folders, order files by type and name, cut the stream of contents into grou
 3 to 5 %, the more text there is the more (`against_mix`). It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
 that take equally long (`cut_evenly`), whatever the number of threads; they know nothing of each other, so repeats between them are taken out as copies (`copy_between`).
 
+Up to 2 MB of text (`LITTLE`) are not judged by samples, from `-2` on: they go all ways at the same time, and the shortest counts (`Coder::all_ways`). Each way has a `Coder` of its own there, with its own `Job`, `Sequence` and list of late copies: whatever a lane
+leaves behind outside of its blocks has to go into one of these, or the ways that have lost leave it in the group as well.
+
 Blocks of the stream for LZ are also foretold bit by bit at that level (`codec/foretell`), both in full, and the smaller one stays if it saves 1 % (`lz_stream`). Such a block copies from nobody, but those with LZ may copy from it, as from any other: `Codec::is_in_stream`.
 What is sorted goes through both coders behind the sort (`sort_and_code`), and the block gets the one that makes less. Samples do the same, so that `judge` compares what really comes out.
 

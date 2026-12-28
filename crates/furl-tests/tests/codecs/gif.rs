@@ -201,6 +201,8 @@ fn notes_and_pictures_that_make_no_sense() {
             assert!(!play(&notes, &dots, 0, &mut vec![0; more]), "round {i}: {more} bytes");
         }
         assert!(!play(&notes, &dots, 1, &mut vec![0; packed.len() - 1]), "there is nothing before a picture");
+        let longer = [&notes[..], &[0]].concat();
+        assert!(!play(&longer, &dots, 0, &mut vec![0; packed.len() - 1]), "round {i}: something is left of the notes");
         if p.depth < 8 {
             let (mut other, at) = (dots.clone(), c.rng.below(dots.len()));
             other[at] = 1 << p.depth;
