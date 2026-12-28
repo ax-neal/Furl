@@ -372,6 +372,31 @@ What did not:
 **Single files are another matter.** Text of 5 to 50 MB in one file takes 1.3 to 3 times as long to pack as with zstd (webster 132 against 87 ms, samba 119 against 39, dickens 62 against 59), and nci, which repeats itself all the time, 227 against 33. The archives are a third to a half smaller. Up to 64 MB of text go the thorough way, because there are not enough blocks for all threads
 otherwise, and the least it takes is one long sort. The goal of the level has never been measured there; it is a fifth of a second at most.
 
+### Eleven more kinds of files (28 December)
+
+A first look at what was added to the test data on that day from small public files (`bench/downloads.json`), nothing was tuned with it. One archive for each kind in `wide`, in KB; everything that Furl had made was unpacked and compared. The last column compares `-2` of this branch with 7-Zip.
+
+| KB | before | `-2` of 1.5.6 | `-2` | `-3` | `-4` | 7-Zip `-mx9` | zstd | |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| camera-raw: pictures of cameras, RAW, 4 files | 14,856 | 10,996 | 10,797 | 9,862 | **9,806** | 11,410 | 12,463 | -5.4 % |
+| maps-osm: maps, OpenStreetMap, 2 | 1,527 | 635 | 632 | 602 | **524** | 685 | 722 | -7.6 % |
+| maps-shapes: maps, outlines of countries, 3 | 1,900 | 355 | 336 | 350 | **299** | 382 | 540 | -12.0 % |
+| elevation: heights, 2 | 1,279 | 253 | 253 | **249** | **249** | 539 | 681 | -53.2 % |
+| spreadsheets: tables for Excel, 5 | 742 | 215 | 215 | 190 | **126** | 329 | 366 | -34.6 % |
+| hdf5: measurements, HDF5, 2 | 2,105 | 1,016 | 1,007 | 1,007 | **1,004** | 1,020 | 1,020 | -1.2 % |
+| parquet: tables, Parquet, 2 | 1,988 | 1,554 | 1,432 | 1,265 | **1,197** | 1,321 | 1,568 | +8.4 % |
+| genomes: genomes, 4 | 1,655 | 376 | 373 | 367 | **314** | 364 | 436 | +2.3 % |
+| sequencing: readings of sequencers, 5 | 1,315 | 150 | 149 | 149 | **123** | 156 | 202 | -3.9 % |
+| mail: e-mail, 40 | 899 | 147 | 144 | 144 | **132** | 148 | 181 | -2.3 % |
+| server-logs: logs of servers, 4 | 1,598 | 105 | 103 | 103 | **73** | 112 | 153 | -7.6 % |
+
+`-2` is smaller than 7-Zip on nine of the eleven, and than 1.5.6 on ten. Heights and tables for Excel get half and a third smaller than with 7-Zip, as columns of numbers and as files that are opened. What does not go well, each file packed by itself as well:
+
+- **Parquet:** it is one file, trips of taxis, with 1.5 MB. 7-Zip gets 1,261 KB out of it, `-2` 1,375 and `-3` 1,211. Its pages are not packed with Snappy. What `-3` does better there has not been looked at.
+- **Genomes:** every file by itself is smaller than with 7-Zip, by 1 to 6 %. Together they are 2 % larger: they are about the same organism in four formats, and 7-Zip makes more of what they have in common (364 KB instead of 399 for the four of them, `-2` 373 instead of 388).
+- **Outlines of countries:** by themselves the three files are as large at `-3` as at `-2` or smaller. Together `-2` gets 5 % less than for each alone, and `-3` nothing.
+- **HDF5:** half of it is the noise of a detector for gravitational waves, packed with DEFLATE to 97 %, and nobody gets anything out of that. The rest is nearly all zeros.
+
 ## One level that is ahead of 7-Zip in size and of zstd in speed
 
 Since 1.1.0 that is `-2`: for folders, and with 16 cores for large mixed files as well. On Silesia it needs 2.7 seconds of processor time to

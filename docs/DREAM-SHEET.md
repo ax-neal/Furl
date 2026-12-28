@@ -112,6 +112,8 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Letters inside of something packed | Base64 in a ZIP file or an Office document stays as it is. Needs a second list of notes in the index | Fewer than one set in a hundred has any |
 | Large mailboxes at `-2` | Runs of letters are only opened up to 16 MB and an eighth of the files. A mailbox of a gigabyte is all letters | Time to pack, against zstd |
 | Matches in what is nearly noise | Floating-point numbers get 0.3 to 0.6 % smaller without any match. Prices from what literals really cost would say so | It costs time for everything else |
+| Small files that are about the same thing in other formats | [Genomes and maps](RESEARCH.md#eleven-more-kinds-of-files-28-december): 7-Zip makes more of what four files have in common, and `-3` gets nothing out of three files where `-2` gets 5 % | The gain stays below 3 % for folders of small files, or other sets get larger |
+| Parquet | `-3` gets 12 % less than `-2` out of a file full of numbers, and 7-Zip is between them. Find out which of its ways does that, and whether `-2` can afford it | The gain at `-2` stays below 5 % |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 
 ## How to judge a trial

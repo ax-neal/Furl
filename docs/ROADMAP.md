@@ -23,7 +23,7 @@ Use the broader test data and the competitive benchmarks to decide where compres
 
 - [x] Cover at least 100 distinct real-world data types and structures. Aim for 250–500 MB of additional benchmark data.
   173 kinds, 525 MB: 162 from 607 installed programs and development kits ([`tools/wide.py`](../tools/wide.py)), and since 28 December 11 from small public downloads, 57 MB in all: camera RAW, maps (two kinds), heights, spreadsheets, HDF5, Parquet, genomes, sequencing data, e-mail and
-  server logs ([`bench/downloads.json`](../bench/downloads.json)).
+  server logs ([`bench/downloads.json`](../bench/downloads.json)). [What they show](RESEARCH.md#eleven-more-kinds-of-files-28-december): `-2` is smaller than 7-Zip on nine of the eleven, but not for Parquet and genomes.
 - [x] Keep development, validation and blind evaluation data separate. Keep related files and repackaged copies in the same set.
   Reserve the blind set for evaluating a finished change. See [Judging](DEVELOPMENT.md#measuring).
 - [x] Measure the slowest tests and verification steps first. Report times before and after, keeping every existing case, assertion and coverage check.
