@@ -6,6 +6,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 - Smaller archives: Silesia, a well-known mixture of files, takes 6 to 7 % less at all levels, and source code 1 to 3 % less at Balanced and Maximum.
 - Programs for ARM64 (phones, newer Macs, Windows on ARM) take 5 to 6 % less, at all levels.
+- New: pictures in GIF files are opened as well, from Balanced on. They get a quarter to a third smaller; 7-Zip and zstd get nothing out of them. When you extract them they are the very same files again.
 - New: tables of numbers are packed column by column, at all levels. Tracks of GPS receivers, lists of prices and catalogues of stars take about half as much as before, other tables up to a third less.
 - New, as an experiment: the level Ultra makes files smaller still, source code another 10 to 12 %, large programs 5 to 9 %, books 2 to 4 %, small databases up to a third. It takes longer for that, also to extract: up to five times as long, and more so on processors with few cores. A switch in
   the settings brings it into the app, for `.furl` archives; on the command line it is `-4`.

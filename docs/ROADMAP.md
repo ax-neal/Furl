@@ -36,7 +36,7 @@ Use the broader test data and the competitive benchmarks to decide where compres
 - [x] Use identical inputs and comparable conditions. Record versions, settings and thread counts. Report compression ratio, packing and extraction
   speed, and peak RAM in both directions for each dataset. Extract and compare every file byte for byte.
 - [x] Identify where competitors beat Furl and investigate why. **Skip PAQ8px benchmark runs this cycle** because of the time they take.
-  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text, GIF and base64. zstd packed 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk; a day later that was 0 to 4 % on four.
+  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text and base64, and was for GIF until those pictures were opened as well. zstd packed 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk; a day later that was 0 to 4 % on four.
 
 ### 3. Balanced and Ultra research
 

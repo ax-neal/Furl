@@ -62,7 +62,7 @@ would never be seen.
 
 ## Files that are packed already (`opened.rs`, `codec/replay`)
 
-`-2` and `-3` open streams of DEFLATE that lie in files (ZIP members, GZIP, PNG, programs with such data). Their contents and *notes* come into the group behind all its files,
+`-2` and `-3` open streams of DEFLATE that lie in files (ZIP members, GZIP, PNG, programs with such data), and the pictures of GIF files (`Stream::is_gif`). Their contents and *notes* come into the group behind all its files,
 where they are found as copies or packed like anything else; the packed bytes become holes and are made again in the end (`Decoder::make_again`). `opened::find`
 follows the streams and decides, `Found::open` takes the notes.
 

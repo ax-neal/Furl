@@ -265,7 +265,7 @@ In the source: [`photos.rs`](../crates/furl-engine/src/archive/photos.rs), [`cod
 ### Files that are packed already
 
 In a ZIP file nothing repeats any more, because somebody has packed it before. So Furl unpacks it and packs the contents with its own methods. This goes for
-everything that is a ZIP file inside (DOCX, XLSX, JAR, APK), and for GZIP, PNG and PDF. If the contents also lie beside such a file, it takes next to no room.
+everything that is a ZIP file inside (DOCX, XLSX, JAR, APK), and for GZIP, PNG, GIF and PDF. If the contents also lie beside such a file, it takes next to no room.
 
 The hard part is to get the very same file back, as the same contents can be packed in many ways. But nearly all of these files were made by a few well-known
 programs. Furl does what they would have done, and keeps a short note wherever the original differs.
@@ -278,6 +278,9 @@ packer and settings. It tries which one fits, and notes where the file does some
 less. Furl then makes the packed bytes again and compares them. If they differ, or if the notes take more than a third of the packed size, the original stays
 as it is. That happens with packers that try many ways to find the smallest one, such as Zopfli and 7-Zip. The idea is known from the programs precomp and
 preflate. The code is Furl's own, but it follows zlib and its descendants step by step, as [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) says.
+
+GIF files are the exception: their pictures are packed in an older way, LZW. It leaves a program hardly any choice, so there is nothing to find out but when it began a new
+table. The dots alone get a quarter to a third smaller than the file.
 
 PNG pictures have been through a filter before they were packed, line by line. Maximum undoes that as well where it helps, and applies it again when you
 unpack.

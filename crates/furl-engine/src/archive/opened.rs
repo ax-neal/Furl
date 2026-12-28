@@ -1,5 +1,5 @@
 //! What is packed already inside of files: members of ZIP files and of everything that is made like them, GZIP, and streams of zlib in
-//! programs, documents and pictures. Nothing can be done with that as it is. So its content comes into the group as well, where it
+//! programs, documents and pictures, and pictures in GIF files. Nothing can be done with that as it is. So its content comes into the group as well, where it
 //! is packed like any other file, or copied from one that has it already, and the packed bytes are made of it again in the end.
 //!
 //! What to open and how never depends on the number of threads or on time.
@@ -18,7 +18,7 @@ use crate::base::memory::Stock;
 use crate::base::pool::{Pool, Priority, lock};
 use crate::base::{Apart, Buffer, Res, load, trace};
 use crate::codec::lines::{self, Lines, MOST_STEP};
-use crate::codec::replay::{self, Rest, Unit};
+use crate::codec::replay::{self, Rest, Unit, gif};
 
 /// Content that is made and unmade at a time. Larger units take fewer notes, smaller ones more threads.
 const UNIT: u64 = 1 << 20;
@@ -29,7 +29,7 @@ const LEAST: u64 = 96;
 /// In place of the manner of a packer: nobody knows what it does.
 const STRANGE: usize = usize::MAX;
 
-/// A stream of DEFLATE in a file.
+/// A stream of DEFLATE in a file, or a picture of a GIF file.
 struct Stream {
     /// Among the files, and where it begins in there.
     file: usize,
@@ -44,8 +44,22 @@ struct Stream {
     before: Vec<u8>,
     /// Of the packer, once it is known.
     manner: AtomicUsize,
+    is_gif: bool,
 }
 impl Stream {
+    fn of_gif(file: usize, at: usize, unit: Unit) -> Self {
+        Self {
+            file,
+            at,
+            slices: Vec::new(),
+            together: Vec::new(),
+            units: vec![unit],
+            content: 0,
+            before: Vec::new(),
+            manner: AtomicUsize::new(0),
+            is_gif: true,
+        }
+    }
     fn packed(&self) -> u64 {
         self.units.last().map_or(0, |u| u.bytes().end)
     }
@@ -367,12 +381,17 @@ fn stream_at(file: &[u8], at: usize) -> Option<usize> {
         _ => None,
     }
 }
-/// All places in a part of a file where a stream may begin: of its header, and of itself.
-fn find_streams(file: &[u8], part: Range<usize>, out: &mut Vec<(usize, usize)>) {
+/// All places in a part of a file where a stream may begin: of its header, and of itself. All pictures of a GIF file come with its header, and with their sizes, also
+/// those behind this part; what else seems to begin in between is inside of them.
+fn find_streams(file: &[u8], part: Range<usize>, out: &mut Vec<(usize, usize, Option<(u64, u64)>)>) {
     let mut at = part.start;
+    // as far as somebody has gone through the pictures of a GIF file, which come all at once
+    let mut seen = 0;
     let mut check = |i: usize| {
-        if let Some(begin) = stream_at(file, i).filter(|x| *x < file.len()) {
-            out.add((i, begin));
+        if i >= seen && file[i..].starts_with(b"GIF8") {
+            seen = gif::places(file, i, |x| out.add((i, x.at, Some((x.packed, x.dots)))));
+        } else if let Some(begin) = stream_at(file, i).filter(|x| *x < file.len()) {
+            out.add((i, begin, None));
         }
     };
     if at == 0 && at < part.end {
@@ -386,6 +405,7 @@ fn find_streams(file: &[u8], part: Range<usize>, out: &mut Vec<(usize, usize)>) 
             let bytes = |i: usize| -> __m256i { load(file.as_ptr().add(i)) };
             let (before, x, next) = (bytes(at - 1), bytes(at), bytes(at + 1));
             let names = or(and(same(x, b'P'), same(next, b'K')), and(same(x, 0x1f), same(next, 0x8b)));
+            let names = or(names, and(same(x, b'G'), same(next, b'I')));
             let levels = or(or(same(next, 0x01), same(next, 0x5e)), or(same(next, 0x9c), same(next, 0xda)));
             // x8 with a small x, but only behind "IDAT" and "stream"
             let small = same(and(x, _mm256_set1_epi8(0x8f_u8 as i8)), 8);
@@ -486,10 +506,10 @@ fn sizes_of(file: &[u8], header: usize, at: usize, zip: &OnceLock<Vec<(usize, u6
 }
 
 /// For every stream the one that is looked at first, as its packer most likely did both: in a file with several streams the largest
-/// one, as that tells the most, and else one of some files that follow each other.
+/// one, as that tells the most, and else one of some files that follow each other. Pictures of GIF files need nobody and are none.
 fn guides_of(streams: &[Stream]) -> Vec<usize> {
     const HANDFUL: usize = 16;
-    let size = |i: usize| streams[i].units[0].bytes().end;
+    let size = |i: usize| if streams[i].is_gif { 0 } else { streams[i].units[0].bytes().end };
     let mut guides: Vec<usize> = heap::list(streams.len());
     let mut alone: Option<(usize, usize)> = None; // the last of them that is a guide, and how many it has to guide
     let mut begin = 0;
@@ -498,12 +518,14 @@ fn guides_of(streams: &[Stream]) -> Vec<usize> {
         let guide = if count > 1 {
             // the first one of those that are as large
             (begin..begin + count).rev().max_by_key(|&i| size(i)).unwrap_or(begin)
+        } else if streams[begin].is_gif {
+            begin
         } else {
             let (guide, left) = alone.filter(|x| x.1 != 0).unwrap_or((begin, HANDFUL));
             alone = Some((guide, left - 1));
             guide
         };
-        guides.extend((0..count).map(|_| guide));
+        guides.extend((begin..begin + count).map(|i| if streams[i].is_gif { i } else { guide }));
         begin += count;
     }
     guides
@@ -624,7 +646,7 @@ pub fn find(
         for (i, part) in &slices[t] {
             found.clear();
             find_streams(file(*i), part.clone(), &mut found);
-            places.add_each(found.iter().map(|&(header, at)| Spot { file: *i, header, at }));
+            places.add_each(found.iter().map(|&(header, at, gif)| Spot { file: *i, header, at, gif }));
         }
         Ok(())
     })?;
@@ -669,6 +691,7 @@ pub fn find(
                 content: 0,
                 before: window,
                 manner: AtomicUsize::new(0),
+                is_gif: false,
             });
         }
     }
@@ -676,13 +699,22 @@ pub fn find(
     pool.each_of(&mut found, priority, |k, found| {
         check()?;
         let _span = trace::span("follow streams");
-        let Spot { file: i, at, .. } = places[k];
+        let Spot { file: i, at, gif, .. } = places[k];
+        if let Some((packed, _)) = gif {
+            if let Some(unit) = gif::follow(&file(i)[at..], packed, room.min(MOST_CONTENT))
+                && packed >= LEAST
+                && packed < unit.size / 100 * 97
+            {
+                *found = Some(Stream::of_gif(i, at, unit));
+            }
+            return Ok(());
+        }
         let slices = slices_of_png(file(i), at);
         let mut together = Vec::new();
         slices.iter().for_each(|s| together.add_all(&file(i)[s.clone()]));
         let (units, manner) = (Vec::new(), AtomicUsize::new(0));
         let before = Vec::new();
-        let mut stream = Stream { file: i, at, slices, together, units, content: 0, before, manner };
+        let mut stream = Stream { file: i, at, slices, together, units, content: 0, before, manner, is_gif: false };
         let (units, more) = replay::follow([stream.data(file(i)), &[]], 0, &[], unit, room);
         // nobody can know after a few bytes
         if let Some(more) = more.filter(|x| stream.slices.is_empty() && (x.at != 0 || file(i).len() - at < 1 << 20)) {
@@ -741,6 +773,8 @@ struct Spot {
     file: usize,
     header: usize,
     at: usize,
+    /// If it is a picture of a GIF file: packed bytes, and how many dots there should be.
+    gif: Option<(u64, u64)>,
 }
 /// Packed bytes and content of a stream that says nothing about them, judging by its beginning.
 fn sizes_by_looking(file: &[u8], header: usize, at: usize, thrift: Thrift) -> Option<(u64, u64)> {
@@ -771,7 +805,7 @@ fn the_best_of<'a>(
     pool.each_of(&mut handfuls, priority, |k, sizes| {
         let _span = trace::span("sizes of streams");
         for (x, size) in places[k * HANDFUL..].iter().zip(sizes.iter_mut()) {
-            *size = sizes_of(file(x.file), x.header, x.at, &directories[x.file]);
+            *size = x.gif.or_else(|| sizes_of(file(x.file), x.header, x.at, &directories[x.file]));
         }
         Ok(())
     })?;
@@ -846,7 +880,9 @@ impl Found {
                 unsafe { to.part(s.content as usize, s.before.len()) }.copy_from_slice(&s.before);
             }
             let content = unsafe { to.part((s.content + u.at) as usize, u.size as usize) };
-            if !replay::unpack(s.data(file), u, content) {
+            let good =
+                if s.is_gif { gif::unpack(s.data(file), u, content) } else { replay::unpack(s.data(file), u, content) };
+            if !good {
                 content.fill(0);
             }
             Ok(())
@@ -900,7 +936,11 @@ impl Found {
                 unsafe { to.part(s.content as usize, s.before.len()) }.copy_from_slice(&s.before);
             }
             let content = unsafe { to.part((s.content + u.at) as usize, u.size as usize) };
-            *unsafe { results.at(n) } = replay::note(data, u, content, &mut manner, is_known, in_a_hurry);
+            *unsafe { results.at(n) } = if s.is_gif {
+                gif::note(data, u, content)
+            } else {
+                replay::note(data, u, content, &mut manner, is_known, in_a_hurry)
+            };
         };
         // The packers of those that tell something about others, and of streams with several units: if the beginning is as nobody can foretell, so
         // is the rest. Everybody whose packer is known goes on at once: some are found out in no time, and others take longer than all the rest together.
@@ -918,7 +958,7 @@ impl Found {
         pool.each(leaders.len(), priority, |t| {
             check()?;
             let (leader, tasks) = (leaders[t], &led[leaders[t]]);
-            {
+            if !streams[leader].is_gif {
                 let _span = trace::span("recognise");
                 let s = &streams[leader];
                 let manner = replay::recognise(s.data(file(s.file)), &s.units[0], 0, in_a_hurry).unwrap_or(STRANGE);
@@ -1039,6 +1079,7 @@ mod tests {
             content: 0,
             before: Vec::new(),
             manner: Default::default(),
+            is_gif: false,
         };
         for (bytes, begin, sizes) in [
             (0..98, 0, &[][..]),
@@ -1132,8 +1173,8 @@ mod tests {
         file.extend(b"..x\x9cstream\r\nH\x89 but H\x89 not here IDAT\x18\x57.");
         let mut found = Vec::new();
         find_streams(&file, 0..file.len(), &mut found);
-        assert!(found.iter().all(|(header, at)| header < at));
-        let begins = |found: &[(usize, usize)]| found.iter().map(|x| x.1).collect::<Vec<usize>>();
+        assert!(found.iter().all(|(header, at, gif)| header < at && gif.is_none()));
+        let begins = |found: &[(usize, usize, Option<(u64, u64)>)]| found.iter().map(|x| x.1).collect::<Vec<usize>>();
         let of = |what: &[u8]| file.windows(what.len()).position(|w| w == what).unwrap() + what.len();
         assert_eq!(begins(&found), [first, second, of(b"x\x9c"), of(b"\r\nH\x89"), of(b"IDAT\x18\x57")]);
         // the same in parts of any size
@@ -1148,6 +1189,50 @@ mod tests {
             let mut some = Vec::new();
             find_streams(&file[..n], 0..n, &mut some);
             assert!(some.iter().all(|x| x.1 < n && found.contains(x)));
+        }
+    }
+
+    /// Half a million headers, and whoever follows one of them comes to the end of the file. Nobody does that for each.
+    #[test]
+    fn headers_in_headers() {
+        let file = b"GIF89a\0\0\0\0\0\0\0!\xfe\xff".repeat(1 << 19);
+        let (mut found, since) = (Vec::new(), std::time::Instant::now());
+        find_streams(&file, 0..file.len(), &mut found);
+        assert!(found.is_empty() && since.elapsed().as_secs() < 5, "{:?}", since.elapsed());
+    }
+
+    /// A GIF file somewhere in another one: its pictures come at once, wherever the part ends, and a header inside of it is none.
+    #[test]
+    fn where_pictures_begin() {
+        let mut file = b"GIF, but not here. GIF88a neither".to_vec();
+        let header = file.len();
+        file.extend(b"GIF89a\x09\0\x05\0\x81..rgbrgbrgbrgb"); // four colours
+        file.extend(b"!\xf9\x04....\0!\xfe\x06GIF89a\0"); // two that are no picture, one with a header in it
+        let mut wanted = Vec::new();
+        for (colours, blocks) in [(0, &[3, 2][..]), (0x81, &[1]), (0, &[])] {
+            file.extend([b',', 0, 0, 0, 0, 9, 0, 5, 0, colours]);
+            file.extend(vec![b'c'; if colours != 0 { 12 } else { 0 }]);
+            let at = file.len();
+            file.push(2);
+            blocks.iter().for_each(|n| file.extend([&[*n], &vec![b'x'; usize::from(*n)][..]].concat()));
+            file.push(0);
+            wanted.push((header, at, Some(((file.len() - at - 1) as u64, 45))));
+        }
+        let end = file.len();
+        file.extend(b"; and more");
+        for step in [1, 5, 1000] {
+            let mut found = Vec::new();
+            for at in (0..file.len()).step_by(step) {
+                find_streams(&file, at..file.len().min(at + step), &mut found);
+            }
+            assert_eq!(found, wanted, "{step}");
+        }
+        // only what is there as a whole
+        for n in header..end {
+            let mut found = Vec::new();
+            find_streams(&file[..n], 0..n, &mut found);
+            let there = wanted.iter().filter(|x| x.1 + 1 + x.2.unwrap().0 as usize <= n).count();
+            assert_eq!(found, wanted[..there], "{n}");
         }
     }
 }

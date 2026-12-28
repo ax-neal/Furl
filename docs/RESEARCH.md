@@ -319,7 +319,7 @@ threads on a Ryzen 9 5950X with nothing else to do, everything on a RAM disk, th
 In the morning of that day it was 11.9 % for `-4`, and smaller for 18 kinds. On the 155 kinds that were kept aside and never used to choose anything, `-4` got 5.4 % smaller on average on that day, and none got larger at any level. In all, the 162 kinds take the same with both now (+0.1 %). It was ahead most where it does something that Furl does not:
 
 - **Little text:** 12 to 20 % for some hundred kilobytes of source code, markup or settings. It weighs many more contexts for every bit, and that is what its 4 to 16 MB/s with 32 threads go into. The more text there is, the less of that is left: 5 % for e-js and e-headers, 1 % for py and go.
-- **Packed in other ways:** pictures in GIF files (41 %), which it unpacks and packs again; base64 (28 %, certificates 18 %), which it turns back into bytes.
+- **Packed in other ways:** pictures in GIF files (41 %), which it unpacks and packs again, as Furl does [since the day after](#pictures-in-gif-files-28-december); base64 (28 %, certificates 18 %), which it turns back into bytes.
 - **Knowledge about one format:** programs for Android (24 %), old models of games (125 %, but that is 29 KB).
 
 Furl is ahead for video that is cut (31 %) or not compressed (18 %), sound (21 to 24 %), packages for .NET and Python (17 %), and programs of Windows (4 to 9 %).
@@ -552,6 +552,25 @@ program of 56 MB with the same files in it once more, and another program, packe
 - **How long to search.** Most streams take less than five places for every byte of content then, some pictures and packages 30. More than 48 is refused, or a small archive could keep a reader busy for minutes.
 
 **No waiting for the slowest packer** (27 December). First all packers were recognised, then all notes taken. One stream of py took 46 to 57 ms to find out about, the other 19 were done after 13, and 790 units waited. Now every stream goes on as soon as its own packer is known: 5 % less time for py and go at `-2`, 3 % for packages.
+
+### Pictures in GIF files (28 December)
+
+The largest gap to CompressionAlgo in one kind of file was GIF: 41 %. Their dots are packed with LZW, where both sides fill a table with strings in the same way. Whoever packs could choose, but hardly anybody does: of 632 pictures in 40 files, 629 come out bit for bit from a plain packer that takes the longest known string
+every time and begins a new table at one of three sizes. With the places of new tables written down where they are odd it is 631. So a picture needs notes of six bytes, no search for its packer, and no patience.
+
+| 40 files, 1,098,916 bytes | before | now | |
+|---|---:|---:|---:|
+| `-2` | 1,016,230 | 778,417 | -23 % |
+| `-3` | 1,016,236 | 699,751 | -31 % |
+| `-4` | 1,016,230 | 629,398 | -38 % |
+
+- **They are in more places than one thinks.** The source code of Samba in the Silesia collection has some in its documentation: 9 % smaller at `-2` and `-3`, 12 at `-4`, and `silesia.tar` 0.9 % at `-3`.
+- **What it costs.** 24.7 million dots come out of a megabyte of moving pictures. A thread reads and writes 270 to 290 MB of dots in a second. `-2` believes the size in the header and keeps to its limits (16 MB of content and an eighth of all files, 64 bytes of content for a packed one), so a large picture with little in it stays closed there.
+- **Headers in headers.** One header brings all pictures of its file, and others inside of what somebody has looked at already do not count. Otherwise a file made of nothing but headers, each of which leads to its end, takes a second for 2 MB and hours for 100.
+- **One table for a string and its next dot** is searched by hash. Whoever chooses the dots can make all of them collide, so there is a limit to that, for both sides.
+- **A picture without a code for its end** can seem to have more dots than it has, from the bits that are left over. They come back all the same.
+
+**Ultra is easily disturbed.** `py` took 16 KB more at `-4` afterwards, although its pictures have 4.7 KB in all. Any small file beside it does the same: -5 to +60 KB for some thousand bytes of anything, 0.4 %. It is where the blocks of mixed text end that moves. So differences of that size in a single set mean nothing.
 
 ### Line filters of PNG pictures
 

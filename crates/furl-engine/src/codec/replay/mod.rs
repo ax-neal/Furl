@@ -16,8 +16,11 @@
 //!   number of tokens that are not as foretold, and for each: how many were in between, 0 for a byte or length - 2, and
 //!     then the distance, or 0 if at least that was right
 //! ```
+//!
+//! Pictures in GIF files are not DEFLATE but made again in the same way, with notes of their own (`gif.rs`).
 pub mod codes;
 pub mod foresight;
+pub mod gif;
 
 use codes::{BitWriter, Codes, Often, distance_symbol, length_symbol, usual_codes};
 use foresight::{Chains, Foresight, LONGEST, MANNERS, Manner, PART, Token, WINDOW};
@@ -470,6 +473,9 @@ pub fn note(
 
 /// Makes the bytes of a unit again. `bytes`: `window` bytes of what came before, then its content. False if the notes do not fit.
 pub fn play(notes: &[u8], bytes: &[u8], window: usize, to: &mut [u8]) -> bool {
+    if notes.first() == Some(&gif::GIF) {
+        return window == 0 && gif::play(notes, bytes, to);
+    }
     PerThread::with(&SPACE, |space| {
         let Workspace { chains, written, .. } = space;
         play_with(

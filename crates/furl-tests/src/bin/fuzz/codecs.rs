@@ -8,13 +8,13 @@ use furl_engine::base::{Buffer, SLACK, system};
 use furl_engine::codec::exe::{self, Region};
 use furl_engine::codec::jpeg::{self, Decoder, Piece};
 use furl_engine::codec::quick::odd::odd_block;
-use furl_engine::codec::replay::{self, foresight::MANNERS};
+use furl_engine::codec::replay::{self, foresight::MANNERS, gif};
 use furl_engine::codec::samples;
 use furl_engine::codec::text::lzp;
 use furl_engine::codec::text::wide::{narrow, narrow_bound, widen};
 use furl_engine::codec::text::words::{self, Dictionary, WordCounter};
 use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs, targets, weighed};
-use furl_tests::{Content, Kind, Packer, Rng, any_layout, any_shape, photo};
+use furl_tests::{Content, GifPacker, Kind, Packer, Rng, any_dots, any_layout, any_shape, photo};
 
 use crate::damage::{below, odd_number, spoil_bytes};
 use crate::model::{Bytes, odd_sequences, with_slack, write_sequences};
@@ -156,6 +156,7 @@ impl Codecs {
             Self::photos,
             Self::small,
             Self::wide,
+            Self::gif,
             Self::replay,
             Self::replay,
         ];
@@ -697,6 +698,54 @@ impl Codecs {
         let to = std::slice::from_raw_parts_mut(self.target.place(n, rng), n);
         let ok = replay::play(self.source.exactly(&notes, rng), self.second.exactly(&all, rng), window, to);
         judge("streams of DEFLATE", ok, bad, to, wanted);
+    }
+
+    unsafe fn gif(&mut self, rng: &mut Rng) {
+        note("pictures of GIF files");
+        let mut packer = GifPacker::any(rng);
+        packer.short = rng.one_in(8).then(|| 2 + rng.size(500));
+        let size = 1 + rng.size(100_000);
+        let dots = any_dots(&mut self.content, size, packer.depth);
+        let mut packed = packer.pack(&dots, rng);
+        // whatever comes out of a picture that somebody has spoiled goes in again
+        if spoil(&mut packed, rng) {
+            let whole = self.source.exactly(&packed, rng);
+            let all = whole.len().max(1) - 1;
+            let n = if rng.one_in(4) { rng.below(all + 3) } else { all };
+            let Some(u) = gif::follow(whole, n as u64, 1 << 22) else {
+                return count("pictures of GIF files, spoiled, nothing");
+            };
+            count("pictures of GIF files, spoiled, something");
+            let (mut same, mut again) = (vec![0; u.size as usize], vec![0; n]);
+            check(gif::unpack(whole, &u, &mut same), "pictures of GIF files: not unpacked");
+            if let Some(notes) = gif::note(whole, &u, &mut same) {
+                let good = replay::play(&notes, &same, 0, &mut again) && again == whole[1..][..n];
+                check(good, "pictures of GIF files: made again wrong");
+            }
+            return;
+        }
+        // without a code for the end there can be more dots than somebody has packed
+        let u = gif::follow(&packed, packed.len() as u64 - 1, u64::MAX);
+        check(u.is_some(), "pictures of GIF files: a good one is none");
+        let Some(u) = u else { return };
+        let mut content = vec![0; u.size as usize];
+        let Some(mut notes) = gif::note(&packed, &u, &mut content) else {
+            return count("pictures of GIF files, stay closed");
+        };
+        check(content.starts_with(&dots), "pictures of GIF files: other dots");
+        let mut bad = spoil(&mut notes, rng);
+        let (mut size, before) = (packed.len() - 1, content.clone());
+        match rng.below(8) {
+            0 => size = rng.size(200_000),
+            1 => content.truncate(rng.below(content.len() + 1)),
+            2 => spoil_bytes(&mut content, rng),
+            _ => {}
+        }
+        content.truncate(MOST);
+        bad |= size != packed.len() - 1 || content != before;
+        let to = std::slice::from_raw_parts_mut(self.target.place(size, rng), size);
+        let ok = replay::play(self.source.exactly(&notes, rng), self.second.exactly(&content, rng), 0, to);
+        judge("pictures of GIF files", ok, bad, to, &packed[1..]);
     }
 
     unsafe fn small(&mut self, rng: &mut Rng) {

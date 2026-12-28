@@ -23,7 +23,8 @@ use furl_engine::*;
 use furl_tests::handmade::{Member, entry, gzip, member, program, seven_zip, tar, zip};
 use furl_tests::system::write_at;
 use furl_tests::{
-    Content, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, change, hard_content, input, make, open_with,
+    Content, GifPacker, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, change, hard_content, input, make,
+    open_with,
 };
 
 use crate::damage::{below, odd_number};
@@ -296,6 +297,27 @@ fn made_again(content: &[u8], manner: usize) -> Model {
     let items = vec![file_item("stream", 0, &stream), file_item("more", size, &more)];
     let index = Index { groups: vec![g], items, ..Default::default() };
     Model { index, payloads: vec![vec![whole]], ..Default::default() }
+}
+fn gif_dots() -> Bytes {
+    pattern(5000).iter().map(|x| x % 8).collect()
+}
+/// Dots of three bits, a code at the beginning and one at the end, blocks of 255 bytes, a new table after 4086 codes.
+const GIF_NOTES: [u8; 7] = [255, 3, 3, 255, 0xf6, 0x1f, 0];
+/// A picture of a GIF file that is made again, with notes that somebody has written by hand, and a hundred other bytes.
+fn picture_made_again(notes: &[u8], dots: &[u8], expected: Expected) -> Attack {
+    let mut m = made_again(&pattern(5000), 0);
+    let stream = GifPacker::usual(3).pack(&gif_dots(), &mut Rng::from(1))[1..].to_vec();
+    let more = pattern(100);
+    let whole = [&more[..], dots, notes].concat();
+    let g = &mut m.index.groups[0];
+    (g.raw_size, g.opened) = (stream.len() as u64 + 100, (dots.len() + notes.len()) as u64);
+    let (size, content, notes_size) = (stream.len() as u64, dots.len() as u64, notes.len() as u64);
+    g.remakes = vec![Remake { size, from: g.raw_size, content, notes_size, ..Default::default() }];
+    let n = whole.len() as u32;
+    g.blocks = vec![block_of(Codec::Stored, Lane::Stored, vec![piece(0, n, n, 0)])];
+    m.index.items = vec![file_item("picture", 0, &stream), file_item("more", size, &more)];
+    m.payloads = vec![vec![whole]];
+    attack(m, expected)
 }
 /// Another file of a hundred bytes that is a copy of what the first group has at `from`, in the same group or in the next one.
 fn copy_of_made_again(from: u64, in_next: bool, expected: Expected) -> Attack {
@@ -1634,7 +1656,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 78] = [
+const ATTACKS: [(&str, How, bool); 86] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1688,6 +1710,14 @@ const ATTACKS: [(&str, How, bool); 78] = [
     ("a copy from before everything", A(|| from_elsewhere(u64::MAX, 100, &[], REFUSED)), false),
     ("everybody wants something of everybody", A(everybody_wants_something), false),
     ("a stream that is made again", A(|| attack(made_again(&pattern(5000), 0), GOOD_IN_ALL_WAYS)), false),
+    ("a picture of a GIF file", A(|| picture_made_again(&GIF_NOTES, &gif_dots(), GOOD_IN_ALL_WAYS)), false),
+    ("a picture with a new table after every code", A(|| picture_made_again(&[255, 3, 3, 255, 1, 0], &gif_dots(), REFUSED)), false),
+    ("a picture whose tables never end", A(|| picture_made_again(&[255, 3, 3, 255, 0, 0], &vec![5; 1 << 20], REFUSED)), false),
+    ("a picture that ends in the middle of its notes", A(|| picture_made_again(&[255, 3, 7, 255, 0, 3], &gif_dots(), REFUSED)), false),
+    ("a picture without dots", A(|| picture_made_again(&GIF_NOTES, &[], REFUSED)), false),
+    ("a picture with dots that have too many bits", A(|| picture_made_again(&GIF_NOTES, &vec![8; 5000], REFUSED)), false),
+    ("a picture with dots of no bits", A(|| picture_made_again(&[255, 0, 3, 255, 0, 0], &gif_dots(), REFUSED)), false),
+    ("a picture in blocks of nothing", A(|| picture_made_again(&[255, 3, 3, 0, 0, 0], &gif_dots(), REFUSED)), false),
     ("a copy of content and other bytes", A(|| copy_of_made_again(made_again(&pattern(5000), 0).index.groups[0].raw_size - 50, true, GOOD_IN_ALL_WAYS)), false),
     ("a copy of bytes behind a stream", A(|| copy_of_made_again(made_again(&pattern(5000), 0).index.groups[0].raw_size - 100, false, GOOD_IN_ALL_WAYS)), false),
     ("a copy of what is made again", A(|| copy_of_made_again(0, false, REFUSED)), false),

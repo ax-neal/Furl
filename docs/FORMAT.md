@@ -23,7 +23,7 @@ Level -1 takes a shorter way: words, operands and samples as above, but everythi
 quick LZ codec with plain Huffman codes. The other levels differ only in how large the blocks are and how hard the encoder
 searches; a reader does not need to know the level.
 
-Before that, what is packed inside of files is opened (ZIP files and everything that is made like them, GZIP, PNG pictures, PDF
+Before that, what is packed inside of files is opened (ZIP files and everything that is made like them, GZIP, PNG and GIF pictures, PDF
 documents), so that its content is packed like everything else, and long repeats anywhere in the archive (whole files, other
 versions of a file) are found by content and kept only once. Everything is cut so that many threads can work at the same time,
 both when packing and when unpacking.
@@ -59,7 +59,7 @@ archives that keep versions. Groups of an older archive stay as they are when it
 both can stand next to each other.
 
 Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), another coder behind the block sort (codec 10), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
-vintage, see "Streams that are made again". Codecs 7 to 10 can stand in groups of any vintage.
+vintage, see "Streams that are made again", as well as pictures of GIF files. Codecs 7 to 10 can stand in groups of any vintage.
 
 Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
 stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
@@ -364,6 +364,20 @@ settings for pictures, and packages of Windows. This table and all that `Foresig
 last guess: a change would make other bytes of the same notes. New packers can only be added at the end, with another version
 of the format. So that nobody can make a reader search for ever, there is a limit to how many places it looks at (`patience_for`),
 and streams that would exceed it stay as they are.
+
+**Pictures of GIF files** (`codec/replay/gif.rs`; from version 5 on) are no DEFLATE, but stand in the same list. The packed bytes begin behind the one that tells how many bits a dot has, and go up to the empty block at the end, that one included. The content is the dots, a byte each,
+at least one; there is nothing in front of it, and there are no slices. Their LZW follows from the dots if whoever packs always takes the longest string that is known. Codes are written lowest bit first, with one bit more than a dot at first, and with one more as soon as the reader of the file expects
+that, up to twelve. A table with 4,096 entries learns nothing any more. The notes:
+
+- 255, where others have their manner;
+- how many bits a dot has, 2 to 8, and no dot may have more;
+- + 1 if the first code is the one for a new table, + 2 if the last one is that for the end, + 4 if there is something behind it;
+- the size of all blocks but the last one, 1 to 255;
+- after how many codes there is a code for a new table, 0: never;
+- how many tables have another size, and after how many codes each of them ends: these are the first ones;
+- with + 4: a byte whose lowest bits fill the last byte of the codes, how many bytes follow that, and these.
+
+Nothing may be left of the notes then, and the packed bytes have to be exactly as many as there should be. A reader may give up when strings are so odd that its table finds hardly any of them at the first try (more than 2^20 + 64 further tries for each dot); writers leave such pictures as they are.
 
 ## Entropy coding
 

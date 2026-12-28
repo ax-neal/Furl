@@ -4,6 +4,7 @@
 //! `FURL_WITHOUT_7ZIP=1` there is no 7z.dll, so that the library of Windows has to do everything.
 pub mod content;
 pub mod folders;
+pub mod gifs;
 pub mod guarded;
 pub mod handmade;
 pub mod packers;
@@ -15,6 +16,7 @@ pub mod system;
 
 pub use content::*;
 pub use folders::*;
+pub use gifs::{GifPacker, any_dots, any_gif};
 pub use guarded::Guarded;
 pub use handmade::in_old_letters;
 pub use packers::{Drawing, Packer, Wrap};

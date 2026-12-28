@@ -934,6 +934,55 @@ fn only_what_is_worth_its_time() {
         assert_eq!(good(open_with(&archive, ""), "ratio").info().bytes_opened != 0, opens);
     }
 }
+/// Pictures of GIF files are opened as well: their dots are only there once, in however many files they are, and all that is odd comes back as it was.
+#[test]
+fn pictures_that_move() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("gif"), Content::new("gif"));
+    let (plain, folder, archive) = (s.join("plain"), s.join("in"), s.join("a.furl"));
+    let kinds = [Kind::Code, Kind::Text, Kind::Table, Kind::Zeros];
+    let pictures: Vec<Vec<u8>> = kinds.iter().map(|k| c.make(*k, 200_000)).collect();
+    let mut packed = 0;
+    for (i, p) in pictures.iter().enumerate() {
+        save(plain.join(format!("{i}.dat")), p);
+        save(folder.join(format!("{i}.dat")), p);
+        let odd = GifPacker { every: 700, block: 100, ends: false, ..GifPacker::usual(8) };
+        for (packer, width) in [(GifPacker::usual(8), 500), (odd, 400)] {
+            let file = packer.file(width, std::slice::from_ref(p), &mut c.rng);
+            packed += file.len();
+            save(folder.join(format!("{i} {width}.gif")), file);
+        }
+    }
+    // several in one file, that one in another one, cut off, with a packer that does not take the longest string, with sizes that are not true, and what only looks like it
+    let all = GifPacker::usual(8).file(500, &pictures, &mut c.rng);
+    let short = GifPacker { short: Some(50), ..GifPacker::usual(8) }.file(500, &pictures[..2], &mut c.rng);
+    let mut huge = GifPacker::usual(8).file(500, &pictures[..1], &mut c.rng);
+    let size = huge.windows(5).position(|w| w == [b',', 0, 0, 0, 0]).unwrap() + 5;
+    huge[size..size + 4].fill(0xff);
+    save(folder.join("cut off.gif"), &all[..all.len() / 2]);
+    save(folder.join("document.doc"), [&[7; 1000][..], &all, &[7; 1000]].concat());
+    save(folder.join("short.gif"), short);
+    save(folder.join("huge.gif"), huge);
+    save(folder.join("nothing.gif"), "GIF89a");
+    let chain = b"GIF89a\0\0\0\0\0\0\0!\xfe\xffGIF89a\0\0\0\0\0\0\0!\xfe\xff";
+    save(folder.join("many.gif"), chain.repeat(60_000));
+    for way in [Fast, Balanced, Little, Much, Folder, Maximum, Ultra] {
+        let what = format!("{way:?}");
+        round_trip(&s, &folder, &way.options(), &what);
+        let least = good(pack(&archive, &plain, &way.options()), &what).bytes_packed;
+        let size = good(pack(&archive, &folder, &way.options()), &what).bytes_packed;
+        let opened = good(open_with(&archive, ""), &what).info().bytes_opened;
+        if way == Fast {
+            assert_eq!(opened, 0, "the quickest level leaves them closed");
+            continue;
+        }
+        assert!(opened > packed as u64, "{what}: {opened} bytes opened of {packed}");
+        // What stays closed is the end of one that is cut off, and the odd one, and who is in a hurry believes the one that says how large it is.
+        let odd = ["cut off.gif", "short.gif", "huge.gif"].map(|x| std::fs::metadata(folder.join(x)).unwrap().len());
+        let most = least * 11 / 10 + odd.iter().sum::<u64>() + 20_000;
+        assert!(size < most, "{what}: {size} bytes, and {least} with the dots alone; {odd:?} may stay closed");
+    }
+}
 /// The lines of PNG pictures lose their filters in the archive, which makes it smaller, and get them back.
 #[test]
 fn drawings() {

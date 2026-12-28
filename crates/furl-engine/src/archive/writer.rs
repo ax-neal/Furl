@@ -845,7 +845,9 @@ enum Looked {
 enum Packed {
     Zip,
     Gzip,
-    /// Pictures and documents.
+    /// Pictures packed with LZW: 24 times as many dots, if they move.
+    Gif,
+    /// Other pictures, and documents.
     Other,
 }
 impl Packed {
@@ -855,6 +857,7 @@ impl Packed {
             "zip" | "jar" | "apk" | "aar" | "docx" | "xlsx" | "pptx" | "odt" | "ods" | "epub" | "nupkg" | "vsix"
             | "whl" | "xpi" | "crx" | "msix" => Packed::Zip,
             "gz" | "tgz" | "crate" | "svgz" => Packed::Gzip,
+            "gif" => Packed::Gif,
             "png" | "pdf" => Packed::Other,
             _ => return None,
         })
@@ -1825,7 +1828,7 @@ impl Works<'_> {
         self.pool.each(packed.len(), Priority::Normal, |i| {
             let (s, kind) = packed[i];
             let size = s.found.size;
-            let mut content = size.saturating_mul(4);
+            let mut content = size.saturating_mul(if matches!(kind, Packed::Gif) { 24 } else { 4 });
             if size > 1 << 20
                 && let Ok(file) = s.found.open()
             {

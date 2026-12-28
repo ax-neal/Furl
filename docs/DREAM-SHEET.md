@@ -93,6 +93,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | The coder that weighs at `-3` | No: 1.3 to 4.4 % smaller, but unpacking takes two to four times as long |
 | The text mixer asks less | No: 0.12 % in the real codec, 0.30 with tables of its own, instead of 1.3 in the test bench |
 | Begin with typical text in mind | No: 4 to 6 % for texts of 200 KB, less than 1 % from a megabyte on, and 16 KB more in every program |
+| Pictures in GIF files | Done, from Balanced on: 23 % smaller there, 31 at Maximum and 38 at Ultra. [How](RESEARCH.md#pictures-in-gif-files-28-december) |
 | A lighter mixer for few cores | No: a fifth less time is not what is missing there, it still takes twice as long as without |
 | Lines that are filled | No: 2.5 to 3 % for books, but 0.5 to 1 for documentation, and the limit was 1 |
 | Faster verification | Done: 85 instead of 112 s for the same 373 tests, by giving each program half of the processors. [Numbers](RESEARCH.md#looking-for-mistakes) |
@@ -104,7 +105,6 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Textures of games (DDS, BC1 to BC7) | Colours and indices of a block told from the blocks to the left and above, against LZ. Columns alone save 1% of such files on average, with up to 14% for some | Few people pack them unpacked, or the gain stays below 10% |
 | Numbers told from another field of the same record | Highest and lowest price from the last one, end from beginning. Try on made-up and real tables | Trying more pairs costs more time than tables are worth |
 | Fewer, larger sorts at `-2` for large files | 3-byte positions for blocks of 2 MB | Sorting takes longer |
-| Pictures in GIF files | They are packed with LZW, which can be undone like DEFLATE. In 40 files one plain packer makes 629 of 632 streams again, bit for bit, and with their dots the files get 30 % smaller at `-2` and `-3`, 36 at `-4`. 7-Zip and zstd get nothing out of them | The dots are 24 times as many bytes as the file, so what does it do to the time? |
 | Single files full of text at `-2` | 5 to 50 MB take 1.3 to 3 times as long to pack as with zstd, for archives that are a third to a half smaller | A fifth of a second at most, and there is nothing to be had without giving up size |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 

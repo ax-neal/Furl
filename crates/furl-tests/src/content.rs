@@ -2,7 +2,7 @@
 use furl_engine::codec::columns::{self, Field, Layout, MOST_RECORD, Unit, Way};
 use furl_engine::codec::samples::{self, Shape};
 
-use crate::{Drawing, Packer, Rng, Wrap, photo};
+use crate::{Drawing, Packer, Rng, Wrap, any_gif, photo};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -208,9 +208,13 @@ impl Content {
                     }
                 }
             }
-            // streams of DEFLATE as in ZIP files, pictures and the like, and some bytes in between
+            // streams of DEFLATE as in ZIP files, pictures and the like, GIF files, and some bytes in between
             Kind::Packed => {
                 while b.len() < n {
+                    if self.rng.one_in(6) {
+                        b.extend(any_gif(self, (3 * n).min(1 << 20)));
+                        continue;
+                    }
                     if self.rng.one_in(4) {
                         let size = 1 + self.rng.below((3 * n).min(1 << 20));
                         let drawing = Drawing::any(self, size);

@@ -120,7 +120,7 @@ checksums for the contents of files, so nobody can tell if those are damaged. Fu
 
 This is the short version; [How Furl works](docs/HOW-IT-WORKS.md) explains all of it.
 
-- **It opens what is packed already.** ZIP files, app packages, documents, PNG pictures, GZIP, and programs with such data in them hardly shrink with other archivers.
+- **It opens what is packed already.** ZIP files, app packages, documents, PNG and GIF pictures, GZIP, and programs with such data in them hardly shrink with other archivers.
   Furl takes the packed data apart, compresses the contents in its own way, and makes the very same bytes of them again when you unpack. Maximum does that wherever it can,
   Balanced where it is worth the time. If the contents lie beside such a file as well, it takes next to nothing. Maximum does the same with photographs (JPEG), which get a fifth
   smaller. Compressed sound, video, RAR and 7z stay as they are.

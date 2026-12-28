@@ -17,7 +17,7 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `exe` | takes the operands of instructions out of programs for x86, and tables out of those for Windows |
 | `targets` | programs for ARM64: calls say whom they call, not how far away that is |
 | `jpeg` | photographs, at `-3` |
-| `replay`, `deflate` | streams of DEFLATE in files, which are opened and made again |
+| `replay`, `deflate` | streams of DEFLATE in files, and pictures of GIF files, which are opened and made again |
 
 ## What must never change
 
@@ -35,7 +35,8 @@ each version, and the `frozen_*` tests in `tests/codecs` some data of each codec
 ## How they work, where that is not obvious
 
 **`replay`.** `foresight.rs` does what the packer would have done (`MANNERS`: zlib, zlib-ng, .NET, ...), and the notes only say where that was wrong. For files of
-made-up packers in tests there are `Kind::Packed`, `Packer` and `Wrap`, for PNG pictures `Drawing`.
+made-up packers in tests there are `Kind::Packed`, `Packer` and `Wrap`, for PNG pictures `Drawing`. `gif.rs` does the same for the LZW of GIF files, where hardly anything can differ;
+its notes begin with 255 instead of a manner, and its made-up packer is `GifPacker`.
 
 **`jpeg`.** `jpeg::find` cuts a scan into parts of some rows that can be made again by themselves; each is a piece of the lane for photos. `jpeg::encode` makes every part
 again while it codes it, and compares: a block that does not come out the same is stored as it is. `bits.rs` reads and writes the code, `head.rs` has the tables, `scans.rs`

@@ -3,6 +3,7 @@
 mod block_sort;
 mod columns;
 mod foretell;
+mod gif;
 mod lz;
 mod mix;
 mod photos;
