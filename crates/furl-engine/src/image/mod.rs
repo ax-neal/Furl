@@ -238,13 +238,21 @@ impl Image {
     #[cfg(windows)]
     fn of_disk_in_use(number: u32, source: &Path) -> Res<(Self, ImageInfo)> {
         let whole = Arc::new(Aligned::new(Device::whole_disk(source)?));
-        // Those that lie on it in one piece. What is spread over several disks nobody can put in here.
-        let on_it = |name: String| match places_of(&name)?[..] {
-            [place] if place.disk == number => Some((name, place)),
-            _ => None,
-        };
-        let mut found: Vec<_> = volumes().into_iter().filter_map(on_it).collect();
+        // Those that lie on it in one piece can be copied. Of what is spread over several disks it is only good to know where it lies.
+        let (mut found, mut known) = (Vec::new(), Vec::new());
+        for name in volumes() {
+            let Some(places) = places_of(&name) else { continue };
+            let here = places.iter().filter(|p| p.disk == number);
+            known.add_each(here.map(|p| table::Part { at: p.at, size: p.size }));
+            if let [place] = places[..]
+                && place.disk == number
+            {
+                found.add((name, place));
+            }
+        }
         found.sort_by_key(|(_, place)| place.at);
+        // If Windows has a volume where nobody here sees a partition, the table is of another kind than those that are known. Then no gap is one for certain.
+        let every_gap = !table::look(&*whole)?.0.has_all(&known);
         // Drives keep their letters, but disks do not keep their numbers. And in the next version the same disk should have the same name.
         let paths: Vec<String> = found.iter().flat_map(|(name, _)| paths_of(name)).collect();
         let letter = paths.iter().filter(|p| p.len() == 3 && p.ends_with(":\\")).min();
@@ -263,17 +271,23 @@ impl Image {
             shadow => shadow?,
         };
         let mut copies: Vec<(u64, Arc<dyn Disk>)> = Vec::new();
-        for ((_, place), device) in found.iter().zip(shadow.iter().flat_map(Shadow::devices)) {
-            let Some(device) = device else { continue };
+        let mut in_use = Vec::new();
+        for ((name, place), device) in found.iter().zip(shadow.iter().flat_map(Shadow::devices)) {
+            let Some(device) = device else {
+                // people should know if somebody may have written to it in the meantime
+                in_use.add_each(paths_of(name).into_iter().take(1));
+                continue;
+            };
             let copy = Arc::new(Aligned::new(Device::open(device, source)?));
             let size = copy.size().min(place.size);
             copies.add((place.at, Arc::new(Section { disk: copy, at: 0, size })));
         }
-        let (image, about) = Self::of(Arc::new(InUse { disk: whole, copies }), false, false)?;
+        let (image, about) = Self::of(Arc::new(InUse { disk: whole, copies }), false, every_gap)?;
         // what is not a copy may change at any time
-        Ok((Self { still: false, _shadow: shadow, ..image }, ImageInfo { name, ..about }))
+        Ok((Self { still: false, _shadow: shadow, ..image }, ImageInfo { name, in_use, ..about }))
     }
-    /// `volume`: it is one for certain, even if nobody here knows its kind. `every_gap`: with all that belongs to no partition, or else only with its edges.
+    /// `volume`: it is one for certain, even if nobody here knows its kind. `every_gap`: with all that belongs to no partition, or else only with its edges. If nobody knows what is on the
+    /// disk, all of it is in the image in any case.
     fn of(disk: Arc<dyn Disk>, volume: bool, every_gap: bool) -> Res<(Self, ImageInfo)> {
         let (layout, sector) = table::look(&*disk)?;
         let mut about = ImageInfo { size: disk.size(), ..Default::default() };
@@ -284,6 +298,7 @@ impl Image {
             (id[7], id[8]) = (id[7] & 0x0F | 0x40, id[8] & 0x3F | 0x80);
         }
         let single = volume || layout == Layout::Volume;
+        let every_gap = every_gap || layout == Layout::Unknown;
         let whole = table::Part { at: 0, size: disk.size() };
         let parts = match layout {
             _ if single => heap::gather([whole]),
@@ -666,6 +681,21 @@ mod tests {
             assert!(to == all[at..at + size], "{size} at {at}");
         }
         assert!(image.disk.read(raw.len() as u64 - 5, &mut [0; 6]).is_err());
+    }
+
+    /// Of a disk without a table, or with one that is unknown, nobody can say what is free: also when a whole disk is asked for, of which gaps only come along with their edges.
+    #[test]
+    fn nothing_is_free_where_nobody_knows_the_table() {
+        let mut data: Vec<u8> = (0..45 * MB as usize).map(|i| (i / 999) as u8 | 1).collect();
+        data[510..512].copy_from_slice(&[0x55, 0xAA]);
+        data[446] = 0x33; // no entry begins like that
+        for every_gap in [false, true] {
+            let (image, about) = Image::of(Arc::new(Bytes(data.clone(), 512)), false, every_gap).ok().unwrap();
+            assert_eq!((about.unknown, about.free), (1, 0), "{every_gap}");
+            let mut to = vec![9; data.len()];
+            image.fill(0, &mut to).unwrap();
+            assert!(to == data, "{every_gap}: something is missing");
+        }
     }
 
     #[test]

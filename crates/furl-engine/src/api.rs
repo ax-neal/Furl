@@ -571,6 +571,8 @@ pub struct ImageInfo {
     pub left_out: Vec<(String, u64)>,
     /// How many of its partitions have a file system that Furl does not know. Of these everything is in the image.
     pub unknown: u32,
+    /// Drives of which Windows cannot make a copy as they are at one moment, such as those with FAT32. They were read while others could write to them.
+    pub in_use: Vec<String>,
     /// Of the virtual disk that comes out of the archive.
     pub file_size: u64,
 }

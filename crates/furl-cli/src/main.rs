@@ -318,6 +318,13 @@ fn tell_image(i: &ImageInfo) {
         }
     }
     say!("{text}");
+    for drive in &i.in_use {
+        complain!(
+            "{}: Windows cannot make a copy of this drive as it is at one moment. It was read while in use, so files that somebody \
+             wrote to may be damaged in the image.",
+            plain(drive.trim_end_matches('\\'))
+        );
+    }
 }
 /// Files and folders, or whole drives.
 fn snapshots(o: &Options, of_drives: bool) -> Code {

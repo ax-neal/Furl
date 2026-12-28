@@ -83,11 +83,14 @@ impl Backup {
         let f: unsafe extern "system" fn(This, u8, u8, i32, u8) -> HRESULT = self.0.function(6); // SetBackupState
         check(f(self.0.raw(), 1, 1, FULL_BACKUP, 0))
     }
-    /// Whether Windows can copy this volume at all. If it does not say so, it cannot.
-    unsafe fn can_copy(&self, volume: &[u16]) -> bool {
+    /// Whether Windows can copy this volume at all. No answer is no reason to read it while others write to it.
+    unsafe fn can_copy(&self, volume: &[u16]) -> core::result::Result<bool, HRESULT> {
         let mut can = 0;
         let f: unsafe extern "system" fn(This, GUID, *const u16, *mut i32) -> HRESULT = self.0.function(44); // IsVolumeSupported
-        f(self.0.raw(), NOBODY, volume.as_ptr(), &mut can) >= 0 && can != 0
+        match f(self.0.raw(), NOBODY, volume.as_ptr(), &mut can) {
+            r if NOT_SUPPORTED.contains(&r) => Ok(false),
+            r => check(r).map(|()| can != 0),
+        }
     }
     /// Copies them all at the same moment and returns the names of the copies. If there are several, those are left out that cannot be copied.
     unsafe fn copy(&self, volumes: &[Vec<u16>]) -> core::result::Result<Vec<Option<GUID>>, HRESULT> {
@@ -96,7 +99,7 @@ impl Backup {
         check(f(self.0.raw(), &mut set))?;
         let mut ids = Vec::new();
         for volume in volumes {
-            if volumes.len() > 1 && !self.can_copy(volume) {
+            if volumes.len() > 1 && !self.can_copy(volume)? {
                 ids.push(None);
                 continue;
             }
@@ -340,11 +343,12 @@ mod tests {
             *id = GUID { data1: 7 + before as u32, data2: 8, data3: 9, data4: [1; 8] };
             call("volume", format!(" {} {}", text(name), by.data1))
         }
-        /// Everything can be copied but F:.
+        /// Everything can be copied but F: and N:, and there are two ways to say so.
         unsafe extern "system" fn supported(_: This, by: GUID, name: *const u16, can: *mut i32) -> HRESULT {
             let name = text(name);
             *can = i32::from(!name.starts_with('F'));
-            call("supported", format!(" {name} {}", by.data1))
+            let result = call("supported", format!(" {name} {}", by.data1));
+            if name.starts_with('N') { NOT_SUPPORTED[1] } else { result }
         }
         unsafe extern "system" fn make(_: This, going: *mut *mut *const *const c_void) -> HRESULT {
             static OBJECT: Table = Table::new(&[(2, let_go as *const c_void), (4, wait as _), (5, ask as _)]);
@@ -494,6 +498,11 @@ mod tests {
             "uninitialize",
         ];
         assert_eq!(calls[set..], of_set);
+        assert_eq!(run_with(&["N:\\", "X:\\"], "").0, Ok(vec![None, Some("?0".into())]));
+        // if Windows does not answer that, nobody reads a volume that others may write to
+        let (devices, calls) = run_with(&["X:\\", "F:\\", "Y:\\"], "supported");
+        assert_eq!(devices, Err(NO_ROOM));
+        assert!(!calls.iter().any(|c| c == "make" || c == "reading") && calls.last().unwrap() == "uninitialize");
         let (devices, calls) = run_with(&["F:\\", "F2:\\"], "");
         assert_eq!(devices, Err(NOT_SUPPORTED[0]), "nothing to copy");
         assert!(!calls.iter().any(|c| c == "make" || c == "reading") && calls.last().unwrap() == "uninitialize");

@@ -21,6 +21,15 @@ pub enum Layout {
     Unknown,
 }
 
+impl Layout {
+    /// Whether each of these volumes lies in one of the partitions.
+    pub fn has_all(&self, volumes: &[Part]) -> bool {
+        let Layout::Parts(parts) = self else { return *self == Layout::Volume };
+        let is_in = |v: &Part, p: &Part| p.at <= v.at && v.at + v.size <= p.at + p.size;
+        volumes.iter().all(|v| parts.iter().any(|p| is_in(v, p)))
+    }
+}
+
 /// More than anybody can make with Windows.
 const MOST_PARTS: usize = 128;
 const SIGNATURE: &[u8] = b"EFI PART";
@@ -65,6 +74,16 @@ pub fn look(disk: &dyn Disk) -> Res<(Layout, u64)> {
         }
     }
     Ok((Layout::Unknown, sectors[0]))
+}
+#[test]
+fn volumes_in_partitions() {
+    let part = |at: u64, size: u64| Part { at, size };
+    let layout = Layout::Parts(vec![part(100, 50), part(200, 100)]);
+    assert!(layout.has_all(&[]) && layout.has_all(&[part(200, 100), part(110, 40)]));
+    for v in [part(150, 10), part(90, 20), part(290, 20), part(100, 200)] {
+        assert!(!layout.has_all(&[part(200, 100), v]), "{v:?}");
+    }
+    assert!(!Layout::Unknown.has_all(&[]) && Layout::Volume.has_all(&[part(0, 1000)]));
 }
 /// They lie on the disk, one behind the other.
 fn in_order(mut parts: Vec<Part>, disk: &dyn Disk) -> Option<Vec<Part>> {
