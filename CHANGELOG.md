@@ -25,6 +25,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - `-p ""`, as from a script whose variable is empty, no longer makes an archive that is open to everybody: `a`, `s` and `m` refuse it.
 - Extracting never replaces a file that nobody has been asked about. Until now that happened to one that another program made after Furl had looked and before it wrote its own, also with "Skip" and "Keep both". Now Furl asks about
   such files, or does with them what was said about all others.
+- Archives that unpack themselves only open a file that they have just unpacked. If another one of the same name, size and time was there already and you chose to skip or to keep both, that one was opened.
 - An image of a disk whose table of partitions was damaged in a certain way kept Furl busy for ever.
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at Maximum. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - A theme that you choose in one window is there in all others at once. Until now, a window that had been open before could bring the old one back when it was closed.

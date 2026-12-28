@@ -10,7 +10,7 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use furl_engine::archive::io::{set_web_mark, web_mark};
+use furl_engine::archive::io::{local_path, set_web_mark, web_mark};
 use furl_engine::*;
 
 use super::archive_model::{ArchiveModel, NodeId, ROOT, simplify};
@@ -788,6 +788,9 @@ impl App {
     fn job_done(&self, result: Result<Stats>) {
         let Some(current) = self.job.take() else { return };
         let Current { job, kind, stripes, quiet, failure, sources, then, .. } = current;
+        if job.another_stays() {
+            self.open_after.take();
+        }
         drop(job); // its thread has nothing left to do
         let host = self.host();
         host.set_busy(false);
@@ -932,7 +935,9 @@ impl App {
         }
         let on_disk = |path: &str| path.split('/').fold(folder.to_path_buf(), |at, name| at.join(name));
         let entry = self.opened_afterwards(&archive, &model).filter(|_| open);
-        *self.open_after.borrow_mut() = entry.map(|e| (on_disk(&e.path), e.size, e.modified));
+        let opens = entry.as_ref().map_or(String::new(), |e| e.path.clone());
+        // as the engine calls it: Windows takes "a.exe." for "a.exe", which can be another file
+        *self.open_after.borrow_mut() = entry.map(|e| (local_path(folder, &e.path), e.size, e.modified));
         let result = match model.children(ROOT) {
             &[one] => on_disk(model.name(one)),
             _ => folder.to_path_buf(),
@@ -947,13 +952,14 @@ impl App {
                 source: Some(model),
                 destination: folder.into(),
                 replace: self.wishes.borrow().as_ref().is_some_and(|w| w.at_once),
+                opens,
                 ..Default::default()
             },
             ..Default::default()
         });
         self.ui.on_structure.call();
     }
-    /// Only what has just been unpacked: something else may have been there under that name, and have been kept.
+    /// Only what has just been unpacked. If something else was there under that name and has been kept, there is nothing to open (`Job::another_stays`): it can have the same size and time.
     fn open_unpacked(&self) -> bool {
         let Some((file, size, modified)) = self.open_after.take() else { return false };
         let is_it = std::fs::metadata(&file).is_ok_and(|m| m.len() == size && m.last_write_time() == modified);

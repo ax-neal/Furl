@@ -723,6 +723,32 @@ fn self_extracting(r: &Report) {
         let another = |size: u64, modified: u64| unpacked(size, modified - 20_000_000);
         r.check(run(true, &another) == (true, PathBuf::new(), false), "nor something else that was there before");
         run(false, &unpacked);
+        // One that was there can look the same from outside. It is only opened if it had to go for the new one.
+        for (choice, opens) in [("skip", false), ("both", false), ("replace", true)] {
+            for all in [false, true] {
+                let wishes = Wishes { folder: Some(to.clone()), ..Default::default() };
+                let s = start("quick clean opens taken.furl.exe", wishes);
+                let model = s.app.model().unwrap();
+                let entry = model.archive().unwrap().entries().iter().find(|e| e.path == "bin/harbour.exe").unwrap();
+                unpacked(entry.size, entry.modified);
+                s.click("unfurl");
+                s.wait_for(|| s.app.ui.modal());
+                if all {
+                    s.click("rest");
+                }
+                s.click(choice);
+                finished(&s);
+                s.advance(0.1);
+                let opened = s.host.opened.borrow().clone();
+                let is_new = std::fs::read(&file).unwrap().starts_with(b"new");
+                r.check(
+                    is_new == opens
+                        && s.host.closed.get() == opens
+                        && opened == if opens { &*file } else { Path::new("") },
+                    format!("after {choice:?}, for all: {all}, what was there before is not opened"),
+                );
+            }
+        }
         let wishes = Wishes { folder: Some(to.clone()), at_once: true, ..Default::default() };
         let s = start("quick clean opens.furl.exe", wishes);
         finished(&s);
