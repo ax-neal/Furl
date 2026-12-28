@@ -67,17 +67,22 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 
 ## Images of drives (`src/image`)
 
-Experimental: no more work goes into it before somebody uses it.
+Experimental, and only in the command line tool.
 
 An image is one large file in an archive that keeps versions: a virtual disk (VHDX), which nobody ever writes to a disk before it is extracted. `Image` makes it up while
 the `Writer` reads it (`io::MadeUp`, `Found::made`), so versions share what they have in common like those of any large file. `table.rs` finds the partitions
 of a disk, or makes a table around a single volume; `ntfs.rs` says which clusters are in use, and takes out `pagefile.sys` and the like; `vhdx.rs` has what stands in
 front of the blocks, and reads virtual disks of others. `volume.rs` and `shadow.rs` are for drives that are in use, on Windows alone: that takes administrator rights.
 
-- A file that is made up (`MadeUp`) has to be the same whenever and in whatever order somebody reads it: the `Writer` reads some parts several times. What is random in
-  it is made once, in `Image::of`.
+**A whole disk that is in use** (`of_disk_in_use`, `furl m ... --disk`) is what a PC needs to start again. All volumes on it are copied at the same moment, and `InUse` reads from the copies what lies in them. The rest comes from the disk itself: the
+tables, the partition for EFI, which Windows cannot copy, and everything it does not know. If a small partition for repairs has no room for a copy, only volumes that people see are copied. Of what belongs to no partition 16 MB are taken at either end. The image has the name of the
+first drive on the disk, because the numbers of disks change.
+
+- A file that is made up (`MadeUp`) has to be the same whenever and in whatever order somebody reads it, if it says that it `is_still`: the `Writer` reads some parts several times. What is random in
+  it is made once, in `Image::of`. One that is not still, like a whole disk in use, is read once.
 - No test and no fuzzer opens a real drive or partition. Volumes for tests are files; `crates/furl-tests/tests/images/make.py` makes them on Linux, and says itself which
-  clusters are in use. `tools/image-test.ps1` tries the rest with a virtual disk of its own.
+  clusters are in use. `tools/image-test.ps1` tries the rest with a virtual disk of its own, and `tools/boot-test.ps1` starts virtual PCs from images.
+- Nothing writes to a drive or a disk. What comes out of an archive is a file.
 
 ## The graphics card (`src/card`)
 

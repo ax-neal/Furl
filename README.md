@@ -83,6 +83,7 @@ furl s work.furl D:\Work              keep another version of a folder: only wha
 furl v work.furl                      list the versions; -v 3 picks one for l, x, t and i
 furl f work.furl 1-9                  forget versions and free their space
 furl m backup.furl D:                 experimental: keep an image of a whole drive, as administrator; it is extracted as a virtual disk (.vhdx)
+furl m system.furl C: --disk          the same with all of the disk that the drive lies on, and so with what a PC needs to start
 ```
 
 With `furl s work.furl D:\Work --keep 5`, only the latest five versions are kept. If a folder that you name is missing, or something cannot be read that the archive already has, the new version

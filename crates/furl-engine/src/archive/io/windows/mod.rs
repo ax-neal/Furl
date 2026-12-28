@@ -1,6 +1,7 @@
 //! Files and folders through the Win32 API: positional reads and writes from many threads, long paths, times.
 mod mapping;
 mod names;
+mod volumes;
 
 use core::ffi::c_void;
 use core::ptr::{from_ref, null, null_mut};
@@ -25,6 +26,7 @@ pub use names::{
     CASE_MATTERS, Name, archive_name, disk_name, key_of, key_of_path, name_for, name_for_others, name_from_outside,
     pattern_for, shown_path, without_case,
 };
+pub use volumes::{paths_of, places_of, volumes};
 
 use super::scan::Facts;
 use super::{MadeUp, error_of, of_a_link};

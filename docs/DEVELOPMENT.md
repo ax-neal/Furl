@@ -29,6 +29,7 @@ python tools/fuzz.py             the stages of the fuzzer side by side, 40 secon
 cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|folders|versions|images|formats] [--guard]
                                  one after the other; a failure prints the command that repeats it
 .\tools\image-test.ps1           images of a drive that is in use, for real: makes a virtual disk as drive X:, and Windows mounts what comes out; administrator rights
+.\tools\boot-test.ps1            the same for a whole disk with a small Windows on it (EFI and BIOS): virtual PCs start from every version that comes out; administrator rights, Hyper-V
 .\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry for itself, also over a copy of 1.1.1 (old.iss);
                                  administrator rights and what build.ps1 has made. Only needed if the installer, the updater or the entries in Explorer have changed
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one

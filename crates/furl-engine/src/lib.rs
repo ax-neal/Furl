@@ -22,4 +22,4 @@ pub use archive::io::{pattern_for, shown_path, wildcard_match as matches};
 pub use archive::versions::snapshot;
 pub use archive::{open, open_version};
 pub use card::{Program as ProgramWithCard, allow as allow_card};
-pub use image::image;
+pub use image::{disk_of, image};

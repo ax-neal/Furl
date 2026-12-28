@@ -48,10 +48,13 @@ Use the broader test data and the competitive benchmarks to decide where compres
 
 **Use only disposable virtual disks and virtual machines for development and testing. Never overwrite a physical drive.**
 
-- [ ] Extend the existing drive-to-`.furl` imaging work to back up and restore a complete bootable system.
-- [ ] Preserve the partition layout, bootloaders, EFI system partitions and filesystem metadata.
+- [x] Extend the existing drive-to-`.furl` imaging work to back up and restore a complete bootable system. `furl m system.furl C: --disk` takes the whole disk, and `furl x` makes a virtual disk of it
+  ([how](RESEARCH.md#a-disk-that-a-pc-starts-from-27-december)).
+- [x] Preserve the partition layout, bootloaders, EFI system partitions and filesystem metadata. Tested with made-up disks; on a real one only by the next step.
 - [ ] Restore to a fresh virtual disk, detach the original and boot the VM from the restored disk. Verify that the operating system starts and the files are intact.
+  **Waits for the owner:** `tools/boot-test.ps1` does all of that by itself, for EFI and for BIOS, but it needs an elevated PowerShell, and has never run.
 - [ ] Investigate incremental system backups using Furl's existing versioning. Check whether each saved version can be restored and booted independently.
+  Every image is another version, and the same script starts a PC from each of two. What is left: every version reads all of the disk.
 
 ### 5. Native ARM64 build
 
@@ -138,7 +141,7 @@ can only keep the archive from opening, or lead to an earlier index that is stil
 | 3 | `-2` towards the goal: py, packages, py.tar, media.tar, bigfolder | done but for `py.tar`, see below: smaller than 7-Zip and no slower than zstd on eight of the nine sets in `docs/BENCHMARKS.md`, measured with the virus scanner off. Silesia and `packages` are level with zstd at packing, all others are ahead |
 | 4 | JPEG, wide samples, PNG line filters and model tuning | JPEG and sound support shipped. PNG line filters and revised LZ models are on `experimental` for format 5. |
 | 5 | Snapshots: many versions of a folder in one archive | done and merged |
-| 6 | Drive images | Initial imaging support merged. Windows mounted the VHDX from a live 3 GB virtual disk with a locked file. All 4,604 files matched in both versions (`tools/image-test.ps1`). Work resumes with [bootable restoration](#4-bootable-drive-imaging). |
+| 6 | Drive images | Initial imaging support merged. Windows mounted the VHDX from a live 3 GB virtual disk with a locked file. All 4,604 files matched in both versions (`tools/image-test.ps1`). Whole disks are on `experimental`, see [task 4](#4-bootable-drive-imaging). |
 | 7 | Vulkan as an experiment | done and merged: unpacking 1 GB of text 1.3 to 1.5 times as fast, 3 GB 1.7 to 1.8 times, so it stays |
 | 8 | A release for Linux (added by the owner while the others were under way) | done and merged: engine, command line tool, tests, fuzzer and package. Never tried on a PC that runs Linux itself, only in WSL |
 
@@ -190,7 +193,7 @@ What the goals for the other levels leave to do, after the tasks above:
 
 ## Left out so far
 
-- **Images of drives:** never tried on a physical drive or on one of many hundred gigabytes; no restore that a PC could start from; partitions with FAT, exFAT or ReFS are taken as a whole, with their free space; the drive is read as a whole every time; shadow copies that are on it already come along; the image of an unlocked BitLocker drive is only
+- **Images of drives:** never tried on a physical drive or on one of many hundred gigabytes; nothing writes an image back to a drive, which would be the owner's decision, as it can destroy one; partitions with FAT, exFAT or ReFS are taken as a whole, with their free space; the drive is read as a whole every time; shadow copies that are on it already come along; the image of an unlocked BitLocker drive is only
   protected with `-p`; they are not in the app, and a single file only comes out after the whole disk has been extracted. On Linux only files with the contents of a disk work.
 - **Versions:** `-2` does not look whether the contents of packed files are known already before it decides what to open. Self-extracting archives cannot keep versions.
 

@@ -58,7 +58,12 @@ impl Found {
     }
     /// Nobody else can change it while it is open. Fails if that is not certain.
     pub fn open_still(&self) -> Result<File> {
-        if self.made.as_ref().is_some_and(|m| m.is_still()) { self.open() } else { File::open_still(&self.source) }
+        match &self.made {
+            Some(made) if made.is_still() => self.open(),
+            // what it is made of is another matter
+            Some(_) => Err(Errc::AccessDenied.into()),
+            None => File::open_still(&self.source),
+        }
     }
 }
 

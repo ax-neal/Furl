@@ -1,4 +1,5 @@
-//! Images of drives: a whole volume as one file in an archive. That file is a virtual disk (VHDX), which Windows opens like a drive.
+//! Images of drives: a whole volume, or a whole disk with all that a PC needs to start from it, as one file in an archive. That file is a virtual disk
+//! (VHDX), which Windows opens like a drive, and from which a virtual PC can start.
 //!
 //! It never lies on a disk before it is extracted. `Image` makes it up while the archive reads it: the tables that a virtual disk begins
 //! with, and behind them those blocks in which there is something. What the file system calls free reads as zeros, and so do files that
@@ -18,6 +19,8 @@ use std::sync::Arc;
 
 use crate::archive::crypto::random;
 use crate::archive::io::{File, Found, MadeUp, facts_of, now};
+#[cfg(windows)]
+use crate::archive::io::{paths_of, places_of, volumes};
 use crate::archive::versions;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::{attempt, lock};
@@ -77,6 +80,45 @@ impl Disk for Section {
     }
     fn is_empty(&self, at: u64, size: u64) -> bool {
         self.disk.is_empty(self.at + at, size)
+    }
+    fn path(&self) -> &Path {
+        self.disk.path()
+    }
+}
+
+/// A disk that is in use. What Windows has made copies of is read from these, so that all volumes on it are as they were at the same moment, and everything
+/// else as it is.
+#[cfg(any(windows, test))]
+struct InUse {
+    disk: Arc<dyn Disk>,
+    /// Where a volume begins, and the copy of it, one behind the other.
+    copies: Vec<(u64, Arc<dyn Disk>)>,
+}
+#[cfg(any(windows, test))]
+impl Disk for InUse {
+    fn size(&self) -> u64 {
+        self.disk.size()
+    }
+    fn sector(&self) -> u32 {
+        self.disk.sector()
+    }
+    fn read(&self, mut at: u64, mut to: &mut [u8]) -> Result {
+        if at.checked_add(to.len() as u64).is_none_or(|end| end > self.size()) {
+            return Err(behind_the_end(self.path()));
+        }
+        while !to.is_empty() {
+            // up to the next border
+            let i = self.copies.partition_point(|(begin, copy)| begin + copy.size() <= at);
+            let (from, inside, border) = match self.copies.get(i) {
+                Some((begin, copy)) if *begin <= at => (copy, at - begin, begin + copy.size()),
+                next => (&self.disk, at, next.map_or(u64::MAX, |x| x.0)),
+            };
+            let part;
+            (part, to) = to.split_at_mut((border - at).min(to.len() as u64) as usize);
+            from.read(inside, part)?;
+            at += part.len() as u64;
+        }
+        Ok(())
     }
     fn path(&self) -> &Path {
         self.disk.path()
@@ -155,14 +197,19 @@ struct Image {
     _shadow: Option<Shadow>,
 }
 impl Image {
-    /// `source`: a drive ("C:"), or a file with the contents of a disk or a volume.
+    /// `source`: a drive ("C:"), a disk ("\\.\PhysicalDrive3"), or a file with the contents of a disk or a volume.
     fn open(source: &Path) -> Res<(Self, ImageInfo)> {
         #[cfg(windows)]
         if let Some(volume) = volume_of(source) {
-            let shadow = Shadow::of(&volume, source)?;
-            let (mut image, about) = Self::of_device(shadow.device(), source)?;
+            let shadow = Shadow::of(&[volume], source)?;
+            let device = shadow.devices()[0].as_deref().ok_or(Errc::Unsupported)?;
+            let (mut image, about) = Self::of_device(device, source)?;
             image._shadow = Some(shadow);
             return Ok((image, about));
+        }
+        #[cfg(windows)]
+        if let Some(number) = disk_number(source) {
+            return Self::of_disk_in_use(number, source);
         }
         if cfg!(not(windows)) && (volume_of(source).is_some() || source.starts_with("/dev")) {
             let why = "Images of drives that are in use are only made on Windows. Here they are made of files with the contents of a disk.";
@@ -180,16 +227,54 @@ impl Image {
         };
         let disk: Arc<dyn Disk> =
             if Vhdx::is_one(&file) { Arc::new(Vhdx::open(file)?) } else { Arc::new(Plain::new(file)?) };
-        let (image, about) = Self::of(disk, false)?;
+        let (image, about) = Self::of(disk, false, true)?;
         Ok((Self { still, ..image }, about))
     }
     /// `device`: what Windows calls a volume that nobody writes to; `drive`: what people call it.
     #[cfg(windows)]
     fn of_device(device: &Path, drive: &Path) -> Res<(Self, ImageInfo)> {
-        Self::of(Arc::new(Aligned::new(Device::open(device, drive)?)), true)
+        Self::of(Arc::new(Aligned::new(Device::open(device, drive)?)), true, true)
     }
-    /// `volume`: it is one for certain, even if nobody here knows its kind.
-    fn of(disk: Arc<dyn Disk>, volume: bool) -> Res<(Self, ImageInfo)> {
+    #[cfg(windows)]
+    fn of_disk_in_use(number: u32, source: &Path) -> Res<(Self, ImageInfo)> {
+        let whole = Arc::new(Aligned::new(Device::whole_disk(source)?));
+        // Those that lie on it in one piece. What is spread over several disks nobody can put in here.
+        let on_it = |name: String| match places_of(&name)?[..] {
+            [place] if place.disk == number => Some((name, place)),
+            _ => None,
+        };
+        let mut found: Vec<_> = volumes().into_iter().filter_map(on_it).collect();
+        found.sort_by_key(|(_, place)| place.at);
+        // Drives keep their letters, but disks do not keep their numbers. And in the next version the same disk should have the same name.
+        let paths: Vec<String> = found.iter().flat_map(|(name, _)| paths_of(name)).collect();
+        let letter = paths.iter().filter(|p| p.len() == 3 && p.ends_with(":\\")).min();
+        let name = letter.map_or_else(|| name_for(source), |letter| format!("Disk with {}.vhdx", &letter[..1]));
+        let copy_all = |found: &[(String, _)]| match found {
+            [] => Ok(None),
+            _ => Shadow::of(&found.iter().map(|v| v.0.clone()).collect::<Vec<_>>(), source).map(Some),
+        };
+        let shadow = match copy_all(&found) {
+            // A small partition for repairs may have no room for what changes in the meantime, and other systems have their own kinds. But nobody writes to what
+            // people do not see, so that is read as it is.
+            Err(Fault::Error(e)) if matches!(e.code, Errc::DiskFull | Errc::Unsupported) => {
+                found.retain(|(name, _)| !paths_of(name).is_empty());
+                copy_all(&found)?
+            }
+            shadow => shadow?,
+        };
+        let mut copies: Vec<(u64, Arc<dyn Disk>)> = Vec::new();
+        for ((_, place), device) in found.iter().zip(shadow.iter().flat_map(Shadow::devices)) {
+            let Some(device) = device else { continue };
+            let copy = Arc::new(Aligned::new(Device::open(device, source)?));
+            let size = copy.size().min(place.size);
+            copies.add((place.at, Arc::new(Section { disk: copy, at: 0, size })));
+        }
+        let (image, about) = Self::of(Arc::new(InUse { disk: whole, copies }), false, false)?;
+        // what is not a copy may change at any time
+        Ok((Self { still: false, _shadow: shadow, ..image }, ImageInfo { name, ..about }))
+    }
+    /// `volume`: it is one for certain, even if nobody here knows its kind. `every_gap`: with all that belongs to no partition, or else only with its edges.
+    fn of(disk: Arc<dyn Disk>, volume: bool, every_gap: bool) -> Res<(Self, ImageInfo)> {
         let (layout, sector) = table::look(&*disk)?;
         let mut about = ImageInfo { size: disk.size(), ..Default::default() };
         let mut ids = [[0; 16]; 5];
@@ -240,6 +325,20 @@ impl Image {
             spaces.add(space);
         }
         about.unknown += u32::from(parts.is_empty());
+        if !every_gap && !single {
+            /// So much of a gap is taken at both ends of it, for programs that start a PC and for tables, which lie there.
+            const EDGE: u64 = 16 * MB;
+            let ends = [0].into_iter().chain(parts.iter().map(|p| p.at + p.size));
+            let begins = parts.iter().map(|p| p.at).chain([disk.size()]);
+            for (from, to) in ends.zip(begins) {
+                let (from, to) = ((from + EDGE).next_multiple_of(MB), to.saturating_sub(EDGE) / MB * MB);
+                if from < to {
+                    about.free += to - from;
+                    spaces.add(Space { at: from, cluster: MB, used: Used::nothing((to - from) / MB) });
+                }
+            }
+            spaces.sort_by_key(|s| s.at);
+        }
 
         let disk = if single {
             let frame = table::frame(disk.size(), sector, [ids[3], ids[4]]);
@@ -355,8 +454,9 @@ impl MadeUp for Image {
 pub fn open(drive: &Path) -> Result<(Arc<dyn MadeUp>, ImageInfo)> {
     let open = || {
         let (image, about) = Image::open(drive)?;
+        let name = if about.name.is_empty() { name_for(drive) } else { about.name.clone() };
         let made: Arc<dyn MadeUp> = Arc::new(image);
-        Ok((made, ImageInfo { name: name_for(drive), ..about }))
+        Ok((made, ImageInfo { name, ..about }))
     };
     attempt(open).map_err(|e| e.into_error(drive))
 }
@@ -369,19 +469,43 @@ fn volume_of(source: &Path) -> Option<String> {
     let by_number = bare.starts_with(r"\\?\Volume{") && bare.ends_with('}');
     (letter || by_number).then(|| if letter { bare.to_uppercase() + "\\" } else { bare.to_string() + "\\" })
 }
+/// The disk that is meant, if this is how Windows calls one: 3 for "\\.\PhysicalDrive3".
+fn disk_number(source: &Path) -> Option<u32> {
+    const BEFORE: &str = r"\\.\PhysicalDrive";
+    let (before, number) = source.to_str()?.split_at_checked(BEFORE.len())?;
+    let is_one = before.eq_ignore_ascii_case(BEFORE) && number.bytes().all(|b| b.is_ascii_digit());
+    if is_one { number.parse().ok() } else { None }
+}
 /// What the image is called in the archive.
 fn name_for(source: &Path) -> String {
-    let name = match volume_of(source) {
-        Some(volume) if volume.len() == 3 => volume[..1].into(),
-        Some(_) => "Volume".into(),
-        None => source.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+    let name = match (volume_of(source), disk_number(source)) {
+        (Some(volume), _) if volume.len() == 3 => volume[..1].into(),
+        (Some(_), _) => "Volume".into(),
+        (None, Some(number)) => format!("Disk {number}"),
+        (None, None) => source.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
     };
     format!("{name}.vhdx")
 }
+/// The whole disk that a drive ("C:") lies on, as something to make an image of with `image()`: with the other volumes on it, and with everything that a PC
+/// needs to start from it.
+pub fn disk_of(drive: &Path) -> Result<PathBuf> {
+    if volume_of(drive).is_none() {
+        let why = "Only a drive lies on a disk. What is in a file is taken as a whole anyway.";
+        return Err(Error::new(Errc::InvalidArgument, why, drive));
+    }
+    #[cfg(windows)]
+    return match volume_of(drive).and_then(|volume| places_of(&volume)).as_deref() {
+        None => Err(Error::new(Errc::NotFound, "There is no such drive, or it lies on no disk of this PC.", drive)),
+        Some([place]) => Ok(format!(r"\\.\PhysicalDrive{}", place.disk).into()),
+        Some(_) => Err(Error::new(Errc::Unsupported, "This drive is spread over several disks.", drive)),
+    };
+    #[cfg(not(windows))]
+    Err(Error::new(Errc::Unsupported, "Images of drives that are in use are only made on Windows.", drive))
+}
 
-/// Puts images of drives into an archive that keeps versions, as its next version. A drive is a letter ("C:"), or a file that has the
-/// contents of a disk or a volume in it: byte by byte, or as a virtual disk (VHDX). An image in the archive is a virtual disk that Windows can open
-/// as soon as it has been extracted; what is free on the drive takes no room in there.
+/// Puts images of drives into an archive that keeps versions, as its next version. A drive is a letter ("C:"), a whole disk ("\\.\PhysicalDrive3", see
+/// `disk_of()`), or a file that has the contents of a disk or a volume in it: byte by byte, or as a virtual disk (VHDX). An image in the archive is a virtual
+/// disk that Windows can open as soon as it has been extracted; what is free on the drive takes no room in there. From that of a whole disk a PC can start.
 ///
 /// For a drive that is in use Windows makes a shadow copy, for which it wants administrator rights.
 pub fn image(
@@ -393,10 +517,8 @@ pub fn image(
         for source in drives {
             let (made, info) = open(source)?;
             // a file has the time when it was changed, so that nobody reads it again as long as nobody does
-            let modified = match volume_of(source) {
-                None => facts_of(source).map_or(0, |x| x.modified),
-                Some(_) => now(),
-            };
+            let is_file = volume_of(source).is_none() && disk_number(source).is_none();
+            let modified = if is_file { facts_of(source).map_or(0, |x| x.modified) } else { now() };
             all.add(Found {
                 source: source.clone(),
                 name: info.name.clone(),
@@ -452,10 +574,17 @@ mod tests {
             ("C:disk", None, "disk.vhdx"),
             ("disks/old disk.vhdx", None, "old disk.vhdx"),
             ("\\\\?\\Volume{1-2}\\", Some("\\\\?\\Volume{1-2}\\"), "Volume.vhdx"),
+            ("\\\\.\\physicaldrive12", None, "Disk 12.vhdx"),
         ] {
             let path = Path::new(source);
             assert_eq!((volume_of(path).as_deref(), &name_for(path)[..]), (volume, name), "{source}");
         }
+    }
+
+    /// Volumes that Linux has made.
+    fn frozen_volumes() -> Box<dyn Archive> {
+        let frozen = concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl");
+        crate::open(Path::new(frozen), "", &StopToken::new()).unwrap()
     }
 
     #[cfg(windows)]
@@ -463,8 +592,7 @@ mod tests {
     /// which a file does not, so that NTFS has to.
     #[test]
     fn a_volume() {
-        let frozen = concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl");
-        let a = crate::open(Path::new(frozen), "", &StopToken::new()).unwrap();
+        let a = frozen_volumes();
         let folder = std::env::temp_dir().join(format!("furl-volume-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         for (i, e) in a.entries().iter().enumerate().filter(|(_, e)| e.path.ends_with(".img")) {
@@ -485,12 +613,67 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// Of a volume that has a copy nothing is read from the disk itself, and of all that belongs to no partition only the edges come along.
+    #[test]
+    fn a_disk_in_use() {
+        const M: usize = MB as usize;
+        let a = frozen_volumes();
+        let i = a.entries().iter().position(|e| e.path == "small clusters.img").unwrap();
+        let volume = a.read(i as u32, u64::MAX).unwrap();
+        // something unknown from 1 to 3 MB, and a volume from 39 MB on, whose partition is a little larger
+        let (n, room) = (volume.len(), volume.len().next_multiple_of(M) + M);
+        let mut raw: Vec<u8> = (0..39 * M + room + 40 * M).map(|i| (i / 999) as u8 | 1).collect();
+        raw[..M].fill(0);
+        raw[510..512].copy_from_slice(&[0x55, 0xAA]);
+        for (i, kind, from, size) in [(0, 0x0C, M, 2 * M), (1, 7, 39 * M, room)] {
+            let e = &mut raw[446 + 16 * i..][..16];
+            e[4] = kind;
+            e[8..12].copy_from_slice(&((from / 512) as u32).to_le_bytes());
+            e[12..].copy_from_slice(&((size / 512) as u32).to_le_bytes());
+        }
+        // the volume by itself, with zeros for what nobody needs
+        let alone = Image::of(Arc::new(Bytes(volume.clone(), 512)), true, true).ok().unwrap();
+        let mut right = vec![0; n];
+        alone.0.fill(MB, &mut right).unwrap();
+        assert!(right != volume && alone.1.left_out.len() == 3);
+
+        let copies: Vec<(u64, Arc<dyn Disk>)> = vec![(39 * MB, Arc::new(Bytes(volume, 512)))];
+        let in_use = |copies| Arc::new(InUse { disk: Arc::new(Bytes(raw.clone(), 512)), copies });
+        // without the copy it does not even look like a volume
+        assert_eq!(Image::of(in_use(Vec::new()), false, false).ok().unwrap().1.unknown, 2);
+        let (image, about) = Image::of(in_use(copies), false, false).ok().unwrap();
+        assert_eq!((about.unknown, &about.left_out), (1, &alone.1.left_out));
+        let mut all = raw.clone();
+        all[39 * M..39 * M + n].copy_from_slice(&right);
+        // 16 MB at both ends of a gap are taken, all else in it is free
+        let end = 39 * M + room;
+        let gaps = [19 * M..23 * M, end + 16 * M..all.len() / M * M - 16 * M];
+        let free: usize = gaps.iter().map(|g| g.len()).sum();
+        assert_eq!(about.free, alone.1.free + free as u64);
+        gaps.into_iter().for_each(|gap| all[gap].fill(0));
+        let mut to = vec![9; all.len()];
+        image.fill(0, &mut to).unwrap();
+        assert!(to == all, "something else, from {:?} on", to.iter().zip(&all).position(|(a, b)| a != b));
+        // any part of it, over all borders
+        for i in 0..300 {
+            let size = i * i * 40 % (3 * M);
+            let at = if i % 3 == 0 { 39 * M + n - size / 2 } else { i * 7_777_777 % (all.len() - size) };
+            let mut to = vec![9; size];
+            image.disk.read(at as u64, &mut to).unwrap();
+            let from = |x: usize| if (39 * M..39 * M + n).contains(&x) { None } else { Some(raw[x]) };
+            assert!(to.iter().enumerate().all(|(k, b)| from(at + k).is_none_or(|x| x == *b)), "{size} at {at}");
+            image.fill(at as u64, &mut to).unwrap();
+            assert!(to == all[at..at + size], "{size} at {at}");
+        }
+        assert!(image.disk.read(raw.len() as u64 - 5, &mut [0; 6]).is_err());
+    }
+
     #[test]
     fn a_disk_that_nobody_knows() {
         let mut data = vec![0; 5 * MB as usize + 700];
         data.iter_mut().enumerate().skip(2 * MB as usize).for_each(|(i, b)| *b = (i / 77) as u8 | 1);
         for volume in [false, true] {
-            let (image, about) = Image::of(Arc::new(Bytes(data.clone(), 512)), volume).ok().unwrap();
+            let (image, about) = Image::of(Arc::new(Bytes(data.clone(), 512)), volume, true).ok().unwrap();
             assert_eq!((about.unknown, about.free, about.size), (1, 0, data.len() as u64));
             assert_eq!(about.file_size, image.size());
             // one that begins in the middle has a table around it

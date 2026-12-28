@@ -493,6 +493,20 @@ A volume of 8.59 GB with NTFS, made by Linux, with 5,715 files (1.12 GB) and a p
 - **Who says that it is right.** 7-Zip finds 612 of 612 files and folders in the virtual disk as they were, with clusters of 512, 4,096 and 65,536 bytes. With sectors of 4,096 bytes, which it cannot read in the original either, ntfs-3g does. Windows opens the disk, says the
   same about its size and its sectors, and copies it into another one with the same contents.
 
+### A disk that a PC starts from (27 December)
+
+An image of `C:` alone does not start: the programs that begin, and the list of what can be started, lie in other partitions. So `furl m system.furl C: --disk` takes all of the disk. What was decided, and why:
+
+- **All volumes at the same moment.** Windows makes shadow copies of several volumes as one set. It cannot do that for FAT, which the partition for EFI has, so that is read as it is, like everything else that is no copy. As that can change while it is read, such an image is read once, not looked at
+  where it lies. A test has contents that change with every look, and a file with other contents where they are said to come from: before, Furl would have taken that file.
+- **Partitions for repairs** are small and often nearly full, and then Windows has no room for a copy (50 MB, or 320 from half a gigabyte on). If the set fails for that reason, only those volumes are copied that people see. Nobody writes to the others.
+- **What belongs to no partition** can be most of a disk, and nobody knows what is in it without reading it. 16 MB are taken at either end of a gap: programs that start a PC lie in front of the first partition, tables at the very end.
+- **Nothing is changed.** The numbers of the disk and its partitions are what the list of systems names, so they stay. That also means that Windows must not see the original and the copy at the same time, or it gives one of them new numbers.
+- **The name** is "Disk with C.vhdx". Windows counts its disks anew when one is added, and under another name the next version would be another file.
+- **To put it back** is to extract it: a virtual PC starts from the file. Nothing here writes to a drive.
+
+`tools/boot-test.ps1` tries all of it with Windows PE on virtual disks, and has not run yet: it takes administrator rights.
+
 ## Tables of numbers
 
 Measured numbers hardly ever repeat, so neither LZ nor sorting has anything to work with. A catalogue of stars (`sao` in Silesia, 259,000 records of 28 bytes) took 4.24 MB at `-3`. But it is not noise: all positions are multiples of a millisecond of time or a hundredth of an arc second, converted to radians. Coded as such multiples,

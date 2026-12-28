@@ -30,7 +30,8 @@ const HELP: &str = "Furl {version} - rolls files up tight
   furl f <archive> <numbers>...            forget versions and free their space, for example 3 or 1-9
   furl m <archive> <drives>...             experimental: make an image of whole drives (C:), or of files with the
                                            contents of a disk (.vhdx, .img), and keep it as another version. It is
-                                           extracted as a virtual disk (.vhdx), which Windows opens like a drive
+                                           extracted as a virtual disk (.vhdx), which Windows opens like a drive.
+                                           With --disk a PC can start from it
 
 The name of a new archive decides on its kind: .furl (small and quick), .furl.exe (unpacks itself, for people without
 Furl), .zip, .7z, .tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst. RAR, ISO, CAB, LZH and many others can be opened, but
@@ -47,6 +48,7 @@ Options
   -v <number>     another version than the latest one, for x, l, t and i
   --keep <n>      forget all but the last n versions, for s, m and f
   --read-all      read all files for a snapshot, also those whose size and date are as before
+  --disk          for m: all of the disk that the drive lies on, with what a PC needs to start from it
   -sfx            make an archive that unpacks itself, whatever its name
   --open <name>   a file in there that is to be opened when it has unpacked itself, for example setup.exe
   -y              replace existing files without asking
@@ -112,6 +114,8 @@ struct Options {
     command: String,
     names: Vec<OsString>,
     folder: PathBuf,
+    /// Not the drives that are named, but the disks that they lie on.
+    whole_disk: bool,
     create: CreateOptions,
     /// A password that somebody was asked for. Whatever comes after that needs it as well.
     typed: OnceLock<String>,
@@ -327,7 +331,18 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
         archive.push(EXTENSION);
     }
     let archive = Path::new(&archive);
-    let paths: Vec<PathBuf> = o.names[1..].iter().map(PathBuf::from).collect();
+    let mut paths: Vec<PathBuf> = o.names[1..].iter().map(PathBuf::from).collect();
+    if o.whole_disk {
+        for path in &mut paths {
+            match disk_of(path) {
+                Ok(disk) => *path = disk,
+                Err(e) => return fail(e),
+            }
+        }
+        // several drives may lie on the same one
+        paths.sort_unstable();
+        paths.dedup();
+    }
     let r = o.watch(|progress| match of_drives {
         true => image(archive, &paths, &o.create, progress, stop()),
         false => {
@@ -667,6 +682,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "-sfx" | "--sfx" => o.unpacks_itself = true,
             "--no-card" => o.no_card = true,
             "--read-all" => o.create.read_all = true,
+            "--disk" => o.whole_disk = true,
             "-v" | "--keep" => {
                 let Some(v) = value() else { return Some(2) };
                 let Some(n) = text(v).trim().parse().ok().filter(|n| *n != 0) else {
@@ -719,6 +735,10 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
     if o.version.is_some() && !reads.contains(&&o.command[..]) {
         // earlier versions stay as they are: whoever wants to delete from one would lose something in the latest
         complain!("furl: -v is only for x, l, t and i");
+        return Some(2);
+    }
+    if o.whole_disk && !["m", "image"].contains(&&o.command[..]) {
+        complain!("furl: --disk is only for m");
         return Some(2);
     }
     None
