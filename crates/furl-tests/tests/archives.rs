@@ -1625,7 +1625,8 @@ fn links_that_lead_outside() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let ask = |answer: AboutLinks| {
         let asked = asked.clone();
-        LinksOutside::Ask(Arc::new(move |links: &[LinkOutside]| {
+        LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], more| {
+            assert!(!more, "behind these there are no others");
             asked.lock().unwrap().push(links.to_vec());
             answer
         }))
@@ -1706,6 +1707,120 @@ fn links_that_lead_outside() {
     let r = good(make(s.join("c.furl"), &[s.join("chosen").into()], &options(LinksOutside::LeaveOut)), "a chosen link");
     assert_eq!((r.files, r.links_outside.len(), r.skipped.len()), (1, 0, 0));
 }
+/// Links to one place, and in there others to other places. Whoever has agreed to the first one has not heard of those, so there is a second question about them, and nothing goes in that nobody has seen.
+#[test]
+fn links_behind_links() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("behind-links"), Content::new("behind-links"));
+    let names = ["in/own", "far/file", "far/sub/deep", "private/letter", "other/file", "last/file"];
+    let data: Vec<_> = names.iter().map(|_| c.make(Kind::Text, 5_000)).collect();
+    names.iter().zip(&data).for_each(|(name, data)| save(s.join(name), data));
+    if HAS_LINKS || !link_to(&s.join("far/sub/deep"), &s.join("in/note")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    save(s.join("gone"), "");
+    for (link, there) in [
+        ("in/plans", "far"),
+        ("far/letter", "private/letter"),
+        ("far/other", "other"),
+        ("other/further", "last"),
+        // nothing new, or nothing at all
+        ("far/sub again", "far/sub"),
+        ("other/deep", "far/sub/deep"),
+        ("far/home", "in"),
+        ("far/to nothing", "gone"),
+    ] {
+        assert!(link_to(&s.join(there), &s.join(link)), "{link}");
+    }
+    fs::remove_file(s.join("gone")).unwrap();
+    let first = ["in/note", "in/plans"];
+    let second = ["in/plans/letter", "in/plans/other", "in/plans/other/further"];
+    let ours = files([("in/own", &data[0])]);
+    let mut agreed = ours.clone();
+    agreed.extend(files([("in/note", &data[2]), ("in/plans/file", &data[1]), ("in/plans/sub/deep", &data[2])]));
+    let mut all = agreed.clone();
+    all.extend(files([
+        ("in/plans/letter", &data[3]),
+        ("in/plans/other/file", &data[4]),
+        ("in/plans/other/deep", &data[2]),
+        ("in/plans/other/further/file", &data[5]),
+    ]));
+    let options = |links: LinksOutside| CreateOptions { links_outside: links, ..Fast.options() };
+    let inputs = [input(s.join("in"), "")];
+    let add = UpdateRequest { add: inputs.to_vec(), ..Default::default() };
+    // a new archive of two kinds, one that something is added to, and a new version
+    for kind in ["new.furl", "new.zip", "added.furl", "versions.furl"] {
+        let archive = s.join(kind);
+        let make = |links: LinksOutside| match kind {
+            "added.furl" => {
+                save(s.join("before"), "before");
+                good(make(&archive, &[s.join("before").into()], &Fast.options()), kind);
+                update(&archive, &add, &options(links), NO_PROGRESS, &never())
+            }
+            "versions.furl" => snapshot(&archive, &inputs, &options(links), NO_PROGRESS, &never()),
+            _ => make(&archive, &inputs, &options(links)),
+        };
+        for (answers, want, left) in [
+            (&[AboutLinks::LeaveOut][..], &ours, &first[..]),
+            (&[AboutLinks::Follow, AboutLinks::LeaveOut], &agreed, &second[..2]),
+            (&[AboutLinks::Follow, AboutLinks::Follow], &all, &[]),
+        ] {
+            let what = format!("{kind}, {answers:?}");
+            let questions = Arc::new(Mutex::new(Vec::new()));
+            let (asked, answer) = (questions.clone(), answers.to_vec());
+            let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], more| {
+                let mut asked = asked.lock().unwrap();
+                asked.push((more, links.to_vec()));
+                answer[asked.len() - 1]
+            }));
+            let r = good(make(ask), &what);
+            // which links, and where they lead
+            let link = |name: &&str| (s.join(name), real(&s.join(name)).unwrap());
+            let shown = |links: &[LinkOutside]| -> Vec<_> {
+                links.iter().map(|x| (x.path.clone(), real(&x.to).unwrap())).collect()
+            };
+            let questions: Vec<_> = questions.lock().unwrap().iter().map(|(more, x)| (*more, shown(x))).collect();
+            let want_asked = [(false, &first[..]), (true, &second[..])];
+            let want_asked: Vec<_> =
+                want_asked.iter().take(answers.len()).map(|(more, x)| (*more, x.iter().map(link).collect())).collect();
+            assert_eq!(questions, want_asked, "{what}");
+            for name in left {
+                assert!(r.links_outside.iter().any(|x| x.path == s.join(name)), "{what}: nobody says what is missing");
+            }
+            // what leads to nothing is missing as soon as somebody wants to go there, whatever else is left out
+            let missing: Vec<_> = r.skipped.iter().map(|x| x.path.clone()).collect();
+            let goes_there = answers[0] == AboutLinks::Follow;
+            assert_eq!(missing, Vec::from_iter(goes_there.then(|| s.join("in/plans/to nothing"))), "{what}");
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), &what);
+            let mut found = files_in(&to);
+            found.retain(|name, _| name.starts_with("in/"));
+            same_files(&found, want, &what);
+            let entries = good(open_with(&archive, ""), &what);
+            for name in left {
+                assert!(entries.entries().iter().all(|e| e.path != *name), "{what}: something is left of {name}");
+            }
+        }
+        // whoever is not asked gets the same as somebody who agrees to everything
+        good(make(LinksOutside::Follow), kind);
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), kind);
+        let mut found = files_in(&to);
+        found.retain(|name, _| name.starts_with("in/"));
+        same_files(&found, &all, kind);
+        // and nothing happens if somebody has second thoughts
+        let before = load(&archive);
+        let ask = LinksOutside::Ask(Arc::new(
+            |_: &[LinkOutside], more| {
+                if more { AboutLinks::Abort } else { AboutLinks::Follow }
+            },
+        ));
+        if kind != "added.furl" {
+            fails(make(ask), Errc::Cancelled, kind);
+            assert!(load(&archive) == before, "{kind}");
+        }
+    }
+}
 /// All files that can be reached from a folder, as they are really called. `told`: what was left out, and somebody has been told.
 fn all_behind(folder: &Path, told: &[Skipped]) -> BTreeSet<PathBuf> {
     let real = |x: &Skipped| fs::canonicalize(x.path.parent().unwrap()).unwrap().join(x.path.file_name().unwrap());
@@ -1735,8 +1850,8 @@ fn real(path: &Path) -> Option<PathBuf> {
 fn real_link(path: &Path) -> PathBuf {
     real(path.parent().unwrap()).unwrap().join(path.file_name().unwrap())
 }
-/// All files that can be reached without leaving the inputs, and all links that lead out of them, also those to nothing, as they are really called.
-fn all_inside(inputs: &[Input]) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
+/// All files that can be reached without leaving the inputs, except to where somebody has agreed to go, and all links that lead out of these, also those to nothing, as they are really called.
+fn all_inside(inputs: &[Input], agreed: &BTreeSet<PathBuf>) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
     let roots: Vec<PathBuf> = inputs.iter().filter_map(|x| real(&x.source)).collect();
     let (mut open, mut seen) = (roots.clone(), BTreeSet::new());
     let (mut files, mut out) = (BTreeSet::new(), BTreeSet::new());
@@ -1751,7 +1866,7 @@ fn all_inside(inputs: &[Input]) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
         for e in fs::read_dir(&at).unwrap() {
             let path = e.unwrap().path();
             match real(&path) {
-                Some(to) if roots.iter().any(|root| to.starts_with(root)) => open.push(to),
+                Some(to) if roots.iter().chain(agreed).any(|root| to.starts_with(root)) => open.push(to),
                 _ => _ = out.insert(path),
             }
         }
@@ -1821,11 +1936,44 @@ fn links_at_random() {
         let to = s.fresh();
         good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
         let packed: BTreeSet<_> = files_in(&to).keys().map(|name| real(&beside.join(name)).unwrap()).collect();
-        let (there, out) = all_inside(&inputs);
+        let (there, out) = all_inside(&inputs, &BTreeSet::new());
         assert!(packed == there, "round {round}: {:?} in the archive, but {:?} on the disk", packed, there);
         let named: Vec<_> = stats.links_outside.iter().map(|x| real_link(&x.path)).collect();
         assert_eq!(named.len(), named.iter().collect::<BTreeSet<_>>().len(), "round {round}: some come twice");
         assert_eq!(named.into_iter().collect::<BTreeSet<_>>(), out, "round {round}");
+        // Whoever is asked: nothing is in the archive that lies elsewhere and was not shown, and nothing is missing that somebody has agreed to and is not told about.
+        for last in [AboutLinks::Follow, AboutLinks::LeaveOut] {
+            let what = format!("round {round}, in the end {last:?}");
+            let shown = Arc::new(Mutex::new(Vec::new()));
+            let asked = shown.clone();
+            let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], more| {
+                asked.lock().unwrap().push((more, links.iter().map(|x| real(&x.to).unwrap()).collect::<Vec<_>>()));
+                if more { last } else { AboutLinks::Follow }
+            }));
+            let stats = good(make(&archive, &inputs, &CreateOptions { links_outside: ask, ..with(3) }), &what);
+            let mut agreed = BTreeSet::new();
+            for (i, (more, places)) in shown.lock().unwrap().iter().enumerate() {
+                assert!(*more == (i == 1) && i < 2 && !places.is_empty(), "{what}: question {i}");
+                let known = |to: &Path| agreed.iter().any(|x: &PathBuf| to.starts_with(x));
+                assert!(!more || places.iter().all(|to| !known(to)), "{what}: asked again about what is known");
+                if !more || last == AboutLinks::Follow {
+                    agreed.extend(places.iter().cloned());
+                }
+            }
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), &what);
+            let packed: BTreeSet<_> = files_in(&to).keys().map(|name| real(&beside.join(name)).unwrap()).collect();
+            let (there, _) = all_inside(&inputs, &agreed);
+            let strange: Vec<_> = packed.difference(&there).collect();
+            assert!(strange.is_empty(), "{what}: nobody has agreed to {strange:?}");
+            let told: Vec<_> = stats.skipped.iter().filter_map(|x| real(&x.path)).collect();
+            let missing = there.difference(&packed).find(|x| !told.iter().any(|to| x.starts_with(to)));
+            assert_eq!(missing, None, "{what}: it is missing, and nobody says so");
+            if last == AboutLinks::Follow {
+                good(make(s.join("b.furl"), &inputs, &with(2)), &what);
+                assert!(contents_of(&archive) == contents_of(&s.join("b.furl")), "{what}: not as without questions");
+            }
+        }
         // What changes behind a link is noticed. Links that have never led anywhere are nothing that anybody misses, unless they are named.
         let versions = s.join("v.furl");
         for _ in 0..3 {

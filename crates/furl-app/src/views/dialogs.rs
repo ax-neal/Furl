@@ -214,9 +214,20 @@ impl Widget for LinksBody {
         self.paint_children(c);
     }
 }
-pub fn links_dialog(links: &[LinkOutside], answer: impl Fn(AboutLinks) + 'static) -> Rc<Dialog> {
-    let title = format!("{} out of what you chose", format::plural(links.len() as u64, "link leads", "links lead"));
-    let dialog = Dialog::new(title, "Should what is there go into the archive as well?", 460.0);
+/// `more`: they were found behind others that somebody has just included.
+pub fn links_dialog(links: &[LinkOutside], more: bool, answer: impl Fn(AboutLinks) + 'static) -> Rc<Dialog> {
+    let n = links.len() as u64;
+    let (title, text) = match more {
+        false => {
+            let title = format!("{} out of what you chose", format::plural(n, "link leads", "links lead"));
+            (title, "Should what is there go into the archive as well?")
+        }
+        true => {
+            let title = format!("{} elsewhere", format::plural(n, "more link leads", "more links lead"));
+            (title, "Found in what you have just included. Should what is there go into the archive as well?")
+        }
+    };
+    let dialog = Dialog::new(title, text, 460.0);
     dialog.set_icon(Icon::Link, Tok::Accent);
     dialog.set_body(LinksBody::new(links));
     let answer = Rc::new(answer);

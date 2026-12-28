@@ -243,12 +243,15 @@ fn report_links(o: &Options, all: &[LinkOutside]) {
         _ => {}
     }
 }
-/// The same answer counts for all of them.
-fn ask_about_links(all: &[LinkOutside]) -> AboutLinks {
+/// The same answer counts for all of them. `more`: they were found behind others that somebody has just agreed to.
+fn ask_about_links(all: &[LinkOutside], more: bool) -> AboutLinks {
     const SHOWN: usize = 10;
     let _screen = SCREEN.lock();
     show!("\r{:70}\r", "");
-    say!("{} out of what was named here:", links(all.len()));
+    match more {
+        false => say!("{} out of what was named here:", links(all.len())),
+        true => say!("Behind these, {} somewhere else again:", links(all.len())),
+    }
     all.iter().take(SHOWN).for_each(|x| say!("  {} -> {}", path_of(&x.path), path_of(&x.to)));
     if all.len() > SHOWN {
         say!("  and {} more", all.len() - SHOWN);

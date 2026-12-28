@@ -18,7 +18,9 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use scan::{Entered, Found, Lead, Links, Missed, Scanned, name_of, of_a_link, refresh_size, scan, source_of};
+pub use scan::{
+    Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, name_of, of_a_link, refresh_size, scan, source_of,
+};
 pub use system::*;
 
 use crate::base::Sent;
@@ -465,7 +467,7 @@ mod tests {
         ];
         let seen = AtomicU32::new(0);
         let list = |more: bool| {
-            scan(&inputs, &["*.tmp".into()], true, &pool, &|_| {
+            scan(&inputs, &["*.tmp".into()], Outward::Follow, &pool, &|_| {
                 seen.fetch_add(1, Ordering::Relaxed);
                 more
             })

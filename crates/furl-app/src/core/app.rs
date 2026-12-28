@@ -732,9 +732,9 @@ impl App {
                     JobQuestion::Exists(file) => {
                         conflict_dialog(file, move |choice, rest| answer(&|job| job.answer(choice, rest)))
                     }
-                    JobQuestion::Links(_) if EXTRACTOR => return,
-                    JobQuestion::Links(links) => {
-                        links_dialog(&links, move |choice| answer(&|job| job.answer_about_links(choice)))
+                    JobQuestion::Links { .. } if EXTRACTOR => return,
+                    JobQuestion::Links { links, more } => {
+                        links_dialog(&links, more, move |choice| answer(&|job| job.answer_about_links(choice)))
                     }
                 };
                 app.question.set(app.ui.open(dialog).id());

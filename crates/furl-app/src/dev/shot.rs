@@ -806,12 +806,17 @@ const SCENES: &[(&str, Scene)] = &[
     }),
     ("job-links", |s| {
         play(s, JobKind::Create, 0.0);
-        s.app.ui.open(links_dialog(&some_links(3), |_| {}));
+        s.app.ui.open(links_dialog(&some_links(3), false, |_| {}));
+        s.advance(0.6);
+    }),
+    ("job-more-links", |s| {
+        play(s, JobKind::Create, 0.0);
+        s.app.ui.open(links_dialog(&some_links(2), true, |_| {}));
         s.advance(0.6);
     }),
     ("job-many-links", |s| {
         play(s, JobKind::Create, 0.0);
-        s.app.ui.open(links_dialog(&some_links(43), |_| {}));
+        s.app.ui.open(links_dialog(&some_links(43), false, |_| {}));
         s.advance(0.6);
     }),
     ("job-stop", |s| {
@@ -1109,7 +1114,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("small-links", |s| {
         small(s);
         play(s, JobKind::Create, 0.0);
-        s.app.ui.open(links_dialog(&some_links(1), |_| {}));
+        s.app.ui.open(links_dialog(&some_links(3), false, |_| {}));
         s.resize(s.app.small_size());
         s.advance(0.6);
     }),

@@ -19,6 +19,7 @@
 //! *quick*       jobs take 0.3 s instead of 4 s
 //! *clean*       jobs without conflicts and skipped files
 //! *outside*     links in what goes into it lead elsewhere
+//! *twice*       and so do others in what these lead to
 //! ```
 //! What `create()` made in this process opens again as the kind it was asked for, with its password.
 use std::collections::HashMap;
@@ -892,17 +893,23 @@ fn ask_about_links(archive: &Path, inputs: &[Input], options: &CreateOptions) ->
         return Ok(0);
     }
     let link = |name: &str, to: &str| LinkOutside { path: first.source.join(name), to: to.into() };
-    let answer = ask(&[
+    let first = [
         link("assets\\Fonts", "C:\\Windows\\Fonts"),
         link(
             "notes.txt",
             "C:\\Users\\Kim\\Documents\\Letters and other private things\\Notes for the harbour, 2025.txt",
         ),
         link("Old plans", "D:\\Archive\\Plans"),
-    ]);
-    match answer {
-        AboutLinks::Follow => Ok(320),
-        AboutLinks::LeaveOut => Ok(0),
+    ];
+    match ask(&first, false) {
+        AboutLinks::Follow if says(archive, "twice") => {}
+        AboutLinks::Follow => return Ok(320),
+        AboutLinks::LeaveOut => return Ok(0),
+        AboutLinks::Abort => return cancelled(),
+    }
+    match ask(&[link("Old plans\\Costs", "E:\\Costs")], true) {
+        AboutLinks::Follow => Ok(420),
+        AboutLinks::LeaveOut => Ok(320),
         AboutLinks::Abort => cancelled(),
     }
 }

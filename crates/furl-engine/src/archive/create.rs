@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use super::container::{Container, SIGNATURE};
 use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
-use super::io::{self, File, Found, Scanned};
+use super::io::{self, File, Found, Outward, Places, Scanned};
 use super::other;
 use super::program;
 use super::progress::{Status, reporting};
@@ -157,34 +157,50 @@ impl Going {
     }
 }
 
-/// Lists what is to be packed. If somebody wants to be asked about links that lead out of it, this is where that happens: before anything is written, and with all of them at once.
+/// Lists what is to be packed. If somebody wants to be asked about links that lead out of it, this is where that happens: before anything is written, and with all of them at once. Behind them there
+/// can be links to other places again. Whoever has agreed to the first ones has not heard of these, so they are asked about as well, however deep they lie: that makes two questions at most.
 pub fn look_around(
     inputs: &[Input], options: &CreateOptions, pool: &Pool, status: &Status, stop: &StopToken,
 ) -> Res<Scanned> {
     let _span = trace::span("(scan)");
-    let scan = |follow| {
+    let scan = |outward| {
         status.bytes_total.store(0, Ordering::Relaxed);
         status.files_total.store(0, Ordering::Relaxed);
-        io::scan(inputs, &options.exclude, follow, pool, &|f| {
+        io::scan(inputs, &options.exclude, outward, pool, &|f| {
             status.found(f);
             !stop.stopped()
         })
     };
-    let all = scan(matches!(options.links_outside, LinksOutside::Follow))?;
-    let LinksOutside::Ask(ask) = &options.links_outside else { return Ok(all) };
-    if all.outside.is_empty() {
-        return Ok(all);
-    }
+    let ask = match &options.links_outside {
+        LinksOutside::Follow => return scan(Outward::Follow),
+        LinksOutside::LeaveOut => return scan(Outward::LeaveOut),
+        LinksOutside::Ask(ask) => ask,
+    };
     // nobody has to decide on links that lead to nothing, or that nobody can follow for another reason
-    let asked = !all.can_follow.is_empty();
-    match if asked { stop.while_asked(|| ask(&all.can_follow)) } else { AboutLinks::Follow } {
-        AboutLinks::LeaveOut => Ok(all),
-        AboutLinks::Abort => Err(Fault::Cancelled),
-        // Once more from the beginning: then the archive is the same as if nobody had been asked.
-        AboutLinks::Follow => {
+    let ask = |links: &[LinkOutside], more| match links {
+        [] => AboutLinks::Follow,
+        _ => stop.while_asked(|| ask(links, more)),
+    };
+    let first = scan(Outward::LeaveOut)?;
+    if first.outside.is_empty() {
+        return Ok(first);
+    }
+    match ask(&first.ways_out(&Places::default()), false) {
+        AboutLinks::Follow => {}
+        AboutLinks::LeaveOut => return Ok(first),
+        AboutLinks::Abort => return Err(Fault::Cancelled),
+    }
+    let agreed = first.places_outside();
+    drop(first);
+    // Once more from the beginning: then the archive is the same as if nobody had been asked.
+    let all = scan(Outward::Follow)?;
+    match ask(&all.ways_out(&agreed), true) {
+        AboutLinks::Follow => Ok(all),
+        AboutLinks::LeaveOut => {
             drop(all);
-            scan(true)
+            scan(Outward::Agreed(&agreed))
         }
+        AboutLinks::Abort => Err(Fault::Cancelled),
     }
 }
 
