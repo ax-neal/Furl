@@ -75,6 +75,8 @@ struct Unread {
     named: Family,
     /// Where all of them are on the disk.
     places: Vec<(String, PathBuf)>,
+    /// Links to folders that are packed under another name, and where they are on the disk.
+    elsewhere: HashMap<String, PathBuf>,
 }
 impl Unread {
     /// What was not there, or could not be listed. A link that leads to nothing is one of these: most likely it leads to a drive that is missing.
@@ -85,6 +87,46 @@ impl Unread {
             self.folders.add(name);
         }
         self.places.add((io::key_of(name), path.into()));
+    }
+    /// Of several links that lead to the same place only one is followed, and that may be another one than for the version before. If something in there is out of reach now, that version has it under a
+    /// name where nobody has looked.
+    fn look_elsewhere(&mut self, previous: &[Item]) {
+        if self.places.is_empty() || self.elsewhere.is_empty() {
+            return;
+        }
+        let (mut links, mut reached) = (Family::default(), HashSet::new());
+        self.elsewhere.keys().for_each(|name| links.add(name));
+        for x in previous {
+            let key = io::key_of(&x.path);
+            if !links.has(&key) || self.below(&key) {
+                continue;
+            }
+            // from the link on, every step has to lead somewhere
+            let mut path: Option<PathBuf> = None;
+            for end in key.match_indices('/').map(|(at, _)| at).chain([key.len()]) {
+                let name = &key[..end];
+                match &mut path {
+                    None => path = self.elsewhere.get(name).cloned(),
+                    Some(path) => {
+                        path.push(name.rsplit('/').next().unwrap());
+                        if reached.contains(name) {
+                            continue;
+                        }
+                        if path.exists() {
+                            reached.make_room();
+                            reached.insert(name.to_string());
+                            continue;
+                        }
+                        // a link that is there, but leads nowhere
+                        if std::fs::symlink_metadata(&path).is_ok() {
+                            let path = path.clone();
+                            self.missed(name, &path);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
     }
     fn unreadable(&mut self, name: String, path: &Path) {
         let key = io::key_of(&name);
@@ -188,7 +230,7 @@ impl Work<'_> {
         &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, stats: &mut Stats, unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let target = self.target;
-        let Scanned { mut found, missed, outside, .. } = match self.what {
+        let Scanned { mut found, missed, outside, elsewhere, .. } = match self.what {
             What::Made(look) => {
                 let _span = trace::span("(scan)");
                 let found = look()?;
@@ -199,6 +241,10 @@ impl Work<'_> {
         };
         stats.links_outside = outside;
         let skipped = &mut stats.skipped;
+        for (name, path) in elsewhere {
+            unread.elsewhere.make_room();
+            unread.elsewhere.insert(io::key_of(&name), path);
+        }
         for (s, name) in missed {
             // What is there now but does not go into archives, like a link to a drive, is no gap.
             if s.reason.code != Errc::Unsupported {
@@ -253,9 +299,8 @@ impl Work<'_> {
                 };
                 let x = &list[i];
                 // These contents may have got another name since. Then the file of that name can have their place in the new version, or it needs it if it cannot be read, and no two files lie at the
-                // same place. So this one is read, and copies from there.
+                // same place. So this one is read, and has copies of what is there (`Older::compare`).
                 if x.size != 0 && Some(number) != last && (older.reserved(x.start) || older.taken(x.start)) {
-                    f.older = (!older.reserved(x.start)).then_some((x.start, x.size));
                     rest.add(f);
                     continue;
                 }
@@ -314,9 +359,11 @@ impl Work<'_> {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());
             staying.add_each(c.index.items.iter().filter(|x| !going.takes(&x.path, &x.path)).cloned());
         }
+        let previous = there.as_ref().map_or(&[][..], |c| &c.index.items);
         if matches!(self.what, What::Changes(_)) {
             unread = Unread::default(); // everything that nobody has found stays anyway
         } else if !unread.places.is_empty() {
+            unread.look_elsewhere(previous);
             for (input, name) in inputs.iter().map(|x| (x, io::name_of(x))) {
                 let is_missing = if name.is_empty() { unread.drive } else { unread.folders.has(&io::key_of(&name)) };
                 if is_missing && stats.stale.is_none() {
@@ -342,7 +389,6 @@ impl Work<'_> {
         let mut older = Older::new(there.as_ref());
         // Nobody else gets the place in the stream of what stays, and be it for the same contents.
         staying.iter().for_each(|x| older.takes(x));
-        let previous = there.as_ref().map_or(&[][..], |c| &c.index.items);
         if unread.drive || !unread.folders.is_empty() {
             previous.iter().filter(|x| unread.below(&io::key_of(&x.path))).for_each(|x| older.takes(x));
         }

@@ -397,6 +397,8 @@ pub struct Scanned {
     pub outside: Vec<LinkOutside>,
     /// Those of them that could be followed, and where they lead, as that is really called.
     pub can_follow: Vec<(LinkOutside, PathBuf)>,
+    /// Links to folders that are packed under another name, by their names in the archive and on the disk. Nobody has gone there.
+    pub elsewhere: Vec<(String, PathBuf)>,
 }
 impl Scanned {
     /// The links that could be followed, but lead to none of these places, or to something in there that is left out.
@@ -412,7 +414,7 @@ impl Scanned {
 pub fn scan(
     inputs: &[Input], exclude: &[String], outward: Outward, pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
 ) -> Res<Scanned> {
-    let (mut found, mut missed) = (Vec::new(), Vec::new());
+    let (mut found, mut missed, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
     let scan = Scan {
         exclude,
         inputs,
@@ -462,6 +464,8 @@ pub fn scan(
         for Later { path, name, to } in later {
             if lock(&scan.entered).enter(to, scan.links()) {
                 folders.add(Arc::new(Folder { path, name, behind: true, listing: OnceLock::new() }));
+            } else {
+                elsewhere.add((name, path));
             }
         }
         walk(&scan, folders, pool, &mut found, &mut missed)?;
@@ -484,7 +488,7 @@ pub fn scan(
     all.dedup_by(|b, a| a.real == b.real);
     all.sort_unstable_by(|a, b| a.link.cmp(&b.link));
     let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| (x.link.clone(), x.to.clone())));
-    Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow })
+    Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow, elsewhere })
 }
 fn walk(
     scan: &Scan<'_>, folders: Vec<Arc<Folder>>, pool: &Pool, found: &mut Vec<Found>, missed: &mut Vec<Missed>,

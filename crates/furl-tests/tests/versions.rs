@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -884,7 +884,7 @@ fn names_that_come_back() {
     let (archive, folder) = (s.join("a.furl"), s.join("in"));
     let mut c = Content::new("names-come-back");
     // a small one, and one that has fingerprints
-    let data = [c.make(Kind::Text, 3000), c.make(Kind::Code, 400_000)];
+    let data = [c.make(Kind::Text, 40_000), c.make(Kind::Code, 400_000)];
     let mut desk = Desk::new(folder.clone(), "names-come-back");
     let name = |i: usize, name: &str| folder.join(format!("{name} {i}"));
     for (i, data) in data.iter().enumerate() {
@@ -979,6 +979,99 @@ fn left_out_of_a_missing_folder() {
         assert_eq!(names, want, "{round}");
     }
 }
+/// Two ways lead to the same place, and only one of them is followed. If that is the other one this time, and a drive in there is gone, the version before has its files under a name where nobody looks.
+#[test]
+fn links_that_lead_to_the_same_place() {
+    let _alone = alone();
+    let s = Scratch::new("same-place");
+    ["in/own", "shared/file", "drive/letter", "drive/folder/deep"].iter().for_each(|name| save(s.join(name), name));
+    ["first", "second"].iter().for_each(|name| fs::create_dir(s.join(name)).unwrap());
+    if HAS_LINKS || !link_to(&s.join("first"), &s.join("in/m")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    for (link, there) in [
+        ("first/x", "shared"),
+        ("second/x", "shared"),
+        ("shared/letter", "drive/letter"),
+        ("shared/folder", "drive/folder"),
+    ] {
+        assert!(link_to(&s.join(there), &s.join(link)), "{link}");
+    }
+    let archive = s.join("a.furl");
+    let shot = |what: &str| {
+        let inputs = [s.join("in").into()];
+        let r = good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), what);
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), what);
+        (r.stale, files_in(&to))
+    };
+    let below = |way: &str| {
+        files([
+            ("in/own".to_string(), "in/own"),
+            (format!("in/{way}/x/file"), "shared/file"),
+            (format!("in/{way}/x/letter"), "drive/letter"),
+            (format!("in/{way}/x/folder/deep"), "drive/folder/deep"),
+        ])
+    };
+    assert_eq!(shot("one way"), (None, below("m")));
+    // another one whose name comes first
+    assert!(link_to(&s.join("second"), &s.join("in/a")));
+    fs::rename(s.join("drive"), s.join("unplugged")).unwrap();
+    for _ in 0..2 {
+        let (stale, now) = shot("another way, and the drive is gone");
+        let mut want = below("m");
+        want.remove("in/m/x/file");
+        want.insert("in/a/x/file".into(), b"shared/file".to_vec());
+        same_files(&now, &want, "the drive is gone");
+        assert!(stale.is_some());
+    }
+    fs::rename(s.join("unplugged"), s.join("drive")).unwrap();
+    assert_eq!(shot("it is back"), (None, below("a")));
+}
+/// Somebody says no to one link while nobody can follow another. That is no answer about the other one: what it led to is still in the new version, and the versions before have to stay.
+#[test]
+fn links_out_of_reach_while_somebody_is_asked() {
+    let _alone = alone();
+    let s = Scratch::new("out-of-reach");
+    ["drive/file", "drive/folder/deep", "in/own", "else/new"].iter().for_each(|name| save(s.join(name), name));
+    if HAS_LINKS || !link_to(&s.join("drive/file"), &s.join("in/to a file")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    assert!(link_to(&s.join("drive/folder"), &s.join("in/to a folder")));
+    let archive = s.join("a.furl");
+    let shot = |answer: AboutLinks, right: &[&str]| {
+        let right: Vec<PathBuf> = right.iter().map(|name| s.join(name)).collect();
+        let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], _| {
+            assert!(links.iter().map(|x| &x.path).eq(&right), "{links:?}");
+            answer
+        }));
+        let options = CreateOptions { links_outside: ask, ..at_level(Level::Fast) };
+        let r = good(snapshot(&archive, &[s.join("in").into()], &options, NO_PROGRESS, &never()), "a snapshot");
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+        (r.stale, r.skipped.len(), files_in(&to))
+    };
+    let all =
+        files([("in/own", "in/own"), ("in/to a file", "drive/file"), ("in/to a folder/deep", "drive/folder/deep")]);
+    let both = ["in/to a file", "in/to a folder"];
+    assert_eq!(shot(AboutLinks::Follow, &both), (None, 0, all.clone()));
+    // the drive is unplugged, and there is something else to ask about
+    fs::rename(s.join("drive"), s.join("unplugged")).unwrap();
+    assert!(link_to(&s.join("else"), &s.join("in/unrelated")));
+    for answer in [AboutLinks::LeaveOut, AboutLinks::LeaveOut, AboutLinks::Follow] {
+        let (stale, skipped, now) = shot(answer, &["in/unrelated"]);
+        let mut want = all.clone();
+        if answer == AboutLinks::Follow {
+            want.insert("in/unrelated/new".into(), b"else/new".to_vec());
+        }
+        same_files(&now, &want, &format!("{answer:?}"));
+        assert!(stale.is_some_and(|x| x == s.join(both[0])) && skipped == 2, "{answer:?}: {skipped}");
+    }
+    // it is there again, and now they are among those that somebody says no to
+    fs::rename(s.join("unplugged"), s.join("drive")).unwrap();
+    let all_three = [both[0], both[1], "in/unrelated"];
+    assert_eq!(shot(AboutLinks::LeaveOut, &all_three), (None, 0, files([("in/own", "in/own")])));
+}
 /// A drive can go away in the middle of a snapshot. Then its files are not deleted, but out of reach.
 #[test]
 fn links_and_a_drive_that_goes_meanwhile() {
@@ -988,7 +1081,10 @@ fn links_and_a_drive_that_goes_meanwhile() {
     if HAS_LINKS || !link_to(&s.join("far/file"), &s.join("in/to a file")) {
         return println!("Links go into archives as links here, or nobody may make any");
     }
-    let (archive, inputs) = (s.join("a.furl"), [Input::from(s.join("in"))]);
+    // a folder that is packed itself, and once more through a link
+    save(s.join("beside/deep"), "beside/deep");
+    assert!(link_to(&s.join("beside"), &s.join("in/way")));
+    let (archive, inputs) = (s.join("a.furl"), [Input::from(s.join("in")), s.join("beside").into()]);
     good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "the first one");
     save(s.join("in/changes"), "another text");
     save(s.join("in/new"), "new");
@@ -997,7 +1093,11 @@ fn links_and_a_drive_that_goes_meanwhile() {
     let ask = |what: &'static str| {
         let (one, folder, away) = (one.clone(), folder.clone(), away.clone());
         LinksOutside::Ask(Arc::new(move |_: &[LinkOutside], _| {
-            if what == "a file" { fs::remove_file(&one) } else { fs::rename(&folder, &away) }.unwrap();
+            match what {
+                "a file" => fs::remove_file(&one).unwrap(),
+                "what a link leads to" => fs::rename(folder.with_file_name("beside"), &away).unwrap(),
+                _ => fs::rename(&folder, &away).unwrap(),
+            }
             AboutLinks::LeaveOut
         }))
     };
@@ -1009,14 +1109,21 @@ fn links_and_a_drive_that_goes_meanwhile() {
         (r.stale, r.skipped.len(), all.map(|(i, e)| (e.path.clone(), a.whole(i).unwrap())).collect::<Files>())
     };
     let (stale, skipped, now) = shot("a drive");
-    let want = files([("in/changes", "in/changes"), ("in/stays", "in/stays"), ("in/sub/goes", "in/sub/goes")]);
-    same_files(&now, &want, "a drive");
-    assert!(stale.is_some_and(|x| x.starts_with(&folder)) && skipped == 4, "{skipped}");
-    // but a file is deleted if its folder is still there
+    let beside = [("beside/deep", "beside/deep"), ("in/way/deep", "beside/deep")];
+    let with = |more: &[(&str, &str)]| files(beside.iter().chain(more).copied());
+    let old = [("in/changes", "in/changes"), ("in/stays", "in/stays"), ("in/sub/goes", "in/sub/goes")];
+    same_files(&now, &with(&old), "a drive");
+    assert!(stale.is_some_and(|x| x.starts_with(&folder)) && skipped == 5, "{skipped}");
     fs::rename(&away, &folder).unwrap();
+    // the link is still there, but nothing behind it
+    let new = [("in/changes", "another text"), ("in/new", "new"), ("in/stays", "in/stays")];
+    let (stale, skipped, now) = shot("what a link leads to");
+    same_files(&now, &with(&[&new[..], &old[2..]].concat()), "what a link leads to");
+    assert!(stale.is_some() && skipped == 2, "{skipped}");
+    fs::rename(&away, s.join("beside")).unwrap();
+    // but a file is deleted if its folder is still there
     let (stale, skipped, now) = shot("a file");
-    let want = files([("in/changes", "another text"), ("in/new", "new"), ("in/stays", "in/stays")]);
-    same_files(&now, &want, "a file");
+    same_files(&now, &with(&new), "a file");
     assert_eq!((stale, skipped), (None, 1));
 }
 
@@ -1050,6 +1157,8 @@ struct World {
     itself: Vec<PathBuf>,
     count: usize,
     story: String,
+    /// How often something was kept, and why.
+    kept: BTreeMap<&'static str, usize>,
 }
 /// How a snapshot was made, and what became of it.
 struct Shot {
@@ -1058,6 +1167,8 @@ struct Shot {
     agreed: Option<BTreeSet<PathBuf>>,
     /// Nobody was asked, and nothing outside was wanted.
     stays_inside: bool,
+    /// Somebody was shown some links, and wanted none of them.
+    declined: bool,
     /// A file that somebody else had open.
     locked: Option<PathBuf>,
     /// A drive went away when the files had been listed. It is back now.
@@ -1079,8 +1190,18 @@ impl World {
         let (s, c) = (Scratch::new("world"), Content::new(&format!("world {round}")));
         let root = real(s.path()).unwrap();
         let (files, story) = (BTreeMap::new(), format!("world {round}"));
-        let mut w =
-            Self { s, root, c, folders: Vec::new(), files, links: Vec::new(), itself: Vec::new(), count: 0, story };
+        let mut w = Self {
+            s,
+            root,
+            c,
+            folders: Vec::new(),
+            files,
+            links: Vec::new(),
+            itself: Vec::new(),
+            count: 0,
+            story,
+            kept: BTreeMap::new(),
+        };
         for drive in DRIVES {
             fs::create_dir(w.s.join(drive)).unwrap();
             w.folders.push(drive.into());
@@ -1153,27 +1274,27 @@ impl World {
     }
     /// Something happens on the disk.
     fn go_on(&mut self, archive: &Path) {
-        match self.c.rng.below(12) {
+        match self.c.rng.below(14) {
             0..=3 => self.write(),
-            4 | 5 => self.link(),
-            6 => {
+            4..=7 => self.link(),
+            8 => {
                 let Some(file) = self.a_file() else { return };
                 fs::remove_file(self.s.join(&file)).unwrap();
                 self.files.remove(&file);
                 self.tell(&format!("- {}", file.display()));
             }
-            7 => {
+            9 => {
                 let Some(link) = self.pick(&self.links.clone()) else { return };
                 let path = self.s.join(&link);
                 fs::remove_dir(&path).or_else(|_| fs::remove_file(&path)).unwrap();
                 self.links.retain(|x| *x != link);
                 self.tell(&format!("- {}", link.display()));
             }
-            8 => {
+            10 => {
                 let Some(folder) = self.a_folder() else { return };
                 self.add_folder(folder);
             }
-            9 if archive.exists() && self.itself.len() < 4 => {
+            11 if archive.exists() && self.itself.len() < 4 => {
                 let Some(folder) = self.a_folder() else { return };
                 self.count += 1;
                 let name = folder.join(format!("again{}", self.count));
@@ -1277,27 +1398,28 @@ impl World {
         };
         let exclude: Vec<String> = exclude.iter().map(|x| x.to_string()).collect();
         // What people answer, and what has been shown to them. While they think about it, a drive can go.
-        let answers = match self.c.rng.below(4) {
-            0 | 1 => None,
-            2 => Some([AboutLinks::LeaveOut; 2]),
+        let answers = match self.c.rng.below(6) {
+            0..=2 => None,
+            3 | 4 => Some([AboutLinks::LeaveOut; 2]),
             _ => Some([AboutLinks::Follow, *self.c.rng.pick(&[AboutLinks::Follow, AboutLinks::LeaveOut])]),
         };
         let stays_inside = answers.is_none() && self.c.rng.one_in(3);
         let locked = if self.c.rng.one_in(4) { self.a_file() } else { None };
         // not one with an open file, or with the archive
-        let leaves = if self.c.rng.one_in(3) { Some(*self.c.rng.pick(&DRIVES[1..])) } else { None };
+        let leaves = if self.c.rng.one_in(2) { Some(*self.c.rng.pick(&DRIVES[1..])) } else { None };
         let leaves = leaves.filter(|x| locked.as_ref().is_none_or(|file| !file.starts_with(x)));
         let leaves = leaves.map(|x| [self.s.join(x), self.s.join(format!("{x} (away)"))]);
-        let agreed = Arc::new(Mutex::new(BTreeSet::new()));
+        let (agreed, declined) = (Arc::new(Mutex::new(BTreeSet::new())), Arc::new(AtomicBool::new(false)));
         let links_outside = match answers {
             None if stays_inside => LinksOutside::LeaveOut,
             None => LinksOutside::Follow,
             Some(answers) => {
-                let (agreed, leaves) = (agreed.clone(), leaves.clone());
+                let (agreed, declined, leaves) = (agreed.clone(), declined.clone(), leaves.clone());
                 LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], more| {
                     let answer = answers[usize::from(more)];
-                    if answer == AboutLinks::Follow {
-                        agreed.lock().unwrap().extend(links.iter().map(|x| real(&x.to).unwrap()));
+                    match answer {
+                        AboutLinks::Follow => agreed.lock().unwrap().extend(links.iter().map(|x| real(&x.to).unwrap())),
+                        _ => declined.store(true, Relaxed),
                     }
                     if let Some([here, away]) = leaves.as_ref().filter(|x| !more && x[0].exists()) {
                         fs::rename(here, away).unwrap();
@@ -1349,8 +1471,10 @@ impl World {
                 let number = stats.version.as_ref().unwrap().number;
                 let now = self.contents(archive, number);
                 let agreed = (stays_inside || answers.is_some()).then(|| agreed.lock().unwrap().clone());
-                let shot = Shot { exclude, agreed, stays_inside, locked, in_between, stats };
-                self.judge(versions.values().last().unwrap_or(&nothing), &now, &shot);
+                let shot =
+                    Shot { exclude, agreed, stays_inside, declined: declined.load(Relaxed), locked, in_between, stats };
+                let kept = self.judge(versions.values().last().unwrap_or(&nothing), &now, &shot);
+                kept.into_iter().for_each(|why| *self.kept.entry(why).or_default() += 1);
                 versions.insert(number, now);
                 // as the command line does it
                 let keep = self.c.rng.below(4);
@@ -1384,7 +1508,7 @@ impl World {
     }
 
     /// `before`: what the last version has.
-    fn judge(&self, before: &Files, now: &Files, shot: &Shot) {
+    fn judge(&self, before: &Files, now: &Files, shot: &Shot) -> BTreeSet<&'static str> {
         let what = &self.story;
         let found = self.found(shot);
         let all: BTreeSet<&[u8]> = now.values().map(|x| &x[..]).collect();
@@ -1412,17 +1536,27 @@ impl World {
             }
         }
         // the last good copy of what nobody can read at the moment
+        let mut kept = BTreeSet::new();
         for (name, data) in before.iter().filter(|(name, _)| !has_left_out(name, &shot.exclude)) {
             let input = name.split('/').next().unwrap();
             let is_away = !is_left_out(input, &shot.exclude) && self.state(name, shot) == State::Away;
-            let kept = now.get(name) == Some(data);
-            assert!(kept || (!is_away && !is_unread(name)), "{what}: the last copy of {name} is gone");
+            if is_away || is_unread(name) {
+                assert_eq!(now.get(name), Some(data), "{what}: the last copy of {name} is gone");
+                kept.insert(match () {
+                    () if shot.in_between => "a drive went away meanwhile",
+                    () if is_unread(name) => "a file was open",
+                    () if !self.s.join(input).exists() => "a drive was away",
+                    () if shot.declined => "a link while others were declined",
+                    () => "a link",
+                });
+            }
         }
         let stale = shot.stats.stale.as_deref();
         assert!(!stays || stale.is_some(), "{what}: earlier versions have to stay");
         // whatever is named as a reason for that is out of reach, and be it only a folder in there
         let is_reason = |x: &Path| told.contains(x) || fs::metadata(x).is_err();
         assert!(stale.is_none_or(is_reason), "{what}: earlier versions stay because of {stale:?}");
+        kept
     }
 }
 
@@ -1439,6 +1573,7 @@ fn links_and_all_else_together() {
             return println!("Links go into archives as links here, or nobody may make any");
         }
     }
+    let mut kept: BTreeMap<&str, usize> = BTreeMap::new();
     for round in 0..or_long(20, 600) {
         let mut w = World::new(round);
         w.itself.push((*w.c.rng.pick(&["one/v.furl", "v.furl"])).into());
@@ -1453,5 +1588,7 @@ fn links_and_all_else_together() {
             }
             w.step(&archive, &mut versions);
         }
+        w.kept.iter().for_each(|(why, n)| *kept.entry(why).or_default() += n);
     }
+    println!("{kept:?}");
 }
