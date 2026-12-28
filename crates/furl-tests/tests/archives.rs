@@ -2319,6 +2319,7 @@ fn self_extracting() {
         ([&program[..], b"x"].concat(), "with something behind it"),
         (b"MZ".to_vec(), "hardly anything"),
         (handmade::program(70_321, "Furl unpacks itself, 0.9."), "another version"),
+        (handmade::program(70_321, &MARK.replace(", format 5", "")), "this version, before the format was a new one"),
     ] {
         save(&module, bytes);
         fails(pack(&archive, &folder, &Fast.options()), Errc::Unsupported, what);

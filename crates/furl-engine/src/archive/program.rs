@@ -12,14 +12,16 @@
 use std::path::{Path, PathBuf};
 
 use super::container::SIGNATURE;
+use super::index::LATEST_VERSION;
 use super::io::File;
 use crate::base::heap::{self, Roomy};
 use crate::base::{Fault, Res};
 use crate::{Errc, Error};
 
 /// Every copy of `Furl.sfx` has this inside. It has to understand what this version of Furl writes, so an archive that is changed gets
-/// the program of this version, unless it has that already.
-pub const MARK: &str = concat!("Furl unpacks itself, ", env!("CARGO_PKG_VERSION"), ".");
+/// the program of this version, unless it has that already. Between two releases the number of the version stays, but the format may not.
+pub const MARK: &str = concat!("Furl unpacks itself, ", env!("CARGO_PKG_VERSION"), ", format 5.");
+const _: () = assert!(LATEST_VERSION == 5, "the mark has to say the same");
 const MODULE: &str = "Furl.sfx";
 const LARGEST_MODULE: u64 = 64 << 20;
 
