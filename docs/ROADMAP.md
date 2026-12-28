@@ -21,6 +21,8 @@ new ones. Pushing and releasing is left to the owner.
 
 **1.5.6 is ready on `dev`** since 28 December and waits for the owner's word: the right-click menu for any number of files, meters, everything that is known about a job when it is done, a compact look, links that lead out of a folder (wished for by the
 author of #10), background mode, and corrections. Its archives have the size of those of 1.5.0, and it takes no longer. The version is raised, the installer has been tried with a real setup (`installer/test.ps1`), and `CHANGELOG.md` has all that is new.
+After that, an external review (task 18) and the first six [tests that were missing](#tests-that-are-missing) led to a dozen corrections on the same day. Two of these mistakes are in what has been published: a password protects nothing that is added to an archive without one (since 1.0.0, tried with 1.0.0 to 1.5.5), and no version can be added any more
+once a file has come back under an earlier name (since 1.5.0).
 
 **Not answered yet:** issues #13 and #14 and pull request #15, see [Requests](#requests). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead, and 1.5.6 asks about those that lead outside.
 
@@ -102,7 +104,7 @@ can only keep the archive from opening, or lead to an earlier index that is stil
 
 ## Tests that are missing
 
-The owner's list of 28 December 2026, from a check of `main` and `dev` against a long list of what programs of this kind go wrong with: 22 proposals; only the first one has been tried. The first six are about lost data and about contents that somebody gets to see who should not. Use files that are made
+The owner's list of 28 December 2026, from a check of `main` and `dev` against a long list of what programs of this kind go wrong with: 22 proposals. The first six are about lost data and about contents that somebody gets to see who should not. They were worked through on the same day, and five of them were mistakes of Furl; the sixth was right, but its test found another one. The other 16 have not been tried yet. Use files that are made
 for it, and wait for something that can be observed instead of for a time when several jobs run at once. What turns out to be a mistake of Furl gets a line in `CHANGELOG.md`.
 
 ### Protect existing files and backups
