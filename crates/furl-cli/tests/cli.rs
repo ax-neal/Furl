@@ -384,6 +384,56 @@ fn versions_and_links_to_nothing() {
     }
 }
 
+/// Whoever passes on a folder may not know what links in there lead to. So Furl says so, and can leave them out.
+#[test]
+fn links_that_lead_outside() {
+    use furl_tests::system::link_to;
+    let s = Scratch::new("cli-outside");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("private/letter"), "a letter");
+    save(s.join("in/own"), "own");
+    if furl_engine::archive::io::HAS_LINKS {
+        // links are links there, and nothing comes along; scripts can say the same everywhere
+        assert_eq!(run(&["a", "a.furl", "in", "--links-outside", "skip"]).0, 0);
+        assert!(!run(&["help"]).1.contains("--links-outside"));
+        return;
+    }
+    if !link_to(&s.join("private/letter"), &s.join("in/letter")) {
+        return println!("Nobody may make any links");
+    }
+    assert!(run(&["help"]).1.contains("--links-outside"));
+    for command in ["a", "s"] {
+        let new = |options: &[&str]| {
+            _ = std::fs::remove_file(s.join("a.furl"));
+            let (code, said, complaint) = run(&[&[command, "a.furl", "in"], options].concat());
+            assert!(complaint.is_empty() || code != 0, "{complaint}");
+            (code, said, complaint, s.join("a.furl").exists() && run(&["l", "a.furl"]).1.contains("letter"))
+        };
+        for (options, is_in, says) in [
+            (&[][..], true, "1 link leads out of what was named here (in\\letter). What is there was packed as well."),
+            (&["--links-outside", "follow"], true, ""),
+            (&["--links-outside", "skip"], false, "left out: in\\letter: a link to "),
+            (&["-q"], true, ""),
+            (&["--links-outside", "skip", "-q"], false, ""),
+        ] {
+            let (code, said, _, packed) = new(options);
+            assert_eq!((code, packed), (0, is_in), "{command} {options:?}: {said}");
+            assert_eq!(said.contains("link"), !says.is_empty(), "{command} {options:?}: {said}");
+            assert!(said.contains(says), "{command} {options:?}: {said}");
+        }
+        for (value, says) in [("ask", "only for a terminal"), ("no", "needs follow, skip or ask")] {
+            let (code, _, complaint, _) = new(&["--links-outside", value]);
+            assert!(code == 2 && complaint.contains(says) && !s.join("a.furl").exists(), "{complaint}");
+        }
+    }
+    // several
+    assert!(link_to(&s.join("private"), &s.join("in/more")));
+    let said = run(&["a", "b.furl", "in"]).1;
+    assert!(said.contains("2 links lead out of what was named here (such as in\\letter)."), "{said}");
+    let said = run(&["a", "c.furl", "in", "--links-outside", "skip"]).1;
+    assert_eq!(said.matches("left out: ").count(), 2, "{said}");
+}
+
 #[test]
 fn a_copy_beside_a_locked_file() {
     let s = Scratch::new("cli-locked-copy");

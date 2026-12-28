@@ -161,6 +161,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   afterwards has to count as a byte to come (`one_less` in `read.rs`). `test()` never shows that, as it maps nothing: extract to files as well.
 - What Windows says about a link is about the link: 0 bytes, and a date of its own. `facts_of` and `list_folder` ask what is behind it. Which links to folders are followed is up to `Links` and `Entered`
   (`io/scan.rs`), for the app as well: some projects have more ways through their links than anybody can go. Whatever is left out has to be told, with its name in the archive (`Missed`).
+- Links that lead out of everything that somebody has named are up to `CreateOptions::links_outside`. `look_around` in `create.rs` asks, before anything is written, and then lists everything once more: the archive has
+  to be the same as without the question. Whoever names a link has chosen what is behind it. The mark that tells links from files in the cloud is `leads_elsewhere`.
 - Files that are not mapped are written from front to back (`io::FrontToBack`): a write behind a gap makes NTFS fill it with zeros first.
 - Map files only through `File`, `View` and `Mapping` in `io`. They ask which driver runs the disk and leave everything that is not NTFS, ReFS, exFAT or FAT by Microsoft
   unmapped. Never make sections of one file from several threads at once: StableBit DrivePool says it is NTFS, loses a lock then, and hangs the whole PC. The test

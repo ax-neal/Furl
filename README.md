@@ -90,6 +90,7 @@ has it as it was the last time, and all earlier versions stay. The next complete
 
 `-1`, `-2` (default) and `-3` choose between fast, balanced and maximum, `-p` sets a password, `furl` alone lists the rest.
 A self-extracting archive can be told what to do as well: `photos.furl.exe -s -o D:\Restored` works without a window, `-y` without questions, `-?` lists all.
+Before you pass on a folder: `furl a project.furl D:\Project --links-outside skip` leaves out links in there that lead to something outside of it, and names them.
 The exit code is 0 if all went well, 1 if something failed or files had to be left out, 2 if the command makes no sense, and 130 after Ctrl+C.
 
 ## Other formats
@@ -156,7 +157,7 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 - Links in archives of other kinds are not extracted; the list of files that were left out says so. Changing a TAR or ZIP archive
   keeps them, and everything else that Windows does not know, like owners and modes, as it was. 7z archives with links in them
   can only be read.
-- On Windows, links are followed: what they lead to goes into the archive. Those that lead to nothing, to a whole drive or back to a folder that they lie in are left out, and Furl names them, unless
+- On Windows, links are followed: what they lead to goes into the archive. If that lies outside of what you have chosen, the app asks first, and on the command line `--links-outside skip` leaves such links out. Those that lead to nothing, to a whole drive or back to a folder that they lie in are left out, and Furl names them, unless
   what they lead to is packed anyway. Behind a link to a folder, each place that others lead to comes once. Other names of the same file (hard links) become files of their own, which take next to
   no space in the archive.
 - If a part of an archive is damaged, to extract all of it stops there. Files that do not depend on that part still come out if you name them, or choose them

@@ -71,7 +71,15 @@ pub struct JobPlan {
 }
 
 #[derive(Clone, Debug)]
-pub struct JobQuestion {
+pub enum JobQuestion {
+    /// Reply with `Job::answer()`.
+    Exists(Existing),
+    /// These lead out of what is to be packed. Reply with `Job::answer_about_links()`.
+    Links(Vec<LinkOutside>),
+}
+/// A file that would be replaced.
+#[derive(Clone, Debug)]
+pub struct Existing {
     pub destination: PathBuf,
     pub existing_size: u64,
     pub existing_modified: u64,
@@ -92,6 +100,7 @@ struct State {
     news_sent: bool,
     answer: Option<Conflict>,
     always: Option<Conflict>,
+    about_links: Option<AboutLinks>,
 }
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -107,7 +116,6 @@ pub struct Job {
 /// Whom a job tells what.
 pub struct Listener {
     pub news: Box<dyn Fn(Progress)>,
-    /// Reply with `answer()`.
     pub question: Box<dyn Fn(JobQuestion)>,
     /// The last call.
     pub done: Box<dyn Fn(Result<Stats>)>,
@@ -131,7 +139,7 @@ impl Job {
             shared: shared.clone(),
             stop: stop.clone(),
             news: news.sender(host),
-            question: question.sender(host),
+            asker: Asker { shared: shared.clone(), stop: stop.clone(), question: question.sender(host) },
         };
         let (tell, count) = (done.sender(host), Running::new());
         let run = move || {
@@ -174,6 +182,10 @@ impl Job {
         drop(state);
         self.shared.answered.notify_all();
     }
+    pub fn answer_about_links(&self, choice: AboutLinks) {
+        self.shared.lock().about_links = Some(choice);
+        self.shared.answered.notify_all();
+    }
 }
 /// Does not wait for it, see `wait_for_all()`.
 impl Drop for Job {
@@ -210,13 +222,42 @@ pub fn wait_for_all(most: Duration) {
     }
 }
 
+/// For the other thread, which waits for the answers.
+#[derive(Clone)]
+struct Asker {
+    shared: Arc<Shared>,
+    stop: StopToken,
+    question: Sender<JobQuestion>,
+}
+impl Asker {
+    /// None if the job is cancelled meanwhile.
+    fn ask<T: Copy>(&self, q: JobQuestion, answer: impl Fn(&mut State) -> &mut Option<T>) -> Option<T> {
+        let mut state = self.shared.lock();
+        *answer(&mut state) = None;
+        self.question.send(q);
+        loop {
+            // not `stopped()`, which waits during a pause: the window needs the lock
+            if self.stop.cancelled() {
+                return None;
+            }
+            if let Some(answer) = *answer(&mut state) {
+                return Some(answer);
+            }
+            state = self.shared.answered.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+    fn about_links(&self, links: &[LinkOutside]) -> AboutLinks {
+        self.ask(JobQuestion::Links(links.to_vec()), |state| &mut state.about_links).unwrap_or(AboutLinks::Abort)
+    }
+}
+
 /// The side of the other thread.
 struct Runner {
     work: Work,
     shared: Arc<Shared>,
     stop: StopToken,
     news: Sender<()>,
-    question: Sender<JobQuestion>,
+    asker: Asker,
 }
 impl Runner {
     fn progress(&self, p: &Progress) {
@@ -232,28 +273,17 @@ impl Runner {
         if self.work.replace {
             return Conflict::Replace;
         }
-        let mut state = self.shared.lock();
-        if let Some(always) = state.always {
+        if let Some(always) = self.shared.lock().always {
             return always;
         }
-        state.answer = None;
-        self.question.send(JobQuestion {
+        let question = JobQuestion::Exists(Existing {
             destination: c.destination.to_path_buf(),
             existing_size: c.existing_size,
             existing_modified: c.existing_modified,
             incoming_size: c.incoming.size,
             incoming_modified: c.incoming.modified,
         });
-        loop {
-            // not `stopped()`, which waits during a pause: the window needs the lock
-            if self.stop.cancelled() {
-                return Conflict::Abort;
-            }
-            if let Some(answer) = state.answer {
-                return answer;
-            }
-            state = self.shared.answered.wait(state).unwrap_or_else(|e| e.into_inner());
-        }
+        self.asker.ask(question, |state| &mut state.answer).unwrap_or(Conflict::Abort)
     }
     fn run(&self) -> Result<Stats> {
         let (w, stop) = (&self.work, &self.stop);
@@ -277,13 +307,17 @@ impl Runner {
             let archive = w.source.as_ref().and_then(|s| s.archive());
             archive.ok_or_else(|| Error::new(Errc::InvalidArgument, "The archive is not open.", &w.archive))
         };
+        // people may not know what links in their folders lead to, and whom they are about to send it to
+        let asker = self.asker.clone();
+        let ask = LinksOutside::Ask(Arc::new(move |links| asker.about_links(links)));
+        let options = CreateOptions { links_outside: ask, ..w.options.clone() };
         match w.kind {
-            JobKind::Create => create(&w.archive, &w.inputs, &w.options, progress, stop),
-            JobKind::Snapshot => snapshot(&w.archive, &w.inputs, &w.options, progress, stop),
+            JobKind::Create => create(&w.archive, &w.inputs, &options, progress, stop),
+            JobKind::Snapshot => snapshot(&w.archive, &w.inputs, &options, progress, stop),
             JobKind::Forget => forget(&w.archive, &w.versions, &w.options, progress, stop),
             JobKind::Add | JobKind::Remove => {
                 let request = UpdateRequest { add: w.inputs.clone(), remove: w.remove.clone(), comment: None };
-                update(&w.archive, &request, &w.options, progress, stop)
+                update(&w.archive, &request, &options, progress, stop)
             }
             JobKind::Test => archive()?.test(progress, stop),
             JobKind::Extract => {

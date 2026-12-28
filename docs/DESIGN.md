@@ -212,6 +212,10 @@ The meters are about Furl alone, not about the PC, and count as the Task Manager
 Furl has for itself, against all that the PC has. The bars are grey, as only the roll and the graph have colour. During a pause the first one goes to 0%, for everybody to see.
 Their tooltips say what they mean ("What Furl uses of all 32 processor threads"). Screen readers find them as progress bars and are not told when they change.
 
+If links in a folder lead out of what somebody has chosen, the job asks once, before it writes anything: **3 links lead out of what you chose**, "Should what is there go into the archive as well?", and a list of them
+with what they lead to, five at a time, long paths shortened in the middle. `Include` (Enter), `Leave out`, `Cancel` (Escape). The clock stands still meanwhile, and the taskbar shows its yellow bar. The same for another version and
+for what is added to an archive. Nobody is asked about links that lead to nothing or cannot be followed, nor about those that somebody has selected themselves.
+
 A new archive only replaces a file when somebody has said so. If another one with its name has appeared in the meantime, that one stays and the
 new archive gets a number; the result says which.
 
@@ -227,7 +231,7 @@ the reason.
 ### The small window
 Jobs from the right-click menu do not need all of that. "Furl here", "Unfurl here", "Unfurl to..." and "Test archive" have a window of
 460 x 238 with a title bar that can only minimise and close. It opens in the middle of the monitor with the pointer, and its place is
-not remembered. When it has something to ask (a password, a file that exists) it grows for as long as that takes.
+not remembered. When it has something to ask (a password, a file that exists, links that lead outside) it grows for as long as that takes.
 
 Running: the roll on the left, beside it what is being done ("Unfurling Harbour.zip"), "42%, 90 MB of 212 MB", the current file and a
 bar, and under that the meters; below, "0:12 left, 320 MB/s", `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
@@ -271,7 +275,7 @@ Theme (System, Light, Dark) and beside it `Compact UI`, default level, where new
 kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
 
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
-folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
+folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing but what to do about links that lead outside: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
 level is that from the settings, its kind the one chosen last. Several selected files become one archive, although Explorer starts Furl once
 for each: the first one waits a moment for more. Switching off removes exactly what was written.
 

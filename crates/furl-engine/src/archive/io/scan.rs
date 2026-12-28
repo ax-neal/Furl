@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::names::{order_in_folder, wildcard_match};
-use super::{File, MadeUp, archive_name, error_of, facts_of, list_folder};
+use super::{File, HAS_LINKS, MadeUp, archive_name, error_of, facts_of, list_folder, usual_path};
 use crate::archive::attributes::{HIDDEN, SYSTEM, is_link};
 use crate::base::agenda::Agenda;
-use crate::base::heap::Roomy;
+use crate::base::heap::{self, Roomy};
 use crate::base::pool::{Pool, lock};
 use crate::base::{Fault, Res};
-use crate::{Errc, Error, Input, Result, Skipped};
+use crate::{Errc, Error, Input, LinkOutside, Result, Skipped};
 
 /// What the system says about a file or folder.
 #[derive(Clone, Copy, Default, Debug)]
@@ -24,7 +24,7 @@ pub struct Facts {
     pub folder: bool,
     /// What is in the folder goes into the archive as well.
     pub go_inside: bool,
-    /// A link to a folder, on Windows: `Links` says whether to go there. Links to files count as the files.
+    /// A link, on Windows. Of one to a file the rest is about the file. `Links` says whether to go through one to a folder.
     pub link: bool,
 }
 
@@ -111,6 +111,10 @@ impl Links {
         let to = self.judge(real(link)?, &real(folder)?, link.file_name());
         to.ok_or_else(|| Error::new(Errc::Unsupported, "This leads to a whole drive, which was left out.", link))
     }
+    /// Whether what is there, as it is really called, belongs to what is packed.
+    fn have(&self, to: &Path) -> bool {
+        to.ancestors().any(|x| self.roots.contains(x))
+    }
     /// `to`, `here`: where the link leads, and where it lies, as these are really called. None if that is a drive.
     fn judge(&self, to: PathBuf, here: &Path, leaf: Option<&OsStr>) -> Option<Lead> {
         // one that has no letter is called like the folder that it is seen in
@@ -140,12 +144,33 @@ impl Entered {
     }
     /// Whether what is there is packed already.
     fn knows(&self, to: &Path, links: &Links) -> bool {
-        to.ancestors().any(|x| self.0.contains(x) || links.roots.contains(x))
+        links.have(to) || to.ancestors().any(|x| self.0.contains(x))
     }
     /// For a link that was found behind another one: whether nobody has been there so far.
     pub fn enter(&mut self, to: PathBuf, links: &Links) -> bool {
         !self.knows(&to, links) && self.0.insert(to)
     }
+}
+/// One that leads out of everything that is packed. The same link can be found in several ways, but people hear of it once.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Outside {
+    /// As it is really called.
+    real: PathBuf,
+    /// It was found behind another one.
+    behind: bool,
+    /// Something is there that could be packed.
+    can_follow: bool,
+    link: LinkOutside,
+}
+/// What a link leads to, as that is really called, and whether it is there. None if this is no link. `here`: the folder that the link lies in.
+fn target_of(link: &Path, here: &Path) -> Option<(PathBuf, bool)> {
+    if let Ok(to) = std::fs::canonicalize(link) {
+        return Some((to, true));
+    }
+    let to = here.join(std::fs::read_link(link).ok()?);
+    // of what is not there any more, a part may be
+    let real = to.ancestors().find_map(|x| Some(std::fs::canonicalize(x).ok()?.join(to.strip_prefix(x).ok()?)));
+    Some((real.unwrap_or(to), false))
 }
 /// A link that nobody can judge before all others have been followed.
 struct Later {
@@ -172,12 +197,15 @@ struct Listing {
 struct Scan<'a> {
     exclude: &'a [String],
     inputs: &'a [Input],
+    /// Also links that lead out of what is packed. Otherwise these are left out.
+    follow: bool,
     /// As soon as there is one.
     links: OnceLock<Links>,
     entered: Mutex<Entered>,
     /// Those that lie behind another one.
     later: Mutex<Vec<Later>>,
     back: Mutex<Vec<Later>>,
+    outside: Mutex<Vec<Outside>>,
     on_found: Mutex<&'a (dyn Fn(&Found) -> bool + Sync)>,
     cancelled: AtomicBool,
 }
@@ -192,6 +220,27 @@ impl Scan<'_> {
         }
         !self.cancelled.load(Ordering::Relaxed)
     }
+    /// Whether this is a link that leads out of everything that is packed, and where to. `lead`: what `Links` says of one to a folder.
+    fn way_out(
+        &self, link: &Path, facts: &Result<Facts>, lead: Option<&Result<Lead>>, folder: &Folder,
+    ) -> Option<Outside> {
+        let here = || std::fs::canonicalize(&folder.path).unwrap_or_else(|_| folder.path.clone());
+        let (to, is_there) = match (facts, lead) {
+            _ if HAS_LINKS => return None,
+            (Ok(facts), None) if !facts.link => return None,
+            (_, Some(Ok(Lead::Nowhere))) => return None,
+            (_, Some(Ok(Lead::To(to) | Lead::Back(to)))) => (to.clone(), true),
+            // a link to a file, or one that nobody can follow
+            _ => target_of(link, &here())?,
+        };
+        if self.links().have(&to) {
+            return None;
+        }
+        let can_follow = is_there && facts.is_ok() && lead.is_none_or(|lead| matches!(lead, Ok(Lead::To(_))));
+        let real = here().join(link.file_name().unwrap_or_default());
+        let link = LinkOutside { path: link.into(), to: usual_path(&to) };
+        Some(Outside { real, behind: folder.behind, can_follow, link })
+    }
     fn read(&self, folder: &Folder) -> Listing {
         let mut l = Listing::default();
         let mut all = Vec::new();
@@ -201,33 +250,42 @@ impl Scan<'_> {
             if self.exclude.iter().any(|p| wildcard_match(p, &shown)) {
                 return true;
             }
+            let path = folder.path.join(&leaf);
+            let to_folder = facts.as_ref().ok().filter(|facts| facts.link && facts.folder);
+            let lead = to_folder.map(|facts| self.links().look(&path, facts.attributes, &folder.path));
+            if let Some(out) = self.way_out(&path, &facts, lead.as_ref(), folder) {
+                if !self.follow || out.can_follow {
+                    lock(&self.outside).add(out);
+                }
+                if !self.follow {
+                    return true;
+                }
+            }
             let name = if folder.name.is_empty() { shown } else { format!("{}/{shown}", folder.name) };
             let facts = match facts {
                 Ok(facts) => facts,
                 Err(reason) => {
-                    l.problems.add((Skipped { path: folder.path.join(&leaf), reason }, name));
+                    l.problems.add((Skipped { path, reason }, name));
                     return true;
                 }
             };
-            let mut x = Found::new(folder.path.join(&leaf), name, &facts);
+            let mut x = Found::new(path, name, &facts);
             let mut inside = facts.go_inside.then_some(folder.behind);
-            if facts.link {
-                match self.links().look(&x.source, facts.attributes, &folder.path) {
-                    Ok(Lead::Nowhere) => {}
-                    Ok(Lead::Back(to)) => {
-                        lock(&self.back).add(Later { path: x.source.clone(), name: x.name.clone(), to });
-                    }
-                    Ok(Lead::To(to)) => {
-                        x.modified = facts_of(&x.source).map_or(x.modified, |real| real.modified);
-                        if folder.behind {
-                            lock(&self.later).add(Later { path: x.source.clone(), name: x.name.clone(), to });
-                        } else {
-                            lock(&self.entered).add(to);
-                            inside = Some(true);
-                        }
-                    }
-                    Err(reason) => l.problems.add((Skipped { path: x.source.clone(), reason }, x.name.clone())),
+            match lead {
+                None | Some(Ok(Lead::Nowhere)) => {}
+                Some(Ok(Lead::Back(to))) => {
+                    lock(&self.back).add(Later { path: x.source.clone(), name: x.name.clone(), to });
                 }
+                Some(Ok(Lead::To(to))) => {
+                    x.modified = facts_of(&x.source).map_or(x.modified, |real| real.modified);
+                    if folder.behind {
+                        lock(&self.later).add(Later { path: x.source.clone(), name: x.name.clone(), to });
+                    } else {
+                        lock(&self.entered).add(to);
+                        inside = Some(true);
+                    }
+                }
+                Some(Err(reason)) => l.problems.add((Skipped { path: x.source.clone(), reason }, x.name.clone())),
             }
             let go_on = self.note(&x);
             all.add((order, x, inside));
@@ -289,19 +347,31 @@ pub fn name_of(input: &Input) -> String {
     name
 }
 
-/// Lists files and folders below the inputs. `on_found` is told everything at once; the scan is cancelled when it returns
-/// false.
+/// What there is to pack.
+#[derive(Default)]
+pub struct Scanned {
+    pub found: Vec<Found>,
+    pub missed: Vec<Missed>,
+    /// Links that lead out of the inputs, each of them once. If these are not followed, also those that nobody can follow.
+    pub outside: Vec<LinkOutside>,
+    /// Those of them that could be followed.
+    pub can_follow: Vec<LinkOutside>,
+}
+/// Lists files and folders below the inputs. `follow`: also links that lead out of them, or else these are left out. `on_found` is told everything at once; the
+/// scan is cancelled when it returns false.
 pub fn scan(
-    inputs: &[Input], exclude: &[String], pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
-) -> Res<(Vec<Found>, Vec<Missed>)> {
+    inputs: &[Input], exclude: &[String], follow: bool, pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
+) -> Res<Scanned> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     let scan = Scan {
         exclude,
         inputs,
+        follow,
         links: OnceLock::new(),
         entered: Mutex::default(),
         later: Mutex::default(),
         back: Mutex::default(),
+        outside: Mutex::default(),
         on_found: Mutex::new(on_found),
         cancelled: AtomicBool::new(false),
     };
@@ -361,7 +431,12 @@ pub fn scan(
             missed.add((Skipped { reason: Error::new(Errc::Unsupported, why, &path), path }, name));
         }
     }
-    Ok((found, missed))
+    let mut all = core::mem::take(&mut *lock(&scan.outside));
+    all.sort_unstable();
+    all.dedup_by(|b, a| a.real == b.real);
+    all.sort_unstable_by(|a, b| a.link.cmp(&b.link));
+    let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| x.link.clone()));
+    Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow })
 }
 fn walk(
     scan: &Scan<'_>, folders: Vec<Arc<Folder>>, pool: &Pool, found: &mut Vec<Found>, missed: &mut Vec<Missed>,

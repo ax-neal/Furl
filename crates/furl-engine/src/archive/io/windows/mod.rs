@@ -23,7 +23,7 @@ use windows_sys::Win32::System::Threading::{CreateEventW, Sleep};
 pub use mapping::{Mapping, View, load_soon};
 pub use names::{
     CASE_MATTERS, Name, archive_name, disk_name, key_of, key_of_path, name_for, name_for_others, name_from_outside,
-    pattern_for, shown_path, without_case,
+    pattern_for, shown_path, usual_path, without_case,
 };
 
 use super::scan::Facts;
@@ -634,7 +634,7 @@ pub fn list_folder(path: &Path, mut f: impl FnMut(OsString, Result<Facts>) -> bo
             }
             // of a link to a file only what it leads to is of interest; Windows does not go through one that leads to a folder
             let facts = if link && !folder {
-                behind(&path.join(&name)).map(|x| Facts { go_inside: false, ..x })
+                behind(&path.join(&name)).map(|x| Facts { go_inside: false, link: !x.folder, ..x })
             } else {
                 Ok(facts)
             };

@@ -42,42 +42,52 @@ const RIPPLE: f32 = 3.2;
 const GRAPH_SECONDS: f64 = 30.0;
 const PAUSE: &str = "Leaves the disk and the processor to others until you resume";
 
-// ---- skipped files
+// ---- files, and something about each of them
 
-struct SkippedList {
+/// Why files were skipped, or what links lead to.
+pub struct FileList {
     base: Base,
     list: ListState,
-    /// Names and reasons.
+    label: &'static str,
+    /// What is said about them ends with a path, of which the end matters as well.
+    has_paths: bool,
     rows: RefCell<Vec<(String, String)>>,
-    /// Width of the widest name in the normal look, so the reasons line up.
-    names: Cell<f32>,
+    /// Width of the widest name in the normal look, so that what is said about them lines up.
+    names: Cell<Option<f32>>,
 }
-impl SkippedList {
-    fn new() -> Rc<Self> {
+impl FileList {
+    pub const ROW: f32 = 32.0;
+
+    pub fn new(label: &'static str, has_paths: bool, rows: Vec<(String, String)>) -> Rc<Self> {
         let list = Rc::new_cyclic(|me: &Weak<Self>| Self {
             base: Base::new(me),
-            list: ListState::new(32.0, false, false),
-            rows: RefCell::default(),
+            list: ListState::new(Self::ROW, false, false),
+            label,
+            has_paths,
+            rows: RefCell::new(rows),
             names: Cell::default(),
         });
         let me: Weak<dyn List> = Rc::downgrade(&list) as _;
         list.set_up(me);
         list
     }
-    fn set(&self, skipped: &[Skipped]) {
-        let reason =
-            |s: &Skipped| if s.reason.detail.is_empty() { s.reason.to_string() } else { s.reason.detail.clone() };
-        *self.rows.borrow_mut() = skipped.iter().map(|s| (name_of(&s.path), reason(s))).collect();
-        // Measuring a few hundred is plenty; longer names are cut in the middle anyway.
-        let ui = self.ui();
-        let rows = self.rows.borrow();
-        let widest = rows.iter().take(300).fold(0f32, |w, row| w.max(ui.text().measure(&row.0, Type::Row).w));
-        self.names.set(widest / ui.text().room());
-        drop(rows);
+    fn set(&self, rows: Vec<(String, String)>) {
+        *self.rows.borrow_mut() = rows;
+        self.names.take();
         self.rows_changed(false);
     }
+    fn names_width(&self, c: &Canvas) -> f32 {
+        let widest = self.names.get().unwrap_or_else(|| {
+            // Measuring a few hundred is plenty; longer names are cut in the middle anyway.
+            let rows = self.rows.borrow();
+            let widest = rows.iter().take(300).fold(0f32, |w, row| w.max(c.measure(&row.0, Type::Row).w));
+            widest / c.room()
+        });
+        self.names.set(Some(widest));
+        widest * c.room()
+    }
 }
-impl List for SkippedList {
+impl List for FileList {
     fn list(&self) -> &ListState {
         &self.list
     }
@@ -94,16 +104,17 @@ impl List for SkippedList {
         }
         let (name, reason) = &self.rows.borrow()[row];
         let mut line = r.inset_by(14.0, 0.0);
-        let left = line.cut_left((line.w * 0.36).min(self.names.get() * c.room() + 4.0), 20.0);
+        let left = line.cut_left((line.w * 0.36).min(self.names_width(c) + 4.0), 20.0);
         c.text(left, &c.text_engine.fit_middle(name, Type::Row, left.w), Type::Row, c[Tok::Text1]);
-        c.text(line, reason, Type::Row, c[Tok::Text2]);
+        let cut = self.has_paths.then(|| c.text_engine.fit_middle(reason, Type::Row, line.w));
+        c.text(line, cut.as_deref().unwrap_or(reason), Type::Row, c[Tok::Text2]);
     }
     fn row_label(&self, row: usize) -> String {
         let (name, reason) = &self.rows.borrow()[row];
         format!("{name}. {reason}")
     }
 }
-impl Widget for SkippedList {
+impl Widget for FileList {
     fn base(&self) -> &Base {
         &self.base
     }
@@ -111,7 +122,7 @@ impl Widget for SkippedList {
         Behaviour::List(self)
     }
     fn label(&self) -> String {
-        "Skipped files".into()
+        self.label.into()
     }
 }
 
@@ -206,7 +217,7 @@ pub struct JobView {
     pause: Rc<Button>,
     cancel: Rc<Button>,
     buttons: RefCell<Vec<Rc<Button>>>,
-    skipped: Rc<SkippedList>,
+    skipped: Rc<FileList>,
     details: RefCell<Option<Rc<Details>>>,
     places: Cell<Places>,
 }
@@ -268,7 +279,7 @@ impl JobView {
             pause: Button::plain("Pause"),
             cancel: Button::plain("Cancel"),
             buttons: RefCell::default(),
-            skipped: SkippedList::new(),
+            skipped: FileList::new("Skipped files", false, Vec::new()),
             details: RefCell::default(),
             places: Cell::default(),
         });
@@ -599,7 +610,9 @@ impl JobView {
         }
         drop(t);
         if !s.skipped.is_empty() {
-            self.skipped.set(&s.skipped);
+            let reason =
+                |s: &Skipped| if s.reason.detail.is_empty() { s.reason.to_string() } else { s.reason.detail.clone() };
+            self.skipped.set(s.skipped.iter().map(|s| (name_of(&s.path), reason(s))).collect());
             self.skipped.show(true);
         } else {
             self.close_soon();

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use super::container::{Container, HEADER_SIZE, Header};
 use super::contents::{Family, thread_count};
-use super::create::{Going, kind_of_new, leave_out_names, make_unique};
+use super::create::{Going, kind_of_new, leave_out_names, look_around, make_unique};
 use super::index::{Group, Item};
-use super::io::{self, File, Found};
+use super::io::{self, File, Found, Scanned};
 use super::ledger::{
     Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, VERSIONS, new_header, put_in_order, settle, turn_page,
 };
@@ -168,22 +168,20 @@ impl Work<'_> {
 
     /// `unread`: hears of everything that people miss, by its name in the archive.
     fn scan(
-        &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, skipped: &mut Vec<Skipped>, unread: &mut Unread,
+        &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, stats: &mut Stats, unread: &mut Unread,
     ) -> Res<Vec<Found>> {
-        let _span = trace::span("(scan)");
-        let (target, status) = (self.target, self.status);
-        let count = |f: &Found| {
-            status.bytes_total.fetch_add(f.size, Ordering::Relaxed);
-            status.files_total.fetch_add(u32::from(!f.folder), Ordering::Relaxed);
-            !self.stop.stopped()
+        let target = self.target;
+        let Scanned { mut found, missed, outside, .. } = match self.what {
+            What::Made(look) => {
+                let _span = trace::span("(scan)");
+                let found = look()?;
+                found.iter().for_each(|f| self.status.found(f));
+                Scanned { found, ..Default::default() }
+            }
+            _ => look_around(inputs, self.options, pool, self.status, self.stop)?,
         };
-        let (mut found, missed) = match self.what {
-            What::Made(look) => (look()?, Vec::new()),
-            _ => io::scan(inputs, &self.options.exclude, pool, &count)?,
-        };
-        if matches!(self.what, What::Made(_)) {
-            found.iter().for_each(|f| _ = count(f));
-        }
+        stats.links_outside = outside;
+        let skipped = &mut stats.skipped;
         for (s, name) in missed {
             // What is there now but does not go into archives, like a link to a drive, is no gap.
             if s.reason.code != Errc::Unsupported {
@@ -294,7 +292,7 @@ impl Work<'_> {
             }
         }
         let mut unread = Unread::default();
-        let found = self.scan(inputs, &pool, &taken, &mut stats.skipped, &mut unread)?;
+        let found = self.scan(inputs, &pool, &taken, &mut stats, &mut unread)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());

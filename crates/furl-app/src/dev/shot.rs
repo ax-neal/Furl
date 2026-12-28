@@ -18,7 +18,7 @@ use crate::base::geom::*;
 use crate::base::kinds::Kind;
 use crate::core::app::Wishes;
 use crate::core::archive_model::simplify;
-use crate::core::job::{JobKind, JobPlan, JobQuestion, Work};
+use crate::core::job::{Existing, JobKind, JobPlan, Work};
 use crate::core::scan::ScanTotals;
 use crate::core::settings::Recent;
 use crate::gfx::app_icon::{draw_app_icon, draw_document_icon};
@@ -40,7 +40,7 @@ use crate::update::{Stage as Step, Version, VersionNotes};
 use crate::views::View;
 use crate::views::archive_view::ArchiveView;
 use crate::views::create_view::CreateView;
-use crate::views::dialogs::{confirm, conflict_dialog, password_dialog};
+use crate::views::dialogs::{confirm, conflict_dialog, links_dialog, password_dialog};
 use crate::views::job_view::JobView;
 use crate::views::unfurl_view::UnfurlView;
 
@@ -292,6 +292,15 @@ fn unpacking(s: &Stage, name: &str) {
     s.wait_for(|| s.app.view_as::<UnfurlView>().is_some() || s.app.ui.modal());
     s.resize(s.app.small_size());
     s.advance(0.6);
+}
+fn some_links(n: usize) -> Vec<LinkOutside> {
+    let all = [
+        ("Old plans", "D:\\Archive\\Plans"),
+        ("Fonts", "C:\\Windows\\Fonts"),
+        ("Notes for the harbour, second part.txt", "C:\\Users\\Kim\\Documents\\Letters and more\\Private\\Notes.txt"),
+    ];
+    let link = |(name, to): &(&str, &str)| LinkOutside { path: Path::new("D:\\Projects").join(name), to: to.into() };
+    all.iter().cycle().take(n).map(link).collect()
 }
 fn small_command(s: &Stage, verb: &str, path: &str) {
     s.app.run_command_line(&[verb.into(), path.into()]);
@@ -785,7 +794,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("job-conflict", |s| {
         play(s, JobKind::Extract, 0.35);
         let day = format::now();
-        let question = JobQuestion {
+        let question = Existing {
             destination: "D:\\Backups\\Harbour\\docs\\Release checklist.md".into(),
             existing_size: 48_211,
             existing_modified: day - 41 * DAY,
@@ -793,6 +802,16 @@ const SCENES: &[(&str, Scene)] = &[
             incoming_modified: day - 3 * DAY,
         };
         s.app.ui.open(conflict_dialog(question, |_, _| {}));
+        s.advance(0.6);
+    }),
+    ("job-links", |s| {
+        play(s, JobKind::Create, 0.0);
+        s.app.ui.open(links_dialog(&some_links(3), |_| {}));
+        s.advance(0.6);
+    }),
+    ("job-many-links", |s| {
+        play(s, JobKind::Create, 0.0);
+        s.app.ui.open(links_dialog(&some_links(43), |_| {}));
         s.advance(0.6);
     }),
     ("job-stop", |s| {
@@ -1085,6 +1104,13 @@ const SCENES: &[(&str, Scene)] = &[
     ("create-self", |s| {
         fill_create(s);
         s.app.view_as::<CreateView>().unwrap().form().choose(Format::SelfExtracting);
+        s.advance(0.6);
+    }),
+    ("small-links", |s| {
+        small(s);
+        play(s, JobKind::Create, 0.0);
+        s.app.ui.open(links_dialog(&some_links(1), |_| {}));
+        s.resize(s.app.small_size());
         s.advance(0.6);
     }),
     ("small-password", |s| {

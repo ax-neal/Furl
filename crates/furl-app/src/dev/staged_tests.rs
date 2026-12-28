@@ -33,13 +33,14 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 11] = [
+pub const ALL: [(&str, fn(&Report)); 12] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
+    ("links", links),
     ("versions", versions),
     ("explorer", explorer_switches),
     ("updates", updates),
@@ -969,6 +970,90 @@ fn formats(r: &Report) {
     there.iter().for_each(|name| _ = std::fs::remove_file(folder.join(name)));
     _ = std::fs::remove_dir(&folder);
     s.app.show_home();
+}
+
+/// Links in folders that lead to something that nobody has chosen.
+fn links(r: &Report) {
+    r.section("Links that lead outside");
+    let title = |s: &Stage| s.app.ui.top().map_or_else(String::new, |o| o.label());
+    let asks = |s: &Stage| title(s) == "3 links lead out of what you chose";
+    let small = |answer: &str| {
+        let s = command(&["--create-here", "D:\\Projects\\quick clean outside"]);
+        s.resize(s.app.small_size());
+        s.advance(0.6); // until nothing more can come
+        s.wait_for(|| s.app.ui.modal());
+        let wants = s.app.small_size();
+        s.resize(wants);
+        s.advance(0.3);
+        r.check(asks(&s) && wants.h > JobView::SMALL.h + 100.0, "the job asks once, and the window grows for that");
+        let list = s.find("links").unwrap();
+        r.check(
+            list.items().len() == 3
+                && list.item(0).name == "Fonts. leads to C:\\Windows\\Fonts"
+                && list.rect().h >= 96.0
+                && list.rect().bottom() < s.find("include").unwrap().rect().y,
+            format!("all of them can be seen, and where they lead to: {}", list.item(0).name),
+        );
+        s.advance(5.0);
+        r.check(asks(&s) && !job_view(&s).unwrap().finished(), "it waits for the answer");
+        match answer {
+            "" => escape(&s),
+            tag => s.click(tag),
+        }
+        r.check(!s.app.ui.modal(), "one answer is enough");
+        s
+    };
+    for (answer, files, says) in
+        [("include", "1,604 files", "what is there goes in"), ("leave-out", "1,284 files", "or stays out")]
+    {
+        let s = small(answer);
+        r.check(finished(&s).starts_with("Furled in") && job_view(&s).unwrap().label().contains(files), says);
+        s.advance(1.3);
+        r.check(s.host.closed.get(), "and then the window goes, for that was what somebody wanted");
+    }
+    for answer in ["cancel", ""] {
+        let s = small(answer);
+        s.wait_for(|| s.host.closed.get());
+        r.check(s.host.closed.get(), "without an answer there is no archive");
+    }
+
+    // in the large window, for a new archive, another version, and what is added
+    let s = stage();
+    let said = listen(&s);
+    s.app.show_create(Vec::new());
+    create_view(&s).add_ready("D:\\Projects\\quick clean outside", true, Default::default());
+    s.app.draft_or_new().borrow_mut().folder = std::env::temp_dir();
+    create_view(&s).create();
+    s.wait_for(|| s.app.ui.modal());
+    r.check(asks(&s) && s.host.taskbar.get() == TaskbarState::Paused, "the taskbar says that somebody is needed");
+    r.check(has_focus(&s, "include"), "Enter includes them, as it was before anybody was asked");
+    escape(&s);
+    s.wait_for(|| !s.app.working());
+    r.check(
+        s.app.view_as::<CreateView>().is_some() && *said.borrow() == "Cancelled. No archive was left behind.",
+        format!("without an answer the form is back: {}", said.borrow()),
+    );
+    open(&s, "D:\\Backups\\quick clean outside versions.furl");
+    s.app.new_version();
+    create_view(&s).add_ready("D:\\Projects\\Harbour", true, Default::default());
+    create_view(&s).create();
+    s.wait_for(|| s.app.ui.modal());
+    r.check(asks(&s), "another version asks as well");
+    s.click("leave-out");
+    r.check(finished(&s).starts_with("Furled in"), "and goes on");
+    open(&s, "D:\\Backups\\quick clean outside.zip");
+    s.app.add_to_archive(vec!["D:\\Projects\\Brand new".into()], None);
+    s.wait_for(|| asks(&s));
+    r.check(asks(&s) && job_view(&s).is_some(), "so does what is added to an archive");
+    s.click("include");
+    s.wait_for(|| !s.app.working());
+    r.check(!s.app.ui.modal() && s.app.view_as::<ArchiveView>().is_some(), "after which the archive is shown again");
+    let none = command(&["--create-here", "D:\\Projects\\quick clean"]);
+    none.advance(0.6);
+    r.check(
+        finished(&none).starts_with("Furled in") && !none.app.ui.modal(),
+        "nobody is asked if there are no such links",
+    );
 }
 
 /// Archives that keep what was in them before.

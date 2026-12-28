@@ -286,6 +286,8 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
 
 - With the contents an archive keeps names, the date of the last change, and attributes such as "hidden"; on Linux also who may do what with a file. It does
   not keep owners, access lists or the date when a file was made.
+- On Windows, a link counts as what it leads to. Some lead out of the folder that you pack, and then the archive has more in it than that folder. The app shows
+  you these and asks; `furl` says so, and leaves them out with `--links-outside skip`. On Linux links go into archives as links.
 - If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
   in the app.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is

@@ -18,7 +18,7 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use scan::{Entered, Found, Lead, Links, Missed, name_of, of_a_link, refresh_size, scan, source_of};
+pub use scan::{Entered, Found, Lead, Links, Missed, Scanned, name_of, of_a_link, refresh_size, scan, source_of};
 pub use system::*;
 
 use crate::base::Sent;
@@ -465,12 +465,13 @@ mod tests {
         ];
         let seen = AtomicU32::new(0);
         let list = |more: bool| {
-            scan(&inputs, &["*.tmp".into()], &pool, &|_| {
+            scan(&inputs, &["*.tmp".into()], true, &pool, &|_| {
                 seen.fetch_add(1, Ordering::Relaxed);
                 more
             })
         };
-        let (found, missed) = list(true).unwrap();
+        let Scanned { found, missed, outside, .. } = list(true).unwrap();
+        assert!(outside.is_empty());
         let names: Vec<(&str, u64)> = found.iter().map(|f| (&f.name[..], f.size)).collect();
         let expected = [
             ("x/y", 0),
