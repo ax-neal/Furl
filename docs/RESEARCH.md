@@ -914,6 +914,15 @@ itself without any partition in it kept `furl m` busy for ever. Forgetting a ver
   several places were passed over in the same way.
 - *An allowance in a test* that only Balanced needs counted for Ultra as well.
 
+**A review from outside of both branches** (28 December) found ten mistakes, all of them real. What `dev` had is described in [the roadmap](ROADMAP.md) (task 18); these two were only here:
+
+- *The image of a whole disk lost logical partitions.* What belongs to no partition only comes along with 16 MB at either end, and the table of a logical partition can stand anywhere in there. The test for disks in use had one table at the beginning, like all disks that one makes up without thinking of others. Now whatever
+  is read to find the partitions is in the image, by construction, and 400 made-up disks have their tables anywhere, also those that have become larger and have their second table (GPT) in the middle.
+- *`-q` hid that a drive was read while others wrote to it*, the exit code was 0, and `--keep` took earlier versions away, one of which may have been the last good one. The warning stood in the same function as the friendly words that `-q` is meant for.
+
+What to learn from it: every one of these parts had its tests. What had none was how they work together, and what a tool does when it fails itself: the suite took a program that crashed when it was to list its tests for one without tests, and `bench/trial.py` said WRONG and ended with success.
+A test that puts links, missing drives, exclusions, retention and cancelling together at random found two more mistakes within a minute, one of them in all versions since 1.5.0. And it found a hole in one of the corrections, which its author had taken for finished.
+
 **Benchmarks that had compared nothing** (27 December, found by a review from outside). `bench/trial.py` and `bench/compare.py` compared what was unpacked with `filecmp`, which remembers results by name, size and time, also with `shallow=False`. All programs restore the time, so when several
 unpacked to the same place in turns, only the first one was looked at. And folders called `.git` or `__pycache__` were passed over, of which `bigfolder` has one. `tools/alike.py` reads every byte, and has a test that the old way fails in four of six points. All twelve sets at all four levels, and `dev`
 at `-3`, were compared again: 60 of 60 are right.

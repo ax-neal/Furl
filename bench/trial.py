@@ -62,6 +62,7 @@ def bring(name, sets, to):
 
 
 def measure(o):
+    """Returns 1 if something did not come out as it went in."""
     sets = data.load()
     results = []
     for name in data.chosen(o.sets, sets, lambda s: s.get("goal")):
@@ -83,6 +84,9 @@ def measure(o):
             most = lambda what, i: lambda x: max(y[i] for y in x[what])
             print(f"{r['set']:14}-{r['level']} {change(lambda x: x['size'])} {change(middle('pack', 0))} {change(middle('unpack', 0))} "
                   f"{change(most('pack', 2))} {change(most('unpack', 2))}")
+    if wrong := [f"{b['name']} at -{r['level']}: {r['set']}" for r in results for b in r["builds"] if not b["good"]]:
+        print("\nWRONG: what was unpacked differs from the original: " + ", ".join(wrong))
+    return int(bool(wrong))
 
 
 def one_set(o, name, source, level, threads):
@@ -146,4 +150,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

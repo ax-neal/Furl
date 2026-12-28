@@ -179,6 +179,11 @@ impl Used {
         }
         c.min(end) - cluster
     }
+    pub fn set(&mut self, from: u64, count: u64) {
+        for c in from..from + count {
+            self.bits[(c / 8) as usize] |= 1 << (c % 8);
+        }
+    }
     fn clear(&mut self, from: u64, count: u64) {
         for c in from..from + count {
             self.bits[(c / 8) as usize] &= !(1 << (c % 8));

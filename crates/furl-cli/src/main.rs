@@ -368,13 +368,18 @@ fn tell_image(i: &ImageInfo) {
         }
     }
     say!("{text}");
-    for drive in &i.in_use {
+}
+/// Drives that others could write to while they were read. Whoever wants to hear nothing else has to hear of these. Returns whether there are any.
+fn tell_in_use(images: &[ImageInfo]) -> bool {
+    let drives = || images.iter().flat_map(|i| &i.in_use);
+    for drive in drives() {
         complain!(
             "{}: Windows cannot make a copy of this drive as it is at one moment. It was read while in use, so files that somebody \
              wrote to may be damaged in the image.",
             plain(drive.trim_end_matches('\\'))
         );
     }
+    drives().next().is_some()
 }
 /// Files and folders, or whole drives.
 fn snapshots(o: &Options, of_drives: bool) -> Code {
@@ -407,29 +412,35 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
             snapshot(archive, &inputs, &o.create, progress, stop()).map(|r| (r, Vec::new()))
         }
     });
-    let (r, images) = match r {
-        Ok(r) => r,
-        Err(e) => return fail(e),
-    };
+    match r {
+        Ok((r, images)) => after_snapshot(o, archive, &r, &images),
+        Err(e) => fail(e),
+    }
+}
+/// Says what has become of it, and forgets the versions that nobody wants to keep, if this is the time for that.
+fn after_snapshot(o: &Options, archive: &Path, r: &Stats, images: &[ImageInfo]) -> Code {
     report_skipped(&r.skipped);
     report_links(o, &r.links_outside);
     if !o.quiet {
         images.iter().for_each(tell_image);
     }
+    let in_use = tell_in_use(images);
     if !o.quiet {
-        tell_version(archive, &r);
+        tell_version(archive, r);
     }
-    // A drive that is missing, or a single file that cannot be read any more, is reason to keep the earlier backups. What has never been in the archive
-    // is none, like links that lead to nothing, or nothing would ever be forgotten.
+    // A drive that is missing, or a single file that cannot be read any more, is reason to keep the earlier backups, and so is a drive that may be damaged in the new one. What has never been in the
+    // archive is none, like links that lead to nothing, or nothing would ever be forgotten.
     let kept = match (o.keep, &r.stale) {
         (None, _) => 0,
         (_, None) => forget_some(o, archive, &[]),
         (_, Some(path)) => {
-            complain!("furl: all versions are kept this time, because {} could not be read", path_of(path));
+            let is_in_use = images.iter().flat_map(|i| &i.in_use).any(|x| Path::new(x) == path);
+            let why = if is_in_use { "was read while in use" } else { "could not be read" };
+            complain!("furl: all versions are kept this time, because {} {why}", path_of(path));
             1
         }
     };
-    kept.max(Code::from(!r.skipped.is_empty()))
+    kept.max(Code::from(in_use || !r.skipped.is_empty()))
 }
 /// These versions, or all but the last ones.
 fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
@@ -848,4 +859,34 @@ fn main() {
     drop(span);
     trace::write();
     exit(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use furl_tests::{Scratch, save};
+
+    use super::*;
+
+    /// A drive that others could write to while it was read may be damaged in the newest version. So the earlier ones stay, and scripts that want to hear of nothing else learn of it as well.
+    #[test]
+    fn a_drive_that_was_in_use() {
+        let s = Scratch::new("cli-in-use");
+        let (archive, folder) = (s.join("a.furl"), s.join("in"));
+        let o = Options { quiet: true, keep: Some(1), ..Default::default() };
+        let another = |text: &str| {
+            save(folder.join("file"), text);
+            snapshot(&archive, &[folder.clone().into()], &o.create, None, stop()).unwrap()
+        };
+        another("one");
+        let r = another("two");
+        let versions = || o.open_at(&archive).unwrap().info().versions.len();
+        let image = |in_use: Vec<String>| ImageInfo { in_use, ..Default::default() };
+        let in_use = [image(vec![]), image(vec!["D:\\".into()])];
+        let stale = Stats { stale: Some("D:\\".into()), ..r.clone() };
+        assert_eq!((after_snapshot(&o, &archive, &stale, &in_use), versions()), (1, 2));
+        // also if nobody wants to forget anything
+        let keeps_all = Options { quiet: true, ..Default::default() };
+        assert_eq!((after_snapshot(&keeps_all, &archive, &stale, &in_use), versions()), (1, 2));
+        assert_eq!((after_snapshot(&o, &archive, &r, &in_use[..1]), versions()), (0, 1));
+    }
 }

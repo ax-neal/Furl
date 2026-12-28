@@ -245,7 +245,7 @@ impl Image {
         let ask = |name: String| Volume { places: places_of(&name), paths: paths_of(&name), name };
         let OnDisk { whole: mut found, known, mut in_use } = on_disk(number, all.into_iter().map(ask));
         // If Windows has a volume where nobody here sees a partition, the table is of another kind than those that are known. Then no gap is one for certain.
-        let every_gap = !table::look(&*whole)?.0.has_all(&known);
+        let every_gap = !table::look(&*whole)?.layout.has_all(&known);
         // Drives keep their letters, but disks do not keep their numbers. And in the next version the same disk should have the same name.
         let paths = found.iter().flat_map(|(v, _)| v.paths.iter().flatten());
         let letter = paths.filter(|p| p.len() == 3 && p.ends_with(":\\")).min();
@@ -277,10 +277,10 @@ impl Image {
         // what is not a copy may change at any time
         Ok((Self { still: false, _shadow: shadow, ..image }, ImageInfo { name, in_use, ..about }))
     }
-    /// `volume`: it is one for certain, even if nobody here knows its kind. `every_gap`: with all that belongs to no partition, or else only with its edges. If nobody knows what is on the
-    /// disk, all of it is in the image in any case.
+    /// `volume`: it is one for certain, even if nobody here knows its kind. `every_gap`: with all that belongs to no partition, or else only with its edges and with what says where the partitions
+    /// are. If nobody knows what is on the disk, all of it is in the image in any case.
     fn of(disk: Arc<dyn Disk>, volume: bool, every_gap: bool) -> Res<(Self, ImageInfo)> {
-        let (layout, sector) = table::look(&*disk)?;
+        let table::Table { layout, sector, places } = table::look(&*disk)?;
         let mut about = ImageInfo { size: disk.size(), ..Default::default() };
         let mut ids = [[0; 16]; 5];
         for id in &mut ids {
@@ -339,8 +339,17 @@ impl Image {
             for (from, to) in ends.zip(begins) {
                 let (from, to) = ((from + EDGE).next_multiple_of(MB), to.saturating_sub(EDGE) / MB * MB);
                 if from < to {
-                    about.free += to - from;
-                    spaces.add(Space { at: from, cluster: MB, used: Used::nothing((to - from) / MB) });
+                    let mut used = Used::nothing((to - from) / MB);
+                    // Logical partitions have tables of their own, which can stand far in front of them. Without these there would be no such partitions in the image.
+                    for place in &places {
+                        let (first, end) =
+                            (place.at.max(from) - from, (place.at + place.size).min(to).max(from) - from);
+                        if first < end {
+                            used.set(first / MB, end.div_ceil(MB) - first / MB);
+                        }
+                    }
+                    about.free += (used.clusters - used.count()) * MB;
+                    spaces.add(Space { at: from, cluster: MB, used });
                 }
             }
             spaces.sort_by_key(|s| s.at);
@@ -593,12 +602,22 @@ pub fn image(
         }
         Ok(all)
     };
-    let stats = versions::keep(archive, &look, options, progress, stop)?;
-    Ok((stats, about.into_inner().unwrap_or_else(|e| e.into_inner())))
+    let mut stats = versions::keep(archive, &look, options, progress, stop)?;
+    let about = about.into_inner().unwrap_or_else(|e| e.into_inner());
+    if stats.stale.is_none() {
+        stats.stale = in_use(&about);
+    }
+    Ok((stats, about))
+}
+/// The first drive that others could write to while it was read. What is in this version of it may be damaged, so an earlier one may be the last good one.
+fn in_use(images: &[ImageInfo]) -> Option<PathBuf> {
+    images.iter().flat_map(|x| &x.in_use).next().map(PathBuf::from)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     /// A disk in memory, and the size of its sectors.
@@ -704,6 +723,10 @@ mod tests {
             [("nobody sees it", 5, None), ("system", 50, c("C:\\")), ("seen or not", 150, c("seen or not"))]
         );
         assert_eq!(on.in_use, ["G:\\", "H:\\", "J:\\", "no answer, and nobody sees it", "no answer at all"]);
+        // an earlier version may be the last good one then
+        let image = |in_use: &[String]| ImageInfo { in_use: in_use.to_vec(), ..Default::default() };
+        assert_eq!(in_use(&[image(&[]), image(&on.in_use)]), Some("G:\\".into()));
+        assert_eq!(in_use(&[image(&[]), image(&[])]), None);
         let known: Vec<_> = on.known.iter().map(|p| p.at).collect();
         assert_eq!(known, [50, 5, 90, 70, 110, 130, 150]);
     }
@@ -761,6 +784,137 @@ mod tests {
             assert!(to == all[at..at + size], "{size} at {at}");
         }
         assert!(image.disk.read(raw.len() as u64 - 5, &mut [0; 6]).is_err());
+    }
+
+    /// A disk with next to nothing on it, as large as anybody wants to have it.
+    struct Sparse {
+        size: u64,
+        there: BTreeMap<u64, Vec<u8>>,
+    }
+    impl Disk for Sparse {
+        fn size(&self) -> u64 {
+            self.size
+        }
+        fn sector(&self) -> u32 {
+            512
+        }
+        fn read(&self, at: u64, to: &mut [u8]) -> Result {
+            let end = at + to.len() as u64;
+            assert!(end <= self.size, "{at}: behind the end");
+            to.fill(0);
+            for (from, data) in self.there.range(..end) {
+                let (first, last) = (at.max(*from), end.min(from + data.len() as u64));
+                if first < last {
+                    let place = |x: u64, begin: u64| (x - begin) as usize;
+                    to[place(first, at)..place(last, at)]
+                        .copy_from_slice(&data[place(first, *from)..place(last, *from)]);
+                }
+            }
+            Ok(())
+        }
+        fn path(&self) -> &Path {
+            Path::new("a disk with next to nothing on it")
+        }
+    }
+    /// What comes out of the archive, as a disk again.
+    struct Restored(Image);
+    impl Disk for Restored {
+        fn size(&self) -> u64 {
+            self.0.disk.size()
+        }
+        fn sector(&self) -> u32 {
+            512
+        }
+        fn read(&self, at: u64, to: &mut [u8]) -> Result {
+            self.0.fill(at, to)
+        }
+        fn path(&self) -> &Path {
+            self.0.disk.path()
+        }
+    }
+    /// The table of a logical partition mostly stands right in front of it, but nothing says that it has to, and a disk that has become larger has the second one of its two tables somewhere in the
+    /// middle. Wherever they are, the image has the same partitions, although it leaves out what belongs to none.
+    #[test]
+    fn the_image_has_the_same_partitions() {
+        let mut state = 7u64;
+        let mut below = |n: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % n
+        };
+        /// Kind, beginning and size in MB.
+        fn sector_with(entries: &[(u8, u64, u64)]) -> Vec<u8> {
+            let mut data = vec![0; 512];
+            for (i, &(kind, first, size)) in entries.iter().enumerate() {
+                let e = &mut data[446 + 16 * i..][..16];
+                e[4] = kind;
+                e[8..12].copy_from_slice(&((first * MB / 512) as u32).to_le_bytes());
+                e[12..].copy_from_slice(&((size * MB / 512) as u32).to_le_bytes());
+            }
+            data[510..].copy_from_slice(&[0x55, 0xAA]);
+            data
+        }
+        let (mut in_the_middle, mut free) = (0, 0);
+        for round in 0..400 {
+            let mut there = BTreeMap::new();
+            let size = if round % 4 == 0 {
+                // of the newer kind, on a disk that was smaller once
+                let f = table::frame((3 + below(60)) * MB, 512, [[1; 16], [2; 16]]);
+                there.insert(f.size - f.back.len() as u64, f.back);
+                there.insert(0, f.front);
+                f.size + below(300) * MB
+            } else {
+                // some partitions, and then one with others in it
+                let (mut at, mut first) = (1, Vec::new());
+                for _ in 0..below(3) {
+                    at += below(90);
+                    first.push((0x83, at, 1 + below(40)));
+                    at += first.last().unwrap().2;
+                }
+                let begin = at + below(90);
+                let mut chain = Vec::new();
+                at = begin;
+                for _ in 0..1 + below(5) {
+                    // a table, and somewhere behind it the partition, unless that has been deleted
+                    let (table, from, size) = (at, 1 + below(90), 1 + below(40));
+                    at += from + size + below(60);
+                    chain.push((table, (!chain.is_empty() && below(4) == 0, from, size)));
+                }
+                first.push((0x0F, begin, at - begin));
+                there.insert(0, sector_with(&first));
+                // the first one stands where the partition around them begins, and the others in any order
+                for i in (2..chain.len()).rev() {
+                    chain.swap(i, 1 + below(i as u64) as usize);
+                }
+                for (i, &(table, (deleted, from, size))) in chain.iter().enumerate() {
+                    let mut entries = if deleted { vec![] } else { vec![(7, from, size)] };
+                    entries.extend(chain.get(i + 1).map(|next| (5, next.0 - begin, 1)));
+                    there.insert(table * MB, sector_with(&entries));
+                }
+                at * MB + below(200) * MB
+            };
+            let tables: Vec<(u64, Vec<u8>)> = there.iter().map(|(at, data)| (*at, data.clone())).collect();
+            // what nobody needs, and never in a table
+            for i in 1..size / (20 * MB) {
+                there.entry(i * 20 * MB + 5000).or_insert(vec![9; 100]);
+            }
+            let disk = Arc::new(Sparse { size, there });
+            let before = table::look(&*disk).ok().unwrap();
+            let Layout::Parts(parts) = &before.layout else { panic!("round {round}: {:?}", before.layout) };
+            let (image, about) = Image::of(disk.clone(), false, false).ok().unwrap();
+            free += about.free;
+            let image = Restored(image);
+            assert_eq!(table::look(&image).ok().unwrap().layout, before.layout, "round {round}");
+            for (at, data) in tables {
+                let mut to = vec![1; data.len()];
+                image.read(at, &mut to).unwrap();
+                assert!(to == data, "round {round}: the table at {} MB is another one", at / MB);
+                assert!(image.0.blocks.contains(&((at / BLOCK) as u32)), "round {round}: {} MB is left out", at / MB);
+                // further from all partitions and from both ends than what is taken in any case
+                let ends = parts.iter().flat_map(|p| [p.at, p.at + p.size]).chain([0, size]);
+                in_the_middle += u32::from(ends.map(|x| x.abs_diff(at)).min().unwrap() > 17 * MB);
+            }
+        }
+        assert!(in_the_middle > 100 && free / MB > 10_000, "{in_the_middle} tables, {} MB", free / MB);
     }
 
     /// Of a disk without a table, or with one that is unknown, nobody can say what is free: also when a whole disk is asked for, of which gaps only come along with their edges.

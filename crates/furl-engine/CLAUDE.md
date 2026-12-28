@@ -83,10 +83,10 @@ of a disk, or makes a table around a single volume; `ntfs.rs` says which cluster
 front of the blocks, and reads virtual disks of others. `volume.rs` and `shadow.rs` are for drives that are in use, on Windows alone: that takes administrator rights.
 
 **A whole disk that is in use** (`of_disk_in_use`, `furl m ... --disk`) is what a PC needs to start again. All volumes on it are copied at the same moment, and `InUse` reads from the copies what lies in them. The rest comes from the disk itself: the
-tables, the partition for EFI, which Windows cannot copy, and everything it does not know. If a small partition for repairs has no room for a copy, only volumes that people see are copied. Of what belongs to no partition 16 MB are taken at either end. But if nobody knows the table, or Windows has a volume
+tables, the partition for EFI, which Windows cannot copy, and everything it does not know. If a small partition for repairs has no room for a copy, only volumes that people see are copied. Of what belongs to no partition 16 MB are taken at either end, and everything that says where the partitions are, wherever it lies: `table::look` notes all places that it reads, and without one of them the image has other partitions, or none. But if nobody knows the table, or Windows has a volume
 where it shows no partition, all of the disk is in the image: it may be of a kind that Furl does not know. The image has the name of the first drive on the disk, because the numbers of disks change.
 What Windows cannot copy at all, such as drives with FAT32 or those that are spread over several places, is read while others may write to it, and `ImageInfo::in_use` names it. That Windows does not answer is never taken for a no: if it does not
-name the drives, or not say whether it can copy one, there is no image, and if it does not say where one lies, that one is named as well (`on_disk`).
+name the drives, or not say whether it can copy one, there is no image, and if it does not say where one lies, that one is named as well (`on_disk`). An image with such a drive may be damaged there, so `Stats::stale` keeps `--keep` from forgetting earlier versions, and the command line tool says so even with `-q`.
 
 - A file that is made up (`MadeUp`) has to be the same whenever and in whatever order somebody reads it, if it says that it `is_still`: the `Writer` reads some parts several times. What is random in
   it is made once, in `Image::of`. One that is not still, like a whole disk in use, is read once.

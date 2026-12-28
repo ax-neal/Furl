@@ -554,7 +554,7 @@ pub struct Stats {
     /// If the archive keeps versions: the one that was added.
     pub version: Option<Version>,
     /// After a snapshot: the first of what could not be read although it was named, or although the version before has it. The new one has it as it
-    /// was there, but this is no time to forget earlier versions.
+    /// was there, but this is no time to forget earlier versions. After an image it can also be a drive that others could write to while it was read, see `ImageInfo::in_use`.
     pub stale: Option<PathBuf>,
 }
 
