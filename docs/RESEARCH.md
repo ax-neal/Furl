@@ -307,7 +307,7 @@ threads on a Ryzen 9 5950X with nothing else to do, everything on a RAM disk, th
 | `-3` | -6.9 % | -3.9 % | +21.1 % |
 | `-4` | -18.3 % | -15.6 % | +6.3 %, and smaller for 36 kinds |
 
-In the morning of that day it was 11.9 % for `-4`, and smaller for 18 kinds. In all, the 162 kinds take the same with both now (+0.1 %). It was ahead most where it does something that Furl does not:
+In the morning of that day it was 11.9 % for `-4`, and smaller for 18 kinds. On the 155 kinds that were kept aside and never used to choose anything, `-4` got 5.4 % smaller on average on that day, and none got larger at any level. In all, the 162 kinds take the same with both now (+0.1 %). It was ahead most where it does something that Furl does not:
 
 - **Little text:** 12 to 20 % for some hundred kilobytes of source code, markup or settings. It weighs many more contexts for every bit, and that is what its 4 to 16 MB/s with 32 threads go into. The more text there is, the less of that is left: 5 % for e-js and e-headers, 1 % for py and go.
 - **Packed in other ways:** pictures in GIF files (41 %), which it unpacks and packs again; base64 (28 %, certificates 18 %), which it turns back into bytes.
