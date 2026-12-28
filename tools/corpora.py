@@ -100,7 +100,8 @@ def restore(name, known):
             single = known["files"] == 1 and "/" not in info.name and info.name == os.path.basename(name)
             path = root if single else os.path.join(root, info.name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with t.extractfile(info) as f, open(path, "wb") as g:
+            # A file that has several names on the disk is in there once, and for the other names stands which one that was. Here each becomes a file of its own.
+            with open(os.path.join(root, info.linkname), "rb") if info.islnk() else t.extractfile(info) as f, open(path, "wb") as g:
                 while b := f.read(STEP):
                     g.write(b)
             seconds, part = info.pax_headers["mtime"].split(".")
