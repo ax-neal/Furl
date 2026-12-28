@@ -28,6 +28,7 @@ pub struct StageHost {
     /// This window, and the ones that are not there.
     pub busy: Cell<bool>,
     pub others: Cell<bool>,
+    pub in_background: Cell<bool>,
     pub asked_for_folder: Cell<u32>,
     pub title: RefCell<String>,
     pub taskbar: Cell<TaskbarState>,
@@ -61,6 +62,7 @@ impl Default for StageHost {
             closed: Cell::default(),
             busy: Cell::default(),
             others: Cell::default(),
+            in_background: Cell::default(),
             asked_for_folder: Cell::default(),
             title: RefCell::default(),
             taskbar: Cell::default(),
@@ -132,6 +134,9 @@ impl Host for StageHost {
     }
     fn close_window(&self) {
         self.closed.set(true);
+    }
+    fn run_in_background(&self, on: bool) {
+        self.in_background.set(on);
     }
     fn pick_folder(&self, _: &str, _: &Path) -> Option<PathBuf> {
         self.go_on(false);

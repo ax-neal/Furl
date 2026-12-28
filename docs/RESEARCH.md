@@ -904,6 +904,9 @@ program, in turns, it is 1,516 and 670 s, and the suite takes 85 s. A quarter of
 
 ## Speed
 
+- **Pages of 64 KB cost more than they save** (27 December). Since 1.0 Furl asked Windows for them (`MEM_64K_PAGES`), as new memory costs half as much that way. So it does while a good part of the memory is free. But after some hours files fill it, and then Windows looks for sixteen
+  pages in a row at every touch and finds none. To touch 16 MB of new memory in each of 32 threads took 24.2 ms with ordinary pages and 70.3 with those, while nothing was free; 13.3 and 14.4 ms with 23 GB free. Without them x64.tar, go.tar and py took 14 % less time to pack at `-3` on average on one evening, and 24 % less to
+  unpack, `silesia.tar` with 8 threads even 33 and 39 %. Three hours later, when more memory could be had, it was 5 and 2 %. `-1` and `-2` got 2 to 21 % quicker on that evening and stayed as they were later. It has never cost more than 2 %, but for `-1` with 8 threads (3 and 9 %).
 - Stereo sound packed with either channel first: 0.3 % between them for single files, up to 30 % for a megabyte of a tar file. The filter that predicts
   sounds loses its balance at every header between two of them, and how soon it recovers depends on the order. `-3` tries both.
 - The thorough way holds a group several times over: its bytes, the streams made of them, and what the search over the whole stream
@@ -977,6 +980,25 @@ Not worth it:
 - **Fewer sorts at a time at `-2`.** 32 arenas of 15 MB are nearly all that silesia.tar takes there. With 24 sorts at a time and 8 threads for the rest the same work would fit into the same time, but every arena grows to what the largest task on it needs, so sorts would need arenas of their own, and both kinds together are no less.
 
 **Files that are closed by others.** Of thousands of small files, the system or a scanner holds up whoever closes one, and the last blocks of a group only began when all of them were closed. Now as many other threads as there are write and close them, if there are at least 8 threads and 64 files: 2 to 12 % less time to unpack folders of source code.
+
+### Beside other programs (28 December)
+
+`run_in_background()` puts the whole process into the lowest class for the processor, and its reading and writing behind that of all others. Measured on a PC with 16 cores, while `furl a -3` packs the same
+folder again and again:
+
+| | alone | beside Furl | beside Furl in the background |
+|---|---:|---:|---:|
+| 4 ms of work in each of 8 threads, 60 times a second: done after, 99 of 100 | 6.2 ms | 21.7 | 7.1 |
+| later than the next picture | 0 | 3.4 % | 0 |
+| 64 KB from the same SSD, 99 of 100 | 0.5 ms | 11.0 | 0.9 |
+| a program that keeps 32 threads busy itself: its share of the PC | 100 % | 50 % | 88 % |
+
+- Furl itself takes as long as ever if nobody else wants anything: `silesia.tar`, `go` and `x64` from a RAM disk within 0.2 %. But 410 MB from an SSD that Windows does not have in memory take 0.64 instead of
+  0.42 s. That is the price for the third line of the table.
+- **Fewer threads on top of that** hardly change anything: 6.7 ms with 16, 6.4 with 8. What is left is that others share cores, caches and memory with Furl: `zstd -15` with 16 threads takes 8.9 instead of 4.9 s beside
+  Furl, in the background or not.
+- **Windows has a mode of its own for that** (`PROCESS_MODE_BACKGROUND_BEGIN`). It leaves a process 32 MB of memory at a time: to write to one gigabyte five times took 2.1 s instead of 0.26, with a
+  million page faults. Useless for Furl.
 
 ## The graphics card
 

@@ -75,6 +75,8 @@ pub struct Button {
     base: Base,
     control: Control,
     text: RefCell<String>,
+    /// All that it may say. There is always room for that, so that nothing moves when it changes.
+    texts: Cell<[&'static str; 2]>,
     label: RefCell<String>,
     icon: Cell<Icon>,
     look: Look,
@@ -92,6 +94,7 @@ impl Button {
             base: Base::new(me),
             control: Control::default(),
             text: RefCell::new(text.into()),
+            texts: Cell::default(),
             label: RefCell::default(),
             icon: Cell::new(icon),
             look,
@@ -102,6 +105,12 @@ impl Button {
     }
     pub fn plain(text: impl Into<String>) -> Rc<Self> {
         Self::new(text, Icon::None, Look::Plain)
+    }
+    /// A plain one that begins with the first of these, and changes between them.
+    pub fn changing(texts: [&'static str; 2]) -> Rc<Self> {
+        let button = Self::plain(texts[0]);
+        button.texts.set(texts);
+        button
     }
     pub fn on_click(&self, f: impl Fn() + 'static) {
         self.control.on_click.set(f);
@@ -152,7 +161,8 @@ impl Widget for Button {
             return size(32.0, 32.0);
         }
         let more = |on, width| if on { width } else { 0.0 };
-        let width = self.ui().text().measure(text, self.style()).w
+        let measure = |text: &str| self.ui().text().measure(text, self.style()).w;
+        let width = self.texts.get().into_iter().map(measure).fold(measure(text), f32::max)
             + more(self.icon.get().is_some(), 24.0)
             + if self.look == Look::Ghost { 20.0 } else { 28.0 }
             + more(self.on_menu.is_set(), Self::ARROW)

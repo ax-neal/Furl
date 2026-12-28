@@ -197,7 +197,7 @@ Images of drives are for the command line only so far (`furl m`). In the app suc
 ### Job
 Centre: the roll at work, with the percentage. Under it a small throughput graph (area, last 30 s), then four facts:
 speed, elapsed, left, "212 MB to 43 MB", and two thin meters side by side: `CPU` with "87%", `RAM` with "1.2 GB". The current file name on one line, shortened in the middle.
-`Pause` and `Cancel`.
+`Background`, `Pause` and `Cancel`.
 Finished, same place: **Furled in 0.31 s** and "212 MB became 43 MB, 80% smaller", or **Unfurled in 0.31 s** and
 "1,284 files, 212 MB, extracted to Harbour", then `Open archive`, `Show in folder`, `Done`. For another version the line says "Version 15. 882 KB were new or had changed and take up 3.1 KB".
 Between that line and the buttons there is everything else that is known, as a row of numbers with small names under them. It never repeats what the lines above say: files, folders, "202 MB"
@@ -208,12 +208,19 @@ than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and 
 before, filled in as it was, with the message "Cancelled. No archive was left behind." Escape asks first once a job has run for
 more than 5 s.
 
+`Background` lets everything else on the PC go first, as 7-Zip's button of that name does; the window stays where it is. Then it says `Full speed`, and nothing moves: a button that changes its words has room for both
+from the beginning. Every job begins at full speed, and after `Cancel` it is back at it, so that nobody waits long. Screen readers find "42%, in the background".
+
 `Pause` becomes `Resume` and keeps its size. Meanwhile "Paused" stands where the file name was, there is no speed, and the clock stops, so that what is left stays right.
 The taskbar shows its yellow bar, and the title says "Paused, 42% Harbour.furl". A pause ends with `Resume` or when the job is cancelled, never by itself. Pauses do not count in "Furled in 0.31 s".
 
 The meters are about Furl alone, not about the PC, and count as the Task Manager does: the share of all processors, a new number four times a second, and the memory that
 Furl has for itself, against all that the PC has. The bars are grey, as only the roll and the graph have colour. During a pause the first one goes to 0%, for everybody to see.
 Their tooltips say what they mean ("What Furl uses of all 32 processor threads"). Screen readers find them as progress bars and are not told when they change.
+
+If links in a folder lead out of what somebody has chosen, the job asks once, before it writes anything: **3 links lead out of what you chose**, "Should what is there go into the archive as well?", and a list of them
+with what they lead to, five at a time, long paths shortened in the middle. `Include` (Enter), `Leave out`, `Cancel` (Escape). The clock stands still meanwhile, and the taskbar shows its yellow bar. The same for another version and
+for what is added to an archive. Nobody is asked about links that lead to nothing or cannot be followed, nor about those that somebody has selected themselves.
 
 A new archive only replaces a file when somebody has said so. If another one with its name has appeared in the meantime, that one stays and the
 new archive gets a number; the result says which.
@@ -230,10 +237,10 @@ the reason.
 ### The small window
 Jobs from the right-click menu do not need all of that. "Furl here", "Unfurl here", "Unfurl to..." and "Test archive" have a window of
 460 x 238 with a title bar that can only minimise and close. It opens in the middle of the monitor with the pointer, and its place is
-not remembered. When it has something to ask (a password, a file that exists) it grows for as long as that takes.
+not remembered. When it has something to ask (a password, a file that exists, links that lead outside) it grows for as long as that takes.
 
-Running: the roll on the left, beside it what is being done ("Unfurling Harbour.zip"), "42%, 90 MB of 212 MB", the current file and a
-bar, and under that the meters; below, "0:12 left, 320 MB/s", `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
+Running: the roll on the left, beside it what is being done ("Unfurling Harbour.zip"), "42%, 90 MB of 212 MB, 320 MB/s", the current file and a
+bar, and under that the meters; below, "0:12 left", `Background`, `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
 coming in, "Looking inside..." or "Looking at the files...".
 
 Finished: the same headline and summary as in the job view, the other numbers in two small lines ("1,284 files, 96 folders, 430 MB/s", "CPU 71%, at most 87%. RAM at most 1.2 GB"),
@@ -274,7 +281,7 @@ Theme (System, Light, Dark) and beside it `Compact UI`, default level, `Ultra le
 kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
 
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
-folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
+folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing but what to do about links that lead outside: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
 level is that from the settings, its kind the one chosen last. Several selected files become one archive, although Explorer starts Furl once
 for each: the first one waits a moment for more. Switching off removes exactly what was written.
 

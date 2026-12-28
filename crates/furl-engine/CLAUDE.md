@@ -35,7 +35,9 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 - Cancelling has to work within a fifth of a second. Tasks ask `Job::check()`, loops in codecs that take longer call `cancel_point()`, and what goes to somebody else's
   library goes there in small steps.
 - A pause works in the same places: `StopToken::stopped()` does not come back before it is over. So whoever asks it must not hold a lock that the window or the thread that reports needs, and
-  whoever must not wait asks `cancelled()`. What measures the time of a job uses `Status::seconds()`, which leaves pauses out.
+  whoever must not wait asks `cancelled()`. What measures the time of a job uses `Status::seconds()`, which leaves pauses out, and `while_asked()`, while somebody has to answer a question.
+- `run_in_background()` lowers the priorities of the whole process, for processor, disk and memory. Never use `PROCESS_MODE_BACKGROUND_BEGIN` for that: Windows then leaves a process 32 MB of memory
+  at a time.
 
 **Buffers**
 - They are readable `SLACK` bytes past their end, never more. Code that reads there does so on purpose.

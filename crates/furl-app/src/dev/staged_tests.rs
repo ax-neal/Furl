@@ -33,13 +33,15 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 11] = [
+pub const ALL: [(&str, fn(&Report)); 13] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
+    ("background", background),
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
+    ("links", links),
     ("versions", versions),
     ("explorer", explorer_switches),
     ("updates", updates),
@@ -411,24 +413,23 @@ fn small_window(r: &Report) {
     }
 }
 
-/// Choosing what kind of archive to create.
-/// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
+/// For long enough that something would have happened.
+fn wait(s: &Stage) {
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(10));
+        s.host.run_posted();
+        s.advance(0.01);
+    }
+}
+fn stands(s: &Stage) -> bool {
+    wait(s); // what was on its way
+    let before = (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()));
+    wait(s);
+    s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
+}
+/// A job can stand still, for as long as somebody wants.
 fn pausing(r: &Report) {
     r.section("Pausing");
-    // for long enough that something would have happened
-    let wait = |s: &Stage| {
-        for _ in 0..30 {
-            std::thread::sleep(Duration::from_millis(10));
-            s.host.run_posted();
-            s.advance(0.01);
-        }
-    };
-    let stands = |s: &Stage| {
-        wait(s); // what was on its way
-        let before = (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()));
-        wait(s);
-        s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
-    };
     for small in [false, true] {
         let place = if small { "in the small window" } else { "in the large one" };
         let s = if small {
@@ -514,6 +515,77 @@ fn pausing(r: &Report) {
     }
 }
 
+/// A job can let everything else on the PC go first.
+fn background(r: &Report) {
+    r.section("In the background");
+    let done = |s: &Stage| job_view(s).map_or(0, |v| v.headline().trim_end_matches('%').parse().unwrap_or(100));
+    for small in [false, true] {
+        let place = if small { "in the small window" } else { "in the large one" };
+        let begin = || {
+            let s = if small {
+                command(&["--extract-here", "D:\\Backups\\Harbour clean.furl"])
+            } else {
+                let s = stage();
+                open(&s, "D:\\Backups\\Harbour clean.furl");
+                s.app.test_archive();
+                s
+            };
+            if small {
+                s.resize(s.app.small_size());
+            }
+            s.wait_for(|| done(&s) > 2);
+            s.advance(0.1);
+            s
+        };
+        let s = begin();
+        let said = listen(&s);
+        let rects = || ["background", "pause", "cancel"].map(|tag| s.find(tag).unwrap().rect());
+        let before = rects();
+        r.check(
+            before.windows(2).all(|x| x[0].right() + 8.0 <= x[1].x && x[0].y == x[1].y) && before[0].w > 90.0,
+            format!("the button stands beside Pause and Cancel {place}"),
+        );
+        r.check(!s.host.in_background.get(), "a job begins at full speed");
+        s.click("background");
+        r.check(s.host.in_background.get() && *said.borrow() == "In the background", "one click, and others go first");
+        r.check(
+            text_of(&s, "background") == "Full speed" && rects() == before,
+            "the button says what it will do next, and nothing moves",
+        );
+        let so_far = done(&s);
+        s.wait_for(|| done(&s) > so_far);
+        r.check(
+            done(&s) > so_far && job_view(&s).unwrap().value().ends_with("%, in the background"),
+            "the job goes on",
+        );
+        s.click("pause");
+        r.check(s.host.in_background.get() && stands(&s), "it can be paused as well");
+        s.click("pause");
+        s.click("background");
+        r.check(
+            !s.host.in_background.get()
+                && text_of(&s, "background") == "Background"
+                && *said.borrow() == "At full speed",
+            "another click takes it back",
+        );
+        s.click("background");
+        r.check(finished(&s).contains(if small { "Unfurled in" } else { "No problems" }), "it comes to its end");
+        r.check(!s.host.in_background.get() && !shows(&s, "background"), "and what comes then is as quick as always");
+        if !small {
+            s.click("done");
+            s.app.test_archive();
+            s.wait_for(|| done(&s) > 2);
+            r.check(!s.host.in_background.get() && text_of(&s, "background") == "Background", "also the next job");
+        }
+        let s = begin();
+        s.click("background");
+        s.click("cancel");
+        r.check(!s.host.in_background.get() && !enabled(&s, "background"), "nobody has to wait long after Cancel");
+        s.wait_for(|| !s.app.working());
+    }
+}
+
+/// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
 fn self_extracting(r: &Report) {
     r.section("Self-extracting archives");
     let folder = std::env::temp_dir().join(format!("furl-selftest-self-{}", std::process::id()));
@@ -739,6 +811,7 @@ fn filetime(t: u64) -> std::time::Duration {
     std::time::Duration::from_nanos((t - BETWEEN) * 100)
 }
 
+/// Choosing what kind of archive to create.
 fn formats(r: &Report) {
     r.section("Kinds of new archives");
     let temp = std::env::temp_dir();
@@ -997,6 +1070,90 @@ fn formats(r: &Report) {
     there.iter().for_each(|name| _ = std::fs::remove_file(folder.join(name)));
     _ = std::fs::remove_dir(&folder);
     s.app.show_home();
+}
+
+/// Links in folders that lead to something that nobody has chosen.
+fn links(r: &Report) {
+    r.section("Links that lead outside");
+    let title = |s: &Stage| s.app.ui.top().map_or_else(String::new, |o| o.label());
+    let asks = |s: &Stage| title(s) == "3 links lead out of what you chose";
+    let small = |answer: &str| {
+        let s = command(&["--create-here", "D:\\Projects\\quick clean outside"]);
+        s.resize(s.app.small_size());
+        s.advance(0.6); // until nothing more can come
+        s.wait_for(|| s.app.ui.modal());
+        let wants = s.app.small_size();
+        s.resize(wants);
+        s.advance(0.3);
+        r.check(asks(&s) && wants.h > JobView::SMALL.h + 100.0, "the job asks once, and the window grows for that");
+        let list = s.find("links").unwrap();
+        r.check(
+            list.items().len() == 3
+                && list.item(0).name == "Fonts. leads to C:\\Windows\\Fonts"
+                && list.rect().h >= 96.0
+                && list.rect().bottom() < s.find("include").unwrap().rect().y,
+            format!("all of them can be seen, and where they lead to: {}", list.item(0).name),
+        );
+        s.advance(5.0);
+        r.check(asks(&s) && !job_view(&s).unwrap().finished(), "it waits for the answer");
+        match answer {
+            "" => escape(&s),
+            tag => s.click(tag),
+        }
+        r.check(!s.app.ui.modal(), "one answer is enough");
+        s
+    };
+    for (answer, files, says) in
+        [("include", "1,604 files", "what is there goes in"), ("leave-out", "1,284 files", "or stays out")]
+    {
+        let s = small(answer);
+        r.check(finished(&s).starts_with("Furled in") && job_view(&s).unwrap().label().contains(files), says);
+        s.advance(1.3);
+        r.check(s.host.closed.get(), "and then the window goes, for that was what somebody wanted");
+    }
+    for answer in ["cancel", ""] {
+        let s = small(answer);
+        s.wait_for(|| s.host.closed.get());
+        r.check(s.host.closed.get(), "without an answer there is no archive");
+    }
+
+    // in the large window, for a new archive, another version, and what is added
+    let s = stage();
+    let said = listen(&s);
+    s.app.show_create(Vec::new());
+    create_view(&s).add_ready("D:\\Projects\\quick clean outside", true, Default::default());
+    s.app.draft_or_new().borrow_mut().folder = std::env::temp_dir();
+    create_view(&s).create();
+    s.wait_for(|| s.app.ui.modal());
+    r.check(asks(&s) && s.host.taskbar.get() == TaskbarState::Paused, "the taskbar says that somebody is needed");
+    r.check(has_focus(&s, "include"), "Enter includes them, as it was before anybody was asked");
+    escape(&s);
+    s.wait_for(|| !s.app.working());
+    r.check(
+        s.app.view_as::<CreateView>().is_some() && *said.borrow() == "Cancelled. No archive was left behind.",
+        format!("without an answer the form is back: {}", said.borrow()),
+    );
+    open(&s, "D:\\Backups\\quick clean outside versions.furl");
+    s.app.new_version();
+    create_view(&s).add_ready("D:\\Projects\\Harbour", true, Default::default());
+    create_view(&s).create();
+    s.wait_for(|| s.app.ui.modal());
+    r.check(asks(&s), "another version asks as well");
+    s.click("leave-out");
+    r.check(finished(&s).starts_with("Furled in"), "and goes on");
+    open(&s, "D:\\Backups\\quick clean outside.zip");
+    s.app.add_to_archive(vec!["D:\\Projects\\Brand new".into()], None);
+    s.wait_for(|| asks(&s));
+    r.check(asks(&s) && job_view(&s).is_some(), "so does what is added to an archive");
+    s.click("include");
+    s.wait_for(|| !s.app.working());
+    r.check(!s.app.ui.modal() && s.app.view_as::<ArchiveView>().is_some(), "after which the archive is shown again");
+    let none = command(&["--create-here", "D:\\Projects\\quick clean"]);
+    none.advance(0.6);
+    r.check(
+        finished(&none).starts_with("Furled in") && !none.app.ui.modal(),
+        "nobody is asked if there are no such links",
+    );
 }
 
 /// Archives that keep what was in them before.

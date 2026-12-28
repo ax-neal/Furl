@@ -138,7 +138,7 @@ impl StopToken {
     pub fn pause(&self) {
         let mut pauses = lock(&self.0.pauses);
         if self.0.wish.fetch_or(PAUSE, Ordering::AcqRel) & PAUSE == 0 {
-            pauses.since = Some(Instant::now());
+            pauses.begin();
         }
         drop(pauses);
         if self.cancelled() {
@@ -147,15 +147,21 @@ impl StopToken {
     }
     pub fn resume(&self) {
         let mut pauses = lock(&self.0.pauses);
-        self.0.wish.fetch_and(!PAUSE, Ordering::AcqRel);
-        if let Some(since) = pauses.since.take() {
-            pauses.over += since.elapsed();
+        if self.0.wish.fetch_and(!PAUSE, Ordering::AcqRel) & PAUSE != 0 {
+            pauses.end();
         }
         drop(pauses);
         self.0.changed.notify_all();
     }
     pub fn paused(&self) -> bool {
         self.0.wish.load(Ordering::Acquire) & PAUSE != 0
+    }
+    /// Somebody is asked something, and nothing goes on before there is an answer. The clock stops as if it was paused.
+    pub(crate) fn while_asked<R>(&self, ask: impl FnOnce() -> R) -> R {
+        lock(&self.0.pauses).begin();
+        let answer = ask();
+        lock(&self.0.pauses).end();
+        answer
     }
     /// How long it has been paused until then, all in all.
     pub(crate) fn pauses_until(&self, now: Instant) -> Duration {
@@ -178,9 +184,25 @@ pub(crate) struct Signal {
 }
 #[derive(Default, Debug)]
 struct Pauses {
+    /// Why it stands still: it is paused, or somebody is asked something, or both.
+    reasons: u32,
     since: Option<Instant>,
     /// Those that are over, together.
     over: Duration,
+}
+impl Pauses {
+    fn begin(&mut self) {
+        self.reasons += 1;
+        self.since.get_or_insert_with(Instant::now);
+    }
+    fn end(&mut self) {
+        self.reasons -= 1;
+        if self.reasons == 0
+            && let Some(since) = self.since.take()
+        {
+            self.over += since.elapsed();
+        }
+    }
 }
 impl Signal {
     #[inline(always)]
@@ -454,6 +476,7 @@ pub struct CreateOptions {
     pub keep_existing: bool,
     /// For archives that keep versions: reads all files, also those whose size and date are as before.
     pub read_all: bool,
+    pub links_outside: LinksOutside,
 }
 impl Default for CreateOptions {
     fn default() -> Self {
@@ -468,8 +491,43 @@ impl Default for CreateOptions {
             open_after: String::new(),
             keep_existing: false,
             read_all: false,
+            links_outside: LinksOutside::Follow,
         }
     }
+}
+
+/// A link that leads out of everything that is packed, to a file or folder that nobody has named. There are none on Linux, where links go into archives as links.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct LinkOutside {
+    pub path: PathBuf,
+    /// What it leads to, as that is really called.
+    pub to: PathBuf,
+}
+/// What becomes of such links. Those that lead to something that is packed anyway are always followed, and those that nobody can follow are always left out.
+#[derive(Clone, Default)]
+pub enum LinksOutside {
+    /// What they lead to is packed as if it lay there.
+    #[default]
+    Follow,
+    LeaveOut,
+    /// Somebody is asked, once, as soon as all of them are known, and only if there are any. Meanwhile the job stands still.
+    Ask(Arc<dyn Fn(&[LinkOutside]) -> AboutLinks + Send + Sync>),
+}
+impl core::fmt::Debug for LinksOutside {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Follow => "Follow",
+            Self::LeaveOut => "LeaveOut",
+            Self::Ask(_) => "Ask",
+        })
+    }
+}
+/// The answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AboutLinks {
+    Follow,
+    LeaveOut,
+    Abort,
 }
 
 #[derive(Clone, Debug)]
@@ -488,6 +546,8 @@ pub struct Stats {
     pub folders: u32,
     pub seconds: f64,
     pub skipped: Vec<Skipped>,
+    /// Links that lead out of everything that was packed. What becomes of them is up to `CreateOptions::links_outside`: either what they lead to is in the archive, or they are not.
+    pub links_outside: Vec<LinkOutside>,
     /// What was made or changed.
     pub archive: PathBuf,
     /// If the archive keeps versions: the one that was added.
@@ -712,6 +772,40 @@ pub trait Archive: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whoever has to answer a question can take all the time in the world, also if the job is paused meanwhile.
+    #[test]
+    fn the_clock_stops_while_somebody_is_asked() {
+        let (stop, some) = (StopToken::new(), Duration::from_millis(20));
+        let start = Instant::now();
+        let so_far = || stop.pauses_until(Instant::now());
+        let answer = stop.while_asked(|| {
+            std::thread::sleep(some);
+            assert!(so_far() >= some && !stop.stopped());
+            stop.pause();
+            std::thread::sleep(some);
+            42
+        });
+        assert_eq!(answer, 42);
+        std::thread::sleep(some); // it is still paused
+        assert!(stop.paused() && so_far() >= 3 * some && so_far() <= start.elapsed());
+        stop.resume();
+        stop.resume();
+        let over = so_far();
+        std::thread::sleep(some);
+        assert_eq!(so_far(), over, "it goes on");
+        // and it is over while somebody is still asked
+        stop.pause();
+        stop.while_asked(|| {
+            stop.resume();
+            stop.resume(); // nothing is paused any more, but there is no answer yet
+            std::thread::sleep(some);
+        });
+        assert!(so_far() >= over + some && so_far() <= start.elapsed());
+        let over = so_far();
+        std::thread::sleep(some);
+        assert_eq!(so_far(), over);
+    }
 
     #[test]
     fn names_tell_the_format() {

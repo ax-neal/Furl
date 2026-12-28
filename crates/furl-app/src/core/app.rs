@@ -15,7 +15,7 @@ use furl_engine::*;
 
 use super::archive_model::{ArchiveModel, NodeId, ROOT, simplify};
 use super::draft::{Draft, DraftItem, free_name};
-use super::job::{Job, JobKind, JobPlan, Listener, Work};
+use super::job::{Job, JobKind, JobPlan, JobQuestion, Listener, Work};
 use super::names::{bare_name, compare_names};
 use super::scan::name_of;
 use super::settings::{Recent, Settings, ThemeChoice};
@@ -38,7 +38,7 @@ use crate::ui::widget::*;
 use crate::update::{Stage, UpdateStatus, Updates, Version};
 use crate::views::archive_view::ArchiveView;
 use crate::views::create_view::CreateView;
-use crate::views::dialogs::{confirm, conflict_dialog, error_dialog, password_dialog};
+use crate::views::dialogs::{confirm, conflict_dialog, error_dialog, links_dialog, password_dialog};
 use crate::views::home_view::{HomeView, RecentList};
 use crate::views::job_view::JobView;
 use crate::views::opening_view::OpeningView;
@@ -721,14 +721,23 @@ impl App {
                 }
                 app.close_question();
                 let me = app.me.clone();
-                let answer = move |choice, rest| {
+                let answer = move |answer: &dyn Fn(&Job)| {
                     if let Some(app) = me.upgrade()
                         && let Some(current) = &*app.job.borrow()
                     {
-                        current.job.answer(choice, rest);
+                        answer(&current.job);
                     }
                 };
-                app.question.set(app.ui.open(conflict_dialog(q, answer)).id());
+                let dialog = match q {
+                    JobQuestion::Exists(file) => {
+                        conflict_dialog(file, move |choice, rest| answer(&|job| job.answer(choice, rest)))
+                    }
+                    JobQuestion::Links(_) if EXTRACTOR => return,
+                    JobQuestion::Links(links) => {
+                        links_dialog(&links, move |choice| answer(&|job| job.answer_about_links(choice)))
+                    }
+                };
+                app.question.set(app.ui.open(dialog).id());
             }),
             done: self.told(|app, result| app.job_done(result)),
         };
@@ -796,6 +805,7 @@ impl App {
         drop(job); // its thread has nothing left to do
         let host = self.host();
         host.set_busy(false);
+        host.run_in_background(false);
         self.updates_changed();
         self.ui.cancel_timers(self.job_timer);
         self.close_question();

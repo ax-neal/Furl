@@ -17,6 +17,9 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::{RegisterDragDrop, RevokeDragDrop};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::UI::Accessibility::UiaRootObjectId;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -1352,6 +1355,12 @@ impl Host for Window {
         }
     }
     /// A mark on the window, which is gone when the program is, whatever ends it.
+    fn run_in_background(&self, on: bool) {
+        furl_engine::run_in_background(on);
+        // the window itself still has to react
+        let priority = if on { THREAD_PRIORITY_HIGHEST } else { THREAD_PRIORITY_ABOVE_NORMAL };
+        _ = unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+    }
     fn set_busy(&self, on: bool) {
         let (hwnd, mark) = (self.hwnd.get(), self.busy_mark());
         unsafe {

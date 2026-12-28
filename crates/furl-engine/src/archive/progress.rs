@@ -3,6 +3,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use super::io::Found;
 use crate::base::pool::lock;
 use crate::{Phase, Progress, ProgressFn, StopToken};
 
@@ -45,6 +46,11 @@ impl Status {
     }
     pub fn phase(&self, phase: Phase) {
         *lock(&self.phase) = phase;
+    }
+    /// Something that is to be packed.
+    pub fn found(&self, f: &Found) {
+        self.bytes_total.fetch_add(f.size, Ordering::Relaxed);
+        self.files_total.fetch_add(u32::from(!f.folder), Ordering::Relaxed);
     }
     /// The file that is being worked on.
     pub fn current(&self, name: &str) {

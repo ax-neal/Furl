@@ -8,14 +8,14 @@ use std::sync::Mutex;
 use super::container::{Container, SIGNATURE};
 use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
-use super::io::{self, File, Found};
+use super::io::{self, File, Found, Scanned};
 use super::other;
 use super::program;
 use super::progress::{Status, reporting};
 use super::writer::Writer;
 use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, attempt};
-use crate::base::{Res, trace};
+use crate::base::{Fault, Res, trace};
 use crate::*;
 
 /// Names are unique as they have to be on the disk, on Windows without regard to case. What has been given twice goes in once. Other files of the same
@@ -157,6 +157,37 @@ impl Going {
     }
 }
 
+/// Lists what is to be packed. If somebody wants to be asked about links that lead out of it, this is where that happens: before anything is written, and with all of them at once.
+pub fn look_around(
+    inputs: &[Input], options: &CreateOptions, pool: &Pool, status: &Status, stop: &StopToken,
+) -> Res<Scanned> {
+    let _span = trace::span("(scan)");
+    let scan = |follow| {
+        status.bytes_total.store(0, Ordering::Relaxed);
+        status.files_total.store(0, Ordering::Relaxed);
+        io::scan(inputs, &options.exclude, follow, pool, &|f| {
+            status.found(f);
+            !stop.stopped()
+        })
+    };
+    let all = scan(matches!(options.links_outside, LinksOutside::Follow))?;
+    let LinksOutside::Ask(ask) = &options.links_outside else { return Ok(all) };
+    if all.outside.is_empty() {
+        return Ok(all);
+    }
+    // nobody has to decide on links that lead to nothing, or that nobody can follow for another reason
+    let asked = !all.can_follow.is_empty();
+    match if asked { stop.while_asked(|| ask(&all.can_follow)) } else { AboutLinks::Follow } {
+        AboutLinks::LeaveOut => Ok(all),
+        AboutLinks::Abort => Err(Fault::Cancelled),
+        // Once more from the beginning: then the archive is the same as if nobody had been asked.
+        AboutLinks::Follow => {
+            drop(all);
+            scan(true)
+        }
+    }
+}
+
 /// Leaves out what has a name that the archive cannot hold.
 pub fn leave_out_names(found: &mut Vec<Found>, skipped: &mut Vec<Skipped>) {
     found.retain(|f| {
@@ -218,15 +249,8 @@ impl Work<'_> {
             }
         }
         let pool = Pool::new(thread_count(options.threads))?;
-        let mut stats = Stats::default();
-        let (mut found, missed) = {
-            let _span = trace::span("(scan)");
-            io::scan(inputs, &options.exclude, &pool, &|f| {
-                status.bytes_total.fetch_add(f.size, Ordering::Relaxed);
-                status.files_total.fetch_add(u32::from(!f.folder), Ordering::Relaxed);
-                !stop.stopped()
-            })?
-        };
+        let Scanned { mut found, missed, outside, .. } = look_around(inputs, options, &pool, status, stop)?;
+        let mut stats = Stats { links_outside: outside, ..Default::default() };
         stats.skipped = heap::gather(missed.into_iter().map(|(s, _)| s));
         // ... and what other systems have written to the disk under names that open() would refuse is left out
         leave_out_names(&mut found, &mut stats.skipped);
@@ -384,6 +408,7 @@ impl Work<'_> {
             bytes_packed: w.size,
             seconds: status.seconds(),
             skipped: w.skipped,
+            links_outside: stats.links_outside,
             archive: w.archive,
             ..Default::default()
         })

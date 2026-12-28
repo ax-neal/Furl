@@ -12,7 +12,10 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    PROCESS_CREATION_FLAGS, SetPriorityClass,
+};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -43,16 +46,11 @@ use crate::views::job_view::JobView;
 
 const FAKE: bool = cfg!(feature = "mock");
 /// `wanted`: whether a test is to be run, by its name.
-pub fn run<'a>(r: &'a Report, software: bool, wanted: &dyn Fn(&str) -> bool) {
-    let options = Options { software, ..Default::default() };
-    for (name, test) in [("two-windows", two_windows as fn(&Report, &Options)), ("desktop", other_desktop)] {
-        if FAKE && wanted(name) {
-            test(r, &options);
-        }
-    }
-    if FAKE && wanted("pickers") {
-        pickers(r);
-    }
+/// These have windows of their own.
+const APART: [(&str, fn(&Report, &Options)); 2] = [("two-windows", two_windows), ("desktop", other_desktop)];
+
+/// These share one window, but each can be run without the others.
+fn together<'a>() -> Vec<(&'static str, fn(&Test<'a>))> {
     // The long run needs the fake engine: its archives with a million entries, its slow jobs, its failures.
     let fake: &[(&str, fn(&Test<'a>))] = &[
         ("basics", Test::basics),
@@ -82,7 +80,24 @@ pub fn run<'a>(r: &'a Report, software: bool, wanted: &dyn Fn(&str) -> bool) {
         ("device", Test::device_loss),
         ("scales", Test::scales),
     ];
-    let tests: Vec<_> = if FAKE { fake } else { real }.iter().filter(|t| wanted(t.0)).collect();
+    if FAKE { fake } else { real }.to_vec()
+}
+/// All but what has to be asked for.
+pub fn names() -> Vec<&'static str> {
+    let apart = APART.iter().map(|t| t.0).filter(|_| FAKE);
+    apart.chain(together().iter().map(|t| t.0)).collect()
+}
+pub fn run<'a>(r: &'a Report, software: bool, wanted: &dyn Fn(&str) -> bool) {
+    let options = Options { software, ..Default::default() };
+    for (name, test) in APART {
+        if FAKE && wanted(name) {
+            test(r, &options);
+        }
+    }
+    if FAKE && wanted("pickers") {
+        pickers(r);
+    }
+    let tests: Vec<_> = together::<'a>().into_iter().filter(|t| wanted(t.0)).collect();
     if tests.is_empty() {
         return;
     }
@@ -725,8 +740,20 @@ impl<'a> Test<'a> {
             "closes the question, and returns to the archive",
         );
 
+        let priority = || unsafe { GetPriorityClass(GetCurrentProcess()) };
+        let set = |class: u32| _ = unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_CREATION_FLAGS(class)) };
+        let given = priority(); // whoever has started this may have a low one
+        set(NORMAL_PRIORITY_CLASS.0);
         app.test_archive();
+        self.until(6.0, || self.view::<JobView>().is_some());
+        self.click("background");
+        r.check(
+            priority() == IDLE_PRIORITY_CLASS.0 && self.working(),
+            "in the background, Windows lets others go first",
+        );
         r.check(self.finished(10.0) == "No problems found", "a good archive passes its test");
+        r.check(priority() == NORMAL_PRIORITY_CLASS.0, "and then everything is as before");
+        set(given);
         self.pause(0.3);
         self.click("done");
         self.open("D:\\Backups\\quick damaged.furl");
@@ -1332,6 +1359,7 @@ impl<'a> Test<'a> {
         let focused = |all: &[Seen], name: &str| all.iter().any(|s| s.name == name && s.focused);
         let (button, item) = (UIA_ButtonControlTypeId, UIA_MenuItemControlTypeId);
 
+        self.open("D:\\Backups\\Harbour.furl"); // then it is on the start page
         app.show_home();
         self.pause(0.4);
         let home = self.everything();

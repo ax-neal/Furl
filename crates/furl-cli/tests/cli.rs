@@ -6,7 +6,7 @@ use std::process::Command;
 
 use furl_engine::archive::other::crc32;
 use furl_tests::handmade::{Member, member, zip};
-use furl_tests::{Scratch, files_in, in_old_letters, load, make, save};
+use furl_tests::{Content, Kind, Scratch, files_in, in_old_letters, load, make, save};
 
 /// Exit code, output, complaints.
 fn furl(folder: &Path, args: &[impl AsRef<OsStr>]) -> (i32, String, String) {
@@ -382,6 +382,88 @@ fn versions_and_links_to_nothing() {
         assert!(code == 1 && complaint.contains("skipped: in\\locked"), "{complaint}");
         assert_eq!((complaint.contains("all versions are kept"), versions("h.furl")), (is_known, left), "{complaint}");
     }
+}
+
+/// The whole program lets others go first, and makes the same archive.
+#[test]
+fn in_the_background() {
+    let s = Scratch::new("cli-background");
+    save(s.join("in/much"), Content::new("background").make(Kind::Code, 30_000_000));
+    let archive = |name: &str, options: &[&str]| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_furl"));
+        furl_tests::system::at_usual_priority(&mut program);
+        let mut running =
+            program.args(["a", name, "in", "-3", "-q"]).args(options).current_dir(s.path()).spawn().unwrap();
+        let mut gave_way = false;
+        let code = loop {
+            gave_way |= furl_tests::system::lets_others_go_first(&running);
+            if let Some(code) = running.try_wait().unwrap() {
+                break code;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        assert!(code.success());
+        gave_way
+    };
+    let usual = archive("a.furl", &[]);
+    assert!(archive("b.furl", &["--background"]));
+    // on Linux nobody can get back what whoever has started this test has given away
+    assert!(!usual || cfg!(not(windows)), "without being asked");
+    for name in ["a.furl", "b.furl"] {
+        let to = s.fresh();
+        assert_eq!(furl(s.path(), &["x", name, "-o", to.to_str().unwrap(), "--background"]).0, 0);
+        assert!(files_in(&to.join("in")) == files_in(&s.join("in")), "{name}");
+    }
+}
+
+/// Whoever passes on a folder may not know what links in there lead to. So Furl says so, and can leave them out.
+#[test]
+fn links_that_lead_outside() {
+    use furl_tests::system::link_to;
+    let s = Scratch::new("cli-outside");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("private/letter"), "a letter");
+    save(s.join("in/own"), "own");
+    if furl_engine::archive::io::HAS_LINKS {
+        // links are links there, and nothing comes along; scripts can say the same everywhere
+        assert_eq!(run(&["a", "a.furl", "in", "--links-outside", "skip"]).0, 0);
+        assert!(!run(&["help"]).1.contains("--links-outside"));
+        return;
+    }
+    if !link_to(&s.join("private/letter"), &s.join("in/letter")) {
+        return println!("Nobody may make any links");
+    }
+    assert!(run(&["help"]).1.contains("--links-outside"));
+    for command in ["a", "s"] {
+        let new = |options: &[&str]| {
+            _ = std::fs::remove_file(s.join("a.furl"));
+            let (code, said, complaint) = run(&[&[command, "a.furl", "in"], options].concat());
+            assert!(complaint.is_empty() || code != 0, "{complaint}");
+            (code, said, complaint, s.join("a.furl").exists() && run(&["l", "a.furl"]).1.contains("letter"))
+        };
+        for (options, is_in, says) in [
+            (&[][..], true, "1 link leads out of what was named here (in\\letter). What is there was packed as well."),
+            (&["--links-outside", "follow"], true, ""),
+            (&["--links-outside", "skip"], false, "left out: in\\letter: a link to "),
+            (&["-q"], true, ""),
+            (&["--links-outside", "skip", "-q"], false, ""),
+        ] {
+            let (code, said, _, packed) = new(options);
+            assert_eq!((code, packed), (0, is_in), "{command} {options:?}: {said}");
+            assert_eq!(said.contains("link"), !says.is_empty(), "{command} {options:?}: {said}");
+            assert!(said.contains(says), "{command} {options:?}: {said}");
+        }
+        for (value, says) in [("ask", "only for a terminal"), ("no", "needs follow, skip or ask")] {
+            let (code, _, complaint, _) = new(&["--links-outside", value]);
+            assert!(code == 2 && complaint.contains(says) && !s.join("a.furl").exists(), "{complaint}");
+        }
+    }
+    // several
+    assert!(link_to(&s.join("private"), &s.join("in/more")));
+    let said = run(&["a", "b.furl", "in"]).1;
+    assert!(said.contains("2 links lead out of what was named here (such as in\\letter)."), "{said}");
+    let said = run(&["a", "c.furl", "in", "--links-outside", "skip"]).1;
+    assert_eq!(said.matches("left out: ").count(), 2, "{said}");
 }
 
 #[test]

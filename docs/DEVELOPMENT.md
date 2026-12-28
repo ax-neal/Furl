@@ -24,6 +24,7 @@ python tools/check.py            THE ROUND BEFORE EVERY COMMIT: format, all lint
                                  --fuzz [SECONDS] and --sizes OLD.exe for more
 python tools/suite.py            all tests side by side, a minute; --only NAME,... for some. TEMP has to lie on an ordinary disk
                                  --seeds 2-41 for the same with other contents, once for each of these numbers
+python tools/app-test.py         the app's self-test, its parts side by side: 30 seconds instead of 140; with NAMEs for some of them. After every change to the app
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow
 python tools/fuzz.py             the stages of the fuzzer side by side, 40 seconds each; with --guard every block of memory ends at a page that nobody may touch
 cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|folders|versions|images|formats] [--guard]

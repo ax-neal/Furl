@@ -344,6 +344,8 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
 
 - With the contents an archive keeps names, the date of the last change, and attributes such as "hidden"; on Linux also who may do what with a file. It does
   not keep owners, access lists or the date when a file was made.
+- On Windows, a link counts as what it leads to. Some lead out of the folder that you pack, and then the archive has more in it than that folder. The app shows
+  you these and asks; `furl` says so, and leaves them out with `--links-outside skip`. On Linux links go into archives as links.
 - If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
   in the app.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
@@ -438,6 +440,10 @@ along unchanged, but like the archive library of the system it is only there for
 source code, for Windows and Linux, is public under the MIT licence, and anybody may go on with it. [FORMAT.md](FORMAT.md) describes the format; for the last
 details it points to the code. Every new version has to open the archives of all earlier ones, and tests see to that. For archives that other programs can
 open, choose ZIP, 7z or TAR. Furl makes these as well.
+
+**Can I go on working while Furl packs?** Yes. It uses all that the PC has, so a large job can make other programs stutter. Press *Background* then, or add `--background` on the command line:
+everything else gets the processor and the disk first. In a test with a picture to draw 60 times a second, 3 of 100 came too late beside Furl, and none beside Furl in the background. If the PC
+has nothing else to do, the job takes no longer that way, unless its files have to be read from an SSD: that can take half as long again.
 
 **Why should I believe the benchmarks?** You need not. They come from the project itself, from one PC and with data that it has chosen. That is why
 [BENCHMARKS.md](BENCHMARKS.md) names the conditions, and the cases that Furl loses. Sizes should come out the same on every PC. Times will not: they depend on

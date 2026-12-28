@@ -18,6 +18,7 @@
 //! *versions*    keeps 14 versions; the older ones have fewer files
 //! *quick*       jobs take 0.3 s instead of 4 s
 //! *clean*       jobs without conflicts and skipped files
+//! *outside*     links in what goes into it lead elsewhere
 //! ```
 //! What `create()` made in this process opens again as the kind it was asked for, with its password.
 use std::collections::HashMap;
@@ -884,6 +885,28 @@ pub fn settings_of(archive: &Path) -> Settings {
     Settings { open: made.unwrap_or(named.into()) }
 }
 
+/// As the engine does it before it begins to pack. Returns how many files come from there.
+fn ask_about_links(archive: &Path, inputs: &[Input], options: &CreateOptions) -> Result<u32> {
+    let (LinksOutside::Ask(ask), Some(first)) = (&options.links_outside, inputs.first()) else { return Ok(0) };
+    if !says(archive, "outside") {
+        return Ok(0);
+    }
+    let link = |name: &str, to: &str| LinkOutside { path: first.source.join(name), to: to.into() };
+    let answer = ask(&[
+        link("assets\\Fonts", "C:\\Windows\\Fonts"),
+        link(
+            "notes.txt",
+            "C:\\Users\\Kim\\Documents\\Letters and other private things\\Notes for the harbour, 2025.txt",
+        ),
+        link("Old plans", "D:\\Archive\\Plans"),
+    ]);
+    match answer {
+        AboutLinks::Follow => Ok(320),
+        AboutLinks::LeaveOut => Ok(0),
+        AboutLinks::Abort => cancelled(),
+    }
+}
+
 pub fn create(
     archive: &Path, inputs: &[Input], options: &CreateOptions, progress: Option<ProgressFn<'_>>, stop: &StopToken,
 ) -> Result<Stats> {
@@ -901,6 +924,7 @@ pub fn create(
         let why = format!("{} archives cannot have a password.", kind.name);
         return failed(Errc::Unsupported, &why, archive, 0);
     }
+    let outside = ask_about_links(archive, inputs, options)?;
     let (ratio, pace) = match options.level {
         _ if format == Format::Tar => (1.0, 1.0),
         Level::Fast => (0.27, 0.5),
@@ -910,7 +934,7 @@ pub fn create(
     };
     let (start, names, total) = (Instant::now(), project(), 212 << 20);
     let mut stats = Stats {
-        files: 1284,
+        files: 1284 + outside,
         folders: 96,
         bytes_in: total,
         bytes_packed: (total as f64 * ratio) as u64,
@@ -968,6 +992,7 @@ pub fn snapshot(
         let code = if options.password.is_empty() { Errc::PasswordRequired } else { Errc::WrongPassword };
         return failed(code, "", archive, 0);
     }
+    let outside = ask_about_links(archive, inputs, options)?;
     let (start, read, names) = (Instant::now(), 903_646, project());
     let work = Work {
         phase: Phase::Compressing,
@@ -985,7 +1010,7 @@ pub fn snapshot(
     Ok(Stats {
         bytes_in: read,
         bytes_packed: v.added,
-        files: 50,
+        files: 50 + outside,
         seconds: start.elapsed().as_secs_f64(),
         archive: archive.into(),
         version: Some(v),
@@ -1010,11 +1035,13 @@ pub fn forget(
 }
 
 pub fn update(
-    archive: &Path, request: &UpdateRequest, _: &CreateOptions, progress: Option<ProgressFn<'_>>, stop: &StopToken,
+    archive: &Path, request: &UpdateRequest, options: &CreateOptions, progress: Option<ProgressFn<'_>>,
+    stop: &StopToken,
 ) -> Result<Stats> {
     if nature_of(archive).format == Format::Other || says(archive, "links") {
         return failed(Errc::Unsupported, "That one can only be read.", archive, 0);
     }
+    ask_about_links(archive, &request.add, options)?;
     let (start, total) = (Instant::now(), (request.add.len() as u64 + 1) * 6_400_000);
     let mut stats = Stats {
         files: (request.add.len() + request.remove.len()) as u32,

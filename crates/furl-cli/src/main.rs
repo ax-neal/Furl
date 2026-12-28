@@ -5,7 +5,7 @@ use std::io::{Write, stderr, stdout};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use console::answer;
 use furl_engine::base::trace;
@@ -49,8 +49,12 @@ Options
   --keep <n>      forget all but the last n versions, for s, m and f
   --read-all      read all files for a snapshot, also those whose size and date are as before
   --disk          for m: all of the disk that the drive lies on, with what a PC needs to start from it
+  --links-outside <what>
+                  links that lead out of what is named here: follow (default) packs what they lead to as well, skip
+                  leaves them out and names them, ask waits for an answer
   -sfx            make an archive that unpacks itself, whatever its name
   --open <name>   a file in there that is to be opened when it has unpacked itself, for example setup.exe
+  --background    let everything else go first that needs the processor or the disk
   -y              replace existing files without asking
   -s              skip existing files
   --no-card       do without the graphics card, which helps to extract a gigabyte of text and more
@@ -123,6 +127,8 @@ struct Options {
     skip: bool,
     quiet: bool,
     comment: bool,
+    /// Somebody has said what becomes of links that lead outside.
+    knows_links: bool,
     unpacks_itself: bool,
     no_card: bool,
     terminal: bool,
@@ -215,6 +221,46 @@ fn report_skipped(skipped: &[Skipped]) {
     }
 }
 
+fn links(n: usize) -> String {
+    if n == 1 { "1 link leads".into() } else { format!("{n} links lead") }
+}
+/// About those that lead out of what was named. Nobody should pass on more than intended without knowing.
+fn report_links(o: &Options, all: &[LinkOutside]) {
+    match (all, &o.create.links_outside) {
+        _ if o.quiet || all.is_empty() => {}
+        (_, LinksOutside::LeaveOut) => all.iter().for_each(|x| {
+            say!("left out: {}: a link to {}", path_of(&x.path), path_of(&x.to));
+        }),
+        ([first, ..], LinksOutside::Follow) if !o.knows_links => {
+            let count = links(all.len());
+            let such = if all.len() == 1 { "" } else { "such as " };
+            say!(
+                "{count} out of what was named here ({such}{}). What is there was packed as well.",
+                path_of(&first.path)
+            );
+            say!("--links-outside skip leaves it out.");
+        }
+        _ => {}
+    }
+}
+/// The same answer counts for all of them.
+fn ask_about_links(all: &[LinkOutside]) -> AboutLinks {
+    const SHOWN: usize = 10;
+    let _screen = SCREEN.lock();
+    show!("\r{:70}\r", "");
+    say!("{} out of what was named here:", links(all.len()));
+    all.iter().take(SHOWN).for_each(|x| say!("  {} -> {}", path_of(&x.path), path_of(&x.to)));
+    if all.len() > SHOWN {
+        say!("  and {} more", all.len() - SHOWN);
+    }
+    show!("Pack what is there as well? [y]es, [n]o, [c]ancel? ");
+    match answer(false).unwrap_or_default().trim().chars().next() {
+        Some('y' | 'Y') => AboutLinks::Follow,
+        Some('n' | 'N') => AboutLinks::LeaveOut,
+        _ => AboutLinks::Abort,
+    }
+}
+
 /// Names on the command line may be paths inside the archive or patterns. Also returns whether some are missing.
 fn select(a: &dyn Archive, names: &[OsString]) -> (Vec<u32>, bool) {
     let (mut found, mut missing) = (Vec::new(), false);
@@ -275,6 +321,7 @@ fn add(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
+    report_links(o, &r.links_outside);
     let kind = find_format(format_of(archive).unwrap_or_default());
     if let Some(kind) = kind.filter(|k| o.comment && !k.comments) {
         complain!("furl: {} archives cannot hold a comment, so it was left out", kind.name);
@@ -362,6 +409,7 @@ fn snapshots(o: &Options, of_drives: bool) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
+    report_links(o, &r.links_outside);
     if !o.quiet {
         images.iter().for_each(tell_image);
     }
@@ -690,6 +738,24 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "--no-card" => o.no_card = true,
             "--read-all" => o.create.read_all = true,
             "--disk" => o.whole_disk = true,
+            "--background" => run_in_background(true), // at once: on Linux it only counts for threads that come later
+            "--links-outside" => {
+                let Some(v) = value() else { return Some(2) };
+                o.create.links_outside = match &text(v)[..] {
+                    "follow" => LinksOutside::Follow,
+                    "skip" => LinksOutside::LeaveOut,
+                    "ask" if o.terminal => LinksOutside::Ask(Arc::new(ask_about_links)),
+                    "ask" => {
+                        complain!("furl: --links-outside ask is only for a terminal, where somebody can answer");
+                        return Some(2);
+                    }
+                    _ => {
+                        complain!("furl: --links-outside needs follow, skip or ask");
+                        return Some(2);
+                    }
+                };
+                o.knows_links = true;
+            }
             "-v" | "--keep" => {
                 let Some(v) = value() else { return Some(2) };
                 let Some(n) = text(v).trim().parse().ok().filter(|n| *n != 0) else {

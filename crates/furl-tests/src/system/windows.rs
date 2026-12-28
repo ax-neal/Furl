@@ -14,7 +14,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{FSCTL_SET_REPARSE_POINT, FSCTL_SET_SPARSE};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, GetProcessTimes, SetThreadAffinityMask,
+    GetCurrentProcess, GetCurrentThread, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    SetThreadAffinityMask,
 };
 
 /// Whether programs can keep others from writing to a file.
@@ -107,4 +108,13 @@ pub fn junction_to(there: &Path, link: &Path) -> bool {
     let (from, bytes, none, mut done) = (data.as_ptr().cast(), 2 * data.len() as u32, core::ptr::null_mut(), 0);
     let (to, what) = (folder.as_raw_handle(), FSCTL_SET_REPARSE_POINT);
     unsafe { DeviceIoControl(to, what, from, bytes, none, 0, &mut done, none.cast()) != 0 }
+}
+
+/// Programs begin with the priority of whoever starts them if that is a low one.
+pub fn at_usual_priority(program: &mut std::process::Command) {
+    std::os::windows::process::CommandExt::creation_flags(program, NORMAL_PRIORITY_CLASS);
+}
+/// Whether a program that is running takes the processor only while nobody else wants it.
+pub fn lets_others_go_first(program: &std::process::Child) -> bool {
+    unsafe { GetPriorityClass(program.as_raw_handle()) == IDLE_PRIORITY_CLASS }
 }

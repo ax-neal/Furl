@@ -3,13 +3,13 @@ use std::cell::Cell;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
-use furl_engine::{Conflict, Errc, Error, Format, MethodShare};
+use furl_engine::{AboutLinks, Conflict, Errc, Error, Format, LinkOutside, MethodShare};
 
 use crate::base::format;
 use crate::base::geom::*;
 use crate::base::kinds::kind_of;
 use crate::core::archive_model::ArchiveModel;
-use crate::core::job::JobQuestion;
+use crate::core::job::Existing;
 use crate::core::names::visible_name;
 use crate::core::scan::name_of;
 use crate::engine;
@@ -19,10 +19,12 @@ use crate::gfx::text::Type;
 use crate::gfx::theme::Tok;
 use crate::ui::controls::{Button, Checkbox, Look};
 use crate::ui::dialog::Dialog;
+use crate::ui::list::List;
 use crate::ui::scroll::ScrollView;
 use crate::ui::text_field::TextField;
 use crate::ui::ui::Ui;
 use crate::ui::widget::*;
+use crate::views::job_view::FileList;
 
 /// Returns the id of the dialog.
 pub fn confirm(
@@ -106,12 +108,12 @@ pub fn password_dialog(
 
 struct ConflictBody {
     base: Base,
-    question: JobQuestion,
+    question: Existing,
     rest: Rc<Checkbox>,
     cards: Cell<[Rect; 2]>,
 }
 impl ConflictBody {
-    fn new(question: JobQuestion) -> Rc<Self> {
+    fn new(question: Existing) -> Rc<Self> {
         let body = Rc::new_cyclic(|me: &Weak<Self>| Self {
             base: Base::new(me),
             question,
@@ -160,7 +162,7 @@ impl Widget for ConflictBody {
         self.paint_children(c);
     }
 }
-pub fn conflict_dialog(q: JobQuestion, answer: impl Fn(Conflict, bool) + 'static) -> Rc<Dialog> {
+pub fn conflict_dialog(q: Existing, answer: impl Fn(Conflict, bool) + 'static) -> Rc<Dialog> {
     let folder = q.destination.parent().unwrap_or(Path::new("")).display().to_string();
     let title = format!("{} already exists", name_of(&q.destination));
     let dialog = Dialog::new(title, format!("In {folder}"), 460.0);
@@ -176,6 +178,56 @@ pub fn conflict_dialog(q: JobQuestion, answer: impl Fn(Conflict, bool) + 'static
     dialog.add_button("Keep both", Look::Plain, choose(Conflict::Rename)).set_tag("both");
     dialog.add_button("Cancel", Look::Plain, choose(Conflict::Abort)).set_tag("cancel");
     dialog.on_cancel.set(choose(Conflict::Abort));
+    dialog
+}
+
+// ---- links that lead out of what was chosen
+
+struct LinksBody {
+    base: Base,
+    list: Rc<FileList>,
+}
+impl LinksBody {
+    const AROUND: f32 = 4.0;
+
+    fn new(links: &[LinkOutside]) -> Rc<Self> {
+        let leads_to = |x: &LinkOutside| (name_of(&x.path), format!("leads to {}", x.to.display()));
+        let list = FileList::new("Links", true, links.iter().map(leads_to).collect());
+        let body = Rc::new_cyclic(|me: &Weak<Self>| Self { base: Base::new(me), list });
+        body.add(body.list.clone()).set_tag("links");
+        body
+    }
+}
+impl Widget for LinksBody {
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn measure(&self, max_width: f32) -> Size {
+        size(max_width, self.list.count().min(5) as f32 * FileList::ROW + 2.0 * Self::AROUND)
+    }
+    fn layout(&self) {
+        self.list.place(self.rect().inset_by(0.0, Self::AROUND));
+    }
+    fn paint(&self, c: &Canvas) {
+        c.fill(self.rect(), c[if c.theme.dark { Tok::Surface2 } else { Tok::Surface1 }], 10.0);
+        c.stroke(self.rect(), c[Tok::Line], 10.0);
+        self.paint_children(c);
+    }
+}
+pub fn links_dialog(links: &[LinkOutside], answer: impl Fn(AboutLinks) + 'static) -> Rc<Dialog> {
+    let title = format!("{} out of what you chose", format::plural(links.len() as u64, "link leads", "links lead"));
+    let dialog = Dialog::new(title, "Should what is there go into the archive as well?", 460.0);
+    dialog.set_icon(Icon::Link, Tok::Accent);
+    dialog.set_body(LinksBody::new(links));
+    let answer = Rc::new(answer);
+    let choose = |choice| {
+        let answer = answer.clone();
+        move || answer(choice)
+    };
+    dialog.add_button("Include", Look::Accent, choose(AboutLinks::Follow)).set_tag("include");
+    dialog.add_button("Leave out", Look::Plain, choose(AboutLinks::LeaveOut)).set_tag("leave-out");
+    dialog.add_button("Cancel", Look::Plain, choose(AboutLinks::Abort)).set_tag("cancel");
+    dialog.on_cancel.set(choose(AboutLinks::Abort));
     dialog
 }
 
