@@ -3,6 +3,7 @@
 filecmp of Python's library is not fit for that. It remembers what it has compared by name, size and time, also with shallow=False, and whoever unpacks restores all three:
 when several programs unpack to the same place in turns, it only looks at what the first one has made. And it passes over folders called .git or __pycache__.
 
+    python tools/alike.py A B      two files or two folders; ends with 1 if they differ
     python tools/alike.py          tries itself out
 """
 import concurrent.futures, os, sys, tempfile
@@ -75,6 +76,12 @@ def try_out(same):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and all(map(os.path.exists, sys.argv[1:])):
+        good = same(*sys.argv[1:])
+        print("the same" if good else "NOT the same")
+        sys.exit(not good)
+    if len(sys.argv) != 1:
+        sys.exit(__doc__)
     wrong = [what for what, good in try_out(same) if not good]
     print("not noticed: " + ", ".join(wrong) if wrong else "good")
     sys.exit(bool(wrong))
