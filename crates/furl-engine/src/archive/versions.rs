@@ -88,12 +88,20 @@ impl Unread {
         }
         self.places.add((io::key_of(name), path.into()));
     }
-    /// Of several links that lead to the same place only one is followed, and that may be another one than for the version before. If something in there is out of reach now, that version has it under a
-    /// name where nobody has looked.
-    fn look_elsewhere(&mut self, previous: &[Item]) {
+    /// Of several links that lead to the same place only one is followed, and that may be another one than for the version before. If something in there is out of reach now, or cannot be read, that version
+    /// has it under a name where nobody has looked. Returns the first of what cannot stay under that name, because its place in the stream `is_taken` by another file with the same contents.
+    fn look_elsewhere(&mut self, previous: &[Item], mut is_taken: impl FnMut(&Item) -> bool) -> Option<PathBuf> {
         if self.places.is_empty() || self.elsewhere.is_empty() {
-            return;
+            return None;
         }
+        // as they are really called, whichever way leads there
+        let real = |path: &Path| std::fs::canonicalize(path).ok();
+        let mut unread: Vec<PathBuf> = Vec::new();
+        self.places.iter().filter_map(|(_, path)| real(path)).for_each(|path| unread.add(path));
+        let is_unread = |path: &Path| {
+            !unread.is_empty() && real(path).is_some_and(|path| unread.iter().any(|x| path.starts_with(x)))
+        };
+        let mut lost = None;
         let (mut links, mut reached) = (Family::default(), HashSet::new());
         self.elsewhere.keys().for_each(|name| links.add(name));
         for x in previous {
@@ -113,6 +121,15 @@ impl Unread {
                             continue;
                         }
                         if path.exists() {
+                            if is_unread(path) {
+                                let path = path.clone();
+                                if is_taken(x) {
+                                    lost.get_or_insert(path);
+                                } else {
+                                    self.missed(name, &path);
+                                }
+                                break;
+                            }
                             reached.make_room();
                             reached.insert(name.to_string());
                             continue;
@@ -127,6 +144,7 @@ impl Unread {
                 }
             }
         }
+        lost
     }
     fn unreadable(&mut self, name: String, path: &Path) {
         let key = io::key_of(&name);
@@ -365,7 +383,7 @@ impl Work<'_> {
         if matches!(self.what, What::Changes(_)) {
             unread = Unread::default(); // everything that nobody has found stays anyway
         } else if !unread.places.is_empty() {
-            unread.look_elsewhere(previous);
+            unread.look_elsewhere(previous, |_| false); // nothing has a place so far
             for (input, name) in inputs.iter().map(|x| (x, io::name_of(x))) {
                 let is_missing = if name.is_empty() { unread.drive } else { unread.folders.has(&io::key_of(&name)) };
                 if is_missing && stats.stale.is_none() {
@@ -419,6 +437,13 @@ impl Work<'_> {
         })?;
         self.complain(&stats.skipped[known..])?;
         let written = w.stop_here();
+        if known != stats.skipped.len()
+            && !matches!(self.what, What::Changes(_))
+            && let Some(path) = unread.look_elsewhere(previous, |x| older.taken(x.start))
+            && stats.stale.is_none()
+        {
+            stats.stale = Some(path);
+        }
         let prints = if written.prints.is_empty() { None } else { older.into_prints() };
 
         let mut items = core::mem::take(&mut sorted.items);

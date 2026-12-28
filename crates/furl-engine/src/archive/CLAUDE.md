@@ -154,6 +154,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   their drive may be missing. `Stats::stale` tells that something has been kept in this way, so that nobody forgets versions now. What has never been in the archive is no reason to wait, or a
   single file that is always locked would keep all versions for ever. What nobody finds any more when it is to be read is only deleted if its folder is still there (`is_deleted`): drives go away in the
   middle. And it is found again by its name: a folder that somebody renames while what is behind a link in there is out of reach takes nothing along.
+  A folder whose listing breaks off counts as unread as a whole. Of several links to one place only one is followed, and not always the same: whatever cannot be read is also looked for under the names of the others (`look_elsewhere`).
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.

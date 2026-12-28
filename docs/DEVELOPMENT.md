@@ -58,7 +58,7 @@ could open, although hundreds of tests packed and unpacked: none of them had the
   forgiven there.
 
 - **What works by itself has to work together.** A declined link, a drive that is away and `--keep` were each tested, and together they lost the last copy of a file. Whatever has to do with which files get into an archive
-  that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, drives that come and go, names that are left out, open files and cancelled jobs at random, and compares every version with
+  that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, drives that come and go, names that are left out, open files, listings that break off and cancelled jobs at random, and compares every version with
   what a simple walk through the folders finds. After changes there: `python tools/suite.py --only together --seeds 2-60`.
 - **Many contents, not only the usual ones.** Contents are made up by chance, but always the same by default, so tests that pass every day say nothing about a folder in thirty. Furl 1.5.0 to 1.5.2 could not take some versions
   out of an archive: 7 of 200 contents showed it, and nobody had tried them. Before a release, and after changes to versions, copies or what is packed in files: `python tools/suite.py --only versions --seeds 2-41` (six minutes), and the other

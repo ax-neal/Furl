@@ -18,6 +18,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Versions of a folder: if a file had been renamed or moved and later came back under its old name, for example as a copy, Furl could not add another version from then on. It said that it or the disk had made a
   mistake, and the same happened the next time. Nothing in the archive was lost or damaged. It works now, also in archives that have been made before.
 - Versions of a folder: if a drive or a network folder goes away while Furl is at work, its files no longer count as deleted. The new version keeps their last contents, and `--keep` leaves all earlier versions in place this time.
+- Versions of a folder: if several links lead to the same folder, and a file in there is open in another program just when Furl goes there by another link than the last time, the new version keeps its last contents. Until now the file
+  was missing from it, and `--keep` could delete the versions that had it.
 - An archive never has an older copy of itself in it. Until now that could happen if the archive lies in the folder that is packed, and a link or a second name (hard link) leads to it.
 - `-x` leaves something out also where a folder is missing at the moment and the new version takes its last contents from the one before.
 - Important if you use `-p`: a password for something new in a `.furl` archive that has none did nothing. `furl a` and `furl s` stored it openly and did not say so. Now Furl refuses, and leaves the archive as it is.
