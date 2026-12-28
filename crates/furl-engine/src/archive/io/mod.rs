@@ -33,6 +33,11 @@ pub fn error_of(os_code: u32, path: &Path) -> Error {
     Error { code: classify(os_code), path: path.to_path_buf(), os_code, ..Default::default() }
 }
 
+/// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    identity(a).is_some_and(|a| Some(a) == identity(b))
+}
+
 /// Something that is read like a file, although nobody has written one.
 pub trait MadeUp: Send + Sync {
     fn size(&self) -> u64;

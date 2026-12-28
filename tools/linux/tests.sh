@@ -53,8 +53,14 @@ chmod +x "$room"/bin/*
 export PATH=$room/bin:$PATH
 for b in "${all[@]}"; do
     case $b in furl_engine) d=furl-engine ;; cli) d=furl-cli ;; *) d=furl-tests ;; esac
-    (cd "$room/crates/$d" && "$room/bin/$b" --list 2>/dev/null) | sed -n "s/: test\$//p" | sed "s|^|$b $d |"
-done > "$room/list"
+    # one that cannot say which tests it has must not pass for one whose tests are all good
+    if ! listed=$(cd "$room/crates/$d" && "$room/bin/$b" --list 2>&1) ||
+        [ "$(grep -c ': test$' <<< "$listed")" != "$(sed -n 's/^\([0-9]*\) tests*, .*/\1/p' <<< "$listed")" ]; then
+        echo "$b does not say which tests it has: ${listed: -500}"
+        exit 1
+    fi
+    sed -n "s/: test\$//p" <<< "$listed" | sed "s|^|$b $d |" >> "$room/list"
+done
 one() {
     read -r b d t <<< "$1"
     own=$(mktemp -d "$room/t/XXXXXX")
@@ -68,4 +74,10 @@ one() {
 export -f one
 xargs -a "$room/list" -d '\n' -P 12 -I{} bash -c 'one "$1"' _ {} > "$room/out"
 grep '^FAILED' "$room/out" | sort
-echo "$(grep -c '^good' "$room/out") passed, $(grep -c '^FAILED' "$room/out") failed, of these $(grep -c '^FAILED.*libarchive\|^FAILED.*7z' "$room/out") for want of a library"
+# what needs a library that is not installed here cannot work, which is no fault of Furl
+excused='^FAILED for want of nothing$'
+PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q 'libarchive\.so\.13' || excused+='\|^FAILED.*libarchive'
+ls /usr/{lib,libexec,lib64,local/lib}/7zip/7z.so 2> /dev/null | grep -q . || excused+='\|^FAILED.*7z'
+good=$(grep -c '^good' "$room/out") bad=$(grep -c '^FAILED' "$room/out") wanting=$(grep -c "$excused" "$room/out") count=$(wc -l < "$room/list")
+echo "$good of $count passed, $bad failed, of these $wanting for want of a library that is not installed"
+[ "$bad" = "$wanting" ] && [ $((good + bad)) = "$count" ]

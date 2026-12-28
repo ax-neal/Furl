@@ -501,15 +501,17 @@ pub struct LinkOutside {
     /// What it leads to, as that is really called.
     pub to: PathBuf,
 }
-/// What becomes of such links. Those that lead to something that is packed anyway are always followed, and those that nobody can follow are always left out.
+/// What becomes of such links. Those that lead to something that is packed anyway are always followed; what is left out by its name is not packed anyway. Those that nobody can follow are always left out.
 #[derive(Clone, Default)]
 pub enum LinksOutside {
     /// What they lead to is packed as if it lay there.
     #[default]
     Follow,
+    /// Whatever they lead to, also if an earlier version has it.
     LeaveOut,
     /// Somebody is asked, as soon as all of them are known, and only if there are any. Meanwhile the job stands still. If the answer is `Follow`, and there are more of them behind these that lead to
-    /// other places again, there is a second question about those, with `true`. So nothing is packed that nobody has heard of.
+    /// other places again, there is a second question about those, with `true`. So nothing is packed that nobody has heard of. Links that nobody can follow at the moment are not in the question, and no answer is one about them:
+    /// they are among `Stats::skipped`, and an archive that keeps versions still has what they led to the last time.
     Ask(Arc<dyn Fn(&[LinkOutside], bool) -> AboutLinks + Send + Sync>),
 }
 impl core::fmt::Debug for LinksOutside {

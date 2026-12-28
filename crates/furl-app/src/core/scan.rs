@@ -60,7 +60,7 @@ pub fn scan(source: &Path, stop: &StopToken, news: &dyn Fn(&ScanTotals)) -> Scan
     }
     let mut last_news = Instant::now();
     // links are followed as the engine does it: those behind others in the end
-    let links = Links::of([source.to_path_buf()].into_iter());
+    let links = Links::of([source.to_path_buf()].into_iter(), &[]);
     let (mut entered, mut later) = (Entered::default(), Vec::new());
     let mut open = vec![(source.to_path_buf(), false)];
     totals.folders = 1;

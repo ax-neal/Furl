@@ -275,10 +275,14 @@ fn no_file(path: &Path) -> Error {
     Error::new(Errc::Unsupported, "This is neither a file nor a folder.", path)
 }
 
-/// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
-pub fn same_file(a: &Path, b: &Path) -> bool {
-    let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
-    id(a).is_some_and(|a| Some(a) == id(b))
+pub type Identity = (u64, u64);
+/// What tells a file or folder from all others, whatever it is called. None if the path leads nowhere.
+pub fn identity(path: &Path) -> Option<Identity> {
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+/// Whether this file has more than one name on its disk. If nobody can tell, it may.
+pub fn has_other_names(path: &Path) -> bool {
+    fs::metadata(path).map_or(true, |m| m.nlink() > 1)
 }
 
 /// Of a file as well.

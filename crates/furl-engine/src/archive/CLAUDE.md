@@ -150,7 +150,10 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - What cannot be read stays in the next version as it was in the one before (`keep_unread`), even when an ordinary archive becomes version 1. The open index has that list.
   The base for storing differences may be much older. While a file may still need its previous copy, `Older` reserves that place in the stream for it alone. Links that lead to nothing count as unread:
   their drive may be missing. `Stats::stale` tells that something has been kept in this way, so that nobody forgets versions now. What has never been in the archive is no reason to wait, or a
-  single file that is always locked would keep all versions for ever.
+  single file that is always locked would keep all versions for ever. What nobody finds any more when it is to be read is only deleted if its folder is still there (`is_deleted`): drives go away in the
+  middle. And it is found again by its name: a folder that somebody renames while what is behind a link in there is out of reach takes nothing along.
+- No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
+  `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.
 - What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one.
 
@@ -163,6 +166,10 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   (`io/scan.rs`), for the app as well: some projects have more ways through their links than anybody can go. Whatever is left out has to be told, with its name in the archive (`Missed`).
 - Links that lead out of everything that somebody has named are up to `CreateOptions::links_outside`. `look_around` in `create.rs` asks, before anything is written, and then lists everything once more: the archive has
   to be the same as without the question. Whoever names a link has chosen what is behind it. The mark that tells links from files in the cloud is `leads_elsewhere`.
+  An answer only counts for the links that people were shown. Those that nobody can follow at the moment were not among them, so they are missing like anything else, whatever the answer is: otherwise a
+  "no" to one link took the last copy of what lies behind another. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
+- The archive leaves itself out (`leave_out_itself`) by what it is, not by its name. With versions it is changed where it lies, and all its names lead to it; a new one takes the place of the old one, whose
+  other names (hard links) are ordinary files from then on.
 - Files that are not mapped are written from front to back (`io::FrontToBack`): a write behind a gap makes NTFS fill it with zeros first.
 - Map files only through `File`, `View` and `Mapping` in `io`. They ask which driver runs the disk and leave everything that is not NTFS, ReFS, exFAT or FAT by Microsoft
   unmapped. Never make sections of one file from several threads at once: StableBit DrivePool says it is NTFS, loses a lock then, and hangs the whole PC. The test

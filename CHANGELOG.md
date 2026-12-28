@@ -15,6 +15,11 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - New: "Compact UI" in the settings makes everything smaller, in all windows, so that more fits into them. Text only gets a little smaller, so that it stays easy to read.
 - Maximum could not pack a TAR file or the image of a disc in which photos come after a recording that does not say how long it is, as programs write it that record into a pipe. Furl said that it had made a mistake and
   kept no archive. Archives that it did make were never affected.
+- Versions of a folder: if a file had been renamed or moved and later came back under its old name, for example as a copy, Furl could not add another version from then on. It said that it or the disk had made a
+  mistake, and the same happened the next time. Nothing in the archive was lost or damaged. It works now, also in archives that have been made before.
+- Versions of a folder: if a drive or a network folder goes away while Furl is at work, its files no longer count as deleted. The new version keeps their last contents, and `--keep` leaves all earlier versions in place this time.
+- An archive never has an older copy of itself in it. Until now that could happen if the archive lies in the folder that is packed, and a link or a second name (hard link) leads to it.
+- `-x` leaves something out also where a folder is missing at the moment and the new version takes its last contents from the one before.
 - An image of a disk whose table of partitions was damaged in a certain way kept Furl busy for ever.
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at Maximum. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - A theme that you choose in one window is there in all others at once. Until now, a window that had been open before could bring the old one back when it was closed.

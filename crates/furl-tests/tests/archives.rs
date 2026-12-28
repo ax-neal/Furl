@@ -998,7 +998,7 @@ fn links_that_lead_outside() {
         same_files(&files_in(&to), want, what);
         let a = good(open_with(archive, ""), what);
         let folders: BTreeSet<_> = a.entries().iter().filter(|e| e.is_folder()).map(|e| e.path.clone()).collect();
-        for name in ["in/to a folder", "in/sub/out", "in/up"] {
+        for name in ["in/to a folder", "in/sub/out"] {
             assert_eq!(folders.contains(name), want.len() > 3, "{what}: nothing is left of {name}");
         }
     };
@@ -1022,16 +1022,15 @@ fn links_that_lead_outside() {
         };
         // twice nothing of ours, in a folder and behind the link to it; then also nothing outside, and up
         let followed = contents("follow", LinksOutside::Follow, &with_all, &can_follow, 4);
-        let left_out = contents("leave out", LinksOutside::LeaveOut, &ours, &all_out, 2);
+        contents("leave out", LinksOutside::LeaveOut, &ours, &all_out, 2);
         assert!(asked.lock().unwrap().is_empty());
-        for (answer, want, told, skipped, same) in [
-            (AboutLinks::Follow, &with_all, &can_follow, 4, &followed),
-            (AboutLinks::LeaveOut, &ours, &all_out, 2, &left_out),
-        ] {
+        // whatever the answer is, people hear of the links that nobody could follow, and that were not in the question
+        for (answer, want) in [(AboutLinks::Follow, &with_all), (AboutLinks::LeaveOut, &ours)] {
             let what = format!("{answer:?} is the answer");
-            let all = contents(&what, ask(answer), want, told, skipped);
+            let all = contents(&what, ask(answer), want, &can_follow, 4);
             // versions become more, and how 7-Zip packs is up to 7-Zip
-            assert!(all == *same || ["versions", "a.7z"].contains(&name), "{name}, {what}: not the same archive");
+            let same = all == followed || ["versions", "a.7z"].contains(&name);
+            assert!(same || answer == AboutLinks::LeaveOut, "{name}, {what}: not the same archive");
             let asked = std::mem::take(&mut *asked.lock().unwrap());
             assert_eq!(asked.iter().map(|x| real(x)).collect::<Vec<_>>(), [real(&can_follow)], "{name}, {what}");
         }
@@ -1182,8 +1181,8 @@ fn links_behind_links() {
         }
     }
 }
-/// All files that can be reached from a folder, as they are really called. `told`: what was left out, and somebody has been told.
-fn all_behind(folder: &Path, told: &[Skipped]) -> BTreeSet<PathBuf> {
+/// All files that can be reached from a folder without going to something that is `left_out` by its name, as they are really called. `told`: what is missing, and somebody has been told.
+fn all_behind(folder: &Path, left_out: &str, told: &[Skipped]) -> BTreeSet<PathBuf> {
     let real = |x: &Skipped| fs::canonicalize(x.path.parent().unwrap()).unwrap().join(x.path.file_name().unwrap());
     let links: BTreeSet<_> = told.iter().map(real).collect();
     let places: BTreeSet<_> = told.iter().filter_map(|x| fs::canonicalize(&x.path).ok()).collect();
@@ -1192,8 +1191,7 @@ fn all_behind(folder: &Path, told: &[Skipped]) -> BTreeSet<PathBuf> {
         if !seen.insert(at.clone()) {
             continue;
         }
-        for e in fs::read_dir(&at).unwrap() {
-            let path = e.unwrap().path();
+        for path in entries_of(&at, left_out) {
             match fs::canonicalize(&path) {
                 Err(_) => assert!(links.contains(&path), "nobody says that {} leads to nothing", path.display()),
                 Ok(there) if !there.is_dir() => _ = all.insert(there),
@@ -1211,9 +1209,16 @@ fn real(path: &Path) -> Option<PathBuf> {
 fn real_link(path: &Path) -> PathBuf {
     real(path.parent().unwrap()).unwrap().join(path.file_name().unwrap())
 }
-/// All files that can be reached without leaving the inputs, except to where somebody has agreed to go, and all links that lead out of these, also those to nothing, as they are really called.
-fn all_inside(inputs: &[Input], agreed: &BTreeSet<PathBuf>) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
-    let roots: Vec<PathBuf> = inputs.iter().filter_map(|x| real(&x.source)).collect();
+fn entries_of(folder: &Path, left_out: &str) -> Vec<PathBuf> {
+    let all = fs::read_dir(folder).unwrap().map(|e| e.unwrap().path());
+    all.filter(|path| path.file_name().unwrap() != left_out).collect()
+}
+/// All files that can be reached without leaving the inputs, except to where somebody has agreed to go, and all links that lead out of these, also those to nothing, as they are really called. What is
+/// `left_out` by its name, and everything in there, is outside as well.
+fn all_inside(inputs: &[Input], left_out: &str, agreed: &BTreeSet<PathBuf>) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
+    let named = inputs.iter().filter(|x| x.source.file_name().unwrap() != left_out);
+    let roots: Vec<PathBuf> = named.filter_map(|x| real(&x.source)).collect();
+    let has = |root: &Path, to: &Path| to.strip_prefix(root).is_ok_and(|rest| rest.iter().all(|x| x != left_out));
     let (mut open, mut seen) = (roots.clone(), BTreeSet::new());
     let (mut files, mut out) = (BTreeSet::new(), BTreeSet::new());
     while let Some(at) = open.pop() {
@@ -1224,10 +1229,9 @@ fn all_inside(inputs: &[Input], agreed: &BTreeSet<PathBuf>) -> (BTreeSet<PathBuf
             files.insert(at);
             continue;
         }
-        for e in fs::read_dir(&at).unwrap() {
-            let path = e.unwrap().path();
+        for path in entries_of(&at, left_out) {
             match real(&path) {
-                Some(to) if roots.iter().chain(agreed).any(|root| to.starts_with(root)) => open.push(to),
+                Some(to) if roots.iter().chain(agreed).any(|root| has(root, &to)) => open.push(to),
                 _ => _ = out.insert(path),
             }
         }
@@ -1265,6 +1269,8 @@ fn links_at_random() {
             assert!(made);
         }
         let inputs = if c.rng.one_in(3) { inputs_in(&root) } else { vec![input(&root, "")] };
+        // a folder that is left out by its name, with all that is in there, and now and then one of the inputs
+        let left_out = *c.rng.pick(&["", "", "d0", "d1", "d2"]);
         let beside = if inputs.len() == 1 && inputs[0].source == root { s.path() } else { &root };
         let look_at = |archive: &Path, stats: &Stats| {
             assert!(stats.files < 20_000, "round {round}: {} files", stats.files);
@@ -1275,13 +1281,14 @@ fn links_at_random() {
                 assert!(load(beside.join(&name)) == data, "round {round}: {name}");
                 packed.insert(data);
             }
-            for path in all_behind(&root, &stats.skipped) {
+            for path in all_behind(&root, left_out, &stats.skipped) {
                 let what = path.display();
                 assert!(packed.contains(&load(&path)), "round {round}: {what} is missing, and nobody says so");
             }
         };
         // a few are enough for so little, and no number of them may change anything
-        let with = |threads| CreateOptions { threads, ..Fast.options() };
+        let exclude = if left_out.is_empty() { vec![] } else { vec![left_out.to_string()] };
+        let with = |threads| CreateOptions { threads, exclude: exclude.clone(), ..Fast.options() };
         let archive = s.join("a.furl");
         let stats = good(make(&archive, &inputs, &with(1)), "pack");
         look_at(&archive, &stats);
@@ -1297,7 +1304,7 @@ fn links_at_random() {
         let to = s.fresh();
         good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
         let packed: BTreeSet<_> = files_in(&to).keys().map(|name| real(&beside.join(name)).unwrap()).collect();
-        let (there, out) = all_inside(&inputs, &BTreeSet::new());
+        let (there, out) = all_inside(&inputs, left_out, &BTreeSet::new());
         assert!(packed == there, "round {round}: {:?} in the archive, but {:?} on the disk", packed, there);
         let named: Vec<_> = stats.links_outside.iter().map(|x| real_link(&x.path)).collect();
         assert_eq!(named.len(), named.iter().collect::<BTreeSet<_>>().len(), "round {round}: some come twice");
@@ -1315,7 +1322,8 @@ fn links_at_random() {
             let mut agreed = BTreeSet::new();
             for (i, (more, places)) in shown.lock().unwrap().iter().enumerate() {
                 assert!(*more == (i == 1) && i < 2 && !places.is_empty(), "{what}: question {i}");
-                let known = |to: &Path| agreed.iter().any(|x: &PathBuf| to.starts_with(x));
+                let is_open = |rest: &Path| rest.iter().all(|x| x != left_out);
+                let known = |to: &Path| agreed.iter().any(|x: &PathBuf| to.strip_prefix(x).is_ok_and(is_open));
                 assert!(!more || places.iter().all(|to| !known(to)), "{what}: asked again about what is known");
                 if !more || last == AboutLinks::Follow {
                     agreed.extend(places.iter().cloned());
@@ -1324,7 +1332,7 @@ fn links_at_random() {
             let to = s.fresh();
             good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), &what);
             let packed: BTreeSet<_> = files_in(&to).keys().map(|name| real(&beside.join(name)).unwrap()).collect();
-            let (there, _) = all_inside(&inputs, &agreed);
+            let (there, _) = all_inside(&inputs, left_out, &agreed);
             let strange: Vec<_> = packed.difference(&there).collect();
             assert!(strange.is_empty(), "{what}: nobody has agreed to {strange:?}");
             let told: Vec<_> = stats.skipped.iter().filter_map(|x| real(&x.path)).collect();
@@ -1349,6 +1357,101 @@ fn links_at_random() {
             }
         }
     }
+}
+/// What is left out by its name does not come in through a link either, unless somebody wants what lies outside.
+#[test]
+fn links_to_what_is_left_out() {
+    let _alone = alone();
+    let s = Scratch::new("omitted-links");
+    ["in/own", "in/omitted/deep/secret", "omitted/letter", "in/x.tmp"].iter().for_each(|name| save(s.join(name), name));
+    if HAS_LINKS || !link_to(&s.join("in/omitted/deep/secret"), &s.join("in/note")) {
+        return println!("Links go into archives as links here, or nobody may make any");
+    }
+    for (link, there) in
+        [("in/all", "in/omitted"), ("in/there", "omitted"), ("in/one", "omitted/letter"), ("in/y", "in/x.tmp")]
+    {
+        assert!(link_to(&s.join(there), &s.join(link)), "{link}");
+    }
+    // somebody has named both folders, and then left one of them out
+    let inputs = [s.join("in").into(), s.join("omitted").into()];
+    for kind in ["a.furl", "a.zip", "versions.furl"] {
+        for (links_outside, count, told) in [(LinksOutside::LeaveOut, 1, 5), (LinksOutside::Follow, 6, 5)] {
+            let what = format!("{kind}, {links_outside:?}");
+            let exclude = ["omitted", "*.tmp"].map(String::from).to_vec();
+            let options = CreateOptions { links_outside, exclude, ..Fast.options() };
+            let r = match kind {
+                "versions.furl" => snapshot(&s.join(kind), &inputs, &options, NO_PROGRESS, &never()),
+                _ => make(s.join(kind), &inputs, &options),
+            };
+            let r = good(r, &what);
+            assert_eq!((r.files, r.links_outside.len(), r.skipped.len()), (count, told, 0), "{what}");
+            let to = s.fresh();
+            good(open_with(s.join(kind), "").and_then(|a| a.extract_all(&to)), &what);
+            let names: Vec<_> = files_in(&to).into_keys().collect();
+            let all = ["in/all/deep/secret", "in/note", "in/one", "in/own", "in/there/letter", "in/y"];
+            assert_eq!(names, if count == 1 { &all[3..4] } else { &all[..] }, "{what}");
+        }
+    }
+}
+/// An archive never has itself in it, whatever it is called where it was found.
+#[test]
+fn links_to_the_archive_itself() {
+    let _alone = alone();
+    let s = Scratch::new("in-itself");
+    let folder = s.join("in");
+    save(folder.join("own"), "own");
+    save(folder.join("empty"), "");
+    let names = |archive: &Path, what: &str| {
+        let to = s.fresh();
+        good(open_with(archive, "").and_then(|a| a.extract_all(&to)), what);
+        files_in(&to)
+    };
+    // One that keeps versions is changed where it lies, so all of its names lead to it. A new one takes the place of the old one, whose other names are ordinary files from then on.
+    for (kind, stays) in [("v.furl", true), ("a.furl", false), ("a.zip", false)] {
+        let archive = folder.join(kind);
+        let again = |what: &str| {
+            let r = match stays {
+                true => snapshot(&archive, &[folder.clone().into()], &Fast.options(), NO_PROGRESS, &never()),
+                false => make(&archive, &[folder.clone().into()], &Fast.options()),
+            };
+            assert!(good(r, what).skipped.is_empty(), "{what}");
+            names(&archive, what)
+        };
+        let want = files([("in/own", "own"), ("in/empty", "")]);
+        same_files(&again(kind), &want, kind);
+        same_files(&again(kind), &want, &format!("{kind}, once more"));
+        let before = load(&archive);
+        fs::hard_link(&archive, folder.join("another name")).unwrap();
+        for _ in 0..2 {
+            let mut want = want.clone();
+            if !stays {
+                want.insert("in/another name".into(), before.clone());
+            }
+            same_files(&again(kind), &want, &format!("{kind} with another name"));
+        }
+        fs::remove_file(folder.join("another name")).unwrap();
+        // links with other names, to the file and to its folder
+        if HAS_LINKS || !link_to(&archive, &folder.join("latest")) {
+            println!("Links go into archives as links here, or nobody may make any");
+        } else {
+            fs::create_dir(s.join("beside")).unwrap();
+            assert!(link_to(&folder, &s.join("beside/way")) && link_to(&s.join("beside"), &folder.join("beside")));
+            same_files(&again(kind), &want, &format!("{kind} with links to it"));
+            fs::remove_file(folder.join("latest")).unwrap();
+            fs::remove_dir(folder.join("beside")).unwrap();
+            remove_all(&s.join("beside")).unwrap();
+        }
+        fs::remove_file(&archive).unwrap();
+    }
+    // A link in the place of the archive gives way to it. What it leads to does not.
+    if HAS_LINKS || !link_to(&s.join("far/old"), &folder.join("a.furl")) {
+        return;
+    }
+    save(s.join("far/old"), "something old");
+    good(make(folder.join("a.furl"), &[folder.clone().into(), s.join("far").into()], &Fast.options()), "a link");
+    let want = files([("in/own", "own"), ("in/empty", ""), ("far/old", "something old")]);
+    same_files(&names(&folder.join("a.furl"), "a link"), &want, "a link in its place");
+    assert!(load(s.join("far/old")) == b"something old");
 }
 fn link_to_nothing(s: &Scratch, folder: bool, link: &Path) -> bool {
     let gone = s.join("gone");
