@@ -140,8 +140,8 @@ This is the short version; [How Furl works](docs/HOW-IT-WORKS.md) explains all o
 
 Windows 10 or 11 on an x86-64 processor with AVX2 and BMI2 (Intel since 2013, AMD since 2015).
 
-**Linux.** The command line tool runs on the same processors with glibc 2.17 or newer, which nearly every distribution has had since 2014, but not Alpine. `.furl` and `.zip` need nothing else; other kinds
-use `libarchive.so.13` and `7z.so` if the system has them. Archives are the same as on Windows. The rights of files, symbolic links and names that Windows does not take are kept; owners, access lists and
+**Linux.** The command line tool runs on the same processors, and on ARM64 as well if you build it with `./build-linux.sh --arm64`, with glibc 2.17 or newer, which nearly every distribution has had since 2014, but not Alpine. `.furl` needs nothing else, and `.zip` can
+be opened; to make `.zip`, and for other kinds, it uses `libarchive.so.13` and `7z.so` if the system has them. Archives are the same as on Windows. The rights of files, symbolic links and names that Windows does not take are kept; owners, access lists and
 extended attributes are not, and hard links become files of their own. There is no app for Linux.
 
 Memory for several gigabytes, with 32 threads: up to 2.4 GB to compress at `-1`, 2.8 GB at `-2` and 4.3 GB at `-3`, and up to 2.2 GB to extract. With

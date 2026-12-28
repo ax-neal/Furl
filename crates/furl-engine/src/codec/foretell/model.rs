@@ -13,7 +13,7 @@
 //! **Weights** come from three sets that are added up, chosen by what stands before and by how far one has got. All three learn from the same error.
 //!
 //! All of it is whole numbers. What a table remembers may be older than it could be, all that counts is that both directions do it in the same order.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use super::tables::TABLES;
 use super::{MAX_BLOCK, STRETCH, USUAL};

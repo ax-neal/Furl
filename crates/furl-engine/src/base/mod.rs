@@ -14,6 +14,7 @@ pub mod per_thread;
 pub mod pool;
 pub mod processor;
 pub mod sha256;
+pub mod simd;
 pub mod system;
 pub mod topology;
 pub mod trace;

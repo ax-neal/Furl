@@ -9,7 +9,7 @@ What it takes stands in the [README](../README.md#building). The flags of all bu
 ```
 .\build.ps1 -ProgramsOnly        target\release\FurlApp.exe, furl.exe and Furl.sfx; takes minutes, because all code is optimised as one
 .\build.ps1                      what people get, in dist\: folder, ZIP file, installer (Inno Setup 6), and the package for Linux
-./build-linux.sh                 the tool for Linux alone, in dist\: furl-<version>-linux-x64.tar.gz; in Git Bash or on any Linux, with nothing but Rust
+./build-linux.sh [--arm64]       the tool for Linux alone, in dist\: furl-<version>-linux-x64.tar.gz or -arm64; in Git Bash or on any Linux, with nothing but Rust
 cargo sizes -p furl-cli          target\sizes\furl.exe, 8 seconds after a change: for everything but timing. Tests and fuzzer are built like that, too
 cargo build --profile quick -p furl-cli       target\quick\furl.exe, for timing: nearly what people get, in a minute instead of six
 ```
@@ -75,7 +75,8 @@ mapped, and `target\` of Windows stays as it is. On Windows
 cargo check -p furl-engine -p furl-cli -p furl-tests --features furl-tests/fuzz --all-targets --target x86_64-unknown-linux-gnu
 ```
 
-tells within seconds whether it still compiles. WSL shares the processors with Windows, so `tools/benchlock.py` is for `wsl.exe` as well.
+tells within seconds whether it still compiles. The kernels are written in the instructions of x86-64. On ARM64 the same names stand for code of our own (`base/simd`), and the feature `portable` takes that on x86-64, too:
+`python tools/suite.py --features furl-engine/portable` runs all tests with it, which takes a quarter of an hour. Whoever changes `base/simd` does that. WSL shares the processors with Windows, so `tools/benchlock.py` is for `wsl.exe` as well.
 
 ### Looking for a crash
 

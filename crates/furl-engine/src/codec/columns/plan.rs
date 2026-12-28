@@ -1,5 +1,5 @@
 //! Finds out whether something is a table of numbers, and what its columns are. Nothing depends on what comes out of this but how well a block is packed.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use super::*;
 use crate::codec::quick;

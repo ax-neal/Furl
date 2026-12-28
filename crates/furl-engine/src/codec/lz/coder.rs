@@ -1,5 +1,5 @@
 //! Entropy coding of LZ sequences and literals.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use super::models::before::{Mover, SCHEDULE, expected_rate, literal_rate, token_rate};
 use super::models::*;

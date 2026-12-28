@@ -17,6 +17,8 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 - The archive must be the same whatever the number of threads (`any_number_of_threads` in `tests/archives.rs`). No decision may depend on timing, thread count, or
   bytes in the slack.
 - Floating point in codecs: only IEEE operations with one possible result, no `mul_add`.
+- Kernels take instructions from `crate::base::simd`, never from `core::arch`. On x86-64 these are the processor's own; elsewhere they are what `base/simd/own` makes of them, the same to the last bit. One that nobody has used before has to be added there, and compared in its
+  `tests`. Threads hand something over with `Release` and `Acquire` or under a lock: x86-64 forgives it if somebody forgets that, ARM64 does not.
 - Files are ordered by the UTF-16 units of their names (`sort_key`), which is not how Rust compares strings.
 
 **Hostile input**

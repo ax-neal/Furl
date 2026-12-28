@@ -10,7 +10,7 @@
 //!   order    what was found for every block is put in order, and what says nothing new is left out
 //! Memory traffic is what limits this. Samples are few and small, and partitions are small enough for their tables to
 //! stay in the L2 cache.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread::ThreadId;

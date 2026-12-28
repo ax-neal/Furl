@@ -761,7 +761,7 @@ Furl without them, in turns with the build before (medians of 5 to 11 runs, 32 t
 | x64.tar, go.tar and py on average, pack / unpack | -15 / -2 % | -21 / -19 % | -14 / -24 % | -31 / -37 % |
 
 With 8 threads and 7 GB free, `silesia.tar` at `-3` still takes 33 and 39 % less; only `-1` gets 3 and 9 % slower. What could be won in the best case is 1 % of the time, so nobody asks for such pages any more. **All times that were measured before this have it in them**, and how much of it depended on how long the PC had been running.
-On Linux Furl asks for pages of 2 MB (`MADV_HUGEPAGE`), which has not been looked at yet.
+On Linux Furl asks for pages of 2 MB, which [does pay](#arm64-27-december).
 
 What is left are 160,000 pages for `silesia.tar` at `-2` and 620,000 at `-3`, spread over all steps. The 394 tests take 105 s instead of 128.
 
@@ -851,3 +851,28 @@ for silesia.tar there and 0.20 on Windows.
 Whatever is in few files takes 1.2 to 2 times as long there. Thousands of small ones come out 5 to 14 times as fast, presumably because no virus scanner looks at them. For silesia.tar at `-1` the system
 itself takes 2.4 s of all processors together, beside 3.1 s of Furl's own, with 60,000 fresh pages. Neither memory without pages of 2 MB nor a heap that gives nothing back (`MALLOC_TRIM_THRESHOLD_`,
 `MALLOC_TOP_PAD_`) made a difference that shows in 6 or 7 runs. Where that time goes has not been looked into any further, and nobody has measured on a PC with Linux.
+
+### ARM64 (27 December)
+
+The engine consists of kernels for AVX2: 45 files with 270 different instructions. Written anew for another processor, each of them would have been one more place for mistakes, and one more that has to make the same archive. Instead there is one layer below them (`base/simd`) in which the same names stand for
+code of our own.
+
+- **What an instruction does** is written down number by number once, for any processor (`lanes`), and once more in the instructions of ARM64 (`neon`). Those with 32 bytes are two with 16. On x86-64 a test compares every one with that of the processor, 3,000 times with numbers at the edges, and on ARM64 the two with each other.
+- **All 401 tests pass on x86-64 with that layer** (feature `portable`), with old archives, damaged ones and the frozen files, but take 15 minutes instead of two.
+- **Threads.** ARM64 may change the order in which others see what a thread has written; x86-64 hardly does. So every place was read where one hands something to another. All of them say so (`Release`, `Acquire`, a lock).
+- **By hand:** where a program begins, how it goes on after a disk has failed under a mapped file (2,000 times, with all registers as before), SHA-256, and pages that can have 64 KB.
+- **Without a compiler for C and without any Linux,** as for x86-64: the stand-ins for glibc are the same list, with the version 2.17 for all, because glibc knows ARM64 since then.
+
+On an ARM64 server (Neoverse N1, 3 GHz, Ubuntu, one core) 80 files with 42.8 MB came out right at all levels, whoever had packed them. The archives of both are the same but for time and number. So did 24 archives of released versions.
+
+| ms, one thread | pack: ARM64 | Ryzen 9 5950X | unpack: ARM64 | Ryzen 9 5950X |
+|---|---:|---:|---:|---:|
+| `-1` | 1,118 | 441 | 488 | 232 |
+| `-2` | 2,488 | 998 | 1,125 | 460 |
+| `-3` | 3,324 | 1,313 | 1,171 | 491 |
+| `-4` | 10,641 | 3,817 | 3,762 | 1,596 |
+
+**Pages of 2 MB** (`MADV_HUGEPAGE`), which Furl asks for on Linux, are another matter than [those of 64 KB on Windows](#what-the-system-takes-27-december): on that server, which had been running for a while, 256 MB of new memory took 7.5 ms with them and 102 without.
+
+Never tried: several cores, other systems for ARM64 than Linux, and processors of another make.
+

@@ -61,9 +61,13 @@ jobs:
           cargo clippy --locked -p furl-app --all-targets --features extractor -- -D warnings
           if ($LASTEXITCODE) { exit 1 }
 
-  # Everything but the app, which is for Windows only.
+  # Everything but the app, which is for Windows only: on x86-64 and on ARM64.
   linux:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 60
     steps:
       # pinned to the commit of its major tag
@@ -74,7 +78,7 @@ jobs:
       - name: Install Rust
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          rustup toolchain install "$channel" --profile minimal --component clippy --target x86_64-unknown-linux-gnu
+          rustup toolchain install "$channel" --profile minimal --component clippy
 
       # Furl opens the archives of others with them.
       - name: Install libarchive and 7-Zip
@@ -93,4 +97,4 @@ jobs:
 
       # What people get. It is not kept.
       - name: Package
-        run: ./build-linux.sh
+        run: ./build-linux.sh $([ "$(uname -m)" = aarch64 ] && echo --arm64)

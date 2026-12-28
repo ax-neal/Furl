@@ -14,7 +14,7 @@
 //!
 //! What a table remembers may be older than it could be: a context that comes twice in a row is looked up before it has learned the first time.
 //! All that counts is that both directions do it in the same order.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use super::MAX_BLOCK;
 use super::tables::{EVEN, STEADY, TABLES, Tables, WORDS};

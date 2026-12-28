@@ -11,7 +11,7 @@
 //! would cost.
 mod plan;
 
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 pub use plan::find;
 

@@ -5,7 +5,7 @@
 //!
 //! **A byte early.** Contexts are looked up in lines of a cache. Which line that is depends on all but the last byte, which chooses the place within
 //! the line. So lines are known a byte before they are needed.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use crate::base::load;
 

@@ -58,12 +58,15 @@ Use the broader test data and the competitive benchmarks to decide where compres
 
 ### 5. Native ARM64 build
 
-- [ ] Build the engine and command-line tool for ARM64. Provide portable or ARM-native implementations for code that relies on x86-64, AVX2 or BMI2.
-- [ ] Cross-compile locally for Linux ARM64 and use the ARM VPS for native checks. See `CLAUDE.local.md` for connection details.
+- [x] Build the engine and command-line tool for ARM64. Provide portable or ARM-native implementations for code that relies on x86-64, AVX2 or BMI2.
+  `./build-linux.sh --arm64`; [how](RESEARCH.md#arm64-27-december). All 401 tests pass on x86-64 with the code that takes the place of AVX2.
+- [x] Cross-compile locally for Linux ARM64 and use the ARM VPS for native checks. See `CLAUDE.local.md` for connection details.
   Leave at least one CPU core available to other workloads throughout. Check free disk space before transferring files, run one small fixture at a time
   and remove test files after verification. Keep build trees, large datasets and stress tests off the VPS.
-- [ ] Test on ARM64 hardware. At every compression level, create archives on ARM64 and extract them on x86-64, then reverse the direction.
+- [x] Test on ARM64 hardware. At every compression level, create archives on ARM64 and extract them on x86-64, then reverse the direction.
   Compare the restored files byte for byte and verify that ARM64 can read archives from earlier releases.
+  Done with 80 files at all five levels, 24 archives of released versions, versions and passwords, on one core. What has never run on ARM64 is anything on several cores, and the tests themselves:
+  the checks on GitHub have a machine for that now, which begins with the next push. The package is not part of `release.ps1` yet, which is the owner's decision.
 
 ### Working through the list
 

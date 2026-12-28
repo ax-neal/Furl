@@ -8,7 +8,7 @@
 //! It moves towards every bit that comes, the less the more the row has seen and the surer it was, and a whole row does that at once.
 //!
 //! **Weights** are added up from three sets, and all of them learn from the same error. What comes out is corrected by what has come of such probabilities before.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use super::contexts::{A, B, chance};
 use super::segments::{self, HIGH, Io, LOW, SEGMENT};

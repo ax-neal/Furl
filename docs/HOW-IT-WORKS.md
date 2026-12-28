@@ -391,7 +391,8 @@ than zstd at its default. Four things make that possible:
 
 - **All cores work.** The PC in the benchmarks has 16, and Furl uses them all. zstd at its default uses up to four threads. (A **thread** is one line of work;
   here every core handles two.) Added up over all cores, Furl does more work than zstd, not less.
-- **Newer processors** can work on 32 bytes in one step (AVX2: Intel since 2013, AMD since 2015). Furl does not run without that.
+- **Newer processors** can work on 32 bytes in one step (AVX2: Intel since 2013, AMD since 2015). On PCs
+  Furl does not run without that; on ARM64 it takes two steps of 16 bytes.
 - **A method that fits the data** need not search for long. Where there is nothing special about the data, the lead over 7-Zip is small: 2.7 % for eleven
   everyday folders, most of them text.
 - **Many files at a time.** For folders zstd needs `tar`, a program that puts all files into one and reads them one by one. Furl reads many side by side. With a

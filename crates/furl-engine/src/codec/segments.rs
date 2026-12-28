@@ -1,5 +1,5 @@
 //! Streams of predictors that are one kernel for both directions: answers and halves of bytes, in segments that can be coded one by one.
-use core::arch::x86_64::*;
+use crate::base::simd::*;
 
 use super::cdf::{Coded, Collector, RansReader};
 use crate::base::pool::cancel_point;
