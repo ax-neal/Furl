@@ -106,9 +106,10 @@ The owner's list of 28 December 2026, from a check of `main` and `dev` against a
 for it, and wait for something that can be observed instead of for a time when several jobs run at once. What turns out to be a mistake of Furl gets a line in `CHANGELOG.md`.
 
 ### Protect existing files and backups
-- [ ] **Make sure `-p` protects the result.** Try `a` and `s` with `-p` on an existing unencrypted `.furl`, and an explicitly empty `-p` on creation. Reject unsupported requests without changing anything. If encryption succeeds, opening without the password must fail and the correct password must restore every expected file.
+- [x] **Make sure `-p` protects the result.** Try `a` and `s` with `-p` on an existing unencrypted `.furl`, and an explicitly empty `-p` on creation. Reject unsupported requests without changing anything. If encryption succeeds, opening without the password must fail and the correct password must restore every expected file.
   *Where:* `cli.rs`, `Writer::new` and `Writer::go_on`
   **Tried on 28 December with 1.5.6, and it is a mistake of Furl:** `a` and `s` with `-p` for a `.furl` archive that has no password store everything openly, say nothing and end with 0. An empty `-p` makes an ordinary archive without a word. ZIP files are right: there the new file is protected.
+  **Corrected on `dev`:** the engine refuses that for `update`, `snapshot` and `image`, so in the app as well, before anything is written; the command line refuses an empty one for `a`, `s` and `m` with 2. Tests: `a_password_for_an_archive_without_one`, `passwords` in `cli.rs`.
 - [ ] **Protect files that appear after the overwrite check.** After one extraction checks a path, let another job create the file. Resume the first under the default noninteractive policy and under `-s`. For Keep both, occupy the proposed numbered name instead. Preserve the other job’s bytes in each case and verify the resulting names and status.
   *Where:* `files_that_are_there_already` and `FileTarget::place_for`
 - [ ] **Open only the file the self-extractor actually wrote.** Start with an unrelated file matching the suggested name, size and timestamp. Choose Skip or Keep both. The mock host must never open the old file. With Replace and explicit approval, check that it receives the newly extracted file. Use inert test data throughout.

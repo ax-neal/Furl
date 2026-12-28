@@ -174,6 +174,54 @@ fn passwords() {
     good(a.check(), "test after update");
 }
 
+/// Up to 1.5.5 a password for something new in an archive that has none was taken, and everything stored openly.
+#[test]
+fn a_password_for_an_archive_without_one() {
+    let _alone = alone();
+    let s = Scratch::new("no-password");
+    let (letter, secret) = (b"nothing special".repeat(20), b"what nobody may see".repeat(20));
+    save(s.join("in/letter.txt"), &letter);
+    save(s.join("new/secretname.txt"), &secret);
+    let locked = CreateOptions { password: "correct horse".into(), ..Balanced.options() };
+    let add = UpdateRequest { add: inputs_in(&s.join("new")), ..Default::default() };
+    let take = |archive: &Path, o: &CreateOptions| {
+        snapshot(archive, &inputs_in(&s.join("new")), o, NO_PROGRESS, &never()).map(|_| ())
+    };
+    for keeps in [false, true] {
+        let (archive, what) = (s.join("plain.furl"), format!("keeps versions: {keeps}"));
+        good(pack(&archive, &s.join("in"), &Balanced.options()), &what);
+        if keeps {
+            good(take(&archive, &Balanced.options()), &what);
+        }
+        let before = load(&archive);
+        for r in [change(&archive, &add, &locked).map(|_| ()), take(&archive, &locked)] {
+            let e = fails(r, Errc::InvalidArgument, &what);
+            assert!(e.to_string().contains("has no password"), "{what}: {e}");
+            assert!(load(&archive) == before, "{what}: it was changed");
+        }
+        // where nothing is added a password that is not needed does no harm, as when somebody opens the archive
+        let remove = UpdateRequest { remove: vec!["letter.txt".into()], ..Default::default() };
+        good(open_with(&archive, "correct horse"), &what);
+        good(change(&archive, &add, &Balanced.options()), &what);
+        good(change(&archive, &remove, &locked), &what);
+        let to = s.fresh();
+        good(good(open_with(&archive, ""), &what).extract_all(&to), &what);
+        same_files(&files_in(&to), &files([("secretname.txt", &secret)]), &what);
+    }
+    // these can do it
+    for name in names_of_kinds().into_iter().filter(|name| ["a.zip", "a.7z"].contains(name)) {
+        let archive = s.join(name);
+        good(pack(&archive, &s.join("in"), &Balanced.options()), name);
+        good(change(&archive, &add, &locked), name);
+        let to = s.fresh();
+        let without = open_with(&archive, "").and_then(|a| a.extract_all(&to));
+        assert!(without.is_err() || !to.join("secretname.txt").exists(), "{name}: it is open to everybody");
+        let to = s.fresh();
+        good(good(open_with(&archive, "correct horse"), name).extract_all(&to), name);
+        same_files(&files_in(&to), &files([("letter.txt", &letter), ("secretname.txt", &secret)]), name);
+    }
+}
+
 #[test]
 fn changes() {
     let _alone = alone();

@@ -328,6 +328,8 @@ In the source: [`versions.rs`](../crates/furl-engine/src/archive/versions.rs), [
 With a password Furl encrypts everything: the contents, the names of the files and their sizes. It uses AES-256, a widely used standard. There is no second
 way in: whoever forgets the password cannot open the archive any more.
 
+An archive has one password for all that is in it, or none. So Furl refuses to add something with a password to a `.furl` archive that has none, instead of storing it openly.
+
 <details>
 <summary><b>In more detail</b></summary>
 

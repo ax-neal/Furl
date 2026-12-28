@@ -118,6 +118,8 @@ struct Options {
     create: CreateOptions,
     /// A password that somebody was asked for. Whatever comes after that needs it as well.
     typed: OnceLock<String>,
+    /// Somebody has given one that is empty.
+    empty_password: bool,
     replace: bool,
     skip: bool,
     quiet: bool,
@@ -745,7 +747,10 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "-p" | "-o" | "-t" | "-x" | "-c" | "--open" => {
                 let Some(v) = value() else { return Some(2) };
                 match &a[..] {
-                    "-p" => o.create.password = text(v),
+                    "-p" => {
+                        o.create.password = text(v);
+                        o.empty_password = o.create.password.is_empty();
+                    }
                     "-o" => o.folder = v.into(),
                     "-t" => {
                         let Ok(n) = text(v).trim().parse() else {
@@ -786,6 +791,12 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
     if o.version.is_some() && !reads.contains(&&o.command[..]) {
         // earlier versions stay as they are: whoever wants to delete from one would lose something in the latest
         complain!("furl: -v is only for x, l, t and i");
+        return Some(2);
+    }
+    let packs = ["a", "add", "create", "s", "snapshot", "m", "image"];
+    if o.empty_password && packs.contains(&&o.command[..]) {
+        // most likely a script whose variable has nothing in it: what it makes would be open to everybody
+        complain!("furl: the password after -p is empty. Leave -p out for an archive without one");
         return Some(2);
     }
     None

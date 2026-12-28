@@ -68,6 +68,43 @@ fn exit_codes() {
     assert_eq!(run(&["a", "a.furl", "missing.txt"]).0, 1);
 }
 
+/// `-p` protects what it is given for, or nothing happens at all.
+#[test]
+fn passwords() {
+    let s = Scratch::new("cli-passwords");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("letter.txt"), "a letter");
+    save(s.join("in/one.txt"), "one");
+    assert_eq!(run(&["a", "plain.furl", "in"]).0, 0);
+    let before = load(s.join("plain.furl"));
+    for command in ["a", "s"] {
+        let (code, out, complaint) = run(&[command, "plain.furl", "letter.txt", "-p", "secret"]);
+        assert!(code == 1 && out.is_empty() && complaint.contains("has no password"), "{command}: {out}{complaint}");
+        assert!(load(s.join("plain.furl")) == before, "{command}: it was changed");
+        assert_eq!(run(&[command, "locked.furl", "letter.txt", "-p", "secret"]).0, 0, "{command}");
+        assert_eq!(run(&["t", "locked.furl"]).0, 1, "{command}: anybody can open it");
+        assert_eq!(run(&[command, "locked.furl", "in", "-p", "secret"]).0, 0, "{command}: once more");
+        assert_eq!(run(&["x", "locked.furl", "-o", command, "-p", "secret"]).0, 0, "{command}");
+        assert_eq!(load(s.join(command).join("in/one.txt")), b"one", "{command}");
+        std::fs::remove_file(s.join("locked.furl")).unwrap();
+    }
+    // a script whose variable has nothing in it
+    for args in [
+        &["a", "new.furl", "in", "-p", ""][..],
+        &["s", "new.furl", "in", "-p", ""],
+        &["m", "new.furl", "disk.img", "-p", ""],
+        &["add", "-p", "", "plain.furl", "in"],
+    ] {
+        let (code, _, complaint) = run(args);
+        assert!(code == 2 && complaint.contains("is empty"), "{args:?}: {code}, {complaint}");
+    }
+    assert!(!s.join("new.furl").exists() && load(s.join("plain.furl")) == before);
+    // whoever only opens one takes nothing for safe
+    for password in ["", "superfluous"] {
+        assert_eq!(run(&["t", "plain.furl", "-p", password]).0, 0, "{password:?}");
+    }
+}
+
 /// Nobody can be asked here, as in a script. Then only -y replaces what is there.
 #[test]
 fn files_that_are_there_already() {
@@ -604,6 +641,7 @@ fn images() {
         (&["m", "backup.furl", "folder"], 1),
         (&["m", "backup.furl", "missing.vhdx"], 1),
         (&["m", "backup.zip", "large sectors.img"], 1),
+        (&["m", "backup.furl", "large sectors.img", "-p", "secret"], 1), // it has no password
     ] {
         assert_eq!(run(args).0, code, "{args:?}");
     }

@@ -253,6 +253,15 @@ fn is_own(path: &Path) -> Res<bool> {
     Ok(head[..n] == SIGNATURE || program::archive_behind(&file)?.is_some_and(|b| b.own))
 }
 
+/// An archive has one password for all that is in it, or none. Nobody must believe that something is locked which is not, so whoever wants that for what is `added` to one without is told.
+pub fn refuse_password(old: &Container, options: &CreateOptions, added: bool) -> Res {
+    if !added || options.password.is_empty() || old.header.encrypted {
+        return Ok(());
+    }
+    let detail = "This archive has no password, and what is added to it cannot have one either. Nothing was changed. Make a new archive with the password, or add it without one.";
+    Err(Error::new(Errc::InvalidArgument, detail, old.file.path()).into())
+}
+
 /// What a new archive becomes; `Format::Other` if its name promises something that nobody here can make.
 pub fn kind_of_new(target: &Path, options: &CreateOptions) -> Format {
     options.format.or_else(|| format_of(target)).unwrap_or_else(|| {
@@ -311,6 +320,9 @@ impl Work<'_> {
             Some(_) => Some(Container::open(target, &options.password, &StopToken::new())?),
             None => None,
         };
+        if let Some(old) = &old {
+            refuse_password(old, options, !inputs.is_empty())?;
+        }
         // names, and files whose old version is to go
         let (mut used, mut replacing) = (HashSet::new(), HashSet::new());
         if let Some(old) = &old {
