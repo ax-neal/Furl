@@ -98,7 +98,7 @@ Keep `dev` ready for release. The research tasks above belong on `experimental`.
 **1.5.1 and 1.5.2 have been published** on 26 December: 1.5.1 because of archives that nobody could open, see task 13, and 1.5.2 with the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. 1.5.3 followed the same day: versions that could not be taken out of an archive, see task 15. 1.5.4 has the pause, see task 12, and 1.5.5 links on Windows and what the audit of 1.5.4 has found, see tasks 16 and 17.
 
 **1.5.6 is ready on `dev`** since 28 December and waits for the owner's word: the right-click menu for any number of files, meters, everything that is known about a job when it is done, a compact look, links that lead out of a folder (wished for by the
-author of #10), background mode, and corrections. It makes the same archives as 1.5.0 to 1.5.5, to the byte, and takes as long. `CHANGELOG.md` has all of it.
+author of #10), background mode, and corrections. Its archives have the size of those of 1.5.0, and it takes no longer. The version is raised, the installer has been tried with a real setup (`installer/test.ps1`), and `CHANGELOG.md` has all that is new.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
