@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::container::Container;
@@ -30,6 +31,19 @@ fn alone() -> MutexGuard<'static, ()> {
 /// Tests that take long and consist of parts which need nothing of each other: a test for each, so that they can run at the same time.
 macro_rules! one_for_each {
     ($with:ident: $($name:ident $what:expr;)+) => { $(#[test] fn $name() { $with($what); })+ };
+}
+
+/// f(0) to f(n - 1), several at the same time.
+fn side_by_side<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let work =
+        || core::iter::from_fn(|| Some(next.fetch_add(1, Relaxed)).filter(|i| *i < n)).map(|i| (i, f(i))).collect();
+    let mut all: Vec<(usize, T)> = thread::scope(|scope| {
+        let hands: Vec<_> = (0..n.min(12)).map(|_| scope.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| -> Vec<_> { h.join().unwrap() }).collect()
+    });
+    all.sort_by_key(|x| x.0);
+    all.into_iter().map(|x| x.1).collect()
 }
 
 /// All ways to pack. What the standard level does depends on how large the files are, how much there is of them, and how much text, so that
@@ -192,13 +206,15 @@ fn changes() {
     change_at_random("update", Balanced);
 }
 /// Groups stay for as long as somebody needs something of them, if only another group.
-#[test]
-fn changes_when_groups_copy_from_others() {
+fn change_in_small_groups(way: Way) {
     let _alone = alone();
     let _small = SmallGroups::of(1);
-    for way in [Fast, Maximum, Ultra] {
-        change_at_random("update groups", way);
-    }
+    change_at_random("update groups", way);
+}
+one_for_each! { change_in_small_groups:
+    changes_when_groups_copy_from_others_fast Fast;
+    changes_when_groups_copy_from_others_maximum Maximum;
+    changes_when_groups_copy_from_others_ultra Ultra;
 }
 fn change_at_random(name: &str, way: Way) {
     let (s, mut c) = (Scratch::new(name), Content::new(name));
@@ -209,9 +225,9 @@ fn change_at_random(name: &str, way: Way) {
     let verify = |want: &Files, what: &str| {
         let a = good(open_with(&archive, ""), what);
         good(a.check(), what);
-        let files = a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder());
-        let have: Files = files.map(|(i, e)| (e.path.clone(), good(a.whole(i), what))).collect();
-        same_files(&have, want, what);
+        let files: Vec<_> = a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder()).collect();
+        let read = side_by_side(files.len(), |k| (files[k].1.path.clone(), good(a.whole(files[k].0), what)));
+        same_files(&read.into_iter().collect(), want, what);
         a.info().comment.clone()
     };
     verify(&want, "fresh");
@@ -440,10 +456,42 @@ fn only_ultra_foretells() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
         let packed = good(pack(&archive, &folder, &way.options()), "size").bytes_packed;
         sizes.insert(format!("{way:?}"), packed);
-        assert_eq!(ways_in(&archive).contains_key("Mixed"), way == Ultra, "{way:?}: {:?}", ways_in(&archive));
+        for codec in ["Mixed", "Foretold"] {
+            assert_eq!(ways_in(&archive).contains_key(codec), way == Ultra, "{way:?}: {:?}", ways_in(&archive));
+        }
         assert_eq!(good(open_with(&archive, ""), "open").info().level, way.level());
     }
     assert!(sizes["Ultra"] < sizes["Maximum"], "{sizes:?}");
+}
+/// Programs go one of two ways at the highest level, block by block, and blocks of LZ may copy from those that are foretold. All of an archive has to come out,
+/// and also one file whose block needs another one.
+#[test]
+fn copies_of_what_is_foretold() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("foretold"), Content::new("foretold"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    // the second one has short stretches of the first one, in an order of its own
+    let first = c.make(Kind::Program, 5 << 20);
+    let mut second = Vec::new();
+    while second.len() < 5 << 20 {
+        let n = 60 + c.rng.below(300);
+        let from = c.rng.below(first.len() - n);
+        second.extend_from_slice(&first[from..from + n]);
+    }
+    save(folder.join("a.bin"), &first);
+    save(folder.join("b.bin"), &second);
+    round_trip(&s, &folder, &Ultra.options(), "programs");
+    good(pack(&archive, &folder, &Ultra.options()), "create");
+    let went = ways_in(&archive);
+    let much = |codec: &str| went.get(codec).is_some_and(|n| *n > 1 << 20);
+    assert!(much("Foretold") && much("Lz"), "{went:?}");
+    let a = good(open_with(&archive, ""), "open");
+    for (name, content) in [("a.bin", &first), ("b.bin", &second)] {
+        let which = a.entries().iter().position(|e| e.path == name).unwrap() as u32;
+        let to = s.fresh();
+        good(a.extract(&[which], &to, &ExtractOptions::default(), NO_PROGRESS, &never()), name);
+        assert!(load(to.join(name)) == *content, "{name} by itself");
+    }
 }
 /// Rows of a table that come again, or other versions of it: no sample shows that, but LZ finds it where it sees everything. A block that sees only itself is
 /// packed both ways if that is open.
@@ -2179,23 +2227,31 @@ one_for_each! { with_any_number_of_threads:
 fn with_any_number_of_threads((way, small): (Way, bool)) {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("threads"), Content::new("threads"));
-    let (folder, archive) = (s.join("in"), s.join("t.furl"));
+    let folder = s.join("in");
     save(folder.join("c.txt"), c.make(Kind::Text, 20 << 20));
     save(folder.join("d.txt"), c.make(Kind::Code, 3 << 20));
     some_files(&folder, &mut c, 40, 3_000_000);
     save_versions(&folder.join("again"), &mut c);
-    let (all, mut first) = (look(&folder), None);
-    for threads in [1, 2, 5, 32, 100] {
-        let _small = small.then(|| SmallGroups::of(4));
+    let all = look(&folder);
+    let _small = small.then(|| SmallGroups::of(4));
+    let made = |threads: u32| {
         let what = format!("{way:?}{}, {threads} threads", if small { ", small groups" } else { "" });
+        let archive = s.join(format!("{threads}.furl"));
         good(pack(&archive, &folder, &CreateOptions { threads, ..way.options() }), &what);
-        let (a, to) = (good(open_with(&archive, ""), &what), s.fresh());
+        let (a, to) = (good(open_with(&archive, ""), &what), s.join(format!("out {threads}")));
         let options = ExtractOptions { threads, ..Default::default() };
         good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
         same(&all, &look(&to), &what);
         remove_all(&to).unwrap();
-        let now = contents_of(&archive);
-        assert!(*first.get_or_insert_with(|| now.clone()) == now, "{what}: another archive than with one");
+        (what, contents_of(&archive))
+    };
+    // side by side, as those with few threads leave most processors with nothing to do
+    let archives = thread::scope(|scope| {
+        let tasks = [1, 2, 5, 32, 100].map(|threads| scope.spawn(move || made(threads)));
+        tasks.map(|t| t.join().unwrap())
+    });
+    for (what, content) in &archives[1..] {
+        assert!(*content == archives[0].1, "{what}: another archive than with one");
     }
 }
 

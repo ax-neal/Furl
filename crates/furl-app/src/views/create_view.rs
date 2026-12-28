@@ -181,7 +181,7 @@ const LEVELS: [(&str, &str); 4] = [
     ("Fast", "Quickest"),
     ("Balanced", "Best for almost everything"),
     ("Maximum", "Small, and quick to unpack"),
-    ("Ultra", "Smallest text, slow to unpack"),
+    ("Ultra", "Smallest, but slow to unpack"),
 ];
 
 /// How the levels compare, also between formats, measured with 200 MB of all kinds of files: speed and saving. Speed: 500,

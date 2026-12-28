@@ -16,21 +16,20 @@
 //! All that counts is that both directions do it in the same order.
 use core::arch::x86_64::*;
 
+use super::MAX_BLOCK;
 use super::tables::{EVEN, STEADY, TABLES, Tables, WORDS};
-use super::{HIGH, Io, LOW, MAX_BLOCK, SEGMENT};
 use crate::base::{Buffer, Plain, load, store, unlikely};
 use crate::codec::cdf::PROB_ONE;
+use crate::codec::contexts::{CONTEXTS, Contexts, NONE, Table, chance, least, side_by_side, sum, twice};
+use crate::codec::segments::{HIGH, Io, LOW, SEGMENT};
 
-/// Contexts that remember what came after them: eight that are looked up with one vector, and four with another.
-const CONTEXTS: usize = 12;
 /// Tables for halves whose place needs no hash, and those that do.
 const NEAR: usize = 6;
 const FAR: usize = 2;
 
-const NONE: u8 = 0x80;
 /// Bytes of the state (see `State::vec`) that make each context, together with the last byte.
 #[rustfmt::skip]
-static WAYS: Lanes<[u8; 4]> = Lanes([
+const WAYS: [[u8; 4]; CONTEXTS] = [
     [0, 1, 2, 3], // four more bytes
     [0, 1, NONE, NONE],
     [0, 1, 2, NONE],
@@ -43,42 +42,10 @@ static WAYS: Lanes<[u8; 4]> = Lanes([
     [4, 5, 14, 15],
     [0, NONE, 12, 13], // the word before
     [0, 6, NONE, NONE],
-]);
+];
 /// Pairs of places of each context, as a power of two. The more it knows, the more it needs.
 const SIZES: [u32; CONTEXTS] = [15, 14, 15, 13, 13, 13, 13, 13, 13, 13, 13, 13];
-/// Places in a line, as a power of two.
-const LINE: u32 = 3;
-static SHIFTS: Lanes<u32> = {
-    let mut t = [0; CONTEXTS];
-    let mut k = 0;
-    while k < CONTEXTS {
-        t[k] = 32 - (SIZES[k] - LINE);
-        k += 1;
-    }
-    Lanes(t)
-};
-/// Where the table of each begins, and the end of the last one.
-const fn bases() -> ([u32; CONTEXTS], usize) {
-    let (mut t, mut at) = ([0; CONTEXTS], 0);
-    let mut k = 0;
-    while k < CONTEXTS {
-        t[k] = at;
-        at += 1 << SIZES[k];
-        k += 1;
-    }
-    (t, at as usize)
-}
-static BASES: Lanes<u32> = Lanes(bases().0);
-#[repr(C, align(32))]
-struct Lanes<T>([T; CONTEXTS]);
-impl<T> Lanes<T> {
-    #[inline(always)]
-    unsafe fn get(&self) -> Pair {
-        let p = self.0.as_ptr().cast::<u32>();
-        Pair(_mm256_load_si256(p.cast()), _mm_load_si128(p.add(8).cast()))
-    }
-}
-
+static KNOWING: Contexts = Contexts::new(WAYS, SIZES, 0);
 /// Lines of tables for halves, as a power of two.
 const LINES: u32 = 14;
 /// Logarithms for all values of a half, each a byte.
@@ -126,7 +93,7 @@ struct Weights([i16; NEAR + FAR]);
 #[repr(C, align(64))]
 pub struct Memory {
     /// Two places for each context that hashes to it: last byte, the one before, mark, and how often in a row.
-    places: [u64; bases().1],
+    places: [u64; Contexts::places(SIZES)],
     lines: [Line; 1 << LINES],
     nodes: [Node; 1 + (NEAR - 1) * 256],
     /// Where contexts of five bytes came last: position, and ten bits of a hash.
@@ -177,25 +144,6 @@ const CLEAR: i32 = 30474;
 const LONG: u32 = 64;
 const STRIDE: usize = 16;
 
-/// Twelve numbers of 32 bits.
-#[derive(Clone, Copy)]
-struct Pair(__m256i, __m128i);
-#[repr(C, align(32))]
-struct Places([u32; CONTEXTS]);
-
-/// What the contexts of a byte have found.
-#[derive(Clone, Copy)]
-struct Found {
-    /// Both places of each, two contexts in either half of a vector.
-    pairs: [__m256i; 3],
-    /// Marks of the contexts, and at which place they are.
-    marks: [__m256i; 3],
-    theirs: [__m256i; 3],
-    /// That place, in the lower half of each pair, or zeros.
-    own: [__m256i; 3],
-    at: Pair,
-}
-
 /// What comes before a byte.
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -244,137 +192,6 @@ impl State {
     }
 }
 
-#[inline(always)]
-unsafe fn twice(x: [u8; 16]) -> __m256i {
-    _mm256_broadcastsi128_si256(load(x.as_ptr()))
-}
-#[inline(always)]
-unsafe fn sum(x: __m256i) -> i32 {
-    let x = _mm_add_epi32(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x));
-    let x = _mm_add_epi32(x, _mm_shuffle_epi32::<0x4e>(x));
-    _mm_cvtsi128_si32(_mm_add_epi32(x, _mm_shuffle_epi32::<0xb1>(x)))
-}
-/// The smallest of sixteen bytes, and the one that belongs to it in the lower half.
-#[inline(always)]
-unsafe fn least(keys: __m128i, bytes: __m128i) -> __m128i {
-    _mm_minpos_epu16(_mm_min_epu16(_mm_unpacklo_epi8(bytes, keys), _mm_unpackhi_epi8(bytes, keys)))
-}
-#[inline(always)]
-unsafe fn all_ones() -> __m256i {
-    _mm256_set1_epi8(-1)
-}
-
-/// The hashes of all contexts without the last byte, and their lines in the table.
-#[inline(always)]
-unsafe fn hash(state: __m128i) -> (Pair, Pair) {
-    const A: u32 = 0x9E37_79B1;
-    const B: u32 = 0xD6E8_FEB9;
-    let (ways, shifts, bases) = (WAYS.get(), SHIFTS.get(), BASES.get());
-    let x = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(state), ways.0);
-    let x = _mm256_mullo_epi32(x, _mm256_set1_epi32(A as i32));
-    let x = _mm256_mullo_epi32(_mm256_xor_si256(x, _mm256_srli_epi32::<15>(x)), _mm256_set1_epi32(B as i32));
-    let y = _mm_mullo_epi32(_mm_shuffle_epi8(state, ways.1), _mm_set1_epi32(A as i32));
-    let y = _mm_mullo_epi32(_mm_xor_si128(y, _mm_srli_epi32::<15>(y)), _mm_set1_epi32(B as i32));
-    const L: i32 = LINE as i32;
-    let at = _mm256_add_epi32(_mm256_slli_epi32::<L>(_mm256_srlv_epi32(x, shifts.0)), bases.0);
-    let more = _mm_add_epi32(_mm_slli_epi32::<L>(_mm_srlv_epi32(y, shifts.1)), bases.1);
-    (Pair(x, y), Pair(at, more))
-}
-
-/// Access to the places of a table by numbers that come as a vector. The compiler must not take the vector apart: to read them from memory
-/// one by one is quicker.
-struct Table {
-    places: *mut u64,
-    at: Places,
-}
-impl Table {
-    #[inline(always)]
-    unsafe fn choose(&mut self, at: &Pair) {
-        let to = (&raw mut self.at).cast::<__m128i>();
-        _mm256_store_si256(to.cast(), at.0);
-        _mm_store_si128(to.add(2), at.1);
-    }
-    #[inline(always)]
-    unsafe fn place(&self, k: usize) -> *mut u64 {
-        self.places.add((&raw const self.at.0).cast::<u32>().add(k).read_volatile() as usize)
-    }
-    #[inline(always)]
-    unsafe fn two(&self, k: usize) -> __m128i {
-        let low = _mm_castsi128_pd(_mm_loadl_epi64(self.place(k).cast()));
-        _mm_castpd_si128(_mm_loadh_pd(low, self.place(k + 1).cast()))
-    }
-    /// Those of contexts a, a + 1, b and b + 1.
-    #[inline(always)]
-    unsafe fn four(&self, a: usize, b: usize) -> __m256i {
-        _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(self.two(a)), self.two(b))
-    }
-    #[inline(always)]
-    unsafe fn put(&self, v: __m256i, a: usize, b: usize) {
-        let (x, y) = (_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
-        _mm_storel_epi64(self.place(a).cast(), x);
-        _mm_storeh_pd(self.place(a + 1).cast(), _mm_castsi128_pd(x));
-        _mm_storel_epi64(self.place(b).cast(), y);
-        _mm_storeh_pd(self.place(b + 1).cast(), _mm_castsi128_pd(y));
-    }
-
-    /// What all contexts know. `last`: the last byte everywhere.
-    #[inline(always)]
-    unsafe fn look(&mut self, (hashes, lines): &(Pair, Pair), last: __m256i) -> Found {
-        const MASK: i32 = (1 << LINE) - 1;
-        let x = _mm256_xor_si256(hashes.0, last);
-        let y = _mm_xor_si128(hashes.1, _mm256_castsi256_si128(last));
-        let at = Pair(
-            _mm256_add_epi32(lines.0, _mm256_and_si256(x, _mm256_set1_epi32(MASK))),
-            _mm_add_epi32(lines.1, _mm_and_si128(y, _mm_set1_epi32(MASK))),
-        );
-        self.choose(&at);
-        // the second byte of each hash, for both places of a context
-        const O: u8 = NONE;
-        let first = twice([O, O, 1, O, O, O, 1, O, O, O, 5, O, O, O, 5, O]);
-        let second = twice([O, O, 9, O, O, O, 9, O, O, O, 13, O, O, O, 13, O]);
-        let y = _mm256_permute4x64_epi64::<0b01_01_00_00>(_mm256_castsi128_si256(y));
-        let marks = [_mm256_shuffle_epi8(x, first), _mm256_shuffle_epi8(x, second), _mm256_shuffle_epi8(y, first)];
-        let pairs = [self.four(0, 4), self.four(2, 6), self.four(8, 10)];
-        let of_mark = twice([2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14]);
-        let theirs = [0, 1, 2].map(|k: usize| _mm256_shuffle_epi8(_mm256_cmpeq_epi8(pairs[k], marks[k]), of_mark));
-        let own = [0, 1, 2].map(|k: usize| {
-            let x = _mm256_and_si256(pairs[k], theirs[k]);
-            _mm256_or_si256(x, _mm256_srli_epi64::<32>(x))
-        });
-        Found { pairs, marks, theirs, own, at }
-    }
-
-    /// Everybody remembers what has come. `quiet`: contexts that are not known get no place. `limit`: from which count on it does not grow.
-    #[inline(always)]
-    unsafe fn learn(&mut self, f: &Found, came: __m256i, quiet: __m256i, limit: __m256i) {
-        self.choose(&f.at);
-        let one = _mm256_set1_epi32(1 << 24);
-        let any = _mm256_set1_epi32((1 << 24) - 1);
-        let byte = _mm256_set1_epi32(0xff);
-        let came = _mm256_and_si256(came, byte);
-        // of two that are alike the first one goes
-        let tie = _mm256_setr_epi32(1, 0, 1, 0, 1, 0, 1, 0);
-        for (k, a, b) in [(0, 0, 4), (1, 2, 6), (2, 8, 10)] {
-            let (pairs, own) = (f.pairs[k], _mm256_shuffle_epi32::<0xa0>(f.own[k]));
-            let known = _mm256_cmpgt_epi32(own, any);
-            let last = _mm256_and_si256(own, byte);
-            let same = _mm256_and_si256(_mm256_cmpeq_epi32(last, came), known);
-            let again = _mm256_add_epi32(own, _mm256_and_si256(_mm256_cmpgt_epi32(limit, own), one));
-            let bytes = _mm256_or_si256(came, _mm256_slli_epi32::<8>(last));
-            let new = _mm256_or_si256(bytes, _mm256_or_si256(f.marks[k], one));
-            let now = _mm256_blendv_epi8(new, again, same);
-            // who is not known takes the place that has seen less, and the other one comes nearer to being next
-            let count = _mm256_srli_epi32::<24>(pairs);
-            let weaker = _mm256_cmpgt_epi32(_mm256_add_epi32(_mm256_shuffle_epi32::<0xb1>(count), tie), count);
-            let to = _mm256_blendv_epi8(_mm256_andnot_si256(quiet, weaker), f.theirs[k], known);
-            let strong = _mm256_cmpgt_epi32(pairs, _mm256_or_si256(one, any));
-            let ages = _mm256_andnot_si256(_mm256_or_si256(known, quiet), strong);
-            let aged = _mm256_sub_epi32(pairs, _mm256_and_si256(ages, one));
-            self.put(_mm256_blendv_epi8(aged, now, to), a, b);
-        }
-    }
-}
-
 /// Codes or restores text[0, stop) of n bytes. False when the input is damaged or there is no room for the output.
 ///
 /// # Safety
@@ -383,7 +200,7 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
     debug_assert!(n <= MAX_BLOCK && stop <= n);
     let t = &TABLES;
     let zero = _mm256_setzero_si256();
-    let mut table = Table { places: m.places.as_mut_ptr(), at: Places([0; CONTEXTS]) };
+    let mut table = Table::new(m.places.as_mut_ptr());
     let (sets, after, heads) = (m.sets.as_mut_ptr(), m.after.as_mut_ptr(), m.heads.as_mut_ptr());
     let set_at = |half: usize, at: usize| sets.add(half * SETS / 2).cast::<u8>().add(at).cast::<__m256i>();
     // By count: what a context says for its guess. By how much it counts when bytes are chosen: often in a row, then the order of contexts.
@@ -399,8 +216,8 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
     // how much the numbers for answers learn, those that one looks up and those in vectors, and those for halves
     let (mut slowly, mut quickly, mut halves) = (0, 0, 0);
     let (mut literals, mut symbols) = (0usize, 0usize);
-    let mut hashes = hash(_mm_setzero_si128());
-    let mut found = table.look(&hashes, zero);
+    let mut hashes = KNOWING.hash(_mm_setzero_si128());
+    let mut found = table.look(&KNOWING, &hashes, zero);
     let mut head = 0u32;
     let mut row = 0usize;
     let mut i = 0usize;
@@ -423,7 +240,7 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
         let short = length.min(255) as usize;
         if length >= LONG && i >= wait && i + STRIDE <= n && from + STRIDE <= i {
             let sum = m.runs.as_mut_ptr().add(usize::from(t.length[short]));
-            let p = t.chance(*sum);
+            let p = chance(*sum);
             let known = !I::DECODES && load::<u128>(text.add(i)) == load::<u128>(text.add(from));
             let yes = io.is_so(p as u32, known);
             symbols += 1;
@@ -436,13 +253,13 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
                     s.add(t, usize::from(*text.add(i + k - 1)), i + k);
                 }
                 i += STRIDE - 1;
-                hashes = hash(s.vec(text, i));
+                hashes = KNOWING.hash(s.vec(text, i));
                 head = _mm_cvtsi128_si32(_mm256_castsi256_si128(hashes.0.0)) as u32;
                 row = usize::from(t.row[(s.bytes & 255) as usize]);
                 let c = *text.add(i);
                 i += 1;
                 s.add(t, usize::from(c), i);
-                found = table.look(&hashes, _mm256_set1_epi8(c as i8));
+                found = table.look(&KNOWING, &hashes, _mm256_set1_epi8(c as i8));
                 from += STRIDE;
                 length += STRIDE as u32;
                 continue;
@@ -453,7 +270,7 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
         // ---- what is known
         let last = (s.bytes & 255) as usize;
         let one = *after.add(last);
-        hashes = hash(s.vec(text, i));
+        hashes = KNOWING.hash(s.vec(text, i));
         if fresh {
             fresh = false;
             let (a, b): (__m256i, __m256i) = (load(text.add(i - 32)), load(text.add(from - 32)));
@@ -480,23 +297,15 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
         let matched = if length != 0 { u32::from(*text.add(from)) | u32::from(t.length[short]) << 24 } else { 0 };
         // Side by side: what is remembered, and how often it came in a row. Contexts 0 to 3, 8 and 9, the match, the last byte alone, and
         // then contexts 4 to 7, 10 and 11.
-        let of_kind = twice([0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]);
-        let side_by_side = |a, b| {
-            let x = _mm256_shuffle_ps::<0x88>(_mm256_castsi256_ps(a), _mm256_castsi256_ps(b));
-            _mm256_shuffle_epi8(_mm256_castps_si256(x), of_kind)
-        };
-        let more = _mm256_zextsi128_si256(_mm_set_epi64x(one.into(), matched.into()));
-        let (x, y) = (side_by_side(found.own[0], found.own[1]), side_by_side(found.own[2], more));
-        let bytes = _mm256_permute4x64_epi64::<0b11_01_10_00>(_mm256_unpacklo_epi32(x, y));
-        let counts = _mm256_permute4x64_epi64::<0b00_00_11_01>(_mm256_unpackhi_epi32(x, y));
-        let (firsts, counts) = (_mm256_castsi256_si128(bytes), _mm256_castsi256_si128(counts));
+        let (bytes, counts) = side_by_side(&found.own, [matched, one, 0, 0]);
+        let firsts = _mm256_castsi256_si128(bytes);
         // the byte that has come most often in a row
         let keys = _mm_sub_epi8(order, _mm_slli_epi16::<4>(counts));
         let best = least(keys, firsts);
         let guess = (_mm_cvtsi128_si32(best) & 255) as usize;
         let mut came = _mm256_broadcastb_epi8(best);
         let now = found;
-        found = table.look(&hashes, came);
+        found = table.look(&KNOWING, &hashes, came);
 
         // ---- is it that one?
         let known = if I::DECODES { 0 } else { usize::from(*text.add(i)) };
@@ -521,7 +330,7 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
         for x in others {
             z = z.wrapping_add(*x);
         }
-        let p = t.chance(z);
+        let p = chance(z);
         let right = io.is_so(p as u32, known == guess);
         symbols += 1;
         let mut c = guess;
@@ -553,7 +362,7 @@ pub unsafe fn run<I: Io>(io: &mut I, m: &mut Memory, text: *mut u8, n: usize, st
                 let x = Literal { before: s.bytes, guess, next, bytes, guesses: came, counts, rate: halves };
                 c = x.code(io, m, t, known);
                 came = _mm256_set1_epi8(c as i8);
-                found = table.look(&hashes, came);
+                found = table.look(&KNOWING, &hashes, came);
             }
             // whoever has not been needed to know it gets no new place
             let quiet = _mm256_set1_epi32(t.flat[usize::from(right && p > CLEAR)] as i32);
@@ -640,7 +449,7 @@ impl Literal {
 
         let high = _mm256_and_si256(self.bytes, _mm256_set1_epi8(0xf0u8 as i8));
         let same = _mm256_cmpeq_epi8(high, _mm256_set1_epi8((a << 4) as i8));
-        let out = _mm256_or_si256(out, _mm256_andnot_si256(same, all_ones()));
+        let out = _mm256_or_si256(out, _mm256_andnot_si256(same, _mm256_set1_epi8(-1)));
         let salt = (a as u16 + 1) * 0x0d60;
         let second = Half {
             k: 1 + a,
@@ -798,7 +607,9 @@ impl Half {
             let (mark, v) = (self.marks[j], v[NEAR + j]);
             if k < 3 {
                 learn(v, count, line.slots.as_mut_ptr().add(k).cast());
-                *line.owners.as_mut_ptr().add(k) += u16::from(count < STEADY);
+                // both contexts may have the same slot, so what counts is how often it has learned by now
+                let owner = line.owners.as_mut_ptr().add(k);
+                *owner += u16::from(usize::from(*owner & !MARK) < STEADY);
             } else if k == 6 {
                 // for the first time only a mark and what it was
                 line.once = [mark | s as u16, line.once[0], line.once[1]];
@@ -861,4 +672,29 @@ unsafe fn sums(share: __m256i) -> __m256i {
     // the upper half does not know of the lower one yet
     let lower = _mm256_shuffle_epi8(_mm256_permute2x128_si256::<0x08>(x, x), _mm256_set1_epi16(0x0f0e));
     _mm256_sub_epi16(_mm256_add_epi16(x, lower), share)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::SLACK;
+    use crate::codec::segments;
+
+    /// In a stretch of zeros both contexts that need a hash have the same slot. How often it has learned chooses a row in tables, and there are no more than so many.
+    #[test]
+    fn slots_learn_so_often_and_no_more() {
+        let mut text = Vec::new();
+        for k in 0..4000usize {
+            text.extend(core::iter::repeat_n(0, 3 + k % 5));
+            text.push((k * k % 251) as u8 + 1);
+        }
+        let n = text.len();
+        text.extend([0; SLACK]);
+        let (mut room, mut space, mut out) = (Buffer::default(), segments::Space::default(), vec![0; n]);
+        let code = |io: &mut segments::Encoder| unsafe { run(io, Memory::new(&mut room), text.as_mut_ptr(), n, n) };
+        assert!(unsafe { segments::encode(n, out.as_mut_ptr(), n, &mut space, code) } != 0);
+        let counts = || room[0].lines.iter().flat_map(|l| l.owners).map(|x| usize::from(x & !MARK));
+        assert!(counts().any(|x| x == STEADY), "none has learned enough for this test");
+        assert!(counts().all(|x| x <= STEADY), "{:?}", counts().max());
+    }
 }

@@ -13,7 +13,7 @@ use furl_engine::codec::samples;
 use furl_engine::codec::text::lzp;
 use furl_engine::codec::text::wide::{narrow, narrow_bound, widen};
 use furl_engine::codec::text::words::{self, Dictionary, WordCounter};
-use furl_engine::codec::{Vintage, bwt, columns, lz, mix, quick, runs};
+use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs};
 use furl_tests::{Content, Kind, Packer, Rng, any_layout, any_shape, photo};
 
 use crate::damage::{below, odd_number, spoil_bytes};
@@ -149,6 +149,7 @@ impl Codecs {
             Self::samples,
             Self::columns,
             Self::mixed,
+            Self::foretold,
             Self::photos,
             Self::photos,
             Self::small,
@@ -515,6 +516,31 @@ impl Codecs {
         let ok = mix::decode(from, coded.len(), to, n, wanted, &mut space, &mut ready);
         check(bytes(to.add(n), SLACK).iter().all(|b| *b == 0xa5), "mixed: something was written behind the text");
         judge("mixed", ok, spoiled, bytes(to, wanted), &data[..wanted.min(size)]);
+    }
+
+    /// Programs and tables that are foretold bit by bit.
+    unsafe fn foretold(&mut self, rng: &mut Rng) {
+        note("foretold");
+        let data = self.some_data(rng, 60_000);
+        let (size, input, mut space) = (data.len(), with_slack(&data), foretell::Workspace::default());
+        let mut out = Buffer::<u8>::with_size(size);
+        let coded_size = foretell::encode(input.ptr(), size, rng.below(foretell::SIZES), out.mut_ptr(), &mut space);
+        if coded_size == 0 {
+            return;
+        }
+        let mut coded = out[..coded_size].to_vec();
+        let mut spoiled = spoil(&mut coded, rng);
+        let mut n = size;
+        if rng.one_in(8) {
+            n = 1 + rng.size(MOST);
+            spoiled |= n != size;
+        }
+        let to = self.target.place(n + SLACK, rng);
+        to.add(n).write_bytes(0xa5, SLACK);
+        let from = self.source.with_slack(&coded, rng);
+        let ok = foretell::decode(from, coded.len(), to, n, &mut space);
+        check(bytes(to.add(n), SLACK).iter().all(|b| *b == 0xa5), "foretold: something was written behind the data");
+        judge("foretold", ok, spoiled, bytes(to, n), &data);
     }
 
     /// Files that are read, and then the parts of some of them in one block.

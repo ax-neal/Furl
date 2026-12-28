@@ -20,7 +20,7 @@ use crate::base::pool::{Priority, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, jpeg, lz, mix, runs, samples};
+use crate::codec::{bwt, columns, exe, foretell, jpeg, lz, mix, runs, samples};
 
 // How text is divided between sorting and LZ. A sample does not show what a block of several megabytes does for sorting,
 // nor what LZ finds farther away. In prose the first counts more, elsewhere the second.
@@ -30,6 +30,8 @@ const LZ_HANDICAP_IN_PROSE: f32 = 1.07;
 const MIX_HANDICAP: f32 = 1.05;
 const MIX_HANDICAP_ALONE: f32 = 1.03;
 const SORT_AGAINST_MIX: f32 = 0.975;
+/// What foretelling a program has to save at least against LZ, in percent. It takes many times as long.
+const LEAST_GAIN: usize = 1;
 /// Two ways are close if neither of them takes so many times as much as the other.
 const CLOSE: f32 = 1.04;
 
@@ -62,7 +64,7 @@ struct Tuning {
     text_trial: usize,
     trial_parts: usize,
     close_trial: usize,
-    /// Whether there is time to foretell text by many contexts.
+    /// Whether there is time to foretell text by many contexts, and programs bit by bit.
     mixes: bool,
     /// Pieces have words and phrases in common, which is only saved when they go the same way. So changing the way costs something, in bytes.
     change_of_way: f32,
@@ -87,7 +89,7 @@ const MAXIMUM: Tuning = Tuning {
     mixes: false,
     change_of_way: 35_000.0,
 };
-/// It takes a multiple of the time to foretell text by many contexts, for whoever unpacks it as well.
+/// It takes a multiple of the time to foretell what comes next with many contexts, for whoever unpacks it as well.
 const ULTRA: Tuning = Tuning { mixes: true, ..MAXIMUM };
 /// For the standard level, when time is not what counts most.
 const STANDARD: Tuning = Tuning {
@@ -905,7 +907,10 @@ impl<'a> Coder<'a> {
         let n = borders.len() - 1;
         sequence.expect(slot, n)?;
         self.lz_space.expect(n);
-        self.buffers.expect(n);
+        let foretell_space: Stock<foretell::Workspace> = Stock::new();
+        let tried = if self.t.mixes { n } else { 0 };
+        foretell_space.expect(tried);
+        self.buffers.expect(n + tried);
         let works = Apart::new(&mut works);
         let sizes: Vec<AtomicU32> = (0..if capture::wanted() { n } else { 0 }).map(|_| AtomicU32::new(0)).collect();
         // Nothing takes longer than such a block, so everything else can wait.
@@ -917,11 +922,31 @@ impl<'a> Coder<'a> {
             coded.resize(lz::bound(end - begin) + SLACK);
             let mut room = core::mem::take(&mut space.hints);
             let hints = far.matches(b, &mut room);
-            let packed =
+            let mut packed =
                 unsafe { lz::encode(stream.ptr(), begin, end, of, hints, self.t.search, coded.mut_ptr(), &mut space) };
             space.hints = room;
             if capture::wanted() {
                 sizes[b].store(if packed == 0 { end - begin } else { packed } as u32, Ordering::Relaxed);
+            }
+            // The other way knows nothing of other blocks. Whoever refers to this one does not notice.
+            let mut codec = Codec::Lz;
+            if self.t.mixes && (1..=foretell::MAX_BLOCK).contains(&(end - begin)) {
+                let _span = trace::span("foretell");
+                let most = (if packed == 0 { end - begin } else { packed }) * (100 - LEAST_GAIN) / 100;
+                let mut other = self.buffers.take();
+                other.resize(end - begin + SLACK);
+                let from = unsafe { stream.ptr().add(begin) };
+                let space = &mut foretell_space.take();
+                let tables = foretell::size_for(end - begin, n);
+                let size = unsafe { foretell::encode(from, end - begin, tables, other.mut_ptr(), space) };
+                if capture::wanted() {
+                    let size = if size == 0 { end - begin } else { size };
+                    capture::put("foretell.code", &[tables as u32, size as u32], &stream[begin..end]);
+                }
+                if size != 0 && size <= most {
+                    (codec, packed) = (Codec::Foretold, size);
+                    core::mem::swap(&mut *coded, &mut *other);
+                }
             }
             let mut sides = ByteWriter::new();
             let own = unsafe { works.part(first[b], first[b + 1] - first[b]) };
@@ -934,7 +959,7 @@ impl<'a> Coder<'a> {
                 w.side = Vec::new();
             }
             let payload = matched_payload(&stream[begin..end], &coded[..packed], &sides);
-            let block = Pieces::finish(Codec::Lz, lane, heap::gather(own.iter().map(|w| w.piece)), &payload);
+            let block = Pieces::finish(codec, lane, heap::gather(own.iter().map(|w| w.piece)), &payload);
             job.done(bytes);
             sequence.put(slot, b, block, Payload::Own(payload))
         })?;

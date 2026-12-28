@@ -22,7 +22,7 @@ use crate::card::{self, Help, Helper, LIMITS};
 use crate::codec::text::lzp::histogram;
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, jpeg, lines, lz, mix, quick, replay, runs, samples};
+use crate::codec::{bwt, columns, exe, foretell, jpeg, lines, lz, mix, quick, replay, runs, samples};
 
 /// A part of a group that somebody wants.
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +127,7 @@ pub fn decode_group(
         columns_space: Stock::new(),
         photos_space: Stock::new(),
         mix_space: Stock::new(),
+        foretell_space: Stock::new(),
         sort_space: Stock::new(),
         help,
     };
@@ -226,6 +227,7 @@ struct Decoder<'a> {
     columns_space: Stock<columns::Workspace>,
     photos_space: Stock<jpeg::Workspace>,
     mix_space: Stock<mix::Workspace>,
+    foretell_space: Stock<foretell::Workspace>,
     sort_space: Stock<bwt::Workspace>,
     help: Option<&'a Help>,
 }
@@ -792,11 +794,13 @@ impl Decoder<'_> {
                 // every number takes its time, however few bits it has
                 Codec::Columns => b.content(),
                 // nothing takes longer than these, whatever little they are coded in
-                Codec::Mixed => size * 16 + b.content() * 2,
+                Codec::Mixed | Codec::Foretold => size * 16 + b.content() * 2,
                 _ => size,
             };
             coded + b.content() / 64
         };
+        let of = |lane: &LzLane| (0..lane.order.len()).filter(|&k| lane.block(k).codec == Codec::Foretold).count();
+        self.foretell_space.expect(of(&code) + of(&text));
         for k in 0..code.order.len() {
             tasks.add((if chained { u64::MAX } else { cost_of(code.block(k)) }, Task::Code(k)));
         }
@@ -1102,7 +1106,7 @@ impl<'a> Team<'a> for Unsorting<'a> {
 
 // ---- LZ blocks
 
-/// All LZ blocks of one lane; they form a stream of their own.
+/// All LZ blocks of one lane, and those in which programs are foretold; they form a stream of their own.
 struct LzLane<'a> {
     d: &'a Decoder<'a>,
     blocks: Vec<LzBlock<'a>>,
@@ -1144,7 +1148,7 @@ impl<'a> LzLane<'a> {
     fn new(d: &'a Decoder<'a>, which: Lane) -> Res<Self> {
         let (mut blocks, mut total) = (Vec::new(), 0);
         for (index, block) in d.group.blocks.iter().enumerate() {
-            if block.codec == Codec::Lz && block.lane == which {
+            if block.codec.is_in_stream() && block.lane == which {
                 let size = block.content() as usize;
                 blocks.add(LzBlock { index, block, at: total, size, take: d.needs(block), done: OnceLock::new() });
                 total += size;
@@ -1215,7 +1219,9 @@ impl<'a> LzLane<'a> {
         good(r.ok() && r.at_end())?;
         let to = self.place(x);
         let (mut open, mut copies) = (false, Buffer::new());
-        if size != 0 {
+        if size != 0 && x.block.codec == Codec::Foretold {
+            good(unsafe { foretell::decode(body.as_ptr(), size, to, x.size, &mut self.d.foretell_space.take()) })?;
+        } else if size != 0 {
             PerThread::with(&SPACE, |space| -> Res {
                 // One list per thread that keeps its size: growing lists for every block would mean big blocks of memory
                 // coming and going, for which all other threads have to wait.

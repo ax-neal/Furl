@@ -9,11 +9,11 @@ use furl_engine::archive::decode::unpack_small;
 use furl_engine::archive::group::{IN_PARTS, pack_small};
 use furl_engine::archive::index::{Block, Codec, Group, Index, Item, Lane, Piece, oldest_version_for};
 use furl_engine::archive::pieces::{part_begin, sorted_payload};
-use furl_engine::base::Buffer;
 use furl_engine::base::bytes::{ByteReader, ByteWriter};
 use furl_engine::base::hash::{hash_bytes, hash_leaf};
+use furl_engine::base::{Buffer, SLACK};
 use furl_engine::codec::lz::Sequence;
-use furl_engine::codec::{Vintage, bwt, lz, quick, runs};
+use furl_engine::codec::{Vintage, bwt, foretell, lz, quick, runs};
 use furl_engine::{CreateOptions, Input, Level, StopToken};
 use furl_tests::{Rng, make};
 
@@ -402,6 +402,15 @@ fn inside(k: &Block, payload: &[u8], stream: &mut Bytes) -> Bytes {
                 lz::resolve(to, n, &copies);
             }
             stream[at..].to_vec()
+        }
+        Codec::Foretold => {
+            let z = Matched::parse(payload, n);
+            let (body, mut out) = (with_slack(&z.body), Buffer::<u8>::with_size(n + SLACK));
+            if !unsafe { foretell::decode(body.ptr(), z.packed, out.mut_ptr(), n, &mut Default::default()) } {
+                die("a good block in which programs are foretold cannot be read", 1);
+            }
+            stream.extend_from_slice(&out[..n]);
+            out[..n].to_vec()
         }
     }
 }

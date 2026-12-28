@@ -90,8 +90,9 @@ Measured with version 1.5.0 on a PC with 16 cores. Two well-known programs for c
 programmers write) into 26.5 MB in 0.64 s. 7-Zip, made for small archives, needs 24.9 s at its strongest setting and gets to 20.0 MB.
 [BENCHMARKS.md](BENCHMARKS.md) has all numbers.
 
-A fourth level, **Ultra** (`-4`), is an experiment. It does what Maximum does and foretells text letter by letter, which makes source code another tenth smaller.
-But packing takes longer, and so does unpacking, up to three times as long. The app only offers it after you have switched it on in the settings.
+A fourth level, **Ultra** (`-4`), is an experiment. It does what Maximum does and also foretells text letter by letter and programs bit by bit. That makes
+source code another tenth smaller, and programs 5 to 9 %. But packing takes longer, and so does unpacking, up to five times as long. The app only offers it
+after you have switched it on in the settings.
 
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to pack them nearly as thoroughly as Maximum.
 
@@ -105,7 +106,8 @@ With thousands of small files, most of the time goes into opening them. Balanced
   folders of more than about 300 MB whose files have 2 MB or less on average, and usually for text if there is no more than 64 MB of it.
 - **Maximum** tries both ways for every piece of text: sorting in blocks of up to 16 MB, and searching for repeats. It searches the whole group for them, and
   has a method for photographs.
-- **Ultra** tries a third way for text: foretelling every letter (see below). Everything else is as with Maximum.
+- **Ultra** tries a third way for text, and a second one for programs and other data that is no text: foretelling what comes next (see below). Everything
+  else is as with Maximum.
 - `-0` only puts files together and adds checksums.
 
 An archive says of every block how it was made. Whoever unpacks it need not know the level.
@@ -180,12 +182,17 @@ and that tears the repeats apart. Furl separates the two: the instructions go on
 <details>
 <summary><b>In more detail</b></summary>
 
-This works for 32-bit and 64-bit programs for processors by Intel and AMD, also inside of other files. Furl goes through the machine code instruction by
-instruction. The instructions themselves stay where they are. The targets of jumps, addresses and constants go through small models that know which
-instruction they belong to. The tables that programs for Windows have about themselves get models of their own. Programs for other processors, .NET and Java
-are packed like other data.
+- **Separating** works for 32-bit and 64-bit programs for processors by Intel and AMD, also inside of other files. Furl goes through the machine code
+  instruction by instruction. The instructions themselves stay where they are. The targets of jumps, addresses and constants go through small models that
+  know which instruction they belong to. The tables that programs for Windows have about themselves get models of their own. Programs for other
+  processors, .NET and Java are packed like other data.
+- **Foretelling.** At Ultra, programs and most other data that is no text do not go through the search for repeats, but are foretold bit by bit. Fifteen
+  opinions say which byte comes next: what came after the same two, three or four bytes before, what stands above in the record before, and so on. Half
+  of all bytes are the expected ones, and one answer settles them. For the others, eight more tables help to decide on each bit. That saves 5 to 9 % of large
+  programs, 10 to 20 % of Java classes and programs for phones, and a third of small databases. It takes many times as long as the other way, for
+  whoever unpacks as well, so every block that gets less than 1 % smaller goes the other way.
 
-In the source: [`codec/exe`](../crates/furl-engine/src/codec/exe).
+In the source: [`codec/exe`](../crates/furl-engine/src/codec/exe), [`codec/foretell`](../crates/furl-engine/src/codec/foretell).
 
 </details>
 

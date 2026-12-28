@@ -99,6 +99,53 @@ the other half of its core does the same. The text of py.tar takes 0.96 s with 1
   bytes that are not the first one, too few for a question of its own.
 - **LZ and mixing in one block.** Repeats of 16 bytes and more from other blocks cover 3 % of the bytes that are mixed, and those take 5.5 % of the bits: 2.8 to 3.6 % at most could be saved, before positions and lengths are paid for (1.2 to 1.6 % with 32 bytes and more). Not enough for blocks that would have to wait for each other.
 
+## Programs and records, bit by bit
+
+(27 December, version 5 of the format, only Ultra.) CompressionAlgo was 12 % smaller than Ultra on average for 162 kinds of files ([below](#what-others-do-better-27-december)), and furthest ahead where Ultra still went through LZ: programs for phones, object files, Java classes, databases. The mixer for text as it is does not help
+there: against LZ -4 % for `x64`, -8 % for `sil-ooffice` and `sil-osdb`, but +5 % for `sil-mozilla`. So here is one of its own, `codec/foretell`. Everything was chosen on 44 recordings of what the lane for programs is given, from `tune` sets alone, first in a program that only
+adds up what each bit would cost, then in the real one.
+
+**What it consists of, and what each part brings.**
+
+| | |
+|---|---|
+| Two kinds of memory: bytes that came after a context, and probabilities for each bit | without the first +7.1 %, without the second +7.5 % |
+| Asking first whether it is the expected byte, always | +3.5 % against never asking |
+| ... only if that is likely, from 70 to 90 % on | -0.5 % against never asking, and one answer settles half of all bytes |
+| Bit by bit, not half a byte at once from sixteen probabilities | -2.5 % for programs, -4 % for text |
+| A match that goes on after a wrong byte | -1.6 % |
+| Three sets of weights that are added up and learn from one error; one alone | +3.9 % |
+| The third one by the byte before the last instead of the column | -0.7 % |
+| The strongest opinion makes the guess, no vote | -0.25 % |
+| Contexts found by a search, for programs and for records | -1.8 and -2.5 %. Both searches ended with nearly the same ones, so there is one list |
+
+No single one of its twenty contexts is worth more than 0.8 %. Rows of probabilities are logarithms in a byte each, whose step depends on where they stand: 0.5 % larger than 12 bits with a count, but half the memory, and a third fewer instructions.
+
+**Memory decides on the speed.** With one thread it hardly matters how large the tables are. With 32 threads half of the time was waiting: every byte touches about twenty lines all over the tables, which would be more than 100 GB in a second, and the PC manages half of that. Fetching lines early gave 10 to 15 %. What
+helps are tables that fit into the caches:
+
+| Tables for each thread | smaller than LZ | all 32 threads unpack |
+|---:|---:|---:|
+| 5.1 MB | 10.3 % | 77 MB/s |
+| 3.6 MB | 10.0 % | 96 MB/s |
+| 2.6 MB | 9.5 % | 115 MB/s |
+| 1.8 MB | 9.0 % | 138 MB/s |
+
+(Ten recordings of whole blocks, 1.5 to 47 MB.) So their size depends on how many blocks there are: 1.8 MB each from 20 blocks on, 7 MB for up to 7 of them, and less for small blocks, which gain 0.2 to 0.7 % by large ones and need twice the time.
+
+**What did not help.**
+
+- A new context begins with what a shorter one knows: 0.4 to 1.5 % larger. The others say that already.
+- A second look at probabilities, by what came of such ones before: 0.05 % for the answer, 0.07 to 0.45 % for bits, the latter with a table of 4 MB.
+- Weights to begin with, learned from other files: 0.3 to 0.8 % for kinds that they had not seen, for 140 KB more in the program. Learned from the very file they would bring 2.7 to 3.7 %.
+- The rows of both halves of a byte side by side in 128 bytes: fewer lines, but they are used so badly that it is 1.2 % larger.
+- Rows without a mark, so that two contexts can share one: 0.7 % larger. One place for each instead of two: 0.6 %.
+- The new way for text, with the contexts of the mixer: 3 % larger than the mixer.
+- An estimate by quick LZ, so that thorough LZ is not run in vain: it is 3 to 65 % off. With the normal search it is off by 0.2 %, in 60 % of the time. That would save about 15 % of the time to pack at Ultra, but blocks that stay with LZ would have to be done twice. Not done yet.
+
+**A mistake that this brought to light.** The mixer for text was to share some code, and suddenly gave other sizes, by a few bytes. Two of its contexts can have the same slot, in long stretches of zeros. Then both counted how often it had learned, the count went to 16, and the 16th row of a table with 15 was what lay behind it. Unpacking did
+the same, so nothing was ever lost, but as soon as anybody had moved that table, older archives could not have been opened any more. No released version has the mixer. `slots_learn_so_often_and_no_more` fails without the correction. No other codec looks up a table by a count that is not limited there and then.
+
 ## Values that come again far away
 
 A table of 65,536 random values of 16 bytes, a million times one of them: `-3` left that at 100 % and `-2` at 93 (7-Zip 19.4 %), because nothing in 128 KB comes twice.

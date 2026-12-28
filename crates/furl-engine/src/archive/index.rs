@@ -12,7 +12,7 @@ use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::heap::{self, Roomy};
 pub use crate::codec::Vintage;
 use crate::codec::lines::{Lines, MOST_STEP};
-use crate::codec::{bwt, columns, jpeg, lz, mix, quick, replay, samples};
+use crate::codec::{bwt, columns, foretell, jpeg, lz, mix, quick, replay, samples};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[repr(u8)]
@@ -49,9 +49,12 @@ pub enum Codec {
     Mixed,
     /// Records of numbers, column by column; always a single piece. From the latest version on.
     Columns,
+    /// Programs and tables foretold bit by bit. Such a block refers to no other, but belongs to the stream of LZ blocks of its lane, and those may refer
+    /// to it. From the latest version on.
+    Foretold,
 }
 impl Codec {
-    pub const ALL: [Codec; 9] = [
+    pub const ALL: [Codec; 10] = [
         Codec::Stored,
         Codec::Sorted,
         Codec::Lz,
@@ -61,7 +64,12 @@ impl Codec {
         Codec::Photos,
         Codec::Mixed,
         Codec::Columns,
+        Codec::Foretold,
     ];
+    /// Whether blocks of a lane that have it form one stream.
+    pub const fn is_in_stream(self) -> bool {
+        matches!(self, Codec::Lz | Codec::Foretold)
+    }
 }
 
 // Transforms of a piece. When encoding, text is first made narrow, then its words are replaced, then repeats are removed;
@@ -414,7 +422,7 @@ pub const WITH_FAR_COPIES: u8 = 2;
 pub const WITH_REMAKES: u8 = 3;
 /// Groups say of which vintage the codecs were, from Furl 1.5 on. Archives may keep versions, and photographs have a codec of their own.
 pub const WITH_VINTAGES: u8 = 4;
-/// Text foretold by many contexts, tables column by column, pictures without the filters of their lines, and other models for LZ.
+/// Text foretold by many contexts, programs bit by bit, tables column by column, pictures without the filters of their lines, and other models for LZ.
 pub const LATEST_VERSION: u8 = 5;
 /// Together with the vintage of a group: some of what has been opened are pictures whose lines have lost their filters.
 const WITH_PICTURES: u8 = 0x80;
@@ -422,7 +430,8 @@ const WITH_PICTURES: u8 = 0x80;
 const WITH_OVERLAPS: u8 = 4;
 /// The oldest one in which these groups can be written down, for tests: Furl made such archives up to version 1.4.
 pub fn oldest_version_for(groups: &[Group]) -> u8 {
-    let is_new = |g: &Group| g.blocks.iter().any(|b| matches!(b.codec, Codec::Mixed | Codec::Columns));
+    let is_new =
+        |g: &Group| g.blocks.iter().any(|b| matches!(b.codec, Codec::Mixed | Codec::Columns | Codec::Foretold));
     if groups.iter().any(|g| g.vintage == Vintage::Latest || g.has_pictures() || is_new(g)) {
         LATEST_VERSION
     } else if groups.iter().any(|g| g.vintage != Vintage::First) {
@@ -776,11 +785,11 @@ impl Index {
                 dictionaries += u32::from(b.codec == Codec::Dictionary);
                 // blocks that restore nothing, or that no lane would look at
                 check(b.pieces.is_empty() == (b.codec == Codec::Dictionary))?;
-                check(b.codec != Codec::Lz || matches!(b.lane, Lane::Text | Lane::Code))?;
+                check(!b.codec.is_in_stream() || matches!(b.lane, Lane::Text | Lane::Code))?;
                 check(b.codec != Codec::Mixed || b.lane == Lane::Text)?;
                 let allowed = match b.codec {
                     Codec::Sorted => REVERSED | WORDS | REPEATS | NARROW,
-                    Codec::Lz | Codec::Quick => CODE | WORDS | NARROW,
+                    Codec::Lz | Codec::Quick | Codec::Foretold => CODE | WORDS | NARROW,
                     Codec::Mixed => WORDS | NARROW,
                     _ => 0,
                 };
@@ -807,6 +816,7 @@ impl Index {
                     Codec::Samples => b.pieces.len() == 1 && content != 0 && content <= samples::MAX_BLOCK,
                     Codec::Photos => version >= WITH_VINTAGES && content <= jpeg::MAX_BLOCK,
                     Codec::Mixed => version >= LATEST_VERSION && content <= mix::MAX_BLOCK,
+                    Codec::Foretold => version >= LATEST_VERSION && content <= foretell::MAX_BLOCK,
                     Codec::Columns => {
                         version >= LATEST_VERSION
                             && b.pieces.len() == 1

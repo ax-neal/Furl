@@ -5,13 +5,14 @@ use furl_engine::archive::index::{
     Block, CODE, Codec, Group, Index, Item, LATEST_VERSION, Lane, NARROW, Picture, Piece, REPEATS, REVERSED, Repeat,
     Vintage, WORDS,
 };
+use furl_engine::base::Buffer;
 use furl_engine::codec::lines::{Lines, MOST_STEP};
 use furl_engine::codec::quick::odd::odd_block;
-use furl_engine::codec::{bwt, lz, quick};
+use furl_engine::codec::{bwt, foretell, lz, quick};
 use furl_tests::Rng;
 
 use crate::damage::{odd_number, spoil_bytes};
-use crate::model::{Base, Bytes, Matched, Model, Part, odd_sequences, sort_block, write, write_sequences};
+use crate::model::{Base, Bytes, Matched, Model, Part, odd_sequences, sort_block, with_slack, write, write_sequences};
 use crate::watch::note;
 
 /// Numbers to try for codecs and lanes: some do not exist.
@@ -328,8 +329,11 @@ impl<'a> Vandal<'a> {
         let b = rng.below(m.payloads[g].len());
         note(place(g, b));
         let blocks = &mut m.index.groups[g].blocks;
-        let before: u64 =
-            blocks[..b].iter().filter(|k| k.codec == Codec::Lz && k.lane == blocks[b].lane).map(|k| k.content()).sum();
+        let before: u64 = blocks[..b]
+            .iter()
+            .filter(|k| k.codec.is_in_stream() && k.lane == blocks[b].lane)
+            .map(|k| k.content())
+            .sum();
         let (k, p) = (&mut blocks[b], &mut m.payloads[g][b]);
         // Blocks that were moved or added have nothing prepared.
         let known = base
@@ -372,6 +376,39 @@ impl<'a> Vandal<'a> {
                     note("sorted text");
                     spoil_bytes(p, rng);
                 }
+            }
+            Codec::Foretold => {
+                let mut z = Matched::parse(p, inside.len());
+                match rng.below(3) {
+                    0 => {
+                        note("foretold data");
+                        spoil_bytes(&mut z.body, rng);
+                        z.packed = z.body.len();
+                    }
+                    1 if !z.sides.is_empty() => {
+                        let i = rng.below(z.sides.len());
+                        note(format!("operands {i}"));
+                        spoil_bytes(&mut z.sides[i], rng);
+                    }
+                    _ => {
+                        note("foretold content");
+                        spoil_inside(&mut inside, rng);
+                        if inside.is_empty() || inside.len() > foretell::MAX_BLOCK {
+                            return;
+                        }
+                        let (from, mut out) = (with_slack(&inside), Buffer::<u8>::with_size(inside.len()));
+                        let space = &mut foretell::Workspace::default();
+                        let size = unsafe {
+                            foretell::encode(from.ptr(), inside.len(), rng.below(foretell::SIZES), out.mut_ptr(), space)
+                        };
+                        if size == 0 {
+                            return;
+                        }
+                        refit(k, inside.len());
+                        (z.packed, z.body) = (size, out[..size].to_vec());
+                    }
+                }
+                *p = z.join();
             }
             Codec::Quick | Codec::Lz => {
                 let mut z = Matched::parse(p, inside.len());

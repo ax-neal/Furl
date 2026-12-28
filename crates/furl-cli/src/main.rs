@@ -38,7 +38,7 @@ not made.
 
 Options
   -0 -1 -2 -3     store, fast, balanced (default), maximum
-  -4              ultra, experimental: text gets smaller still, but takes much longer, also to extract. Only for .furl
+  -4              ultra, experimental: smaller still, but takes much longer, also to extract. Only for .furl
   -p <password>   encrypt (.furl, .furl.exe, .zip, .7z), or open an encrypted archive
   -o <folder>     where to extract to (default: current folder)
   -t <threads>    how many threads to use (default: all)

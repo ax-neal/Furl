@@ -84,6 +84,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Repeated fields in tables | Columns: done, see above. Tables whose rows come again go to LZ where it sees everything: two to three times smaller at `-2` than before, as small as before at `-3`. Rows with the same key: not tried |
 | Cheaper predictions on text | Counted: 87 ns for a byte, half of it for one byte in four. Leaving out any context or table costs more than it saves |
 | Repeats across a source TAR | Another order of the files in it changes the size by less than 1% at `-2`. Small blocks are what costs, 19% against a folder with the same files |
+| Contexts made for programs at `-4` | Done, as a codec of its own: 5 to 9 % smaller for large programs, 10 to 35 % for Java classes, programs for phones and databases. Unpacking takes many times as long as with LZ, but 212 MB of Silesia still take a second. [How, and what did not help](RESEARCH.md#programs-and-records-bit-by-bit) |
 | Faster verification | Done: 85 instead of 112 s for the same 373 tests, by giving each program half of the processors. [Numbers](RESEARCH.md#looking-for-mistakes) |
 
 **Still open, or new:**
@@ -94,7 +95,8 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Numbers told from another field of the same record | Highest and lowest price from the last one, end from beginning. Try on made-up and real tables | Trying more pairs costs more time than tables are worth |
 | A lighter mixer for few cores | Eight contexts and half the memory: 1.5 to 2% larger, a fifth less time | It still takes twice as long as without |
 | Fewer, larger sorts at `-2` for large files | 3-byte positions for blocks of 2 MB | Sorting takes longer |
-| Contexts made for programs at `-4` | The text mixer as it is makes two of four sets of programs 4 to 8% smaller than LZ, the others 2 to 5% larger. Contexts for instructions and records, and matches from the whole group | Less than 5% on `x64` and `sil-mozilla` |
+| Ultra packs what it needs only once | Every block goes through thorough LZ and is foretold, and one of the two is thrown away. Decide with the normal search, which is off by 0.2 % | Less than 10 % of the time to pack |
+| A better coder behind the sort at `-4` | Prose is 11 to 18 % larger than what others make of it, and the coder behind the sort is the reason. More contexts, weighed bit by bit | Less than 4 % for `sil-dickens` and `sil-webster` |
 | Fewer page faults | 20 to 50% of the processor time goes into the system. Buffers that threads use again instead of new memory | No more than 5% less time at `-1` and `-2` |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 

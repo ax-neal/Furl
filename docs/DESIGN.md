@@ -121,7 +121,7 @@ that reveals two fields with show/hide and a strength bar ("File names are encry
 
 Level cards: `Fast` "Quickest", `Balanced` "Best for almost everything", `Maximum` "Smallest file". Each shows two
 small meters, "Speed" and "Saving"; more is better in both. No codec jargon.
-Whoever has switched on `Ultra level (experimental)` in the settings has a fourth card for `.furl`, `Ultra` "Smallest text, slow to unpack"; `Maximum` says "Small, and quick to unpack"
+Whoever has switched on `Ultra level (experimental)` in the settings has a fourth card for `.furl`, `Ultra` "Smallest, but slow to unpack"; `Maximum` says "Small, and quick to unpack"
 then. Ultra is chosen for a single archive and never remembered: neither the default level nor the right-click menu has it. Other kinds of archives keep three cards. An archive that was
 made with Ultra goes on like that, whatever the settings say.
 

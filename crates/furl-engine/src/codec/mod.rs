@@ -4,8 +4,10 @@
 pub mod bwt;
 pub mod cdf;
 pub mod columns;
+mod contexts;
 pub mod deflate;
 pub mod exe;
+pub mod foretell;
 pub mod jpeg;
 pub mod lines;
 pub mod lz;
@@ -14,6 +16,7 @@ pub mod quick;
 pub mod replay;
 pub mod runs;
 pub mod samples;
+mod segments;
 pub mod text;
 
 /// Now and then the codecs learn to expect something else of the data. What was made for older ones has to be read with these for

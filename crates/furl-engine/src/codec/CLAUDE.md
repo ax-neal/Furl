@@ -9,6 +9,8 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `lz` | programs, small text, whatever is full of repeats |
 | `text`, `bwt`, `runs` | text: a dictionary of words, the block sort, and the coder behind it |
 | `mix` | text at `-4`: twelve contexts foretell every byte |
+| `foretell` | programs and tables at `-4`, bit by bit |
+| `contexts`, `segments` | what these two have in common: what contexts remember, and the stream |
 | `samples` | sound, pictures and measurements without compression |
 | `columns` | tables of numbers, and the unit that is hidden in floating point numbers |
 | `exe` | takes the operands of instructions out of programs |
@@ -46,6 +48,11 @@ bytes and floats become numbers of 24 bits with some noise below (`wide.rs`); `S
 **`lz`.** The models of the latest `Vintage` count how much they have seen, in lane 0 (`Rates`), and learn accordingly; `models::before` has what older blocks need. `keep()` leaves lane 0 out where borders are read. `far.rs` searches the whole stream, a long one in several passes (`MOST_SAMPLES`) that find the same as one.
 
 **`mix`.** `model.rs` is written once for both directions, by whole numbers alone. What a table remembers may be older than it could be: both directions look things up a byte early, so the order of looking and learning is part of the format. `costs()` says how long a text is going to take.
+
+**`foretell`.** Like `mix`, but only what is likely is asked for, and all other bytes are decided bit by bit, with rows of logarithms and sets of weights. A block lies in the stream of LZ blocks, where other threads write before it and behind it: it may
+not look there. How large its tables are follows from the number and the size of blocks (`size_for`), as all that work at the same time should find room in the caches.
+
+**`contexts`.** `Contexts::new` says of which bytes of a state each context is made. A line of the cache is known a byte before it is needed, so what goes into `State::vec` must not depend on the last byte.
 
 **`columns`.** `mod.rs` codes, `plan.rs` finds out what a table consists of. Nothing depends on what `plan.rs` says but the size, so it may change at any time; it runs the real models with an `Io` that only adds up what everything would cost (`Price`). `Unit::value()` is part of the format: only IEEE operations. What does
 not fit goes out bit by bit, so any layout is right for any data.

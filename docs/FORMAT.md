@@ -58,8 +58,8 @@ its blocks were made: 0 for those of Furl up to 1.4, 1 for those of 1.5, 2 for t
 archives that keep versions. Groups of an older archive stay as they are when it is changed, so
 both can stand next to each other.
 
-Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
-vintage, see "Streams that are made again". Codecs 7 and 8 can stand in groups of any vintage.
+Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
+vintage, see "Streams that are made again". Codecs 7 to 9 can stand in groups of any vintage.
 
 Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
 stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
@@ -249,6 +249,18 @@ Twelve contexts remember the last two bytes that came after them, and how often 
 the last five bytes stood before. The byte that has come most often in a row is the *guess*. The first symbol for every byte says whether that is right; how probable that is comes from a weighted sum over all contexts, with sets of weights chosen by the bytes before and
 the length of the match. If the guess is wrong, two symbols follow for the halves of the byte. Eight tables have logarithms of the probabilities of all sixteen values, which only learn from such bytes. Their weighted sum, with something on top for bytes that contexts
 remember, makes the probabilities. In a match of 64 bytes and more a single symbol says that the next sixteen all come from there.
+
+**Foretold** (codec 9; from version 5 on). Programs and tables (`codec/foretell`), 8 MB at most. It stands in the stream of LZ blocks of its lane (codec 2) and looks like one of them: size of the coded data, these, then the operands of every
+piece that has any. It copies nothing from other blocks, but they may copy from it.
+
+The coded data begins with a byte for the size of the tables: 0, 1 or 2 for 2^13, 2^14 or 2^15 pairs of places in each table of the twelve contexts, and half as many pairs of rows in each of the eight. Then come the *periods* of all stretches of 4096 bytes: how many in a row have
+the same (a number), and which it is (a byte, 2 to 64). It says how many bytes further up the *byte above* stands. Then come segments as in codec 7.
+
+As in codec 7, twelve contexts remember what came after them, and so do the last byte alone and the latest place where the last five bytes stood before. When a match of 8 bytes or more breaks off, the place is followed for a while. The contexts are made of the last
+five bytes, the one eight back, the one above, the one above that and the one above the next byte, the place in the record and in four bytes, and what the match goes on with. The guess is what came most often in a row. Only if its probability is 25,400 of 32,768 or more
+the first symbol for a byte says whether it is right. If it is not, or was not asked for, a symbol follows for each half of the byte. The part of 32,768 that it has is worked out in four steps, one for every bit, the highest first: what is left is divided by
+how probable a one is, and neither side gets less than 16, 8, 4 and 2. That probability comes from a weighted sum of 24 numbers: eight contexts have a row with a number for each of the 15 bits that a half can still have to decide on, and
+the bytes that are remembered say something as long as they fit. The weights are the sum of three sets, chosen by the match and the bits so far, by the last byte, and by the one before it. In a match of 64 bytes and more a single symbol says that the next sixteen all come from there.
 
 **Columns** (codec 8; from version 5 on). A table of numbers: records of the same size with the same fields at the same places (`codec/columns`). Always a single piece, 4 MB at most. First the layout:
 

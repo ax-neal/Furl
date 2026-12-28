@@ -2,9 +2,7 @@
 //! last bit on every machine, and exponentials of the usual kind do not.
 use super::model::SET;
 
-/// 2^64 times e^(-1/256), e^(-1/128) and 2^(-1/32).
-const E_256: u64 = 18_374_827_034_086_858_296;
-const E_128: u64 = 18_303_190_372_430_456_779;
+/// 2^64 times 2^(-1/32).
 const HALF_STEP: u64 = 18_051_468_387_014_017_850;
 const ONE: u128 = 1 << 64;
 const fn times(a: u64, b: u64) -> u64 {
@@ -18,12 +16,6 @@ pub const EVEN: u8 = CERTAIN - 64;
 /// How often a slot has learned is only counted up to here. From then on it always learns equally much.
 pub const STEADY: usize = 15;
 
-/// Steps of `chance` for a logit are 2^7.
-const CHANCE_BITS: u32 = 7;
-const CHANCES: usize = 2048;
-/// Neither side of a question gets less than this of 32768, see `cdf::Collector`.
-const LEAST: u32 = 17;
-
 #[repr(C, align(64))]
 pub struct Tables {
     /// One of sixteen numbers; the last one is none of them.
@@ -34,8 +26,6 @@ pub struct Tables {
     pub less: [[u8; 16]; STEADY + 1],
     /// What becomes of the one that has come.
     pub more: [[u8; 256]; STEADY + 1],
-    /// Probability of yes in 1/32768 for each logit.
-    chance: [u16; CHANCES],
     /// How often in a row a byte has to have come before it is no longer counted, which depends on the position: half of the time 8, a quarter 9, ...
     pub limit: [u32; 256],
     /// Kinds of bytes for words and for the shape of a line.
@@ -68,7 +58,6 @@ impl Tables {
             once: [[EVEN; 16]; 17],
             less: [[0; 16]; STEADY + 1],
             more: [[0; 256]; STEADY + 1],
-            chance: [0; CHANCES],
             limit: [0; 256],
             kind: [0; 256],
             class: [0; 256],
@@ -110,16 +99,6 @@ impl Tables {
             t.once[s] = [EVEN - less_for(0); 16];
             t.once[s][s] = t.more[0][EVEN as usize];
             s += 1;
-        }
-        // both halves are made from the middle outwards
-        let (mut e, mut k) = (E_256, 0);
-        while k < CHANCES / 2 {
-            let (sum, low) = (ONE + e as u128, (e as u128) << 15);
-            let (yes, no) = (((ONE << 15) / sum) as u32, (low / sum) as u32);
-            t.chance[CHANCES / 2 + k] = if yes > 32768 - LEAST { 32768 - LEAST } else { yes } as u16;
-            t.chance[CHANCES / 2 - 1 - k] = if no < LEAST { LEAST } else { no } as u16;
-            e = times(e, E_128);
-            k += 1;
         }
         let mut c = 0;
         while c < 256 {
@@ -169,13 +148,6 @@ impl Tables {
         }
         t
     }
-    /// How probable yes is for a sum of weights with 16 bits behind the point.
-    #[inline(always)]
-    pub fn chance(&self, sum: i32) -> i32 {
-        const MIDDLE: i32 = CHANCES as i32 / 2;
-        let at = (sum >> (16 - CHANCE_BITS)).clamp(-MIDDLE, MIDDLE - 1) + MIDDLE;
-        i32::from(unsafe { *self.chance.get_unchecked(at as usize) })
-    }
 }
 
 #[cfg(test)]
@@ -185,11 +157,6 @@ mod tests {
     #[test]
     fn numbers_are_what_they_stand_for() {
         let t = &TABLES;
-        for (i, &c) in t.chance.iter().enumerate() {
-            let logit = (i as f64 - 1023.5) / f64::from(1 << CHANCE_BITS);
-            let p = (32768.0 / (1.0 + (-logit).exp())).clamp(17.0, 32751.0);
-            assert!((f64::from(c) - p).abs() <= 1.0, "{i}: {c} instead of {p}");
-        }
         for n in 0..=STEADY {
             let rate = 1.0 / (n as f64 + 1.5);
             let less = (-16.0 * (1.0 - rate).log2()).round().max(1.0);
