@@ -979,9 +979,10 @@ fn read_letters<'a>(
 ) -> Res<(Vec<Text>, Vec<Spot>)> {
     let Hands { pool, priority, check } = *hands;
     let mut left = most;
-    let runs = runs.into_iter().take_while(|(_, run)| {
-        left = left.saturating_sub(run.bytes as u64);
-        left != 0
+    let runs = runs.into_iter().filter(|(_, run)| {
+        let fits = run.bytes as u64 <= left;
+        left -= if fits { run.bytes as u64 } else { 0 };
+        fits
     });
     let mut texts: Vec<(Text, Vec<Spot>)> =
         heap::gather(runs.map(|(file, run)| (Text { file, run, bytes: Vec::new() }, Vec::new())));
@@ -1406,6 +1407,32 @@ mod tests {
             });
             let all = whole_runs(slices, &|_| &file[..]);
             assert!(all.iter().map(|x| &x.1).eq(&whole), "slices of {slice} bytes: {} runs", all.len());
+        }
+    }
+
+    /// Letters may have as many bytes as there is room for, and not one more. One that is too large does not keep others away.
+    #[test]
+    fn room_for_letters() {
+        let letters = letters::Alphabet::Base64.letters();
+        let mut file = Vec::new();
+        for bytes in [900, 3000, 600] {
+            file.extend((0..bytes / 3 * 4).map(|i: usize| letters[i * i * 7 / 5 % 64]));
+            file.extend(b"\r\n-- 1 --\r\n");
+        }
+        let runs: Vec<(usize, Run)> =
+            find_letters(&file, 0..file.len(), 0, letters::MOST).into_iter().map(|r| (0, r)).collect();
+        let pool = Pool::new(2).unwrap();
+        let hands = Hands { pool: &pool, priority: Priority::Normal, check: &|| Ok(()) };
+        for (most, there) in [
+            (4500, &[900, 3000, 600][..]),
+            (4499, &[900, 3000]),
+            (3900, &[900, 3000]),
+            (1500, &[900, 600]),
+            (899, &[600]),
+            (0, &[]),
+        ] {
+            let texts = read_letters(runs.clone(), &|_| &file[..], 1, most, &hands).ok().unwrap().0;
+            assert_eq!(texts.iter().map(|x| x.bytes.len()).collect::<Vec<_>>(), there, "{most} bytes");
         }
     }
 
