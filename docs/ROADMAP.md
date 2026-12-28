@@ -32,17 +32,21 @@ Use the broader test data and the competitive benchmarks to decide where compres
 
 ### 2. Competitive benchmarking
 
-- [ ] Add [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) to the existing comparisons with 7-Zip and zstd.
-- [ ] Use identical inputs and comparable conditions. Record versions, settings and thread counts. Report compression ratio, packing and extraction
+- [x] Add [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) to the existing comparisons with 7-Zip and zstd. `bench/compare.py --algo`; `bench/compressionalgo/build.sh` makes the program.
+- [x] Use identical inputs and comparable conditions. Record versions, settings and thread counts. Report compression ratio, packing and extraction
   speed, and peak RAM in both directions for each dataset. Extract and compare every file byte for byte.
-- [ ] Identify where competitors beat Furl and investigate why. **Skip PAQ8px benchmark runs this cycle** because of the time they take.
+- [x] Identify where competitors beat Furl and investigate why. **Skip PAQ8px benchmark runs this cycle** because of the time they take.
+  [Eight sets and 162 kinds of files](RESEARCH.md#what-others-do-better-27-december). CompressionAlgo is ahead for little text, GIF and base64; zstd packs 5 to 13 % quicker than `-2` on five of the eight sets when everything lies on a RAM disk.
 
 ### 3. Balanced and Ultra research
 
-- [ ] Improve compression, packing and extraction speed, and memory use at Balanced (`-2`) and Ultra (`-4`).
+- [x] Improve compression, packing and extraction speed, and memory use at Balanced (`-2`) and Ultra (`-4`).
+  Ultra: 5 % smaller on average over 162 kinds, small databases up to a third, programs 5 to 9 %, books 2 to 4 %. Large files take longer for that, `silesia.tar` 2.0 instead of 1.4 s to pack and 1.0 instead of 0.5 to unpack. All levels: programs for ARM64 5 to 6 % smaller, and up to a third less time while hardly any
+  memory is free. Balanced itself gets neither smaller nor quicker beyond that.
 - [ ] Investigate the remaining [dream sheet experiments](DREAM-SHEET.md) and try original ideas informed by the benchmark results.
-- [ ] Bring Ultra closer to the compressed sizes achieved by CompressionAlgo and PAQ8px. Use published PAQ8px results as a reference only.
-- [ ] Document both successful and unsuccessful experiments in [RESEARCH.md](RESEARCH.md), including the measurements and the reasons for each decision.
+- [x] Bring Ultra closer to the compressed sizes achieved by CompressionAlgo and PAQ8px. Use published PAQ8px results as a reference only.
+  From 11.9 to 6.3 % larger than CompressionAlgo on average, and level with it in total.
+- [x] Document both successful and unsuccessful experiments in [RESEARCH.md](RESEARCH.md), including the measurements and the reasons for each decision.
 
 ### 4. Bootable drive imaging
 

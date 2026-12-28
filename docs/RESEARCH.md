@@ -259,6 +259,67 @@ Foretelling text is worth 10 to 12 % for source code, but takes whoever unpacks 
 - **Borders.** At `-3` a set of 70 MB of programs has too few blocks for 32 threads. 2 MB instead of 4 at least: x64 0.12 % larger, 10 % less time in both directions.
 - What does not shrink goes out as it is, also from LZ: until now such a block could be 1.2 % larger than its content.
 
+## What others do better (27 December)
+
+[CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) foretells everything bit by bit and gets close to PAQ8px. `bench/compare.py --algo` measures it beside 7-Zip and zstd: the same files, everything unpacked and compared byte by byte. Below: Furl as of 2b62eb9, 7-Zip 26.06, zstd 1.5.7, CompressionAlgo d23bd23, 32
+threads on a Ryzen 9 5950X with nothing else to do, everything on a RAM disk, the virus scanner off; the best of 7 runs for `-2` and zstd, of 4 for `-3` and `-4`, and a single one for the slow programs. It has no licence, so its code stays outside, and only its published findings were read. PAQ8px was not run.
+
+| MB | before | `-2` | `-3` | `-4` | 7-Zip `-mx9` | zstd | CompressionAlgo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| e-dll: libraries of Windows, 31 files | 43.4 | 8.70 | 7.56 | **7.04** | 9.05 | 17.30 | 9.39 |
+| x64: programs, 7 files | 72.1 | 19.49 | 17.39 | **16.57** | 20.50 | 31.68 | 17.72 |
+| silesia.tar: a mixture, one file | 211.9 | 45.20 | 39.39 | **36.54** | 48.69 | 66.22 | 39.42 |
+| py: Python, 4,498 files | 101.0 | 17.86 | 17.15 | 15.01 | 20.02 | 26.52 | **14.91** |
+| go: source of Go, 11,476 files | 127.5 | 19.73 | 19.61 | 17.01 | 19.96 | 27.92 | **16.76** |
+| e-js: JavaScript, 1,022 files | 30.2 | 5.48 | 5.46 | 5.18 | 5.52 | 7.37 | **4.92** |
+| e-headers: headers for C, 3,306 files | 59.8 | 4.17 | 4.13 | 3.15 | 4.47 | 6.56 | **3.01** |
+| e-xml: XML, 178 files | 21.2 | 1.06 | 1.06 | **0.82** | 1.18 | 1.65 | 0.83 |
+
+| MB/s to pack / to unpack | `-2` | `-3` | `-4` | 7-Zip `-mx9` | zstd | CompressionAlgo |
+|---|---:|---:|---:|---:|---:|---:|
+| e-dll | 443 / 835 | 179 / 658 | 71 / 92 | 9 / 142 | 499 / 748 | 4 / 5 |
+| x64 | 573 / 869 | 183 / 802 | 75 / 120 | 5 / 121 | 601 / 880 | 5 / 6 |
+| silesia.tar | 858 / 1,394 | 229 / 800 | 104 / 203 | 5 / 161 | 918 / 1,087 | 7 / 6 |
+| py | 188 / 276 | 125 / 258 | 76 / 126 | 5 / 64 | 202 / 104 | 5 / 6 |
+| go | 202 / 152 | 160 / 152 | 94 / 103 | 6 / 37 | 117 / 55 | 6 / 7 |
+| e-js | 193 / 290 | 138 / 277 | 36 / 49 | 10 / 67 | 209 / 124 | 5 / 6 |
+| e-headers | 308 / 210 | 221 / 213 | 123 / 144 | 9 / 47 | 164 / 75 | 13 / 15 |
+| e-xml | 241 / 460 | 206 / 432 | 67 / 115 | 14 / 187 | 392 / 271 | 12 / 16 |
+
+| MB of memory to pack / to unpack | `-2` | `-3` | `-4` | 7-Zip `-mx9` | zstd | CompressionAlgo |
+|---|---:|---:|---:|---:|---:|---:|
+| e-dll | 217 / 205 | 293 / 202 | 330 / 157 | 472 / 62 | 76 / 16 | 976 / 775 |
+| x64 | 363 / 338 | 396 / 332 | 455 / 260 | 762 / 98 | 99 / 16 | 1,136 / 884 |
+| silesia.tar | 567 / 445 | 1,019 / 765 | 1,066 / 561 | 2,191 / 269 | 99 / 11 | 1,626 / 595 |
+| py | 562 / 453 | 574 / 592 | 692 / 393 | 1,061 / 129 | 81 / 16 | 1,608 / 901 |
+| go | 555 / 457 | 495 / 528 | 591 / 297 | 1,305 / 157 | 79 / 16 | 1,612 / 924 |
+| e-js | 281 / 129 | 282 / 118 | 208 / 116 | 354 / 44 | 52 / 16 | 936 / 810 |
+| e-headers | 259 / 194 | 249 / 191 | 257 / 164 | 623 / 73 | 75 / 16 | 978 / 785 |
+| e-xml | 159 / 73 | 160 / 71 | 183 / 61 | 273 / 30 | 38 / 16 | 787 / 686 |
+
+[All settings](../bench/2026-12-28-others.md), with `-1`, the default of 7-Zip and the strongest of zstd. CompressionAlgo is made for AVX-512: with it, programs are said to take a tenth of the time that they take here.
+
+**162 kinds of files by themselves**, 468 MB together. How much larger the archives are on average:
+
+| | than 7-Zip `-mx9` | than the better one of 7-Zip's LZMA2 and PPMd | than CompressionAlgo |
+|---|---:|---:|---:|
+| `-2` | -2.9 % | +0.4 % | +26.4 % |
+| `-3` | -6.9 % | -3.9 % | +21.1 % |
+| `-4` | -18.3 % | -15.6 % | +6.3 %, and smaller for 36 kinds |
+
+In the morning of that day it was 11.9 % for `-4`, and smaller for 18 kinds. In all, the 162 kinds take the same with both now (+0.1 %). It was ahead most where it does something that Furl does not:
+
+- **Little text:** 12 to 20 % for some hundred kilobytes of source code, markup or settings. It weighs many more contexts for every bit, and that is what its 4 to 16 MB/s with 32 threads go into. The more text there is, the less of that is left: 5 % for e-js and e-headers, 1 % for py and go.
+- **Packed in other ways:** pictures in GIF files (41 %), which it unpacks and packs again; base64 (28 %, certificates 18 %), which it turns back into bytes.
+- **Knowledge about one format:** programs for Android (24 %), old models of games (125 %, but that is 29 KB).
+
+Furl is ahead for video that is cut (31 %) or not compressed (18 %), sound (21 to 24 %), packages for .NET and Python (17 %), and programs of Windows (4 to 9 %).
+
+**zstd** packs quicker than `-2` when nothing else is running and the disk is no obstacle: by 5 to 13 % on five of the eight sets, with a seventh to a third of the memory, and its archives are 34 to 99 % larger. `e-xml` even takes 88 ms instead of 54, because so little text goes through the thorough steps. Unpacking is quicker with Furl, except for `x64`, where it is a draw.
+Part of a folder's time is spent waiting: in `py`, for 40 of 540 ms seven threads look for the packer of the last streams, and the others have nothing to do. To leave those closed would make it 1 to 2 % larger.
+
+**7-Zip** needs less memory to unpack, 30 to 270 MB instead of 70 to 460 at `-2`.
+
 ## One level that is ahead of 7-Zip in size and of zstd in speed
 
 Since 1.1.0 that is `-2`: for folders, and with 16 cores for large mixed files as well. On Silesia it needs 2.7 seconds of processor time to
@@ -779,7 +840,11 @@ Furl without them, in turns with the build before (medians of 5 to 11 runs, 32 t
 | `silesia.tar`, pack / unpack | -5 / -3 % | -1 / -9 % | -24 / -30 % | |
 | x64.tar, go.tar and py on average, pack / unpack | -15 / -2 % | -21 / -19 % | -14 / -24 % | -31 / -37 % |
 
-With 8 threads and 7 GB free, `silesia.tar` at `-3` still takes 33 and 39 % less; only `-1` gets 3 and 9 % slower. What could be won in the best case is 1 % of the time, so nobody asks for such pages any more. **All times that were measured before this have it in them**, and how much of it depended on how long the PC had been running.
+With 8 threads and 7 GB free, `silesia.tar` at `-3` still takes 33 and 39 % less; only `-1` gets 3 and 9 % slower.
+
+**What it brings depends on the state of the memory, and can be nothing.** The numbers above come from an evening on which other programs were busy, too, and 11.5 GB could be had. Three hours later nothing else was running, 0.3 GB were free and 21 could be had. The same two programs, 9 to 15 runs in turns: `-1` and `-2` take as long
+as before (0.1 to 1.8 % more on five sets), `-3` 4.5 % less to pack and 1.7 % less to unpack, `-4` the same within 2 %. Another quarter of an hour later, with nothing changed that anybody could see, it was 22 % less to pack
+and 14 % less to unpack at `-2` on three small sets. So this takes away a bad case that comes and goes; with enough free memory nothing gets quicker. What could be won by keeping such pages is 1 % of the time, so nobody asks for them any more. **All times that were measured before this have it in them.**
 On Linux Furl asks for pages of 2 MB, which [does pay](#arm64-27-december).
 
 What is left are 160,000 pages for `silesia.tar` at `-2` and 620,000 at `-3`, spread over all steps. The 394 tests take 105 s instead of 128.

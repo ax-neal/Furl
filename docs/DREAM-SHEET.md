@@ -87,7 +87,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Contexts made for programs at `-4` | Done, as a codec of its own: 5 to 9 % smaller for large programs, 10 to 35 % for Java classes, programs for phones and databases. Unpacking takes many times as long as with LZ, but 212 MB of Silesia still take a second. [How, and what did not help](RESEARCH.md#programs-and-records-bit-by-bit) |
 | A better coder behind the sort at `-4` | Done: eight opinions for every bit, 4.4 % smaller on average, 2 % for Dickens and 2.5 % for Webster. [How](RESEARCH.md#a-coder-that-weighs-27-december) |
 | Calls in programs for ARM64 | Done, at all levels: 5 to 6.6 % smaller, for hardly any time. [Numbers](RESEARCH.md#calls-in-programs-for-arm64-27-december) |
-| Fewer page faults | Done, in another way than planned: Furl asked Windows for pages of 64 KB, which cost it a fifth of the time on a PC that had been running for a while. [What it was](RESEARCH.md#what-the-system-takes-27-december). Buffers that threads use again have not been tried |
+| Fewer page faults | Done, in another way than planned: Furl asked Windows for pages of 64 KB, which cost it up to a third of the time when hardly any memory was free, and next to nothing otherwise. [What it was](RESEARCH.md#what-the-system-takes-27-december). Buffers that threads use again have not been tried |
 | Faster verification | Done: 85 instead of 112 s for the same 373 tests, by giving each program half of the processors. [Numbers](RESEARCH.md#looking-for-mistakes) |
 
 **Still open, or new:**
