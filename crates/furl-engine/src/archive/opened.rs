@@ -166,7 +166,8 @@ impl Stream {
     fn picture(&self, file: &[u8]) -> Option<Lines> {
         let complete = self.before.is_empty() && self.units.last().is_some_and(|u| u.last);
         let lines = lines_of_png(file, self.at).filter(|_| complete)?;
-        (lines.whole() as u64 == self.size() && lines.size as u64 <= Picture::MOST_LINE).then_some(lines)
+        // in this order: a head can also say more than any number holds
+        (lines.size as u64 <= Picture::MOST_LINE && lines.whole() as u64 == self.size()).then_some(lines)
     }
     /// Where the last of its bytes is in the file, and one more.
     fn end(&self) -> usize {
@@ -545,11 +546,12 @@ fn lines_of_png(file: &[u8], at: usize) -> Option<Lines> {
     let field = |i: usize| file.get(begin + i).copied().map(u64::from);
     let long = |i: usize| (0..4).try_fold(0, |n, k| Some(n << 8 | field(i + k)?));
     let (width, height, depth) = (long(16)?, long(20)?, field(24)?);
-    let colours = match field(25)? {
-        0 | 3 => 1,
-        2 => 3,
-        4 => 2,
-        6 => 4,
+    // a head can say anything: these are all that there are
+    let colours = match (field(25)?, depth) {
+        (0, 1 | 2 | 4 | 8 | 16) | (3, 1 | 2 | 4 | 8) => 1,
+        (2, 8 | 16) => 3,
+        (4, 8 | 16) => 2,
+        (6, 8 | 16) => 4,
         _ => return None,
     };
     if field(28)? != 0 || width == 0 || height == 0 {

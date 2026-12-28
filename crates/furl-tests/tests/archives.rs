@@ -1184,6 +1184,52 @@ fn drawings() {
         }
     }
 }
+/// What the head of a picture says can be nonsense, also such that all sizes fit.
+#[test]
+fn drawings_with_odd_heads() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("odd heads"), Content::new("odd heads"));
+    let (folder, archive, mut packed) = (s.join("in"), s.join("a.furl"), 0);
+    // `size`: of a line with its filter. Every picture is another one, or only the first would be opened.
+    let mut add = |name: String, size: usize, (width, height, depth, colours): (u32, u32, u8, u8)| {
+        let content: Vec<u8> = (0..20_000 / size * size)
+            .map(|i| if i % size == 0 { c.rng.below(5) as u8 } else { (i / 7 + c.rng.below(9)) as u8 })
+            .collect();
+        let height = if height == 1 { (content.len() / size) as u32 } else { height };
+        let stream = Packer::usual(5).pack(&content, &mut c.rng);
+        packed += stream.len() as u64;
+        let drawing = Drawing { width, height, depth, colours, content };
+        save(folder.join(name + ".png"), drawing.file(&stream, &mut c.rng));
+    };
+    // lines without any dots: nothing but filters
+    for colours in [0, 2, 3, 4, 6] {
+        add(format!("no depth {colours}"), 1, (7, 1, 0, colours));
+    }
+    for (width, depth, colours) in [
+        (160, 3, 0),
+        (15, 32, 0),
+        (2, 240, 0),
+        (30, 16, 3),
+        (160, 1, 2),
+        (60, 8, 1),
+        (60, 8, 5),
+        (60, 8, 7),
+        (60, 8, 255),
+    ] {
+        add(format!("{depth} bits, {colours}"), 61, (width, 1, depth, colours));
+    }
+    add("no width".into(), 1, (0, 1, 8, 0));
+    add("no height".into(), 61, (60, 0, 8, 0));
+    add("as large as can be".into(), 61, (u32::MAX, u32::MAX, 16, 6));
+    add("as it should be".into(), 61, (60, 1, 8, 0));
+    for way in [Balanced, Little, Maximum, Ultra] {
+        let what = format!("{way:?}");
+        round_trip(&s, &folder, &way.options(), &what);
+        good(pack(&archive, &folder, &way.options()), &what);
+        let opened = good(open_with(&archive, ""), &what).info().bytes_opened;
+        assert!(opened * 100 > packed * 95 || !matches!(way, Maximum | Ultra), "{what}: {opened} of {packed} bytes");
+    }
+}
 /// Sounds can be anywhere in what was packed in files: before a picture and behind it, and the dots of a picture can look like one.
 #[test]
 fn drawings_and_sounds() {

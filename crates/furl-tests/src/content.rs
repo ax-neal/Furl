@@ -221,7 +221,11 @@ impl Content {
                     }
                     if self.rng.one_in(4) {
                         let size = 1 + self.rng.below((3 * n).min(1 << 20));
-                        let drawing = Drawing::any(self, size);
+                        let mut drawing = Drawing::any(self, size);
+                        if self.rng.one_in(8) {
+                            // one that lies about itself, but all sizes fit
+                            (drawing.depth, drawing.height) = (0, drawing.content.len() as u32);
+                        }
                         let stream = Packer::any(&mut self.rng).pack(&drawing.content, &mut self.rng);
                         b.extend(drawing.file(&stream, &mut self.rng));
                         continue;
