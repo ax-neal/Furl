@@ -22,14 +22,15 @@ pub enum Kind {
     Packed,
     Photos,
     Readings,
+    Arm,
     Mixed,
 }
 impl Kind {
-    pub const ALL: [Kind; 17] = {
+    pub const ALL: [Kind; 18] = {
         use Kind::*;
         [
             Zeros, Random, Text, Code, Table, Program, Repeats, Sound, Picture, Dense, Wide, Foreign, Keys, Packed,
-            Photos, Readings, Mixed,
+            Photos, Readings, Arm, Mixed,
         ]
     };
 }
@@ -242,6 +243,35 @@ impl Content {
                 let mut table = Readings::any(&mut self.rng);
                 while b.len() < n {
                     table.add(&mut b, &mut self.rng);
+                }
+            }
+            // programs for ARM64: functions that call each other, made of phrases that come again and again, as compilers do it, with data in between
+            Kind::Arm => {
+                let functions: Vec<usize> = (0..60).map(|_| self.rng.below(n / 4 + 1)).collect();
+                let word = |rng: &mut Rng| {
+                    let any = rng.number() as u32;
+                    match rng.below(12) {
+                        0..=3 => 0xF940_0000 | any & 0x000F_FFFF,  // LDR
+                        4..=6 => 0xAA00_03E0 | any & 0x001F_001F,  // MOV
+                        7 | 8 => 0x9100_0000 | any & 0x000F_FFFF,  // ADD
+                        9 | 10 => 0xA900_0000 | any & 0x003F_FFFF, // STP
+                        _ => 0xD65F_03C0,                          // RET
+                    }
+                };
+                let phrases: Vec<Vec<u32>> =
+                    (0..150).map(|_| (0..2 + self.rng.below(7)).map(|_| word(&mut self.rng)).collect()).collect();
+                while b.len() < n {
+                    if self.rng.one_in(1500) {
+                        let size = 4 * self.rng.below(2000);
+                        let kind = *self.rng.pick(&[Kind::Zeros, Kind::Random, Kind::Keys]);
+                        b.extend_from_slice(&self.make(kind, size));
+                    }
+                    let phrase = &phrases[self.rng.below(150).min(self.rng.below(150))];
+                    phrase.iter().for_each(|w| b.extend_from_slice(&w.to_le_bytes()));
+                    let here = b.len() / 4;
+                    let call = 0x9400_0000 | self.rng.pick(&functions).wrapping_sub(here) as u32 & 0x03FF_FFFF;
+                    let page = 0x9000_0000 | (self.rng.below(200) as u32) << 5 | self.rng.below(4) as u32;
+                    b.extend_from_slice(&if self.rng.one_in(6) { page } else { call }.to_le_bytes());
                 }
             }
             Kind::Mixed => {

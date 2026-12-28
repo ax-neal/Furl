@@ -131,7 +131,8 @@ of far copies count in the same way, so contents can be copied from other groups
 
 **Blocks and pieces.** A block has a codec, a lane, a payload size, a checksum, and a list of pieces. A piece says which live
 bytes it restores, how many bytes it has inside the block, and which transforms were applied, in this order: 16 = UTF-16
-narrowed (then the size after that follows), 1 = reversed, 2 = words, 4 = repeats removed, 8 = operands taken out.
+narrowed (then the size after that follows), 1 = reversed, 2 = words, 4 = repeats removed, 32 = targets of calls for ARM64 (from version 5 on, only in LZ and quick blocks and foretold ones), 8 = operands taken out.
+The size inside the block is only there if it can be another one, so not for 1, 32 and both.
 
 ## Archives that keep versions
 
@@ -296,6 +297,10 @@ words is implied.
 
 **Repeats** (`codec/text/lzp.rs`). A long repeat that a hash of the last bytes predicts is replaced by a mark and its
 length. Keeps the sort quick where data repeats a lot.
+
+**Targets** (`codec/targets.rs`; from version 5 on). In programs for ARM64 two instructions count from themselves: BL, a call, has 26 bits that say how many instructions away the function is, and ADRP 21 bits that say how many pages of 4 KB away an address is. To the first the number of the instruction is
+added, to the second that number divided by 1,024 (its page), with the remainder that fits; to unpack, both are taken off again. Beside the piece stands where: the number of the first instruction in the list, its place in the file divided by four; then for each stretch how many bytes lie before it since the last one ended, and how many
+instructions it has. If a piece has both this and operands, the operands were taken out of what this has made, and beside it stands the size of the side stream for these, that stream, and the list.
 
 **Operands** (`codec/exe`). The encoder walks x86 code instruction by instruction, leaves opcodes in the main stream and
 codes displacements, immediates and jump targets with models that know the instruction. The tables linkers add (exception

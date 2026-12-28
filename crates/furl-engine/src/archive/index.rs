@@ -91,6 +91,12 @@ pub const REPEATS: u8 = 4;
 pub const CODE: u8 = 8;
 /// UTF-16 turned into UTF-8.
 pub const NARROW: u8 = 16;
+/// Programs for ARM64: whom calls lead to, and not how far away that is. From the latest version on. Takes as many bytes as before.
+pub const TARGETS: u8 = 32;
+/// Pieces with these alone have as many bytes in the block as elsewhere.
+pub const SAME_SIZE: u8 = REVERSED | TARGETS;
+/// These have a stream beside the piece that says where something was changed.
+pub const WITH_SIDE: u8 = CODE | TARGETS;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Piece {
@@ -564,7 +570,7 @@ impl Index {
             for p in pieces() {
                 out.number(p.size.into());
             }
-            for p in pieces().filter(|p| p.transform & !REVERSED != 0) {
+            for p in pieces().filter(|p| p.transform & !SAME_SIZE != 0) {
                 out.number(p.coded.into());
                 if p.transform & NARROW != 0 {
                     out.number(p.narrow.into());
@@ -797,19 +803,22 @@ impl Index {
                 check(b.codec != Codec::Mixed || b.lane == Lane::Text)?;
                 let allowed = match b.codec {
                     Codec::Sorted | Codec::Weighed => REVERSED | WORDS | REPEATS | NARROW,
-                    Codec::Lz | Codec::Quick | Codec::Foretold => CODE | WORDS | NARROW,
+                    Codec::Lz | Codec::Quick | Codec::Foretold if version >= LATEST_VERSION => {
+                        CODE | WORDS | NARROW | TARGETS
+                    }
+                    Codec::Lz | Codec::Quick => CODE | WORDS | NARROW,
                     Codec::Mixed => WORDS | NARROW,
                     _ => 0,
                 };
                 let mut content = 0;
                 for p in &mut b.pieces {
-                    let shorter = p.transform & !REVERSED != 0;
+                    let shorter = p.transform & !SAME_SIZE != 0;
                     p.coded = if shorter { r.number_up_to(0x7fff_ffff) as u32 } else { p.size };
                     check(p.coded <= p.size)?; // transforms that make a piece larger are not used
                     content += p.coded as usize;
                     check(p.transform & !allowed == 0)?;
                     // only text has words, and it is neither turned around nor full of instructions
-                    check(p.transform & (WORDS | NARROW) == 0 || p.transform & (REVERSED | CODE) == 0)?;
+                    check(p.transform & (WORDS | NARROW) == 0 || p.transform & (REVERSED | WITH_SIDE) == 0)?;
                     if p.transform & NARROW != 0 {
                         p.narrow = r.number_up_to(p.size.into()) as u32;
                         check(p.narrow >= p.size / 2)?; // a byte becomes two at most

@@ -10,7 +10,7 @@ use super::classify::{
     count_words, is_table_in_more, stand_a_trial, try_matches, try_middle, try_numbers, try_sorting,
 };
 use super::group::{BlockSink, FilePart, Job, Owner, RawBytes, pack_small};
-use super::index::{Block, Codec, Lane, LiveMap, Piece, Repeat};
+use super::index::{Block, CODE, Codec, Lane, LiveMap, Piece, Repeat, TARGETS};
 use super::photos::Photo;
 use super::sounds::Known;
 use crate::base::bytes::ByteWriter;
@@ -21,7 +21,7 @@ use crate::base::memory::{Arena, Stock, outside};
 use crate::base::pool::{Pool, Priority, lock};
 use crate::base::{Buffer, Res, trace};
 use crate::codec::text::words::{Dictionary, WordCounter};
-use crate::codec::{bwt, columns, exe, lz, samples};
+use crate::codec::{bwt, columns, exe, lz, samples, targets};
 use crate::{Errc, Error};
 
 /// A stretch of the group's live bytes that is all of one kind.
@@ -45,6 +45,52 @@ pub enum Bytes {
     Own(Buffer<u8>, Range<usize>),
 }
 
+/// What programs go through before the search for repeats.
+#[derive(Default)]
+pub struct Filter {
+    encoder: exe::Encoder,
+    aside: Buffer<u8>,
+    /// What becomes of a piece, never more than it was, and what stands beside it.
+    pub main: Buffer<u8>,
+    pub side: Vec<u8>,
+}
+impl Filter {
+    /// Takes operands out of instructions for x86, and tables. In programs for ARM64 calls say whom they call, before that. `bytes`: a piece that begins at this
+    /// place in its file, and `regions` what has been found in it. Returns which transforms that was; 0: there was nothing to do.
+    pub fn run(&mut self, bytes: &[u8], place: u32, regions: &[exe::Region]) -> u8 {
+        let mut calls = Vec::new();
+        if !regions.iter().any(|r| r.kind.is_code()) {
+            targets::find(bytes, place, &mut calls);
+        }
+        let mut list = Vec::new();
+        let bytes = if calls.is_empty() {
+            bytes
+        } else {
+            self.aside.resize(bytes.len());
+            self.aside.copy_from_slice(bytes);
+            self.aside.clear_slack();
+            targets::apply(&mut self.aside, place, &calls, &mut list);
+            &self.aside[..]
+        };
+        if regions.is_empty() {
+            if !calls.is_empty() {
+                core::mem::swap(&mut self.main, &mut self.aside);
+                self.side = list;
+                return TARGETS;
+            }
+            return 0;
+        }
+        unsafe { self.encoder.encode(bytes, regions, &mut self.main, &mut self.side) };
+        if calls.is_empty() {
+            return CODE;
+        }
+        let mut both = ByteWriter::new();
+        both.sized(&self.side);
+        both.bytes(&list);
+        self.side = both.into_data();
+        CODE | TARGETS
+    }
+}
 /// A piece on its way through the transforms.
 pub struct Work {
     pub piece: Piece,

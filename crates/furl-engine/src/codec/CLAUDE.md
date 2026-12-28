@@ -14,7 +14,8 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 | `contexts`, `segments` | what these three have in common: what contexts remember, and the stream |
 | `samples` | sound, pictures and measurements without compression |
 | `columns` | tables of numbers, and the unit that is hidden in floating point numbers |
-| `exe` | takes the operands of instructions out of programs |
+| `exe` | takes the operands of instructions out of programs for x86, and tables out of those for Windows |
+| `targets` | programs for ARM64: calls say whom they call, not how far away that is |
 | `jpeg` | photographs, at `-3` |
 | `replay`, `deflate` | streams of DEFLATE in files, which are opened and made again |
 

@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::classify::{Look, Survey, TRIAL};
 use super::group::{Owner, PATIENCE, RawBytes, RawGroup, Read};
-use super::index::{CODE, Codec, Lane, NARROW, Piece, REPEATS, REVERSED, WORDS};
+use super::index::{Codec, Lane, NARROW, Piece, REPEATS, REVERSED, WORDS};
 use super::pieces::*;
 use super::thorough::{encode_little_text, encode_scattered};
 use crate::Level;
@@ -23,7 +23,7 @@ use crate::base::pool::Priority;
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, lz, quick, runs, samples};
+use crate::codec::{bwt, columns, lz, quick, runs, samples};
 
 const M: u64 = 1 << 20;
 
@@ -122,13 +122,6 @@ impl Plan {
             self.places[i] = place;
         }
     }
-}
-
-#[derive(Default)]
-struct Filter {
-    encoder: exe::Encoder,
-    main: Buffer<u8>,
-    side: Vec<u8>,
 }
 
 /// Blocks and checksums that nobody has begun yet: how many there are is only known after a while.
@@ -566,14 +559,14 @@ impl<'a> Direct<'a> {
                     let _span = trace::span("find code");
                     Pieces::find_code(now, self.p.place_in_file(&w.piece), &mut w.regions);
                 }
-                if !w.regions.is_empty() {
-                    let _span = trace::span("filter");
-                    let _lasting = outside(); // others will use it after this task
-                    let filter = &mut *self.filters.take();
-                    unsafe { filter.encoder.encode(now, &w.regions, &mut filter.main, &mut filter.side) };
+                let _span = trace::span("filter");
+                let _lasting = outside(); // others will use it after this task
+                let filter = &mut *self.filters.take();
+                let done = filter.run(now, self.p.place_in_file(&w.piece), &w.regions);
+                if done != 0 {
                     size = filter.main.len(); // never more than the data was
                     to[..size].copy_from_slice(&filter.main);
-                    w.piece.transform = CODE;
+                    w.piece.transform = done;
                     there = true;
                     sides.sized(&filter.side);
                 }

@@ -437,6 +437,27 @@ fn ways_in(archive: &Path) -> BTreeMap<String, u64> {
     }
     all
 }
+/// In programs for ARM64 calls say whom they call, at all levels. Everything has to come back, with tables in between, and with instructions that
+/// stand where none can: those are left alone, so they show what it brings.
+#[test]
+fn calls_in_programs_for_arm64() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("arm64"), Content::new("arm64"));
+    let archive = s.join("a.furl");
+    let program = c.make(Kind::Arm, 3 << 20);
+    // the same, one byte farther on in the file
+    let beside = [&[7][..], &program].concat();
+    for way in WAYS.into_iter().filter(|way| *way != Store) {
+        let mut sizes = Vec::new();
+        for (name, data) in [("as it is", &program), ("beside", &beside)] {
+            let folder = s.join(name);
+            save(folder.join("lib.so"), data);
+            round_trip(&s, &folder, &way.options(), &format!("{way:?}, {name}"));
+            sizes.push(good(pack(&archive, &folder, &way.options()), "size").bytes_packed);
+        }
+        assert!(sizes[0] * 100 < sizes[1] * 97, "{way:?}: {sizes:?}");
+    }
+}
 /// To foretell text by many contexts takes whoever unpacks it many times as long, so only Ultra does it, and makes text a good deal smaller.
 #[test]
 fn only_ultra_foretells() {

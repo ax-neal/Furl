@@ -17,6 +17,7 @@ pub mod replay;
 pub mod runs;
 pub mod samples;
 mod segments;
+pub mod targets;
 pub mod text;
 pub mod weighed;
 

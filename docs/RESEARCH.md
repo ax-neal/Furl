@@ -174,6 +174,25 @@ helps are tables that fit into the caches:
 **A mistake that this brought to light.** The mixer for text was to share some code, and suddenly gave other sizes, by a few bytes. Two of its contexts can have the same slot, in long stretches of zeros. Then both counted how often it had learned, the count went to 16, and the 16th row of a table with 15 was what lay behind it. Unpacking did
 the same, so nothing was ever lost, but as soon as anybody had moved that table, older archives could not have been opened any more. No released version has the mixer. `slots_learn_so_often_and_no_more` fails without the correction. No other codec looks up a table by a count that is not limited there and then.
 
+### Calls in programs for ARM64 (27 December)
+
+(Version 5 of the format, all levels.) Whoever calls a function says how far away it is, so everybody who calls it says something else. The filter for x86 (`codec/exe`) knows that, but left programs for ARM64 as they are, of which there are more and more: apps for phones, Macs, Windows on ARM. There
+all instructions have four bytes, and two of them count from themselves: BL, a call, and ADRP, which finds the page of an address. Now their targets are written as they are (`codec/targets.rs`), only where code has been found.
+
+| smaller by | `-1` | `-2` | `-3` | `-4` |
+|---|---:|---:|---:|---:|
+| libraries for Android and Linux (`so-arm64`) | 6.2 % | 6.5 % | 6.6 % | 6.6 % |
+| Windows (`dll-arm64`) | 4.7 % | 4.7 % | 5.1 % | 4.7 % |
+| Macs (`dylib`, half of it for Intel) | 2.4 % | 2.2 % | 2.4 % | 2.1 % |
+| `packages`, which has some of them | 0 | 0 | 0.9 % | 0.8 % |
+
+- **BL** brings five sixths of that, ADRP the rest. Jumps within a function (B) make it worse, 1 to 2 %: how far away they lead is what repeats there.
+- **In all of a file** instead of its code, as xz does it: 0.5 to 1 % less, and data in between gets larger.
+- **How code is found:** two thirds of 256 instructions have one of 62 values in their uppermost byte, and most calls around lead less than 8 MB away. Of 162 kinds of files only those that have such programs in them are touched. Two mistakes came up when all sets were packed again: outlines of letters in a
+  PDF looked like 2 KB of code (it takes 8 KB now), and programs that have not been put together yet, as `go` has them, where no call knows where it leads: they all say 0, and after the change each of them said something else (0.1 % larger). Such code is left alone.
+- **Both filters on one piece:** libraries of Windows have tables that the other one takes apart. At first a piece could have only one of them, and `dll-arm64` got nothing at `-3`.
+- **ARM with 32 bits:** its own instructions 0.2 % larger, the short ones (Thumb) 1 % smaller. Not worth it. RISC-V spreads a target over two instructions: not tried.
+
 ## Values that come again far away
 
 A table of 65,536 random values of 16 bytes, a million times one of them: `-3` left that at 100 % and `-2` at 93 (7-Zip 19.4 %), because nothing in 128 KB comes twice.

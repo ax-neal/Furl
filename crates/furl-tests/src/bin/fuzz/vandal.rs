@@ -3,7 +3,7 @@ use furl_engine::archive::container::Header;
 use furl_engine::archive::group::pack_small;
 use furl_engine::archive::index::{
     Block, CODE, Codec, Group, Index, Item, LATEST_VERSION, Lane, NARROW, Picture, Piece, REPEATS, REVERSED, Repeat,
-    Vintage, WORDS,
+    SAME_SIZE, TARGETS, Vintage, WORDS,
 };
 use furl_engine::base::Buffer;
 use furl_engine::codec::lines::{Lines, MOST_STEP};
@@ -17,7 +17,7 @@ use crate::watch::note;
 
 /// Numbers to try for codecs and lanes: some do not exist.
 const STRANGE: usize = 8;
-const TRANSFORMS: [u8; 5] = [REVERSED, WORDS, REPEATS, CODE, NARROW];
+const TRANSFORMS: [u8; 6] = [REVERSED, WORDS, REPEATS, CODE, NARROW, TARGETS];
 
 pub struct Vandal<'a> {
     base: &'a Base,
@@ -462,7 +462,7 @@ impl<'a> Vandal<'a> {
 /// The content of a block has another size now: some piece has to take the difference.
 fn refit(b: &mut Block, size: usize) {
     let change = size as i64 - b.content() as i64;
-    for p in b.pieces.iter_mut().filter(|p| p.transform & !REVERSED != 0) {
+    for p in b.pieces.iter_mut().filter(|p| p.transform & !SAME_SIZE != 0) {
         let coded = i64::from(p.coded) + change;
         if coded >= 0 {
             p.coded = coded as u32;

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::classify::{CELL, Look, Survey, TrialSpace, try_text};
 use super::direct::encode_dense;
 use super::group::{Owner, RawBytes};
-use super::index::{Block, CODE, Codec, Lane, NARROW, Piece, REPEATS, REVERSED, Repeat, WORDS};
+use super::index::{Block, Codec, Lane, NARROW, Piece, REPEATS, REVERSED, Repeat, WITH_SIDE, WORDS};
 use super::photos::{Photo, size_of_parts};
 use super::pieces::*;
 use super::repeats::SHORT;
@@ -20,7 +20,7 @@ use crate::base::pool::{Priority, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, foretell, jpeg, lz, mix, runs, samples, weighed};
+use crate::codec::{bwt, columns, foretell, jpeg, lz, mix, runs, samples, weighed};
 
 // How text is divided between sorting and LZ. A sample does not show what a block of several megabytes does for sorting,
 // nor what LZ finds farther away. In prose the first counts more, elsewhere the second.
@@ -159,12 +159,6 @@ fn is_open(&[sorted, matched, mixed]: &Prices, look: Look) -> bool {
     others_are_close || least < best * CLOSE && best < most * CLOSE
 }
 
-#[derive(Default)]
-struct FilterSpace {
-    filter: exe::Encoder,
-    main: Buffer<u8>,
-}
-
 /// Brings the bytes of a piece.
 type Bring<'a> = &'a (dyn Fn(&mut Work) + Sync);
 
@@ -184,7 +178,7 @@ struct Coder<'a> {
     lz_space: Stock<lz::Workspace>,
     samples_space: Stock<samples::Workspace>,
     buffers: Stock<Buffer<u8>>,
-    filter_space: Stock<FilterSpace>,
+    filters: Stock<Filter>,
 }
 
 /// Neighbouring pieces that are sorted together.
@@ -233,7 +227,7 @@ impl<'a> Coder<'a> {
             lz_space: Stock::new(),
             samples_space: Stock::new(),
             buffers: Stock::new(),
-            filter_space: Stock::new(),
+            filters: Stock::new(),
         }
     }
 
@@ -863,20 +857,17 @@ impl<'a> Coder<'a> {
     // ---- LZ blocks
 
     fn code_lane(&self, mut works: Vec<Work>) -> Res {
-        self.filter_space.expect(works.iter().filter(|w| !w.regions.is_empty()).count());
+        self.filters.expect(works.len());
         self.p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
-            if w.regions.is_empty() {
-                return Ok(());
-            }
             self.p.job.check()?;
             let _span = trace::span("filter");
-            let space = &mut *self.filter_space.take();
-            let mut side = core::mem::take(&mut w.side);
-            // `main` never gets larger than the data was
-            unsafe { space.filter.encode(w.data(), &w.regions, &mut space.main, &mut side) };
-            w.side = side;
-            self.replace(w, &space.main);
-            w.piece.transform |= CODE;
+            let filter = &mut *self.filters.take();
+            let done = filter.run(w.data(), self.p.place_in_file(&w.piece), &w.regions);
+            if done != 0 {
+                self.replace(w, &filter.main);
+                w.side = core::mem::take(&mut filter.side);
+                w.piece.transform |= done;
+            }
             Ok(())
         })?;
         self.lz_stream(works, Lane::Code, Slot::Code)
@@ -976,7 +967,7 @@ impl<'a> Coder<'a> {
             let mut bytes = 0;
             for w in &mut *own {
                 bytes += u64::from(w.piece.size);
-                if w.piece.transform & CODE != 0 {
+                if w.piece.transform & WITH_SIDE != 0 {
                     sides.sized(&w.side);
                 }
                 w.side = Vec::new();

@@ -60,7 +60,7 @@ impl Kind {
         use Kind::*;
         [X86, X64, Exceptions, Targets, FlaggedTargets, Relocations].get(v as usize).copied()
     }
-    fn is_code(self) -> bool {
+    pub fn is_code(self) -> bool {
         matches!(self, Kind::X86 | Kind::X64)
     }
 }

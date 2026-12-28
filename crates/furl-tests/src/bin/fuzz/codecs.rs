@@ -13,7 +13,7 @@ use furl_engine::codec::samples;
 use furl_engine::codec::text::lzp;
 use furl_engine::codec::text::wide::{narrow, narrow_bound, widen};
 use furl_engine::codec::text::words::{self, Dictionary, WordCounter};
-use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs, weighed};
+use furl_engine::codec::{Vintage, bwt, columns, foretell, lz, mix, quick, runs, targets, weighed};
 use furl_tests::{Content, Kind, Packer, Rng, any_layout, any_shape, photo};
 
 use crate::damage::{below, odd_number, spoil_bytes};
@@ -144,6 +144,7 @@ impl Codecs {
             Self::lz,
             Self::lz,
             Self::code,
+            Self::targets,
             Self::code,
             Self::quick,
             Self::quick,
@@ -436,6 +437,39 @@ impl Codecs {
         let side = bytes(self.second.with_slack(&side, rng), side.len());
         let ok = exe::Decoder::default().decode(main, side, to, size);
         judge("programs", ok, spoiled, bytes(to, size), &data);
+    }
+
+    unsafe fn targets(&mut self, rng: &mut Rng) {
+        note("programs for ARM64");
+        let size = rng.size(200_000);
+        let data = if rng.one_in(4) { self.content.any(size) } else { self.content.make(Kind::Arm, size) };
+        let (place, mut list) = (rng.number() as u32, Vec::new());
+        if !rng.one_in(4) {
+            targets::find(&data, place, &mut list);
+        } else {
+            // anything can be called code
+            let mut at = 0;
+            loop {
+                let (gap, count) = (rng.below(5000), rng.size(10_000));
+                if at + gap + 4 * count > size {
+                    break;
+                }
+                list.push(targets::Stretch { at: (at + gap) as u32, count: count as u32 });
+                at += gap + 4 * count;
+            }
+        }
+        let (mut changed, mut side) = (data.clone(), Vec::new());
+        targets::apply(&mut changed, place, &list, &mut side);
+        let mut spoiled = !rng.one_in(3) && spoil(&mut side, rng);
+        if rng.one_in(3) {
+            note("instructions");
+            spoiled |= spoil(&mut changed, rng);
+        }
+        let to = core::slice::from_raw_parts_mut(self.target.place(changed.len(), rng), changed.len());
+        to.copy_from_slice(&changed);
+        let side = bytes(self.second.with_slack(&side, rng), side.len());
+        let ok = targets::restore(to, side);
+        judge("programs for ARM64", ok, spoiled, to, &data);
     }
 
     unsafe fn samples(&mut self, rng: &mut Rng) {

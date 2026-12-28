@@ -187,15 +187,17 @@ and that tears the repeats apart. Furl separates the two: the instructions go on
 
 - **Separating** works for 32-bit and 64-bit programs for processors by Intel and AMD, also inside of other files. Furl goes through the machine code
   instruction by instruction. The instructions themselves stay where they are. The targets of jumps, addresses and constants go through small models that
-  know which instruction they belong to. The tables that programs for Windows have about themselves get models of their own. Programs for other
-  processors, .NET and Java are packed like other data.
+  know which instruction they belong to. The tables that programs for Windows have about themselves get models of their own.
+- **Programs for ARM64** (phones, newer Macs, some PCs) need less: all instructions have the same length there, and two of them say how far away something is.
+  Furl writes where it is instead, so that all calls of one function look alike. That saves 5 to 6 % of the code. Programs for other processors, .NET and Java
+  are packed like other data.
 - **Foretelling.** At Ultra, programs and most other data that is no text do not go through the search for repeats, but are foretold bit by bit. Fifteen
   opinions say which byte comes next: what came after the same two, three or four bytes before, what stands above in the record before, and so on. Half
   of all bytes are the expected ones, and one answer settles them. For the others, eight more tables help to decide on each bit. That saves 5 to 9 % of large
   programs, 10 to 20 % of Java classes and programs for phones, and a third of small databases. It takes many times as long as the other way, for
   whoever unpacks as well, so every block that gets less than 1 % smaller goes the other way.
 
-In the source: [`codec/exe`](../crates/furl-engine/src/codec/exe), [`codec/foretell`](../crates/furl-engine/src/codec/foretell).
+In the source: [`codec/exe`](../crates/furl-engine/src/codec/exe), [`codec/targets.rs`](../crates/furl-engine/src/codec/targets.rs), [`codec/foretell`](../crates/furl-engine/src/codec/foretell).
 
 </details>
 

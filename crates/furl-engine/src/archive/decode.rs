@@ -22,7 +22,21 @@ use crate::card::{self, Help, Helper, LIMITS};
 use crate::codec::text::lzp::histogram;
 use crate::codec::text::words::Dictionary;
 use crate::codec::text::{lzp, wide};
-use crate::codec::{bwt, columns, exe, foretell, jpeg, lines, lz, mix, quick, replay, runs, samples, weighed};
+use crate::codec::{bwt, columns, exe, foretell, jpeg, lines, lz, mix, quick, replay, runs, samples, targets, weighed};
+
+/// What stands beside a piece of a program: for the instructions of x86, and for the targets.
+fn both_sides(transform: u8, side: &[u8]) -> Res<(&[u8], &[u8])> {
+    match transform & WITH_SIDE {
+        CODE => Ok((side, &[])),
+        TARGETS => Ok((&[], side)),
+        WITH_SIDE => {
+            let mut r = ByteReader::new(side);
+            let code = r.sized();
+            if r.ok() { Ok((code, r.rest())) } else { Err(Fault::Damaged) }
+        }
+        _ => Ok((&[], &[])),
+    }
+}
 
 /// A part of a group that somebody wants.
 #[derive(Clone, Copy, Debug)]
@@ -491,7 +505,7 @@ impl Decoder<'_> {
         let size = r.number_up_to(data.len() as u64) as usize;
         let body = r.bytes(if size != 0 { size } else { content } as u64);
         let sides: Vec<&[u8]> =
-            heap::gather(b.pieces.iter().map(|p| if p.transform & CODE != 0 { r.sized() } else { &[][..] }));
+            heap::gather(b.pieces.iter().map(|p| if p.transform & WITH_SIDE != 0 { r.sized() } else { &[][..] }));
         good(r.ok() && r.at_end())?;
         PerThread::with(&SPACE, |space| {
             let Space { quick: own, plain, room, filter, .. } = space;
@@ -523,14 +537,20 @@ impl Decoder<'_> {
         let _span = trace::span("restore code");
         let Room { aside, code, narrow } = room;
         self.restore(p, aside, |to| {
-            if p.transform & CODE == 0 {
+            if p.transform & WITH_SIDE == 0 {
                 return self.restore_text(p, main, to, narrow);
             }
-            // it may write a little past the end, which can belong to a neighbour
-            code.resize(to.len());
-            good(unsafe { filter.decode(main, side, code.mut_ptr(), to.len()) })?;
-            to.copy_from_slice(code);
-            Ok(())
+            let (operands, calls) = both_sides(p.transform, side)?;
+            if p.transform & CODE != 0 {
+                // it may write a little past the end, which can belong to a neighbour
+                code.resize(to.len());
+                good(unsafe { filter.decode(main, operands, code.mut_ptr(), to.len()) })?;
+                to.copy_from_slice(code);
+            } else {
+                good(main.len() == to.len())?;
+                to.copy_from_slice(main);
+            }
+            if p.transform & TARGETS != 0 { good(targets::restore(to, calls)) } else { Ok(()) }
         })
     }
     fn restore_here(&self, p: &Piece, main: &[u8], side: &[u8]) -> Res {
@@ -1225,7 +1245,7 @@ impl<'a> LzLane<'a> {
         let size = r.number_up_to(payload.len() as u64) as usize;
         let body = r.bytes(if size != 0 { size } else { x.size } as u64);
         let mut sides = Vec::new();
-        for _ in x.block.pieces.iter().filter(|p| p.transform & CODE != 0) {
+        for _ in x.block.pieces.iter().filter(|p| p.transform & WITH_SIDE != 0) {
             let side = r.sized();
             let end = payload.len() - r.left();
             sides.add(end - side.len()..end);
@@ -1301,7 +1321,7 @@ impl<'a> LzLane<'a> {
         let payload: &[u8] = unsafe { done.payload.see() };
         let mut sides = done.sides.iter();
         for p in &x.block.pieces {
-            let side = if p.transform & CODE != 0 { &payload[sides.next().unwrap().clone()] } else { &[] };
+            let side = if p.transform & WITH_SIDE != 0 { &payload[sides.next().unwrap().clone()] } else { &[] };
             let part = main.split_off(..p.coded as usize).unwrap();
             if self.d.needed(p) {
                 f(p, part, side);
