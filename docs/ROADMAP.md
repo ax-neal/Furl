@@ -91,6 +91,14 @@ commit each improvement once independently verified. Keep the documentation, thi
   Check menus, dialogs and error messages on Chinese Windows. Keep filename and archive encoding behaviour unchanged.
 - [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
   Verify that users can start compression from a selection of files or folders without opening “Show more options”.
+- [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. A pull request against `dev` since 28 December, with a second build of Furl for these; `furl.exe` and the app start that one
+  if they find such a processor. It has been read here, but neither tried nor answered. First the owner decides whether Furl is to support them at all. Then there is to check:
+  - **It would be there twice.** On `experimental`, `base/simd` takes the place of the same instructions already, for ARM64, and in the same way: one of 32 bytes is two of 16 (`wide`). Both change the import in the same 37 files, so only one can stay. With the 16-byte instructions of x86-64 below
+    `wide`, a build for these processors may take little more than that. Tests that compare every instruction with the real one are there as well.
+  - **What its author could not measure:** whether everything is as quick as before with AVX2. Of 325 tests 13 fail on the author's PC, 12 of them because the library of that Windows cannot make 7z and TAR.XZ files, as the text says.
+  - **A program that starts another one beside it,** before anything else runs: who may have put `furl-avx.exe` there, and what Ctrl+C does.
+  - **Who gets it.** The installer, the updater and `release.ps1` know nothing of the second build. Whoever has it would be offered updates without it.
+  - **How to test it before every release.** Nobody here has such a processor, so that takes an emulator.
 
 ## Branches and release status
 
