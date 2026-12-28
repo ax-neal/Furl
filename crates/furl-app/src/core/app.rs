@@ -369,6 +369,9 @@ impl App {
         {
             draft.borrow_mut().take_ultra_back();
         }
+        if let Some(create) = self.view_as::<CreateView>() {
+            create.form().show_level();
+        }
         self.ui.relayout();
     }
     pub fn use_theme(&self, theme: Theme) {

@@ -923,6 +923,12 @@ fn formats(r: &Report) {
     r.check(cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra, "and Ultra comes back with .furl");
     offer();
     r.check(cards() == 3 && draft().level == Level::Maximum, "without the switch it is Maximum again");
+    offer();
+    r.check(
+        cards() == 4 && chosen() == "Maximum" && draft().level == Level::Maximum,
+        "and what stands there is what is going to be done when it is back",
+    );
+    offer();
     s.click_at(first);
 
     // Extensions that are typed

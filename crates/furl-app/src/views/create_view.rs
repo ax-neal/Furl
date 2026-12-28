@@ -593,13 +593,18 @@ impl CreateForm {
             None => self.ui().toast(NOT_INSIDE, Icon::Warning),
         }
     }
+    /// From the draft, which the settings can change as well.
+    pub fn show_level(&self) {
+        let (level, has_ultra) = (self.draft.borrow().level, self.draft.borrow().has_ultra());
+        self.levels.ultra.set(has_ultra);
+        self.levels.select(level);
+    }
     /// From the draft.
     fn load(&self) {
         let d = self.draft.borrow().clone();
         self.name.set_text(&d.name);
         self.folder.set_text(&d.folder.display().to_string());
-        self.levels.ultra.set(d.next_of.is_some() && d.level == Level::Ultra);
-        self.levels.select(d.level);
+        self.show_level();
         self.password.set_text(&d.password);
         self.repeated.set_text(&d.repeated);
         self.open.set_text(&d.open_after);

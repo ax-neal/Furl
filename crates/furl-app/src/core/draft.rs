@@ -41,6 +41,8 @@ pub struct Draft {
     pub versions: bool,
     /// It becomes another version of this archive, which is all that there is to say about name, folder and password.
     pub next_of: Option<PathBuf>,
+    /// What that one has been made with, whatever somebody chooses for the next version.
+    pub made_with: Level,
 }
 impl Draft {
     pub fn new(settings: &Settings) -> Self {
@@ -64,12 +66,17 @@ impl Draft {
             repeated: password.into(),
             versions: true,
             next_of: Some(archive.into()),
+            made_with: level,
             ..Default::default()
         }
     }
-    /// Nobody offers Ultra any more. But an archive that was made with it goes on like that.
+    /// An archive that was made with Ultra goes on like that, whether the settings offer it or not.
+    pub fn has_ultra(&self) -> bool {
+        self.next_of.is_some() && self.made_with == Level::Ultra
+    }
+    /// The settings do not offer Ultra any more.
     pub fn take_ultra_back(&mut self) {
-        if self.next_of.is_none() {
+        if !self.has_ultra() {
             self.level = self.level.min(Level::Maximum);
         }
     }
@@ -300,12 +307,17 @@ mod tests {
         let plan = next.plan(&next.target(), 1);
         assert_eq!((plan.work.archive, plan.work.kind), ("D:\\x\\a.furl".into(), JobKind::Snapshot));
         assert_eq!((plan.work.options.level, &plan.work.options.password[..]), (Level::Maximum, "secret"));
-        next.level = Level::Ultra;
-        next.take_ultra_back();
-        assert_eq!(next.level, Level::Ultra, "an archive goes on as it was made");
-        next.next_of = None;
-        next.take_ultra_back();
-        assert_eq!(next.level, Level::Maximum);
+        // somebody chooses Ultra for the next version, and then the settings do not offer it any more
+        for (made_with, stays) in [(Level::Balanced, Level::Maximum), (Level::Ultra, Level::Ultra)] {
+            let mut next = Draft::next_version(Path::new("D:\\x\\a.furl"), made_with, "");
+            assert_eq!((next.level, next.has_ultra()), (made_with, made_with == Level::Ultra));
+            next.level = Level::Ultra;
+            next.take_ultra_back();
+            assert_eq!(next.level, stays, "an archive goes on as it was made: {made_with:?}");
+            next.next_of = None;
+            next.take_ultra_back();
+            assert_eq!(next.level, Level::Maximum, "a new one does not");
+        }
     }
 
     #[test]
