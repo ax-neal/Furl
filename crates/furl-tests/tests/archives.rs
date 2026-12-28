@@ -1132,6 +1132,26 @@ fn letters_beside_themselves() {
         round_trip(&s, &s.join("both"), &way.options(), &format!("{way:?}"));
     }
 }
+/// Balanced does not waste its time on what hardly shrinks, like photographs. But of floating-point numbers LZ saves a tenth, because it looks at the place in a number, and the quick codec next to
+/// nothing. Two neural networks in one folder were 8 % larger than with 1.5.5, because LZ was never asked.
+#[test]
+fn numbers_that_hardly_shrink() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("numbers"), Content::new("numbers"));
+    // signs and exponents say something, the rest is noise: of 32 bits 29 are left
+    let mut numbers = |n: usize| -> Vec<u8> {
+        let one = |r: u64| (r as u32 & 0x807f_ffff) | (112 + (r >> 32) as u32 % 32) << 23;
+        (0..n).map(|_| one(c.rng.number())).flat_map(u32::to_le_bytes).collect()
+    };
+    let folder = s.join("in");
+    (0..3).for_each(|i| save(folder.join(format!("{i}")), numbers(500_000)));
+    let archive = s.join("a.furl");
+    for way in [Balanced, Maximum] {
+        let r = good(pack(&archive, &folder, &way.options()), &format!("{way:?}"));
+        assert!(r.bytes_packed * 100 < r.bytes_in * 93, "{way:?}: {} of {} bytes", r.bytes_packed, r.bytes_in);
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
 /// The lines of PNG pictures lose their filters in the archive, which makes it smaller, and get them back.
 #[test]
 fn drawings() {

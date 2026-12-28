@@ -42,6 +42,20 @@ pub struct Content {
     programs: Vec<Vec<u8>>,
 }
 impl Content {
+    /// Numbers of a neural network, four bytes each: in every layer they lie around zero, some closer and some further away.
+    pub fn weights(&mut self, count: usize) -> Vec<u8> {
+        let layer = count.div_ceil(4);
+        let mut spread = 0.0;
+        let one = |i: usize| {
+            if i.is_multiple_of(layer) {
+                spread = 0.001 * (1 + self.rng.below(60)) as f32;
+            }
+            // the sum of many is close to what is called normal
+            let sum: usize = (0..6).map(|_| self.rng.below(1 << 20)).sum();
+            (sum as f32 / (1 << 20) as f32 - 3.0) * spread
+        };
+        (0..count).map(one).flat_map(f32::to_le_bytes).collect()
+    }
     pub fn new(name: &str) -> Self {
         let mut rng = Rng::new(name);
         let letter = |rng: &mut Rng| (b'a' + rng.below(26).min(rng.below(26)) as u8) as char;

@@ -265,6 +265,11 @@ Foretelling text is worth 10 to 12 % for source code, but takes whoever unpacks 
   43 % are distances, 37 % literals, 11 % lengths.
 - Tried and left out: models that begin with what the whole group knows (0.2 % even if that cost nothing); distances told as close to one of the last sixteen (0.27 %; x64 0.3, py 0.55); the two bytes before as a context for the choice between literal and match (0.07 %); columns of records as contexts (15 % for the star catalogue, 1.4 % at most for everything else).
 - **Places in records**, measured apart: without them nothing gets smaller and eight of 36 sets larger at `-3` (packages2 0.14 %, libraries 0.07, silesia.tar 0.03), two at `-2` (0.05 %), at no cost in time that can be measured. They stay.
+- **Numbers of four bytes are no records** (28 December). A comparison with 1.5.5 on all sets showed neural networks 0.6 to 0.8 % larger. What agrees at a distance of four bytes does so at 8, 12 and all others up to 32, and one of these was ahead by chance: so everything was learned for each of 32 places instead of 4. Now a record
+  has to say 1.6 times as much as numbers of four bytes do (between 1.4 and 2 it makes no difference). Neural networks 0.5 and 0.6 % smaller at `-2` and `-3`, nothing else larger by more than 0.05 % at `-2`. What it was not, though it looked like it: how quickly models begin to learn (0.08 %) and how much of the byte before counts (0.13 %).
+- **What hardly shrinks is asked twice.** At `-2` a sample of which LZ saves less than a tenth goes to the quick codec, as strong coding brings photographs a percent at most. But floating-point numbers lose 6 % there and 14 with LZ, and two networks in one folder came out 8 % larger than with 1.5.5, by a hair's breadth in one sample. Now
+  both are asked where 2 to 10 % can be saved, and LZ gets it if it takes 3 % less. Folders of photographs, packages and programs take as long as before.
+- Of numbers that are nearly noise LZ makes 0.3 to 0.6 % more with matches than without any: short ones that hardly pay. Not looked into.
 - **Borders.** At `-3` a set of 70 MB of programs has too few blocks for 32 threads. 2 MB instead of 4 at least: x64 0.12 % larger, 10 % less time in both directions.
 - What does not shrink goes out as it is, also from LZ: until now such a block could be 1.2 % larger than its content.
 

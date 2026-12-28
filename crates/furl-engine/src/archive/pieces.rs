@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::classify::{
     CELL, CLOSE_TRIAL, Look, Neighbours, Numbers, Recurring, SHAPE_TRIAL, Survey, TRIAL, Trial, TrialSpace,
-    count_words, is_table_in_more, stand_a_trial, try_matches, try_middle, try_numbers, try_sorting,
+    count_words, is_table_in_more, needs_strong_coding, stand_a_trial, try_matches, try_middle, try_numbers,
+    try_sorting,
 };
 use super::group::{BlockSink, FilePart, Job, Owner, RawBytes, pack_small};
 use super::index::{Block, CODE, Codec, Lane, LiveMap, Piece, Repeat, TARGETS};
@@ -747,7 +748,7 @@ impl<'a> Pieces<'a> {
                 Matches,
             }
             const WHOLE: u64 = TRIAL as u64;
-            let mut list: Vec<(Way, usize, u64)> = Vec::new();
+            let mut list: Vec<(Way, usize, u64, bool)> = Vec::new();
             for way in [Way::Sorting, Way::Numbers, Way::Matches] {
                 for k in 0..asked.len() {
                     let w = middle(k);
@@ -759,13 +760,13 @@ impl<'a> Pieces<'a> {
                         Way::Matches => true,
                     };
                     if useful {
-                        list.add((way, k, WHOLE));
+                        list.add((way, k, WHOLE, false));
                     }
                 }
             }
             let (n, questions) = (list.len(), Apart::new(&mut list));
             let trial = |i: usize| {
-                let (way, k, result) = unsafe { questions.at(i) };
+                let (way, k, result, needs_strong) = unsafe { questions.at(i) };
                 let small = parties[asked[*k]].small;
                 *result = answer(&self.job, arenas, middle(*k), &sample, TRIAL, |w, (mut bytes, at), space| {
                     if small {
@@ -778,16 +779,23 @@ impl<'a> Pieces<'a> {
                     let size = match way {
                         Way::Sorting => try_sorting(bytes, space),
                         Way::Numbers => try_numbers(bytes, w.numbers(at).unwrap()),
-                        Way::Matches => try_matches(bytes, w.look == Look::Random || w.dense || small, space),
+                        Way::Matches => {
+                            let packed = w.look == Look::Random || w.dense || small;
+                            let coded = try_matches(bytes, packed, space);
+                            *needs_strong = needs_strong_coding(bytes, packed, coded, space);
+                            coded
+                        }
                     };
                     size * WHOLE / bytes.len() as u64
                 })?;
                 Ok(())
             };
             self.job.pool.each_while(n, Priority::Urgent, trial, meanwhile)?;
-            trials.fill(Trial { raw: WHOLE, sorted: WHOLE, matched: WHOLE, predicted: WHOLE, hopeless: false });
-            for (way, k, result) in list {
+            let nothing = Trial { raw: WHOLE, sorted: WHOLE, matched: WHOLE, predicted: WHOLE, ..Default::default() };
+            trials.fill(nothing);
+            for (way, k, result, needs_strong) in list {
                 let t = &mut trials[k];
+                t.needs_strong |= needs_strong;
                 *match way {
                     Way::Sorting => &mut t.sorted,
                     Way::Numbers => &mut t.predicted,
@@ -902,7 +910,11 @@ impl<'a> Pieces<'a> {
                 p.fate = Fate::Scattered;
             } else if t.hopeless && !self.repeats_much(own) {
                 p.fate = if own[0].look == Look::Random { Fate::Stored } else { Fate::Dense };
-            } else if effort == lz::Effort::Quick && p.fate == Fate::Matched && t.matched * 10 > t.raw * 9 {
+            } else if effort == lz::Effort::Quick
+                && p.fate == Fate::Matched
+                && t.matched * 10 > t.raw * 9
+                && !t.needs_strong
+            {
                 // photographs and the like: strong coding takes many times as long and gains a percent at most
                 p.fate = Fate::Dense;
             }

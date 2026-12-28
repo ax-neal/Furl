@@ -474,6 +474,8 @@ pub struct Trial {
     pub predicted: u64,
     /// Not worth packing in any way.
     pub hopeless: bool,
+    /// See `needs_strong_coding()`.
+    pub needs_strong: bool,
 }
 impl Trial {
     pub fn best(&self) -> u64 {
@@ -700,6 +702,26 @@ pub fn try_matches(data: &[u8], packed: bool, ws: &mut TrialSpace) -> u64 {
     or(coded as usize, n) as u64
 }
 
+/// Of data that hardly shrinks: whether LZ gets clearly more out of it than the quick codec does. Photographs and what is packed already are not worth the time, but floating-point numbers are:
+/// for them it counts at which place in a number a byte stands, and only LZ looks at that. `coded`, `packed`: what `try_matches()` says and has been told.
+pub fn needs_strong_coding(data: &[u8], packed: bool, coded: u64, ws: &mut TrialSpace) -> bool {
+    let n = data.len() as u64;
+    if coded * 10 <= n * 9 || coded * 100 > n * 98 {
+        return false;
+    }
+    let (quick, strong) = if packed {
+        // that is slow, so half of it has to do
+        let some = &data[data.len() / 4..][..data.len() / 2];
+        ws.take_sample(some);
+        let (size, of) = (some.len() as u64, lz::Contents::Other);
+        (coded, as_in_all(ws.find_matches(some.len(), of, lz::Effort::Quick), size, of) * n / size.max(1))
+    } else {
+        ws.take_sample(data);
+        (ws.pack_quickly(data.len()), coded)
+    };
+    strong * 100 < quick * 97
+}
+
 /// A picture whose lines may lose their filters: its content as it is, and as `lines::undo()` has left it.
 pub struct Undone<'a> {
     pub content: &'a [u8],
@@ -813,7 +835,14 @@ pub fn try_middle(
     let size = data.len().min(most);
     let middle = &data[(data.len() - size) / 2..][..size];
     let n = size as u64;
-    let mut t = Trial { raw: n, sorted: try_sorting(middle, ws), matched: n, predicted: n, hopeless: false };
+    let mut t = Trial {
+        raw: n,
+        sorted: try_sorting(middle, ws),
+        matched: n,
+        predicted: n,
+        hopeless: false,
+        needs_strong: false,
+    };
     let mut coded = ws.find_matches(size, lz::Contents::Other, lz::Effort::Fast);
     // Sorting gains more from more data than a search for matches does. Where it is not far behind in so little, some more from all over the piece shows who is ahead
     // in the end: tables of a database went the wrong way without that, which cost 15 %. Where files follow each other, or the search finds clearly more in more
@@ -897,7 +926,14 @@ mod tests {
 
     #[test]
     fn tables_or_not() {
-        let trial = |matched, predicted| Trial { raw: 1000, sorted: 900, matched, predicted, hopeless: false };
+        let trial = |matched, predicted| Trial {
+            raw: 1000,
+            sorted: 900,
+            matched,
+            predicted,
+            hopeless: false,
+            needs_strong: false,
+        };
         let all = |matched, saved, predicted: [u64; 3]| predicted.map(|x| trial(matched, x).is_table(saved));
         const CLEAR_OPEN_NOT: [Option<bool>; 3] = [Some(true), None, Some(false)];
         assert_eq!(all(500, 0, [470, 500, 530]), CLEAR_OPEN_NOT);

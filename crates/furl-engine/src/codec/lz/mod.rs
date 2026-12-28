@@ -17,6 +17,7 @@ mod parse;
 pub use coder::encode_sequences;
 pub use coder::{decode, encode, resolve};
 pub use far::{FarIndex, MOST_SAMPLES};
+pub use models::{BY_FOUR, SEGMENT_HEAD}; // for tests
 pub use parse::log2_16;
 
 use super::cdf::{Cdf16, Coded};

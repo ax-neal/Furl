@@ -1,4 +1,5 @@
 //! The LZ codec with context-mixed literals, whose blocks refer to each other.
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering::Relaxed;
 
 use furl_engine::base::pool::{Pool, Priority};
@@ -252,30 +253,63 @@ fn always_the_same() {
     }
 }
 
+/// Of a single block, without what lies far away.
+#[track_caller]
+fn size_alone(b: &[u8], of: Contents, effort: Effort) -> usize {
+    let mut input = Buffer::copy_of(b);
+    input.clear_slack();
+    let mut out = Buffer::<u8>::with_size(bound(b.len()));
+    let size = unsafe { encode(input.ptr(), 0, b.len(), of, &[], effort, out.mut_ptr(), &mut Workspace::default()) };
+    let (mut back, mut copies, mut open) = (Buffer::<u8>::with_size(b.len()), Vec::new(), false);
+    let to = back.mut_ptr();
+    let good = unsafe {
+        decode(out.ptr(), size, to, b.len(), 0, Vintage::Latest, &mut copies, &mut open, &mut Workspace::default())
+    };
+    assert!(good && !open && back[..] == *b, "{of:?}");
+    size
+}
 /// What the place in a record tells about its bytes: every column has numbers of its own, and nothing ever repeats as a whole. As text nobody looks at that.
 #[test]
 fn places_in_records() {
     let mut x = Bench::new("places");
-    let size = |b: &[u8], of: Contents| {
-        let mut input = Buffer::copy_of(b);
-        input.clear_slack();
-        let mut out = Buffer::<u8>::with_size(bound(b.len()));
-        let size = unsafe {
-            encode(input.ptr(), 0, b.len(), of, &[], Effort::Normal, out.mut_ptr(), &mut Workspace::default())
-        };
-        let (mut back, mut copies, mut open) = (Buffer::<u8>::with_size(b.len()), Vec::new(), false);
-        let to = back.mut_ptr();
-        let good = unsafe {
-            decode(out.ptr(), size, to, b.len(), 0, Vintage::Latest, &mut copies, &mut open, &mut Workspace::default())
-        };
-        assert!(good && !open && back[..] == *b, "{of:?}");
-        size
-    };
+    let size = |b: &[u8], of: Contents| size_alone(b, of, Effort::Normal);
     for length in [3, 8, 28, 32] {
         let base: Vec<u8> = (0..length).map(|_| x.rng.number() as u8).collect();
         let b: Vec<u8> = (0..1_200_000).map(|i| base[i % length].wrapping_add(x.rng.below(9) as u8)).collect();
         let [text, other] = [Contents::Text, Contents::Other].map(|of| size(&b, of));
         assert!(length == 3 || other * 100 < text * 99, "{length} bytes: {other}, and {text} as text");
+    }
+}
+
+/// What agrees at a distance of four bytes does so at 8, 12 and all others up to 32 as well, and one of these is ahead by chance. Whoever takes that for a record has to learn everything for
+/// up to 32 places: neural networks got 1 % larger. Every part of a block says what it was taken for.
+#[test]
+fn numbers_of_four_bytes_are_no_records() {
+    let mut x = Bench::new("weights");
+    let mut taken_for = |b: &[u8], effort: Effort| {
+        let (mut out, n) = (Buffer::<u8>::with_size(bound(b.len())), b.len());
+        let input = [b, &[0; SLACK]].concat();
+        let size = unsafe { encode(input.as_ptr(), 0, n, Contents::Other, &[], effort, out.mut_ptr(), &mut x.space) };
+        let (mut all, mut at) = (BTreeSet::new(), 0);
+        while at < size {
+            all.insert(out[at + 7] >> 6);
+            at += SEGMENT_HEAD
+                + usize::from(out[at])
+                + (usize::from(out[at + 1]) << 8)
+                + (usize::from(out[at + 2]) << 16);
+        }
+        assert_eq!(at, size);
+        all
+    };
+    let (mut c, numbers) = (Content::new("weights"), BTreeSet::from([BY_FOUR as u8]));
+    for effort in [Effort::Quick, Effort::Normal] {
+        for round in 0..or_long(4, 40) {
+            assert_eq!(taken_for(&c.weights(1 << 18), effort), numbers, "round {round}, {effort:?}");
+        }
+        // a real one with the same numbers in it, but what is constant stands at another place in every number
+        let mut records = c.weights(1 << 18);
+        records.chunks_exact_mut(16).for_each(|r| [r[1], r[6], r[11]] = [77, 3, 200]);
+        assert!(taken_for(&records, effort).is_disjoint(&numbers), "{effort:?}");
     }
 }
 

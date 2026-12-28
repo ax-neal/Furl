@@ -212,7 +212,8 @@ unsafe fn code_literals<const PRICED: bool>(
     }
 }
 
-/// The distance at which bytes agree with the literals most often, whole or in their upper half, and how much more often than at others, in percent.
+/// The distance at which bytes agree with the literals most often, whole or in their upper half, and how much more often than at others, in percent: 0 if this only comes from numbers of
+/// four bytes.
 unsafe fn choose_stride(known: *const u8, at: *const u32, n: usize) -> (u32, u64) {
     const { assert!(MAX_STRIDE == 32) };
     let mut sums = [0u16; 32];
@@ -241,8 +242,12 @@ unsafe fn choose_stride(known: *const u8, at: *const u32, n: usize) -> (u32, u64
             best = k;
         }
     }
-    let all = sums.iter().map(|x| u64::from(*x)).sum::<u64>();
-    (32 - best as u32, u64::from(sums[best]) * 32 * 100 / all.max(1))
+    let stride = 32 - best as u32;
+    let [all, most, by_four]: [u64; 3] =
+        [sums.iter().map(|x| u64::from(*x)).sum(), sums[best].into(), sums[32 - 4].into()];
+    // What agrees at a distance of 4 does so at 8, 12 and all others up to 32, and one of them is ahead by chance. To learn everything for each of 32 places cost neural networks 1 %.
+    let is_number = stride.is_multiple_of(4) && most * 100 < by_four * 160;
+    (stride, if is_number { 0 } else { most * 32 * 100 / all.max(1) })
 }
 
 struct BlockEncoder {
