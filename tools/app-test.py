@@ -66,7 +66,7 @@ def main():
     build = ["cargo", "build", "-q", "--message-format", "short", "--profile", "quick", "-p", "furl-app", "--features", "mock"]
     if subprocess.run(build, cwd=ROOT).returncode:
         sys.exit(1)
-    sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", *sys.argv[1:]], 900.0, 24.0))
+    sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", *sys.argv[1:]], 900.0, 24.0, False))
 
 
 if __name__ == "__main__":
