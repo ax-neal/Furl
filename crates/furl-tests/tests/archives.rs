@@ -1408,6 +1408,9 @@ fn links_to_the_archive_itself() {
     };
     // One that keeps versions is changed where it lies, so all of its names lead to it. A new one takes the place of the old one, whose other names are ordinary files from then on.
     for (kind, stays) in [("v.furl", true), ("a.furl", false), ("a.zip", false)] {
+        if kind == "a.zip" && !with_library() {
+            continue;
+        }
         let archive = folder.join(kind);
         let again = |what: &str| {
             let r = match stays {

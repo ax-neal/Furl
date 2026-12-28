@@ -27,7 +27,8 @@ fn everyday_use() {
             continue;
         }
         let run = |args: &[&str]| furl(s.path(), args);
-        assert_eq!(run(&["a", name, "in"]).0, 0, "{name}: create");
+        let (code, _, complaint) = run(&["a", name, "in"]);
+        assert_eq!(code, 0, "{name}: create: {complaint}");
         assert_eq!(run(&["a", name, "more.txt", "-q"]), (0, String::new(), String::new()), "{name}: add");
         let (code, list, _) = run(&["l", name]);
         assert_eq!(code, 0, "{name}: list");
@@ -585,8 +586,10 @@ fn a_file_in_place_of_a_folder() {
 fn images() {
     let s = Scratch::new("cli-images");
     let run = |args: &[&str]| furl(s.path(), args);
-    let volumes = concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl");
-    assert_eq!(run(&["x", volumes]).0, 0);
+    // the program runs in another folder
+    let volumes = std::path::absolute(concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl"));
+    let (code, _, complaint) = run(&["x", volumes.unwrap().to_str().unwrap()]);
+    assert_eq!(code, 0, "{complaint}");
     let (code, out, _) = run(&["m", "backup", "small clusters.img", "large sectors.img"]);
     assert!(code == 0 && out.contains("small clusters.vhdx: 6.29 MB, of which 2."), "{out}");
     assert!(out.contains("pagefile.sys (358.4 KB)") && out.contains("backup.furl: version 1: 2 files"), "{out}");

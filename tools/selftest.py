@@ -52,6 +52,7 @@ def suite(work):
         ("some are ignored", {"x": program("ignored", both, said="1 passed; 0 failed; 1 ignored")}, [], 0),
         ("a program without tests", {"unit": good, "x": program("none", "0 tests, 0 benchmarks", said="0 passed; 0 failed; 0 ignored")}, [], 0),
         ("one fails", {"x": program("fails", both, said="1 passed; 0 failed; 0 ignored")}, [], 1),
+        ("a program, and a test of it", {"unit": good}, ["unit", "a"], 0),
         ("a crash when it lists them", {"unit": good, "x": program("crash", "", 101)}, [], "does not say which tests it has"),
         ("the list ends too early", {"x": program("short", "a: test\n\n2 tests, 0 benchmarks")}, [], "does not say which tests it has"),
         ("a name that no test has", {"unit": good}, ["a", "nobody"], "no test is called like this: nobody"),
