@@ -215,9 +215,11 @@ The meters are about Furl alone, not about the PC, and count as the Task Manager
 Furl has for itself, against all that the PC has. The bars are grey, as only the roll and the graph have colour. During a pause the first one goes to 0%, for everybody to see.
 Their tooltips say what they mean ("What Furl uses of all 32 processor threads"). Screen readers find them as progress bars and are not told when they change.
 
-If links in a folder lead out of what somebody has chosen, the job asks once, before it writes anything: **3 links lead out of what you chose**, "Should what is there go into the archive as well?", and a list of them
+If links in a folder lead out of what somebody has chosen, the job asks before it writes anything: **3 links lead out of what you chose**, "Should what is there go into the archive as well?", and a list of them
 with what they lead to, five at a time, long paths shortened in the middle. `Include` (Enter), `Leave out`, `Cancel` (Escape). The clock stands still meanwhile, and the taskbar shows its yellow bar. The same for another version and
-for what is added to an archive. Nobody is asked about links that lead to nothing or cannot be followed, nor about those that somebody has selected themselves.
+for what is added to an archive. Nobody is asked about links that lead to nothing or cannot be followed, nor about those that somebody has selected themselves. What has been included can hold links to other places again. Nobody has
+heard of these yet, so there is a second question, **2 more links lead elsewhere**, "Found in what you have just included. Should what is there go into the archive as well?", which `Leave out` answers for these alone. There
+is never a third one: it is about all that are left, however deep they lie. So nothing gets into an archive that was not on one of the lists.
 
 A new archive only replaces a file when somebody has said so. If another one with its name has appeared in the meantime, that one stays and the
 new archive gets a number; the result says which.

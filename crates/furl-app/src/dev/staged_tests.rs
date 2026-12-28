@@ -1089,6 +1089,40 @@ fn links(r: &Report) {
         r.check(s.host.closed.get(), "without an answer there is no archive");
     }
 
+    // Behind them there are more, which nobody has heard of so far.
+    let twice = |answer: &str| {
+        let s = command(&["--create-here", "D:\\Projects\\quick clean outside twice"]);
+        s.resize(s.app.small_size());
+        s.advance(0.6);
+        s.wait_for(|| s.app.ui.modal());
+        r.check(asks(&s), "first it is about those in what somebody has chosen");
+        s.click("include");
+        s.wait_for(|| s.app.ui.modal());
+        let wants = s.app.small_size();
+        s.resize(wants);
+        s.advance(0.3);
+        r.check(
+            title(&s) == "1 more link leads elsewhere"
+                && s.find("links").unwrap().item(0).name == "Costs. leads to E:\\Costs",
+            format!("then about the others: {}", title(&s)),
+        );
+        match answer {
+            "" => escape(&s),
+            tag => s.click(tag),
+        }
+        s
+    };
+    for (answer, files, says) in [
+        ("include", "1,704 files", "everything goes in"),
+        ("leave-out", "1,604 files", "or only what somebody has agreed to before"),
+    ] {
+        let s = twice(answer);
+        r.check(finished(&s).starts_with("Furled in") && job_view(&s).unwrap().label().contains(files), says);
+    }
+    let s = twice("");
+    s.wait_for(|| s.host.closed.get());
+    r.check(s.host.closed.get(), "and without an answer there is no archive here either");
+
     // in the large window, for a new archive, another version, and what is added
     let s = stage();
     let said = listen(&s);

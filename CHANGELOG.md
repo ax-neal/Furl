@@ -6,8 +6,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 - Right-click menu: the entry "Furl" is there however many files and folders you select. Until now it was gone as soon as there were more than 100.
 - New: while Furl works, two meters show how much of the processor and of the memory it uses itself, in the small window as well.
-- Links in a folder can lead to something outside of it, which then goes into the archive as well. Now the app asks before it does that: it shows these links and what they lead to, and you can include
-  what is there or leave it out. The command line goes on as before, but says so, and names one of them; `--links-outside skip` leaves them all out and names each, `--links-outside ask` asks. Files in
+- New: the app asks about links. Those in a folder can lead to something outside of it, which then goes into the archive as well. Now Furl asks before it does that: it shows these links and what they lead to, and you can include
+  what is there or leave it out. If there are links to other places again in what you include, it shows you those as well. The command line goes on as before, but says so, and names one of them; `--links-outside skip` leaves them all out and names each, `--links-outside ask` asks. Files in
   the cloud (OneDrive) and on volumes with deduplication are no links and are always packed.
 - New: background mode. `Background` stands beside `Pause` while Furl works, in the small window as well: the job goes on, but everything else on the PC gets the processor and the disk first, so that
   nothing stutters. Another click brings back full speed. On the command line it is `--background`, for backups that run on the side.

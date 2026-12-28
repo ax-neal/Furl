@@ -74,8 +74,8 @@ pub struct JobPlan {
 pub enum JobQuestion {
     /// Reply with `Job::answer()`.
     Exists(Existing),
-    /// These lead out of what is to be packed. Reply with `Job::answer_about_links()`.
-    Links(Vec<LinkOutside>),
+    /// These lead out of what is to be packed, or, if these are `more`, out of what somebody has just agreed to. Reply with `Job::answer_about_links()`.
+    Links { links: Vec<LinkOutside>, more: bool },
 }
 /// A file that would be replaced.
 #[derive(Clone, Debug)]
@@ -246,8 +246,9 @@ impl Asker {
             state = self.shared.answered.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
-    fn about_links(&self, links: &[LinkOutside]) -> AboutLinks {
-        self.ask(JobQuestion::Links(links.to_vec()), |state| &mut state.about_links).unwrap_or(AboutLinks::Abort)
+    fn about_links(&self, links: &[LinkOutside], more: bool) -> AboutLinks {
+        let question = JobQuestion::Links { links: links.to_vec(), more };
+        self.ask(question, |state| &mut state.about_links).unwrap_or(AboutLinks::Abort)
     }
 }
 
@@ -309,7 +310,7 @@ impl Runner {
         };
         // people may not know what links in their folders lead to, and whom they are about to send it to
         let asker = self.asker.clone();
-        let ask = LinksOutside::Ask(Arc::new(move |links| asker.about_links(links)));
+        let ask = LinksOutside::Ask(Arc::new(move |links, more| asker.about_links(links, more)));
         let options = CreateOptions { links_outside: ask, ..w.options.clone() };
         match w.kind {
             JobKind::Create => create(&w.archive, &w.inputs, &options, progress, stop),

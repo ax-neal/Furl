@@ -83,19 +83,36 @@ pub fn refresh_size(file: &mut Found) {
     }
 }
 
+/// Files and folders, as they are really called, and everything below them.
+#[derive(Default)]
+pub struct Places(BTreeSet<PathBuf>);
+impl Places {
+    fn have(&self, to: &Path) -> bool {
+        to.ancestors().any(|x| self.0.contains(x))
+    }
+}
+/// What becomes of links that lead out of what is packed.
+#[derive(Clone, Copy)]
+pub enum Outward<'a> {
+    Follow,
+    LeaveOut,
+    /// Those are followed that lead to these places, where somebody has agreed to go. All others are left out.
+    Agreed(&'a Places),
+}
+
 /// Which links to folders are followed.
 ///
 /// Those that lie in what is packed all are, so that a folder comes out as people see it. Of others, which are only found behind a link, each place is
 /// entered once, and only if it is not packed anyway: projects can have hundreds of links to each other, and more ways through them than anybody
 /// can go. Whoever walks through folders looks at these when all else is done, in an order that does not depend on chance.
 pub struct Links {
-    /// What is packed, as it is really called.
-    roots: BTreeSet<PathBuf>,
+    /// What is packed.
+    roots: Places,
 }
 impl Links {
     pub fn of(inputs: impl Iterator<Item = PathBuf>) -> Self {
-        let mut roots = BTreeSet::new();
-        inputs.for_each(|path| roots.extend(std::fs::canonicalize(path)));
+        let mut roots = Places::default();
+        inputs.for_each(|path| roots.0.extend(std::fs::canonicalize(path)));
         Self { roots }
     }
     /// An error if people have to be told that something is missing.
@@ -111,10 +128,6 @@ impl Links {
         let to = self.judge(real(link)?, &real(folder)?, link.file_name());
         to.ok_or_else(|| Error::new(Errc::Unsupported, "This leads to a whole drive, which was left out.", link))
     }
-    /// Whether what is there, as it is really called, belongs to what is packed.
-    fn have(&self, to: &Path) -> bool {
-        to.ancestors().any(|x| self.roots.contains(x))
-    }
     /// `to`, `here`: where the link leads, and where it lies, as these are really called. None if that is a drive.
     fn judge(&self, to: PathBuf, here: &Path, leaf: Option<&OsStr>) -> Option<Lead> {
         // one that has no letter is called like the folder that it is seen in
@@ -122,7 +135,7 @@ impl Links {
             return None;
         }
         // in the order of paths, what lies in a folder comes right behind it
-        let next = self.roots.range::<Path, _>((Bound::Excluded(&*to), Bound::Unbounded)).next();
+        let next = self.roots.0.range::<Path, _>((Bound::Excluded(&*to), Bound::Unbounded)).next();
         let is_above = next.is_some_and(|root| root.starts_with(&to));
         Some(if is_above || here.starts_with(&to) { Lead::Back(to) } else { Lead::To(to) })
     }
@@ -137,18 +150,18 @@ pub enum Lead {
 }
 /// The places that links have led to.
 #[derive(Default)]
-pub struct Entered(BTreeSet<PathBuf>);
+pub struct Entered(Places);
 impl Entered {
     pub fn add(&mut self, to: PathBuf) {
-        self.0.insert(to);
+        self.0.0.insert(to);
     }
     /// Whether what is there is packed already.
     fn knows(&self, to: &Path, links: &Links) -> bool {
-        links.have(to) || to.ancestors().any(|x| self.0.contains(x))
+        links.roots.have(to) || self.0.have(to)
     }
     /// For a link that was found behind another one: whether nobody has been there so far.
     pub fn enter(&mut self, to: PathBuf, links: &Links) -> bool {
-        !self.knows(&to, links) && self.0.insert(to)
+        !self.knows(&to, links) && self.0.0.insert(to)
     }
 }
 /// One that leads out of everything that is packed. The same link can be found in several ways, but people hear of it once.
@@ -161,6 +174,8 @@ struct Outside {
     /// Something is there that could be packed.
     can_follow: bool,
     link: LinkOutside,
+    /// Where it leads, as that is really called.
+    to: PathBuf,
 }
 /// What a link leads to, as that is really called, and whether it is there. None if this is no link. `here`: the folder that the link lies in.
 fn target_of(link: &Path, here: &Path) -> Option<(PathBuf, bool)> {
@@ -197,8 +212,7 @@ struct Listing {
 struct Scan<'a> {
     exclude: &'a [String],
     inputs: &'a [Input],
-    /// Also links that lead out of what is packed. Otherwise these are left out.
-    follow: bool,
+    outward: Outward<'a>,
     /// As soon as there is one.
     links: OnceLock<Links>,
     entered: Mutex<Entered>,
@@ -233,13 +247,21 @@ impl Scan<'_> {
             // a link to a file, or one that nobody can follow
             _ => target_of(link, &here())?,
         };
-        if self.links().have(&to) {
+        if self.links().roots.have(&to) {
             return None;
         }
         let can_follow = is_there && facts.is_ok() && lead.is_none_or(|lead| matches!(lead, Ok(Lead::To(_))));
         let real = here().join(link.file_name().unwrap_or_default());
         let link = LinkOutside { path: link.into(), to: usual_path(&to) };
-        Some(Outside { real, behind: folder.behind, can_follow, link })
+        Some(Outside { real, behind: folder.behind, can_follow, link, to })
+    }
+    fn follows(&self, x: &Outside) -> bool {
+        match self.outward {
+            Outward::Follow => true,
+            Outward::LeaveOut => false,
+            // of what nobody can follow, people hear in the same way as of everything else that is missing
+            Outward::Agreed(places) => !x.can_follow || places.have(&x.to),
+        }
     }
     fn read(&self, folder: &Folder) -> Listing {
         let mut l = Listing::default();
@@ -254,10 +276,11 @@ impl Scan<'_> {
             let to_folder = facts.as_ref().ok().filter(|facts| facts.link && facts.folder);
             let lead = to_folder.map(|facts| self.links().look(&path, facts.attributes, &folder.path));
             if let Some(out) = self.way_out(&path, &facts, lead.as_ref(), folder) {
-                if !self.follow || out.can_follow {
+                let follows = self.follows(&out);
+                if !follows || out.can_follow {
                     lock(&self.outside).add(out);
                 }
-                if !self.follow {
+                if !follows {
                     return true;
                 }
             }
@@ -354,19 +377,28 @@ pub struct Scanned {
     pub missed: Vec<Missed>,
     /// Links that lead out of the inputs, each of them once. If these are not followed, also those that nobody can follow.
     pub outside: Vec<LinkOutside>,
-    /// Those of them that could be followed.
-    pub can_follow: Vec<LinkOutside>,
+    /// Those of them that could be followed, and where they lead, as that is really called.
+    pub can_follow: Vec<(LinkOutside, PathBuf)>,
 }
-/// Lists files and folders below the inputs. `follow`: also links that lead out of them, or else these are left out. `on_found` is told everything at once; the
-/// scan is cancelled when it returns false.
+impl Scanned {
+    /// The links that could be followed, but lead to none of these places.
+    pub fn ways_out(&self, known: &Places) -> Vec<LinkOutside> {
+        heap::gather(self.can_follow.iter().filter(|(_, to)| !known.have(to)).map(|(link, _)| link.clone()))
+    }
+    /// Where they lead.
+    pub fn places_outside(&self) -> Places {
+        Places(self.can_follow.iter().map(|(_, to)| to.clone()).collect())
+    }
+}
+/// Lists files and folders below the inputs. `on_found` is told everything at once; the scan is cancelled when it returns false.
 pub fn scan(
-    inputs: &[Input], exclude: &[String], follow: bool, pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
+    inputs: &[Input], exclude: &[String], outward: Outward, pool: &Pool, on_found: &(dyn Fn(&Found) -> bool + Sync),
 ) -> Res<Scanned> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     let scan = Scan {
         exclude,
         inputs,
-        follow,
+        outward,
         links: OnceLock::new(),
         entered: Mutex::default(),
         later: Mutex::default(),
@@ -435,7 +467,7 @@ pub fn scan(
     all.sort_unstable();
     all.dedup_by(|b, a| a.real == b.real);
     all.sort_unstable_by(|a, b| a.link.cmp(&b.link));
-    let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| x.link.clone()));
+    let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| (x.link.clone(), x.to.clone())));
     Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow })
 }
 fn walk(
@@ -458,7 +490,7 @@ mod tests {
     fn where_links_lead() {
         let (drive, share) = if cfg!(windows) { (r"\\?\X:\", r"\\?\UNC\pc\share\") } else { ("/", "/") };
         let at = |path: &str| Path::new(drive).join(path);
-        let links = Links { roots: BTreeSet::from([at("p/a"), at("p/b/c/file"), at("p-/x")]) };
+        let links = Links { roots: Places(BTreeSet::from([at("p/a"), at("p/b/c/file"), at("p-/x")])) };
         let judge = |to: &Path, here: &str| links.judge(to.into(), &at(here), Some("link".as_ref()));
         // a whole drive or share, and one without a letter
         for to in [Path::new(drive), Path::new(share), &at("p/a/link")] {

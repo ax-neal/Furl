@@ -508,8 +508,9 @@ pub enum LinksOutside {
     #[default]
     Follow,
     LeaveOut,
-    /// Somebody is asked, once, as soon as all of them are known, and only if there are any. Meanwhile the job stands still.
-    Ask(Arc<dyn Fn(&[LinkOutside]) -> AboutLinks + Send + Sync>),
+    /// Somebody is asked, as soon as all of them are known, and only if there are any. Meanwhile the job stands still. If the answer is `Follow`, and there are more of them behind these that lead to
+    /// other places again, there is a second question about those, with `true`. So nothing is packed that nobody has heard of.
+    Ask(Arc<dyn Fn(&[LinkOutside], bool) -> AboutLinks + Send + Sync>),
 }
 impl core::fmt::Debug for LinksOutside {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -520,7 +521,7 @@ impl core::fmt::Debug for LinksOutside {
         })
     }
 }
-/// The answer.
+/// The answer. It counts for the links in the question.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AboutLinks {
     Follow,
@@ -544,7 +545,7 @@ pub struct Stats {
     pub folders: u32,
     pub seconds: f64,
     pub skipped: Vec<Skipped>,
-    /// Links that lead out of everything that was packed. What becomes of them is up to `CreateOptions::links_outside`: either what they lead to is in the archive, or they are not.
+    /// Links that lead out of everything that was packed. What becomes of them is up to `CreateOptions::links_outside`, and with `Ask` to the answers: either what they lead to is in the archive, or they are not.
     pub links_outside: Vec<LinkOutside>,
     /// What was made or changed.
     pub archive: PathBuf,
