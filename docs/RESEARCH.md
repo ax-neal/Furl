@@ -727,8 +727,29 @@ Of the processor time that Furl needs, 20 to 50 % is not its own: `silesia.tar` 
 
 - Files that are not mapped but read into memory of the group: 3 to 12 % slower to pack, as that memory is new as well. Written with `WriteFile` instead of a mapping: 20 to 60 % slower to unpack.
 - `PrefetchVirtualMemory` and `VirtualLock` on new memory, before it is touched: 3 and 7 times slower than to touch it.
-- Pages of 64 KB (`VirtualAlloc2`) are what Furl asks for since 1.0: a little quicker with one thread, no quicker with 32.
 - Not tried: pieces that are read into a buffer that every thread uses again, instead of 212 MB of mapped pages, and output that goes out of such a buffer where nothing copies from it later.
+
+**Pages of 64 KB cost more than they save.** Since 1.0 Furl asked Windows for them (`MEM_64K_PAGES`), as new memory costs half as much that way. So it does on a PC that has just been started. But after some hours files fill all memory that no program uses: here nothing of 64 GB was
+free, though programs could have had 11.5. Then there are hardly ever sixteen pages in a row, and Windows looks for them at every touch. How long it takes to touch 16 MB of new memory in each thread:
+
+| ms | 1 thread | 8 | 16 | 32 |
+|---|---:|---:|---:|---:|
+| nothing free, pages of 4 KB | 1.8 | 8.0 | 12.9 | 24.2 |
+| nothing free, pages of 64 KB | 13.5 | 25.9 | 38.5 | 70.3 |
+| 23 GB free, pages of 4 KB | 1.1 | 1.9 | 4.5 | 13.3 |
+| 23 GB free, pages of 64 KB | 0.6 | 1.3 | 3.3 | 14.4 |
+
+Furl without them, in turns with the build before (medians of 5 to 11 runs, 32 threads):
+
+| time | `-1` | `-2` | `-3` | `-4` |
+|---|---:|---:|---:|---:|
+| `silesia.tar`, pack / unpack | -5 / -3 % | -1 / -9 % | -24 / -30 % | |
+| x64.tar, go.tar and py on average, pack / unpack | -15 / -2 % | -21 / -19 % | -14 / -24 % | -31 / -37 % |
+
+With 8 threads and 7 GB free, `silesia.tar` at `-3` still takes 33 and 39 % less; only `-1` gets 3 and 9 % slower. What could be won in the best case is 1 % of the time, so nobody asks for such pages any more. **All times that were measured before this have it in them**, and how much of it depended on how long the PC had been running.
+On Linux Furl asks for pages of 2 MB (`MADV_HUGEPAGE`), which has not been looked at yet.
+
+What is left are 160,000 pages for `silesia.tar` at `-2` and 620,000 at `-3`, spread over all steps. The 394 tests take 105 s instead of 128.
 
 ### Less memory (27 December)
 

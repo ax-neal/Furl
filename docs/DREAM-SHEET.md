@@ -86,6 +86,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Repeats across a source TAR | Another order of the files in it changes the size by less than 1% at `-2`. Small blocks are what costs, 19% against a folder with the same files |
 | Contexts made for programs at `-4` | Done, as a codec of its own: 5 to 9 % smaller for large programs, 10 to 35 % for Java classes, programs for phones and databases. Unpacking takes many times as long as with LZ, but 212 MB of Silesia still take a second. [How, and what did not help](RESEARCH.md#programs-and-records-bit-by-bit) |
 | A better coder behind the sort at `-4` | Done: eight opinions for every bit, 4.4 % smaller on average, 2 % for Dickens and 2.5 % for Webster. [How](RESEARCH.md#a-coder-that-weighs-27-december) |
+| Fewer page faults | Done, in another way than planned: Furl asked Windows for pages of 64 KB, which cost it a fifth of the time on a PC that had been running for a while. [What it was](RESEARCH.md#what-the-system-takes-27-december). Buffers that threads use again have not been tried |
 | Faster verification | Done: 85 instead of 112 s for the same 373 tests, by giving each program half of the processors. [Numbers](RESEARCH.md#looking-for-mistakes) |
 
 **Still open, or new:**
@@ -99,7 +100,6 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 | Ultra packs what it needs only once | Every block goes through thorough LZ and is foretold, and one of the two is thrown away. Decide with the normal search, which is off by 0.2 % | Less than 10 % of the time to pack |
 | The coder that weighs at `-3` | It would make everything that is sorted 4.4 % smaller there as well. What does it do to the time to unpack? | More than 25 % longer to unpack |
 | Lines that are filled | Take out the line breaks of a text that stand where a line is full. 2.5 to 3 % for books, 0.5 to 1 % for documentation | Less than 1 % for `wide/manuals` and `wide/markdown` |
-| Fewer page faults | 20 to 50% of the processor time goes into the system. Buffers that threads use again instead of new memory | No more than 5% less time at `-1` and `-2` |
 | Get more out of a damaged archive | One flipped byte: to extract everything gives 59 of 559 files, to name them one by one 436. Go on behind the damage | Nobody can tell any more which files are whole |
 
 ## How to judge a trial

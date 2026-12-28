@@ -9,6 +9,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - New, as an experiment: the level Ultra makes files smaller still, source code another 10 to 12 %, large programs 5 to 9 %, books 2 to 4 %, small databases up to a third. It takes longer for that, also to extract: up to five times as long, and more so on processors with few cores. A switch in
   the settings brings it into the app, for `.furl` archives; on the command line it is `-4`.
 - Less memory: Maximum needs a quarter to a half less to pack. Balanced needs up to 40 % less to pack folders of small files.
+- Quicker at all levels on a PC that has been running for some hours: packing takes 14 to 31 % less time on average, unpacking 2 to 37 %, most at the higher levels. Furl had asked Windows for memory in a way that only pays while much of it is free.
 - Folders with thousands of small files are unpacked up to 12 % quicker.
 - Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened.
 
