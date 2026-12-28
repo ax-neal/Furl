@@ -171,12 +171,15 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
 - What was free when somebody looked may be taken when it is written. Whatever has not been allowed to replace something is made in a way that fails if there is a file already (`FileTarget::make_new`), and then the question
   is asked again, or the next number tried. A look beforehand is only there to ask early.
+- Whoever makes an archive out of one that is there takes `Original::hold()` before anything is read from it, and gives it to `put_in_place()`. It keeps away others who want to change the archive, but nobody who reads it, and notices what other programs have done to it.
+  Archives that keep versions are changed where they lie, and `open_to_change` does the same for them.
 - Extracting never replaces a file that the archive lies in (`is_own`), whatever somebody has answered. A kind that opens more files than the first one names them (`more_files`).
 - What cannot be read stays in the next version as it was in the one before (`keep_unread`), even when an ordinary archive becomes version 1. The open index has that list.
   The base for storing differences may be much older. While a file may still need its previous copy, `Older` reserves that place in the stream for it alone. Links that lead to nothing count as unread:
   their drive may be missing. `Stats::stale` tells that something has been kept in this way, so that nobody forgets versions now. What has never been in the archive is no reason to wait, or a
   single file that is always locked would keep all versions for ever. What nobody finds any more when it is to be read is only deleted if its folder is still there (`is_deleted`): drives go away in the
   middle. And it is found again by its name: a folder that somebody renames while what is behind a link in there is out of reach takes nothing along.
+  A folder whose listing breaks off counts as unread as a whole. Of several links to one place only one is followed, and not always the same: whatever cannot be read is also looked for under the names of the others (`look_elsewhere`).
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.
@@ -192,7 +195,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Links that lead out of everything that somebody has named are up to `CreateOptions::links_outside`. `look_around` in `create.rs` asks, before anything is written, and then lists everything once more: the archive has
   to be the same as without the question. Whoever names a link has chosen what is behind it. The mark that tells links from files in the cloud is `leads_elsewhere`.
   An answer only counts for the links that people were shown. Those that nobody can follow at the moment were not among them, so they are missing like anything else, whatever the answer is: otherwise a
-  "no" to one link took the last copy of what lies behind another. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
+  "no" to one link took the last copy of what lies behind another. People take their time, so all links are looked at once more after an answer (`links_are_as_before`), before a list from before the question is used. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
 - The archive leaves itself out (`leave_out_itself`) by what it is, not by its name. With versions it is changed where it lies, and all its names lead to it; a new one takes the place of the old one, whose
   other names (hard links) are ordinary files from then on.
 - Files that are not mapped are written from front to back (`io::FrontToBack`): a write behind a gap makes NTFS fill it with zeros first.

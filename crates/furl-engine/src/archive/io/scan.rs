@@ -99,6 +99,9 @@ fn is_excluded(leaf: &OsStr, exclude: &[String]) -> bool {
 #[derive(Default)]
 pub struct Places(BTreeSet<PathBuf>);
 impl Places {
+    pub fn add(&mut self, more: Places) {
+        self.0.extend(more.0);
+    }
     /// But not what is left out by its name, nor what lies in such a folder: nobody gets that by going to these places.
     fn have(&self, to: &Path, exclude: &[String]) -> bool {
         let is_open = |rest: &Path| !rest.components().any(|x| is_excluded(x.as_os_str(), exclude));
@@ -243,6 +246,7 @@ struct Scan<'a> {
     later: Mutex<Vec<Later>>,
     back: Mutex<Vec<Later>>,
     outside: Mutex<Vec<Outside>>,
+    links_seen: Mutex<Vec<(PathBuf, PathBuf)>>,
     on_found: Mutex<&'a (dyn Fn(&Found) -> bool + Sync)>,
     cancelled: AtomicBool,
 }
@@ -270,6 +274,7 @@ impl<'a> Scan<'a> {
             // a link to a file, or one that nobody can follow
             _ => target_of(link, &here())?,
         };
+        lock(&self.links_seen).add((link.into(), to.clone()));
         if self.links().pack(&to) {
             return None;
         }
@@ -404,8 +409,17 @@ pub struct Scanned {
     pub can_follow: Vec<(LinkOutside, PathBuf)>,
     /// Links to folders that are packed under another name, by their names in the archive and on the disk. Nobody has gone there.
     pub elsewhere: Vec<(String, PathBuf)>,
+    /// All links, followed or not, and where they led.
+    pub links_seen: Vec<(PathBuf, PathBuf)>,
 }
 impl Scanned {
+    /// Whether all links still lead to where they did. What is missing now has not changed: nobody gets anywhere through it.
+    pub fn links_are_as_before(&self) -> bool {
+        self.links_seen.iter().all(|(link, to)| {
+            let here = link.parent().map(real_path).unwrap_or_default();
+            target_of(link, &here).is_none_or(|now| now == *to)
+        })
+    }
     /// The links that could be followed, but lead to none of these places, or to something in there that is left out.
     pub fn ways_out(&self, known: &Places, exclude: &[String]) -> Vec<LinkOutside> {
         heap::gather(self.can_follow.iter().filter(|(_, to)| !known.have(to, exclude)).map(|(link, _)| link.clone()))
@@ -429,6 +443,7 @@ pub fn scan(
         later: Mutex::default(),
         back: Mutex::default(),
         outside: Mutex::default(),
+        links_seen: Mutex::default(),
         on_found: Mutex::new(on_found),
         cancelled: AtomicBool::new(false),
     };
@@ -493,7 +508,9 @@ pub fn scan(
     all.dedup_by(|b, a| a.real == b.real);
     all.sort_unstable_by(|a, b| a.link.cmp(&b.link));
     let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| (x.link.clone(), x.to.clone())));
-    Ok(Scanned { found, missed, outside: heap::gather(all.into_iter().map(|x| x.link)), can_follow, elsewhere })
+    let outside = heap::gather(all.into_iter().map(|x| x.link));
+    let links_seen = core::mem::take(&mut *lock(&scan.links_seen));
+    Ok(Scanned { found, missed, outside, can_follow, elsewhere, links_seen })
 }
 fn walk(
     scan: &Scan<'_>, folders: Vec<Arc<Folder>>, pool: &Pool, found: &mut Vec<Found>, missed: &mut Vec<Missed>,

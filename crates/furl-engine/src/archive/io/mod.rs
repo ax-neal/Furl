@@ -215,6 +215,65 @@ pub fn local_path(folder: &Path, name: &str) -> PathBuf {
     p
 }
 
+/// What stands where an archive is going to be made or changed. Two jobs that change the same one at the same time both begin with what is there, and what one of them has added would be gone with the other.
+#[derive(Default)]
+pub struct Original {
+    /// As long as this is open nobody else begins to change it.
+    held: Option<File>,
+    /// None: there was nothing.
+    facts: Option<What>,
+}
+/// Which file, its size and its time.
+type What = (Option<Identity>, u64, u64);
+impl Original {
+    /// Fails if somebody else is changing it already. Everybody can go on reading it.
+    pub fn hold(path: &Path) -> Result<Self> {
+        let held = File::open_to_replace(path)?;
+        let facts = Self::look(path);
+        // somebody may have been done with it before that
+        if facts.is_none_or(|(id, ..)| id != held.identity()) {
+            return Err(error_of(IN_USE[0], path));
+        }
+        Ok(Self { held: Some(held), facts })
+    }
+    /// For whoever keeps others away in another way.
+    pub fn of(path: &Path) -> Self {
+        Self { held: None, facts: Self::look(path) }
+    }
+    fn look(path: &Path) -> Option<What> {
+        let facts = facts_of(path).ok()?;
+        Some((identity(path), facts.size, facts.modified))
+    }
+    /// Another file takes its place, if it is as it was.
+    fn give_way(self, from: &Name, to: &Name, path: &Path) -> Result {
+        let detail = "Somebody else has made or changed this archive in the meantime. It stays as it is now, without what was to go into it here. Try again.";
+        let changed = || Error::new(Errc::InvalidArgument, detail, path);
+        if self.facts.is_none() {
+            return rename(from, to, false).map_err(|e| match classify(e) {
+                Errc::AlreadyExists => changed(),
+                _ => error_of(e, path),
+            });
+        }
+        if Self::look(path) != self.facts {
+            return Err(changed());
+        }
+        if !rename_over(from, to).map_err(|e| error_of(e, path))? {
+            drop(self.held); // on such a disk nothing can replace a file that is open
+            rename(from, to, true).map_err(|e| error_of(e, path))?;
+        }
+        Ok(())
+    }
+}
+/// What becomes of a file that has the name of a new one.
+pub enum There {
+    /// It is replaced, whatever it is.
+    Goes,
+    /// It stays, and the new one gets a number.
+    Stays,
+    /// It is replaced if it is this one. Otherwise nothing comes of the new one.
+    IsStill(Original),
+}
+
 /// A file that is written under another name and takes the place of `target` when it is complete. If that does not happen,
 /// whatever the reason, nothing of it stays behind.
 pub struct NewFile {
@@ -274,11 +333,19 @@ impl NewFile {
     pub fn close(&mut self) {
         self.file = None;
     }
-    /// Gives the file its name, in one step that nothing can come between. If something with that name is there it is
-    /// replaced, or else, if it is to be kept, the file gets a number. Returns the path that it has in the end.
-    pub fn put_in_place(mut self, web_mark: &[u8], keep_existing: bool) -> Result<PathBuf> {
+    /// Gives the file its name, in one step that nothing can come between. Returns the path that it has in the end.
+    pub fn put_in_place(mut self, web_mark: &[u8], there: There) -> Result<PathBuf> {
         self.close();
         set_web_mark(&self.temporary, web_mark);
+        let keep_existing = match there {
+            There::Goes => false,
+            There::Stays => true,
+            There::IsStill(original) => {
+                original.give_way(&self.from, &self.to, &self.target)?;
+                self.there = false;
+                return Ok(core::mem::take(&mut self.target));
+            }
+        };
         let mut number = 2;
         while let Err(e) = rename(&self.from, &self.to, !keep_existing) {
             let e = error_of(e, &self.target);
@@ -305,7 +372,7 @@ impl NewFile {
         }
         let to = self.to.clone();
         let lock = unlock(&to);
-        let done = self.put_in_place(web_mark, false);
+        let done = self.put_in_place(web_mark, There::Goes);
         if let (Err(_), Some(attributes)) = (&done, lock) {
             lock_again(&to, attributes);
         }
@@ -367,7 +434,7 @@ mod tests {
         new.file().write_at(0, b"new").unwrap();
         let temporary = new.temporary().to_path_buf();
         assert!(temporary.exists());
-        assert_eq!(new.put_in_place(b"[ZoneTransfer]\r\nZoneId=3\r\n", false).unwrap(), path);
+        assert_eq!(new.put_in_place(b"[ZoneTransfer]\r\nZoneId=3\r\n", There::Goes).unwrap(), path);
         assert!(!temporary.exists());
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert_eq!(web_mark(&path), if cfg!(windows) { &b"[ZoneTransfer]\r\nZoneId=3\r\n"[..] } else { b"" });
@@ -380,7 +447,7 @@ mod tests {
                 scope.spawn(move || {
                     let new = NewFile::new(&folder.join("b.tar.gz")).unwrap();
                     new.file().write_at(0, &[i]).unwrap();
-                    let place = new.put_in_place(b"", true).unwrap();
+                    let place = new.put_in_place(b"", There::Stays).unwrap();
                     assert_eq!(std::fs::read(&place).unwrap(), [i]);
                     lock(places).push(place);
                 });

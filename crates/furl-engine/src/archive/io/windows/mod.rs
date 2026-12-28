@@ -122,7 +122,24 @@ impl File {
         let (access, share) = (GENERIC_READ | GENERIC_WRITE, if alone { 0 } else { FILE_SHARE_READ });
         let h = Self::open_handle(&name_for(path), access, share, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL);
         let handle = h.ok_or_else(|| last_error(path))?;
-        Ok(Self { handle: Ok(handle), path: path.to_path_buf(), together: OnceLock::new() })
+        Self { handle: Ok(handle), path: path.to_path_buf(), together: OnceLock::new() }.locked()
+    }
+    /// For a file that another one is going to replace. As long as this one is open nobody can open it like this once more, or to change it. Everybody can read it.
+    pub fn open_to_replace(path: &Path) -> Result<Self> {
+        Self::open(path)?.locked()
+    }
+    /// Locks a byte far behind the end, where it is in nobody's way. Disks that have no locks have to do without.
+    fn locked(self) -> Result<Self> {
+        let (how, mut place) = (LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, at(1 << 62, null_mut()));
+        let done = unsafe { LockFileEx(self.raw(), how, 0, 1, 0, &mut place) } != 0;
+        if !done && last_code() == ERROR_LOCK_VIOLATION {
+            return Err(error_of(IN_USE[0], &self.path));
+        }
+        Ok(self)
+    }
+    /// Which file this is, whatever has its name by now.
+    pub fn identity(&self) -> Option<Identity> {
+        id_of(self.raw())
     }
     fn open_shared(path: &Path, share: u32) -> Result<Self> {
         let h = Self::open_handle(&name_for(path), GENERIC_READ, share, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN);
@@ -257,7 +274,7 @@ impl File {
     /// Takes the name of another file, and its place, in one step: also if that one is read-only, or if somebody has it open who allows others to
     /// delete it. For files made by `create()`. False if this disk does not know how; then nothing has happened.
     pub fn take_place_of(&self, name: &Name) -> bool {
-        self.handle.as_ref().is_ok_and(|h| swap(h, name))
+        self.handle.as_ref().is_ok_and(|h| swap(h, name, true).is_ok())
     }
     /// Asks the file system or the driver of a volume.
     fn control<T, R: Default + Clone>(&self, code: u32, ask: &T, answer: &mut [R]) -> Option<usize> {
@@ -409,13 +426,31 @@ pub fn temporary_name(target: &OsStr, end: &str) -> Option<OsString> {
 /// In one step that nothing can come between. What has the name already is replaced or, unless `replace`, an error.
 pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(), u32> {
     let how = if replace { MOVEFILE_REPLACE_EXISTING } else { 0 };
+    patiently(to, || match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), how) } {
+        0 => Err(last_code()),
+        _ => Ok(()),
+    })
+}
+/// The same for a file that is there, also while somebody has it open who allows others to delete it, like Furl itself. False if this disk does not know how; then nothing has happened.
+pub fn rename_over(from: &Name, to: &Name) -> core::result::Result<bool, u32> {
+    let mut knows = true;
+    patiently(to, || match swap_closed(from, to, false) {
+        Err(e) if !matches!(e, ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION) => {
+            knows = false;
+            Ok(())
+        }
+        done => done,
+    })?;
+    Ok(knows)
+}
+/// Tries for a while to give a file the name of another one.
+fn patiently(to: &Name, mut act: impl FnMut() -> core::result::Result<(), u32>) -> core::result::Result<(), u32> {
     // Virus scanners and backup programs look at files that have just been written, and as long as they do nobody can
     // replace them. That is over in a moment.
     let old = unsafe { GetFileAttributesW(to.as_ptr()) };
     let locked = old != INVALID_FILE_ATTRIBUTES && old & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY) != 0;
     let mut wait = 1;
-    while unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), how) } == 0 {
-        let e = last_code();
+    while let Err(e) = act() {
         if locked || !matches!(e, ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION) {
             return Err(e);
         }
@@ -434,11 +469,16 @@ pub fn delete(name: &Name) {
 }
 /// The same for a file that is closed.
 pub fn take_place_of(from: &Name, to: &Name) -> bool {
-    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
-    File::open_handle(from, DELETE, File::ALL, OPEN_EXISTING, flags).is_some_and(|h| swap(&h, to))
+    swap_closed(from, to, true).is_ok()
 }
-fn swap(file: &OwnedHandle, name: &Name) -> bool {
-    const HOW: u32 = 1 | 2 | 0x40; // replace, as in POSIX, whether read-only or not
+fn swap_closed(from: &Name, to: &Name, read_only: bool) -> core::result::Result<(), u32> {
+    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    let file = File::open_handle(from, DELETE, File::ALL, OPEN_EXISTING, flags).ok_or_else(last_code)?;
+    swap(&file, to, read_only)
+}
+/// `read_only`: also if the old one is that.
+fn swap(file: &OwnedHandle, name: &Name, read_only: bool) -> core::result::Result<(), u32> {
+    let how = 1 | 2 | if read_only { 0x40 } else { 0 }; // replace, as in POSIX
     let text = &name[..name.len() - 1];
     let head = core::mem::offset_of!(FILE_RENAME_INFO, FileName);
     // as many numbers of 8 bytes as it takes, for the alignment
@@ -447,11 +487,14 @@ fn swap(file: &OwnedHandle, name: &Name) -> bool {
     let size = size_of_val(&room[..]) as u32;
     let info = room.as_mut_ptr().cast::<FILE_RENAME_INFO>();
     unsafe {
-        (*info).Anonymous.Flags = HOW;
+        (*info).Anonymous.Flags = how;
         (*info).FileNameLength = size_of_val(text) as u32;
         let to = info.cast::<u8>().add(head).cast::<u16>();
         core::ptr::copy_nonoverlapping(text.as_ptr(), to, text.len());
-        SetFileInformationByHandle(file.as_raw_handle(), FileRenameInfoEx, info.cast(), size) != 0
+        match SetFileInformationByHandle(file.as_raw_handle(), FileRenameInfoEx, info.cast(), size) {
+            0 => Err(last_code()),
+            _ => Ok(()),
+        }
     }
 }
 /// Nothing can take the place of a file that is read-only. Returns what it had, if that is so.

@@ -1,23 +1,30 @@
-use std::ffi::OsString;
+use std::ffi::{CStr, OsString, c_void};
 use std::fs::{self, File, Metadata};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
+use std::ptr::null;
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::Foundation::{ERROR_NETNAME_DELETED, FILETIME, HANDLE, SetLastError};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, LOCKFILE_FAIL_IMMEDIATELY,
-    LockFileEx, SetFileAttributesW,
+    LockFileEx, SetFileAttributesW, WIN32_FIND_DATAW,
 };
+use windows_sys::Win32::System::Diagnostics::Debug::IMAGE_NT_HEADERS64;
 use windows_sys::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
 use windows_sys::Win32::System::Ioctl::{FSCTL_SET_REPARSE_POINT, FSCTL_SET_SPARSE};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+use windows_sys::Win32::System::SystemServices::{IMAGE_DOS_HEADER, IMAGE_IMPORT_DESCRIPTOR};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
     SetThreadAffinityMask,
 };
+use windows_sys::core::BOOL;
 
 /// Whether programs can keep others from writing to a file.
 pub const LOCKS_FILES: bool = true;
@@ -126,4 +133,70 @@ pub fn at_usual_priority(program: &mut std::process::Command) {
 /// Whether a program that is running takes the processor only while nobody else wants it.
 pub fn lets_others_go_first(program: &std::process::Child) -> bool {
     unsafe { GetPriorityClass(program.as_raw_handle()) == IDLE_PRIORITY_CLASS }
+}
+
+// ---- the table through which the calls of a program into Windows go, which the loader fills in
+
+/// Calls f(place) for every place in the table that holds this function.
+unsafe fn each_place(name: &str, mut f: impl FnMut(*mut *const c_void)) {
+    let base = GetModuleHandleW(null()).cast::<u8>().cast_const();
+    let headers = base.add((*base.cast::<IMAGE_DOS_HEADER>()).e_lfanew as usize).cast::<IMAGE_NT_HEADERS64>();
+    let table = (*headers).OptionalHeader.DataDirectory[1].VirtualAddress;
+    let mut library = base.add(table as usize).cast::<IMAGE_IMPORT_DESCRIPTOR>();
+    while (*library).Name != 0 {
+        let mut names = base.add((*library).Anonymous.OriginalFirstThunk as usize).cast::<usize>();
+        let mut places = base.add((*library).FirstThunk as usize).cast::<*const c_void>().cast_mut();
+        while *names != 0 {
+            // the first two bytes are a hint for the loader; some functions have only a number
+            if *names >> 63 == 0 && CStr::from_ptr(base.add(*names + 2).cast()).to_bytes() == name.as_bytes() {
+                f(places);
+            }
+            names = names.add(1);
+            places = places.add(1);
+        }
+        library = library.add(1);
+    }
+}
+/// What it holds for this function.
+///
+/// # Safety
+/// `F` is the type of that function.
+pub unsafe fn original<F: Copy>(name: &str) -> F {
+    let mut there = null();
+    each_place(name, |place| there = *place);
+    assert!(!there.is_null(), "{name} is not in the table of imports");
+    std::mem::transmute_copy(&there)
+}
+/// Leads all calls of this function that the program makes to another one.
+///
+/// # Safety
+/// That has to take and return the same.
+pub unsafe fn redirect(name: &str, to: *const c_void) {
+    each_place(name, |place| {
+        let mut old = 0;
+        VirtualProtect(place.cast(), size_of::<usize>(), PAGE_READWRITE, &mut old);
+        *place = to;
+    });
+}
+
+type Next = unsafe extern "system" fn(HANDLE, *mut WIN32_FIND_DATAW) -> BOOL;
+static NEXT: OnceLock<Next> = OnceLock::new();
+unsafe extern "system" fn next(search: HANDLE, found: *mut WIN32_FIND_DATAW) -> BOOL {
+    let there = NEXT.get().unwrap()(search, found);
+    if there != 0 {
+        let name = &(*found).cFileName;
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        if super::breaks_off_at(&OsString::from_wide(&name[..end])) {
+            SetLastError(ERROR_NETNAME_DELETED);
+            return 0;
+        }
+    }
+    there
+}
+pub(super) fn watch_listings() {
+    NEXT.get_or_init(|| unsafe {
+        let there = original("FindNextFileW");
+        redirect("FindNextFileW", next as *const c_void);
+        there
+    });
 }

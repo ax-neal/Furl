@@ -9,7 +9,7 @@ use super::attributes::is_link;
 use super::container::{Container, SIGNATURE};
 use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
-use super::io::{self, File, Found, Outward, Places, Scanned};
+use super::io::{self, File, Found, Original, Outward, Places, Scanned, There};
 use super::other;
 use super::program;
 use super::progress::{Status, reporting};
@@ -159,7 +159,8 @@ impl Going {
 }
 
 /// Lists what is to be packed. If somebody wants to be asked about links that lead out of it, this is where that happens: before anything is written, and with all of them at once. Behind them there
-/// can be links to other places again. Whoever has agreed to the first ones has not heard of these, so they are asked about as well, however deep they lie: that makes two questions at most.
+/// can be links to other places again. Whoever has agreed to the first ones has not heard of these, so they are asked about as well, however deep they lie: that makes two questions at most, unless somebody
+/// changes where links lead while people think about the answer.
 pub fn look_around(
     inputs: &[Input], options: &CreateOptions, pool: &Pool, status: &Status, stop: &StopToken,
 ) -> Res<Scanned> {
@@ -190,20 +191,25 @@ pub fn look_around(
     }
     match ask(&first.ways_out(&nowhere, &options.exclude), false) {
         AboutLinks::Follow => {}
-        AboutLinks::LeaveOut => return Ok(first),
+        // One that led to something that is packed anyway was in no question. If it leads elsewhere by now, files would be read from there.
+        AboutLinks::LeaveOut if first.links_are_as_before() => return Ok(first),
+        AboutLinks::LeaveOut => return scan(Outward::Agreed(&nowhere)),
         AboutLinks::Abort => return Err(Fault::Cancelled),
     }
-    let agreed = first.places_outside();
+    let mut agreed = first.places_outside();
     drop(first);
-    // Once more from the beginning: then the archive is the same as if nobody had been asked.
-    let all = scan(Outward::Follow)?;
-    match ask(&all.ways_out(&agreed, &options.exclude), true) {
-        AboutLinks::Follow => Ok(all),
-        AboutLinks::LeaveOut => {
-            drop(all);
-            scan(Outward::Agreed(&agreed))
+    loop {
+        // Once more from the beginning: then the archive is the same as if nobody had been asked.
+        let all = scan(Outward::Follow)?;
+        match ask(&all.ways_out(&agreed, &options.exclude), true) {
+            AboutLinks::Follow if all.links_are_as_before() => return Ok(all),
+            AboutLinks::Follow => agreed.add(all.places_outside()),
+            AboutLinks::LeaveOut => {
+                drop(all);
+                return scan(Outward::Agreed(&agreed));
+            }
+            AboutLinks::Abort => return Err(Fault::Cancelled),
         }
-        AboutLinks::Abort => Err(Fault::Cancelled),
     }
 }
 
@@ -302,6 +308,12 @@ impl Work<'_> {
                 return Err(Error::new(Errc::InvalidArgument, detail, &input.source).into());
             }
         }
+        let there = match request {
+            Some(_) => There::IsStill(Original::hold(target)?),
+            None if options.keep_existing => There::Stays,
+            None if options.only_new => There::IsStill(Original::default()),
+            None => There::Goes,
+        };
         let pool = Pool::new(thread_count(options.threads))?;
         let Scanned { mut found, missed, outside, .. } = look_around(inputs, options, &pool, status, stop)?;
         let mut stats = Stats { links_outside: outside, ..Default::default() };
@@ -313,7 +325,7 @@ impl Work<'_> {
         status.phase(Phase::Compressing);
         let own = if request.is_some() { is_own(target)? } else { kind.is_own() };
         if !own {
-            return self.write_other(found, &pool, stats, kind);
+            return self.write_other(found, &pool, stats, kind, there);
         }
 
         let old = match request {
@@ -381,7 +393,7 @@ impl Work<'_> {
                 w.keep(&old, g)?;
             }
             w.index.items = items;
-            // the old archive must be closed before it can be replaced, which happens here
+            // the old archive is closed here: not every disk can replace a file that is open
         }
         let known = stats.skipped.len();
         let items = w.add(found, |s, _| stats.skipped.add(s))?;
@@ -395,13 +407,15 @@ impl Work<'_> {
             stats.folders += u32::from(i.folder);
             stats.bytes_in += i.size;
         }
-        (stats.bytes_packed, stats.archive) = w.finish(items)?;
+        (stats.bytes_packed, stats.archive) = w.finish(items, there)?;
         stats.seconds = status.seconds();
         Ok(stats)
     }
 
     /// The same for archives of other kinds.
-    fn write_other(&self, mut found: Vec<Found>, pool: &Pool, mut stats: Stats, kind: Format) -> Res<Stats> {
+    fn write_other(
+        &self, mut found: Vec<Found>, pool: &Pool, mut stats: Stats, kind: Format, there: There,
+    ) -> Res<Stats> {
         let Self { target, options, status, stop, request } = *self;
         let mut format = kind;
         // of the old archive: as they stand there; in lower case
@@ -448,6 +462,7 @@ impl Work<'_> {
             options,
             found,
             update: going,
+            there,
             replacing,
             comment: request.and_then(|r| r.comment.clone()),
             pool,

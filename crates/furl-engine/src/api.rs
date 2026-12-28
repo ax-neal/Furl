@@ -474,6 +474,8 @@ pub struct CreateOptions {
     /// When there is a file with the archive's name in the end, it stays, and the archive gets a number:
     /// `Stats::archive`. Otherwise it is replaced.
     pub keep_existing: bool,
+    /// If there is a file with the archive's name in the end, this fails. For whoever has seen that there is none.
+    pub only_new: bool,
     /// For archives that keep versions: reads all files, also those whose size and date are as before.
     pub read_all: bool,
     pub links_outside: LinksOutside,
@@ -490,6 +492,7 @@ impl Default for CreateOptions {
             skip_unreadable: true,
             open_after: String::new(),
             keep_existing: false,
+            only_new: false,
             read_all: false,
             links_outside: LinksOutside::Follow,
         }
@@ -512,7 +515,7 @@ pub enum LinksOutside {
     /// Whatever they lead to, also if an earlier version has it.
     LeaveOut,
     /// Somebody is asked, as soon as all of them are known, and only if there are any. Meanwhile the job stands still. If the answer is `Follow`, and there are more of them behind these that lead to
-    /// other places again, there is a second question about those, with `true`. So nothing is packed that nobody has heard of. Links that nobody can follow at the moment are not in the question, and no answer is one about them:
+    /// other places again, there is a second question about those, with `true`, and one more each time if links are changed meanwhile. So nothing is packed that nobody has heard of. Links that nobody can follow at the moment are not in the question, and no answer is one about them:
     /// they are among `Stats::skipped`, and an archive that keeps versions still has what they led to the last time.
     Ask(Arc<dyn Fn(&[LinkOutside], bool) -> AboutLinks + Send + Sync>),
 }
