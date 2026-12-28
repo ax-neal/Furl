@@ -50,6 +50,8 @@ pub struct Work {
     pub strip_prefix: String,
     /// Extract: files that are there already, without asking.
     pub replace: bool,
+    /// Extract: path in the archive of what is to be opened afterwards.
+    pub opens: String,
     /// The archive file must be closed before it can be replaced.
     pub wait_for: Weak<ArchiveModel>,
 }
@@ -101,6 +103,8 @@ struct State {
     answer: Option<Conflict>,
     always: Option<Conflict>,
     about_links: Option<AboutLinks>,
+    /// Another file has the name of `Work::opens`, and stays.
+    another_stays: bool,
 }
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -172,6 +176,10 @@ impl Job {
     #[cfg(feature = "mock")]
     pub fn is_free(&self) -> bool {
         !matches!(self.shared.state.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+    /// Whether what lies where `Work::opens` belongs has not come out of the archive.
+    pub fn another_stays(&self) -> bool {
+        self.shared.lock().another_stays
     }
     pub fn answer(&self, choice: Conflict, same_for_the_rest: bool) {
         let mut state = self.shared.lock();
@@ -271,6 +279,13 @@ impl Runner {
         }
     }
     fn ask(&self, c: &ConflictInfo) -> Conflict {
+        let choice = self.choose(c);
+        if matches!(choice, Conflict::Skip | Conflict::Rename) && c.incoming.path == self.work.opens {
+            self.shared.lock().another_stays = true;
+        }
+        choice
+    }
+    fn choose(&self, c: &ConflictInfo) -> Conflict {
         if self.work.replace {
             return Conflict::Replace;
         }

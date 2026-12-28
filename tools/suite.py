@@ -102,10 +102,10 @@ def run_all(programs, only, seeds):
     for name, (exe, folder) in programs.items():
         tests = tests_of(name, exe, folder)
         counts[name] = len(tests)
+        wanted = {o: x and not any(o in t for t in tests) for o, x in wanted.items()}
         whole = not only or name in only
         if not whole:
             tests = [t for t in tests if any(o in t for o in only)]
-            wanted = {o: x and not any(o in t for t in tests) for o, x in wanted.items()}
         if tests:
             jobs += [(name, exe, folder, [t]) for t in tests] if name in ONE_BY_ONE else [(name, exe, folder, None if whole else tests)]
     if unknown := [o for o, x in wanted.items() if x]:

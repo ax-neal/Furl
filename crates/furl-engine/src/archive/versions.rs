@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::container::{Container, Header};
 use super::contents::{Family, thread_count};
-use super::create::{Going, kind_of_new, leave_out_itself, leave_out_names, look_around, make_unique};
+use super::create::{Going, kind_of_new, leave_out_itself, leave_out_names, look_around, make_unique, refuse_password};
 use super::index::{Group, Item};
 use super::io::{self, File, Found, Scanned};
 use super::ledger::{
@@ -220,6 +220,8 @@ impl Work<'_> {
         if c.start != 0 {
             return Err(refused("An archive that unpacks itself cannot keep versions.", target));
         }
+        let adds = !matches!(self.what, What::Changes(request) if request.add.is_empty());
+        refuse_password(&c, self.options, adds)?;
         Ok(Some(c))
     }
 

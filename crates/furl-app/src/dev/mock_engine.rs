@@ -721,6 +721,14 @@ impl MockArchive {
         all.filter(wanted).collect()
     }
 }
+/// A file that begins with "new", as large and as old as the archive says.
+fn write_new(path: &Path, e: &Entry) -> std::io::Result<()> {
+    std::fs::write(path, "new")?;
+    let file = std::fs::File::options().write(true).open(path)?;
+    file.set_len(e.size)?;
+    let since_1970 = Duration::from_nanos((e.modified - 116_444_736_000_000_000) * 100);
+    file.set_modified(std::time::UNIX_EPOCH + since_1970)
+}
 impl Archive for MockArchive {
     fn path(&self) -> &Path {
         &self.path
@@ -763,6 +771,18 @@ impl Archive for MockArchive {
                     |code, why| skipped.push(Skipped { path: target.clone(), reason: error(code, why, &target, 0) });
                 if says(&self.path, "damaged") && e.path == DAMAGED_FILE {
                     skip(Errc::Corrupt, "A checksum does not agree.");
+                }
+                // What is opened afterwards is asked about if it is there indeed, and then really written.
+                let path = destination.join(&e.path);
+                if says(&self.path, "taken") && e.path == settings_of(&self.path).open && path.exists() {
+                    let (destination, existing_size, existing_modified) = (&path, e.size, e.modified);
+                    let conflict = ConflictInfo { destination, existing_size, existing_modified, incoming: e };
+                    let choice = options.on_conflict.map_or(Conflict::Replace, |ask| ask(&conflict));
+                    let to = if choice == Conflict::Rename { path.with_extension("2.exe") } else { path };
+                    if matches!(choice, Conflict::Replace | Conflict::Rename) {
+                        write_new(&to, e).unwrap();
+                    }
+                    return choice != Conflict::Abort;
                 }
                 // Three files are "already there".
                 let there = !clean && total > 8 && (i == total / 5 || i == total / 3 || i == total / 2);

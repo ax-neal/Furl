@@ -200,6 +200,54 @@ fn passwords() {
     good(a.check(), "test after update");
 }
 
+/// Up to 1.5.5 a password for something new in an archive that has none was taken, and everything stored openly.
+#[test]
+fn a_password_for_an_archive_without_one() {
+    let _alone = alone();
+    let s = Scratch::new("no-password");
+    let (letter, secret) = (b"nothing special".repeat(20), b"what nobody may see".repeat(20));
+    save(s.join("in/letter.txt"), &letter);
+    save(s.join("new/secretname.txt"), &secret);
+    let locked = CreateOptions { password: "correct horse".into(), ..Balanced.options() };
+    let add = UpdateRequest { add: inputs_in(&s.join("new")), ..Default::default() };
+    let take = |archive: &Path, o: &CreateOptions| {
+        snapshot(archive, &inputs_in(&s.join("new")), o, NO_PROGRESS, &never()).map(|_| ())
+    };
+    for keeps in [false, true] {
+        let (archive, what) = (s.join("plain.furl"), format!("keeps versions: {keeps}"));
+        good(pack(&archive, &s.join("in"), &Balanced.options()), &what);
+        if keeps {
+            good(take(&archive, &Balanced.options()), &what);
+        }
+        let before = load(&archive);
+        for r in [change(&archive, &add, &locked).map(|_| ()), take(&archive, &locked)] {
+            let e = fails(r, Errc::InvalidArgument, &what);
+            assert!(e.to_string().contains("has no password"), "{what}: {e}");
+            assert!(load(&archive) == before, "{what}: it was changed");
+        }
+        // where nothing is added a password that is not needed does no harm, as when somebody opens the archive
+        let remove = UpdateRequest { remove: vec!["letter.txt".into()], ..Default::default() };
+        good(open_with(&archive, "correct horse"), &what);
+        good(change(&archive, &add, &Balanced.options()), &what);
+        good(change(&archive, &remove, &locked), &what);
+        let to = s.fresh();
+        good(good(open_with(&archive, ""), &what).extract_all(&to), &what);
+        same_files(&files_in(&to), &files([("secretname.txt", &secret)]), &what);
+    }
+    // these can do it
+    for name in names_of_kinds().into_iter().filter(|name| ["a.zip", "a.7z"].contains(name)) {
+        let archive = s.join(name);
+        good(pack(&archive, &s.join("in"), &Balanced.options()), name);
+        good(change(&archive, &add, &locked), name);
+        let to = s.fresh();
+        let without = open_with(&archive, "").and_then(|a| a.extract_all(&to));
+        assert!(without.is_err() || !to.join("secretname.txt").exists(), "{name}: it is open to everybody");
+        let to = s.fresh();
+        good(good(open_with(&archive, "correct horse"), name).extract_all(&to), name);
+        same_files(&files_in(&to), &files([("letter.txt", &letter), ("secretname.txt", &secret)]), name);
+    }
+}
+
 #[test]
 fn changes() {
     let _alone = alone();
@@ -2047,6 +2095,9 @@ fn links_to_the_archive_itself() {
     };
     // One that keeps versions is changed where it lies, so all of its names lead to it. A new one takes the place of the old one, whose other names are ordinary files from then on.
     for (kind, stays) in [("v.furl", true), ("a.furl", false), ("a.zip", false)] {
+        if kind == "a.zip" && !with_library() {
+            continue;
+        }
         let archive = folder.join(kind);
         let again = |what: &str| {
             let r = match stays {
@@ -2292,6 +2343,75 @@ fn files_that_are_there_already() {
         assert!(files["b.txt"] == ours, "the other file");
         assert!(files["a.txt"] == if choice == Conflict::Replace { &ours[..] } else { &theirs });
         assert_eq!(files.len(), if choice == Conflict::Rename { 3 } else { 2 });
+    }
+}
+
+/// Another job makes files where this one is about to, when it has looked already and found nothing. Nobody has said that these may go, so whoever decides is asked about them as well. The question about the last
+/// file is where the other job comes in: by then the others have been looked at, and nothing has been written.
+#[test]
+fn files_that_come_after_a_look() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("come-later"), Content::new("come-later"));
+    let folder = s.join("in");
+    save(folder.join("empty.txt"), "");
+    save(folder.join("large.bin"), c.make(Kind::Random, 3_000_000));
+    save(folder.join("small.txt"), "small");
+    save(folder.join("w.txt"), "w");
+    save(folder.join("z.txt"), "z");
+    let new = files_in(&folder);
+    let late = ["empty.txt", "large.bin", "small.txt"];
+    for name in names_of_kinds() {
+        good(pack(s.join(name), &folder, &Fast.options()), name);
+        let a = good(open_with(s.join(name), ""), name);
+        for choice in [Conflict::Skip, Conflict::Rename, Conflict::Replace, Conflict::Abort] {
+            let (what, to, asked) = (format!("{name}, {choice:?}"), s.fresh(), Mutex::new(Vec::new()));
+            save(to.join("w.txt"), "mine");
+            save(to.join("z.txt"), "mine");
+            let ask = |i: &ConflictInfo| {
+                asked.lock().unwrap().push(i.incoming.path.clone());
+                match &i.incoming.path[..] {
+                    "w.txt" => return Conflict::Rename,
+                    "z.txt" => {}
+                    _ => {
+                        assert_eq!(i.existing_size, 6, "{what}");
+                        return choice;
+                    }
+                }
+                late.iter().for_each(|name| save(to.join(name), "theirs"));
+                // the first number that is free, and the next one
+                save(to.join("w (2).txt"), "theirs");
+                save(to.join("w (3).txt"), "theirs");
+                Conflict::Skip
+            };
+            let options = ExtractOptions { on_conflict: Some(&ask), ..Default::default() };
+            let r = a.extract(&[], &to, &options, NO_PROGRESS, &never());
+            let mut asked = asked.into_inner().unwrap();
+            let mut expected = files(["w.txt", "z.txt"].map(|name| (name, "mine")));
+            expected.extend(files(late.iter().chain(&["w (2).txt", "w (3).txt"]).map(|name| (name, "theirs"))));
+            if choice == Conflict::Abort {
+                fails(r, Errc::Cancelled, &what);
+                assert_eq!(asked.len(), 3, "{what}: nobody is asked again after that");
+                let mut there = files_in(&to);
+                there.remove("w (4).txt"); // it may have been complete already
+                same_files(&there, &expected, &what);
+                continue;
+            }
+            let r = good(r, &what);
+            asked.sort();
+            assert!(asked.iter().eq(new.keys()), "{what}: {asked:?}");
+            expected.insert("w (4).txt".into(), b"w".to_vec());
+            for name in late {
+                match choice {
+                    Conflict::Rename => expected.insert(name.replace('.', " (2)."), new[name].clone()),
+                    Conflict::Replace => expected.insert(name.into(), new[name].clone()),
+                    _ => None,
+                };
+            }
+            same_files(&files_in(&to), &expected, &what);
+            assert!(r.skipped.is_empty(), "{what}: {:?}", r.skipped);
+            assert_eq!(r.files, if choice == Conflict::Skip { 1 } else { 4 }, "{what}");
+            remove_all(&to).unwrap();
+        }
     }
 }
 

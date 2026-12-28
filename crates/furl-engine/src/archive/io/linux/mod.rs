@@ -327,14 +327,14 @@ pub fn create_folder(name: &Name) -> core::result::Result<bool, u32> {
         e => Err(e),
     }
 }
-/// Puts a link in the place of a file. `target`: where it leads, as it stands in the archive.
-pub fn make_link(target: &[u8], path: &Path, modified: Option<u64>) -> Result {
+/// Makes a link, unless `replace` only if there is nothing of that name. `target`: where it leads, as it stands in the archive.
+pub fn make_link(target: &[u8], path: &Path, modified: Option<u64>, replace: bool) -> Result {
     let refuse = |e: c_int| error_of(e as u32, path);
     let to = std::ffi::CString::new(target).map_err(|_| refuse(EINVAL))?;
     let name = name_for(path);
     unsafe {
         if symlink(to.as_ptr(), name.as_ptr()) != 0 {
-            if last_code() != EEXIST as u32 {
+            if last_code() != EEXIST as u32 || !replace {
                 return Err(last_error(path));
             }
             // It takes the place of what is there in one step: some disks take no links, and the old one must not be gone then.
@@ -515,7 +515,10 @@ mod tests {
         fs::set_permissions(at("a"), fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(facts_of(&at("a")).unwrap().attributes, ARCHIVE | HAS_MODE | 0o100755 << 16);
         fs::write(at("l"), b"in the way").unwrap();
-        make_link(b"a", &at("l"), Some(134_265_600_000_000_000)).unwrap();
+        let link = |replace| make_link(b"a", &at("l"), Some(134_265_600_000_000_000), replace);
+        assert_eq!(link(false).unwrap_err().code, Errc::AlreadyExists);
+        assert_eq!(fs::read(at("l")).unwrap(), b"in the way");
+        link(true).unwrap();
         let (link, mut target) = (File::open_link(&at("l")).unwrap(), [0; 9]);
         assert_eq!((link.read_at(0, &mut target).unwrap(), target[0]), (1, b'a'));
         assert_eq!(fs::read(at("l")).unwrap(), b"12");

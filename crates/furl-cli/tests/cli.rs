@@ -27,7 +27,8 @@ fn everyday_use() {
             continue;
         }
         let run = |args: &[&str]| furl(s.path(), args);
-        assert_eq!(run(&["a", name, "in"]).0, 0, "{name}: create");
+        let (code, _, complaint) = run(&["a", name, "in"]);
+        assert_eq!(code, 0, "{name}: create: {complaint}");
         assert_eq!(run(&["a", name, "more.txt", "-q"]), (0, String::new(), String::new()), "{name}: add");
         let (code, list, _) = run(&["l", name]);
         assert_eq!(code, 0, "{name}: list");
@@ -65,6 +66,43 @@ fn exit_codes() {
     save(s.join("bad.furl"), "this is no archive");
     assert_eq!(run(&["t", "bad.furl"]).0, 1);
     assert_eq!(run(&["a", "a.furl", "missing.txt"]).0, 1);
+}
+
+/// `-p` protects what it is given for, or nothing happens at all.
+#[test]
+fn passwords() {
+    let s = Scratch::new("cli-passwords");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("letter.txt"), "a letter");
+    save(s.join("in/one.txt"), "one");
+    assert_eq!(run(&["a", "plain.furl", "in"]).0, 0);
+    let before = load(s.join("plain.furl"));
+    for command in ["a", "s"] {
+        let (code, out, complaint) = run(&[command, "plain.furl", "letter.txt", "-p", "secret"]);
+        assert!(code == 1 && out.is_empty() && complaint.contains("has no password"), "{command}: {out}{complaint}");
+        assert!(load(s.join("plain.furl")) == before, "{command}: it was changed");
+        assert_eq!(run(&[command, "locked.furl", "letter.txt", "-p", "secret"]).0, 0, "{command}");
+        assert_eq!(run(&["t", "locked.furl"]).0, 1, "{command}: anybody can open it");
+        assert_eq!(run(&[command, "locked.furl", "in", "-p", "secret"]).0, 0, "{command}: once more");
+        assert_eq!(run(&["x", "locked.furl", "-o", command, "-p", "secret"]).0, 0, "{command}");
+        assert_eq!(load(s.join(command).join("in/one.txt")), b"one", "{command}");
+        std::fs::remove_file(s.join("locked.furl")).unwrap();
+    }
+    // a script whose variable has nothing in it
+    for args in [
+        &["a", "new.furl", "in", "-p", ""][..],
+        &["s", "new.furl", "in", "-p", ""],
+        &["m", "new.furl", "disk.img", "-p", ""],
+        &["add", "-p", "", "plain.furl", "in"],
+    ] {
+        let (code, _, complaint) = run(args);
+        assert!(code == 2 && complaint.contains("is empty"), "{args:?}: {code}, {complaint}");
+    }
+    assert!(!s.join("new.furl").exists() && load(s.join("plain.furl")) == before);
+    // whoever only opens one takes nothing for safe
+    for password in ["", "superfluous"] {
+        assert_eq!(run(&["t", "plain.furl", "-p", password]).0, 0, "{password:?}");
+    }
 }
 
 /// Nobody can be asked here, as in a script. Then only -y replaces what is there.
@@ -593,8 +631,10 @@ fn a_file_in_place_of_a_folder() {
 fn images() {
     let s = Scratch::new("cli-images");
     let run = |args: &[&str]| furl(s.path(), args);
-    let volumes = concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl");
-    assert_eq!(run(&["x", volumes]).0, 0);
+    // the program runs in another folder
+    let volumes = std::path::absolute(concat!(env!("CARGO_MANIFEST_DIR"), "/../furl-tests/tests/images/volumes.furl"));
+    let (code, _, complaint) = run(&["x", volumes.unwrap().to_str().unwrap()]);
+    assert_eq!(code, 0, "{complaint}");
     let (code, out, _) = run(&["m", "backup", "small clusters.img", "large sectors.img"]);
     assert!(code == 0 && out.contains("small clusters.vhdx: 6.29 MB, of which 2."), "{out}");
     assert!(out.contains("pagefile.sys (358.4 KB)") && out.contains("backup.furl: version 1: 2 files"), "{out}");
@@ -609,6 +649,7 @@ fn images() {
         (&["m", "backup.furl", "folder"], 1),
         (&["m", "backup.furl", "missing.vhdx"], 1),
         (&["m", "backup.zip", "large sectors.img"], 1),
+        (&["m", "backup.furl", "large sectors.img", "-p", "secret"], 1), // it has no password
     ] {
         assert_eq!(run(args).0, code, "{args:?}");
     }

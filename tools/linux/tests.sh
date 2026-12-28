@@ -6,8 +6,7 @@
 #
 # CPUS=0-15 keeps it on these processors of the Linux side: which ones of the PC they are is up to Windows, but it leaves half of a PC with 32 to others.
 # LINUX=name says which system of WSL does it. It is not ended afterwards: wsl --terminate NAME. Tests of archives of other kinds need libarchive.so.13
-# and 7z.so there, and say so. A few look for files under the path of this PC, for which a folder with that name is made; only "cli: images" runs elsewhere
-# and does not find it.
+# and 7z.so there, and say so: without these they do not count as failures. A few look for files under the path of this PC, for which a folder with that name is made.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 cd "$(dirname "$0")/../.."
