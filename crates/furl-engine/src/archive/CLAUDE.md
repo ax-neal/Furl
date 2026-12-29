@@ -173,6 +173,9 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   is asked again, or the next number tried. A look beforehand is only there to ask early.
 - Whoever makes an archive out of one that is there takes `Original::hold()` before anything is read from it, and gives it to `put_in_place()`. It keeps away others who want to change the archive, but nobody who reads it, and notices what other programs have done to it.
   Archives that keep versions are changed where they lie, and `open_to_change` does the same for them.
+- Disks differ, and the tests lie on one that can do everything. Pools of disks, memory cards and some network drives cannot replace a file while it is open, not even if Furl itself has it open; the folders of WSL have no locks.
+  So Furl lets go of the old archive for just the moment in which it is replaced (`give_way`). On a busy PC even that moment was long enough for another Furl to finish, whose work was lost then, so only one at a time does that (`Turn`). And without locks the way in which it is opened keeps others away. `pretend` treats all disks like such ones in tests, and
+  `python tools/disks.py FOLDER` tries the real ones: after every change to how files are opened, locked, made or replaced.
 - Extracting never replaces a file that the archive lies in (`is_own`), whatever somebody has answered. A kind that opens more files than the first one names them (`more_files`).
 - What cannot be read stays in the next version as it was in the one before (`keep_unread`), even when an ordinary archive becomes version 1. The open index has that list.
   The base for storing differences may be much older. While a file may still need its previous copy, `Older` reserves that place in the stream for it alone. Links that lead to nothing count as unread:

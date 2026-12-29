@@ -94,10 +94,13 @@ impl Unread {
         }
         // as they are really called, whichever way leads there
         let real = |path: &Path| std::fs::canonicalize(path).ok();
-        let mut unread: Vec<PathBuf> = Vec::new();
-        self.places.iter().filter_map(|(_, path)| real(path)).for_each(|path| unread.add(path));
+        let mut unread: HashSet<PathBuf> = HashSet::new();
+        for path in self.places.iter().filter_map(|(_, path)| real(path)) {
+            unread.make_room();
+            unread.insert(path);
+        }
         let is_unread = |path: &Path| {
-            !unread.is_empty() && real(path).is_some_and(|path| unread.iter().any(|x| path.starts_with(x)))
+            !unread.is_empty() && real(path).is_some_and(|path| path.ancestors().any(|x| unread.contains(x)))
         };
         let mut lost = None;
         let (mut links, mut reached) = (Family::default(), HashSet::new());
@@ -240,7 +243,8 @@ impl Work<'_> {
         }
         let adds = !matches!(self.what, What::Changes(request) if request.add.is_empty());
         refuse_password(&c, self.options, adds)?;
-        Ok((Some(c), Original::of(target)))
+        let original = Original::of(&c.file);
+        Ok((Some(c), original))
     }
 
     /// `unread`: hears of everything that people miss, by its name in the archive.
@@ -570,7 +574,7 @@ fn finish(
             turn_page(file, ledger, &cipher, fresh)?;
             // the old content comes from where it came from
             let mark = if there.is_some() { io::web_mark(new.target()) } else { Vec::new() };
-            *there = None; // before it can be replaced
+            *there = None; // from here on only `original` has it open
             new.put_in_place(&mark, There::IsStill(original))?
         }
     };

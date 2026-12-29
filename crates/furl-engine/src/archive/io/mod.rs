@@ -7,7 +7,7 @@ mod scan;
 #[cfg(windows)]
 mod windows;
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -35,7 +35,8 @@ pub fn error_of(os_code: u32, path: &Path) -> Error {
 
 /// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
 pub fn same_file(a: &Path, b: &Path) -> bool {
-    identity(a).is_some_and(|a| Some(a) == identity(b))
+    let a = identity(a);
+    a.is_some() && a == identity(b)
 }
 
 /// Something that is read like a file, although nobody has written one.
@@ -57,6 +58,24 @@ static NEVER_MAP: AtomicBool = AtomicBool::new(false);
 /// tests.
 pub fn never_map(never: bool) {
     NEVER_MAP.store(never, Ordering::Relaxed);
+}
+/// What NTFS can do is not what every disk can do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Disk {
+    AsItIs,
+    /// A pool of several disks: nothing takes the place of a file while that is open, not even if it is Furl that has it open.
+    Pool,
+    /// Memory cards, some network drives, the folders of WSL: that neither, and files have no numbers to know them by. The last ones have no locks, too.
+    Poor,
+}
+static DISK: AtomicU8 = AtomicU8::new(Disk::AsItIs as u8);
+/// Treats all disks like one of this kind where files are compared, locked and replaced, for tests. `never_map` is about reading and writing.
+pub fn pretend(disk: Disk) {
+    DISK.store(disk as u8, Ordering::Relaxed);
+}
+/// Whether it can only do what this kind can, or even less.
+fn is_only_a(disk: Disk) -> bool {
+    DISK.load(Ordering::Relaxed) >= disk as u8
 }
 static PART_SIZE: AtomicU64 = AtomicU64::new(16 << 20);
 /// Big files that are being made are mapped in parts of so many bytes: 16 MB unless a test wants something else, always a
@@ -219,7 +238,7 @@ pub fn local_path(folder: &Path, name: &str) -> PathBuf {
 #[derive(Default)]
 pub struct Original {
     /// As long as this is open nobody else begins to change it.
-    held: Option<File>,
+    held: Option<Arc<File>>,
     /// None: there was nothing.
     facts: Option<What>,
 }
@@ -231,14 +250,14 @@ impl Original {
         let held = File::open_to_replace(path)?;
         let facts = Self::look(path);
         // somebody may have been done with it before that
-        if facts.is_none_or(|(id, ..)| id != held.identity()) {
+        if facts.as_ref().is_none_or(|(id, ..)| *id != held.identity()) {
             return Err(error_of(IN_USE[0], path));
         }
-        Ok(Self { held: Some(held), facts })
+        Ok(Self { held: Some(Arc::new(held)), facts })
     }
-    /// For whoever keeps others away in another way.
-    pub fn of(path: &Path) -> Self {
-        Self { held: None, facts: Self::look(path) }
+    /// For whoever has it open to change it, which keeps others away as well.
+    pub fn of(file: &Arc<File>) -> Self {
+        Self { held: Some(file.clone()), facts: Self::look(file.path()) }
     }
     fn look(path: &Path) -> Option<What> {
         let facts = facts_of(path).ok()?;
@@ -248,20 +267,40 @@ impl Original {
     fn give_way(self, from: &Name, to: &Name, path: &Path) -> Result {
         let detail = "Somebody else has made or changed this archive in the meantime. It stays as it is now, without what was to go into it here. Try again.";
         let changed = || Error::new(Errc::InvalidArgument, detail, path);
-        if self.facts.is_none() {
+        let Self { mut held, facts } = self;
+        if facts.is_none() {
             return rename(from, to, false).map_err(|e| match classify(e) {
                 Errc::AlreadyExists => changed(),
                 _ => error_of(e, path),
             });
         }
-        if Self::look(path) != self.facts {
-            return Err(changed());
-        }
-        if !rename_over(from, to).map_err(|e| error_of(e, path))? {
-            drop(self.held); // on such a disk nothing can replace a file that is open
-            rename(from, to, true).map_err(|e| error_of(e, path))?;
-        }
-        Ok(())
+        let hold = || File::open_to_replace(path).map(Arc::new).map_err(|e| e.os_code);
+        let mut is_changed = false;
+        let done = patiently(to, || {
+            // From the look at it until it is replaced: whoever is interrupted in between could replace what another Furl has made meanwhile.
+            let _turn = Turn::take();
+            // Somebody else may have it since the last attempt, or may be done with it by now.
+            let busy = if held.is_none() { hold().map(|file| held = Some(file)).err() } else { None };
+            is_changed = Self::look(path) != facts;
+            if is_changed {
+                return Ok(());
+            }
+            if let Some(e) = busy {
+                return Err(e);
+            }
+            if !is_only_a(Disk::Pool) && replace(from, to, true).is_ok() {
+                return Ok(());
+            }
+            // "Access denied" does not say who is in the way. On many disks that is Furl itself, as long as it has the old one open. So it lets go of it, but only for
+            // this one attempt: while Furl waits for the next one nobody else may begin to change it.
+            held = None;
+            let done = replace(from, to, false);
+            if done.is_err() {
+                held = hold().ok();
+            }
+            done
+        });
+        if is_changed { Err(changed()) } else { done.map_err(|e| error_of(e, path)) }
     }
 }
 /// What becomes of a file that has the name of a new one.

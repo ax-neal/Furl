@@ -246,7 +246,7 @@ pub fn leave_out_itself(found: &mut Vec<Found>, target: &Path, stays: bool) {
     let is_it = |f: &Found| match is_link(f.attributes) {
         // It goes into the archive as a link, and so does one that leads to the archive.
         true => !stays && is_a_link && gives_way(f),
-        false => io::identity(&f.source) == Some(own) && (stays || gives_way(f)),
+        false => io::identity(&f.source).as_ref() == Some(&own) && (stays || gives_way(f)),
     };
     found.retain(|f| f.folder || !may_be(f) || !is_it(f));
 }
