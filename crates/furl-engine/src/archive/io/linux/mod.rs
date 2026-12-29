@@ -23,7 +23,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{MadeUp, Occupant, error_of};
+use super::{MADE_UP, MadeUp, Occupant, error_of};
 use crate::archive::attributes::{self, READ_ONLY, from_mode, mode_of};
 use crate::base::heap::Roomy;
 use crate::{Errc, Error, Result};
@@ -461,6 +461,23 @@ pub fn set_web_mark(_path: &Path, _mark: &[u8]) {}
 
 // ---- what is on the disk
 
+/// /proc, /sys and the like: nothing there is on a disk. The system makes up what is in a file when somebody reads it, and says before that it has 0 or 4096 bytes. So nobody
+/// can tell whether it was read as a whole, and in archives such files would be empty.
+fn is_made_up(path: &Path) -> bool {
+    const PROC: i64 = 0x9fa0;
+    const SYS: i64 = 0x6265_6572;
+    const CGROUP: i64 = 0x0027_e0eb;
+    const CGROUP_2: i64 = 0x6367_7270;
+    const DEBUG: i64 = 0x6462_6720;
+    const TRACE: i64 = 0x7472_6163;
+    let mut about: libc::statfs = unsafe { core::mem::zeroed() };
+    let done = again(|| unsafe { libc::statfs(name_for(path).as_ptr(), &mut about) });
+    done == 0 && matches!(about.f_type as i64, PROC | SYS | CGROUP | CGROUP_2 | DEBUG | TRACE)
+}
+fn made_up(path: &Path) -> Error {
+    Error::new(Errc::Unsupported, MADE_UP, path)
+}
+
 fn facts(m: &fs::Metadata) -> Option<Facts> {
     let (attributes, folder) = (from_mode(m.mode())?, m.is_dir());
     Some(Facts {
@@ -478,6 +495,9 @@ pub fn facts_of(path: &Path) -> Result<Facts> {
     let there = fs::metadata(path);
     let there = there.or_else(|e| if leads_nowhere(&e) { fs::symlink_metadata(path).map_err(|_| e) } else { Err(e) });
     let m = there.map_err(|e| error_of(e.raw_os_error().unwrap_or(EIO) as u32, path))?;
+    if is_made_up(path) {
+        return Err(made_up(path));
+    }
     facts(&m).ok_or_else(|| no_file(path))
 }
 /// What a new file would replace, with its size and time.
@@ -508,6 +528,8 @@ pub fn list_folder(path: &Path, mut f: impl FnMut(OsString, Result<Facts>) -> bo
         let entry = entry.map_err(failed)?;
         let own = || path.join(entry.file_name());
         let facts = match entry.metadata() {
+            // whoever is in there already has named it, and has heard of it
+            Ok(m) if m.is_dir() && is_made_up(&own()) => Err(made_up(&own())),
             Ok(m) => facts(&m).ok_or_else(|| no_file(&own())),
             Err(e) if e.kind() == ErrorKind::NotFound => continue, // it has just gone
             Err(e) => Err(error_of(e.raw_os_error().unwrap_or(EIO) as u32, &own())),
@@ -533,6 +555,25 @@ mod tests {
         }
         assert_eq!(ticks(i64::MIN, 0), 0);
         assert!(now() > 134_000_000_000_000_000);
+    }
+
+    /// What Linux makes up is said, and never taken for empty files.
+    #[test]
+    fn no_files_on_any_disk() {
+        for path in ["/proc", "/proc/version", "/sys"] {
+            if Path::new(path).exists() {
+                let e = facts_of(Path::new(path)).err().unwrap_or_else(|| panic!("{path} passes for a file or folder"));
+                assert_eq!((e.code, &e.detail[..]), (Errc::Unsupported, MADE_UP), "{path}");
+            }
+        }
+        let mut seen = 0;
+        list_folder(Path::new("/"), |leaf, facts| {
+            seen += u32::from(leaf == "proc" && facts.is_err_and(|e| e.detail == MADE_UP));
+            true
+        })
+        .unwrap();
+        assert_eq!(seen, u32::from(Path::new("/proc/version").exists()));
+        assert!(facts_of(&std::env::temp_dir()).is_ok());
     }
 
     #[test]

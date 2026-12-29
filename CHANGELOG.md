@@ -38,6 +38,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
 - To add a folder to an archive that has a file of the same name no longer removes that file. Both are in there now, and one of them gets a number when they are extracted, as it always was the other way round.
 - A name that is too long for the disk is called that. Furl said that it "was not found".
+- Linux: files in `/proc`, `/sys` and the like went into archives as empty files. They have no size and lie on no disk, so Furl names them and leaves them out. A snapshot with `--keep` goes on as before.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - The app: should Furl come upon a mistake of its own during a job, while it opens an archive or while it looks for updates, it says so now. Its window would have waited for ever.
 - The app: files whose names Windows does not take, such as `aux.txt` or `notes.` from an archive that was made elsewhere, can be opened with a double click and dragged out. Until now nothing happened, or they were missing.

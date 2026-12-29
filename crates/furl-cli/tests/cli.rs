@@ -438,6 +438,30 @@ fn what_linux_makes() {
     }
 }
 
+/// What is in /proc has no size and is on no disk. It never passes for empty files, and nobody has to keep all versions because of it, unless there was something real.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_linux_makes_up() {
+    let s = Scratch::new("cli-proc");
+    let run = |args: &[&str]| furl(s.path(), args);
+    for args in [&["a", "a.furl", "/proc/version", "in"][..], &["s", "s.furl", "/proc", "in"]] {
+        save(s.join("in/a.txt"), "a");
+        let (code, _, complaint) = run(args);
+        assert!(code == 1 && complaint.contains("The system makes this up"), "{args:?}: {code}, {complaint}");
+        assert_eq!(complaint.lines().count(), 1, "{complaint}");
+        assert!(run(&["l", args[1]]).1.contains("1 files, "), "{args:?}");
+    }
+    for (content, left) in [("", 1), ("something real", 2)] {
+        let archive = format!("v{left}.furl");
+        // as versions before 1.5.7 have packed it
+        save(s.join("proc/version"), content);
+        assert_eq!(run(&["s", &archive, "proc"]).0, 0);
+        let (code, _, complaint) = run(&["s", &archive, "/proc", "--keep", "1"]);
+        assert_eq!(code, 1, "{complaint}");
+        assert_eq!(run(&["v", &archive]).1.lines().count(), 1 + left, "{content:?}: {complaint}");
+    }
+}
+
 /// Somebody sits at a terminal, and types a password or presses Ctrl+C.
 #[test]
 fn at_a_terminal() {

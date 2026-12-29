@@ -49,6 +49,9 @@ const TOO_LONG: &str = "This name is too long for the disk.";
 /// Of a file or folder, as every disk has it that people use.
 const LONGEST_NAME: usize = 255;
 
+/// Only on Linux, of what is in no disk. See `is_made_up` there.
+pub const MADE_UP: &str = "The system makes this up when somebody reads it and does not say how much it is, so nobody can tell whether all of it was read. It is not in the archive.";
+
 /// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     let a = identity(a);

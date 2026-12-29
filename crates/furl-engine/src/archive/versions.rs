@@ -478,8 +478,8 @@ impl Work<'_> {
 
     /// `stays`: the archive is changed where it lies. `unread`: hears of everything that people miss, by its name in the archive.
     fn scan(
-        &self, inputs: &[Input], pool: &Pool, stays: bool, taken: &HashSet<String>, stats: &mut Stats,
-        unread: &mut Unread,
+        &self, inputs: &[Input], pool: &Pool, stays: bool, taken: &HashSet<String>, had_content: &dyn Fn(&str) -> bool,
+        stats: &mut Stats, unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let target = self.target;
         let Scanned { mut found, missed, outside, elsewhere, declined, refused, .. } = match self.what {
@@ -499,8 +499,9 @@ impl Work<'_> {
             unread.elsewhere.insert(io::key_of(&name), path);
         }
         for (s, name) in missed {
-            // What is there now but does not go into archives, like a link to a drive, is no gap.
-            if s.reason.code != Errc::Unsupported {
+            // What is there now but does not go into archives, like a link to a drive, is no gap. Nor is what Linux makes up, unless there has been
+            // something real in its place: before 1.5.7 such files went into archives, always empty.
+            if s.reason.code != Errc::Unsupported || (s.reason.detail == io::MADE_UP && had_content(&name)) {
                 unread.missed(&name, &s.path);
             }
             skipped.add(s);
@@ -623,7 +624,16 @@ impl Work<'_> {
         let mut unread = Unread::default();
         // An ordinary archive makes room for a new file, and its other names lead to the old one from then on.
         let stays = there.as_ref().is_some_and(|c| c.book.is_some());
-        let mut found = self.scan(inputs, &pool, stays, &taken, &mut stats, &mut unread)?;
+        // whether some version has a file with something in it there
+        let had_content = |name: &str| {
+            let mut place = Family::default();
+            place.add(name);
+            let has = |all: &[Item]| all.iter().any(|x| x.size != 0 && place.has(&io::key_of(&x.path)));
+            let Some(c) = &there else { return false };
+            let versions = c.book.as_ref().map_or(0, |book| book.versions.len());
+            has(&c.index.items) || (0..versions).any(|k| c.items_of(k).map_or(true, |all| has(&all)))
+        };
+        let mut found = self.scan(inputs, &pool, stays, &taken, &had_content, &mut stats, &mut unread)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());
