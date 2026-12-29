@@ -1,4 +1,4 @@
-"""Draws the chart in the README from measured numbers, for light and for dark pages, and writes the tables in docs/BENCHMARKS.md.
+"""Draws the bars in docs/BENCHMARKS.md from measured numbers, for light and for dark pages, and writes the tables in docs/BENCHMARKS.md.
 
     python bench/compare.py --json docs/benchmarks.json input...      measures and writes the numbers down
     python bench/chart.py                                             docs/images/benchmarks-light.svg, -dark.svg, docs/BENCHMARKS.md

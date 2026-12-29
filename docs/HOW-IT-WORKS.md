@@ -83,11 +83,11 @@ You choose how much time Furl may take.
 | Spends its time on | one quick search for repeats | sorting text, a quick search in the rest | long searches, large blocks, trying several methods |
 | Files that are packed already | stay closed | opened where it pays | opened wherever possible |
 | JPEG photographs | hardly smaller | hardly smaller | about a fifth smaller |
-| 101 MB of source code | 22.6 MB in 0.16 s | 18.1 MB in 0.64 s | 17.5 MB in 0.99 s |
-| A folder of 5.9 GB | 1,210 MB in 3.0 s | 785 MB in 12.0 s | 764 MB in 22.3 s |
+| 101 MB of source code | 22.6 MB in 0.16 s | 18.1 MB in 0.64 s | 17.5 MB in 0.98 s |
+| A folder of 5.9 GB | 1,210 MB in 3.2 s | 785 MB in 11.8 s | 764 MB in 22.3 s |
 
 Measured with version 1.5.6 on a PC with 12 cores. Two well-known programs for comparison: zstd, made for speed, turns the source code (the text that
-programmers write) into 26.5 MB in 0.59 s. 7-Zip, made for small archives, needs 22.0 s at its strongest setting and gets to 20.0 MB.
+programmers write) into 26.5 MB in 0.54 s. 7-Zip, made for small archives, needs 23.8 s at its strongest setting and gets to 20.0 MB.
 [BENCHMARKS.md](BENCHMARKS.md) has all numbers.
 
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to pack them nearly as thoroughly as Maximum.
@@ -344,8 +344,8 @@ In the source: [`crypto.rs`](../crates/furl-engine/src/archive/crypto.rs).
 
 ## Where is the catch?
 
-On eight of the nine sets of data in the [benchmarks](BENCHMARKS.md), Balanced makes smaller archives than 7-Zip at its strongest setting, and packs in a time
-that is not far from that of zstd at its default: from a quarter less to two fifths more. Four things make that possible:
+In the [benchmarks](BENCHMARKS.md) Balanced makes archives about as small as 7-Zip at its strongest setting (5 % smaller on average with data that its methods were not
+chosen with), and packs in about the time of zstd at its default: from two fifths less to two thirds more. Four things make that possible:
 
 - **All cores work.** The PC in the benchmarks has 12, and Furl uses them all. zstd at its default uses up to four threads. (A **thread** is one line of work;
   here every core handles two.) Added up over all cores, Furl does more work than zstd, not less.
@@ -353,11 +353,11 @@ that is not far from that of zstd at its default: from a quarter less to two fif
 - **A method that fits the data** need not search for long. Where there is nothing special about the data, the lead over 7-Zip is small: 2.7 % for eleven
   everyday folders, most of them text.
 - **Many files at a time.** For folders zstd needs `tar`, a program that puts all files into one and reads them one by one. Furl reads many side by side. With a
-  single large file that advantage is gone: for 212 MB Balanced needs 0.29 s and zstd 0.26 s.
+  single large file that advantage is gone: for 212 MB Balanced needs 0.29 s and zstd 0.28 s.
 
 What you pay:
 
-- **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 2.0 and 2.8 GB, Maximum 3.7 and 2.6 GB. zstd needed about 0.1 GB.
+- **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 2.3 and 3.0 GB, Maximum 3.8 and 2.6 GB. zstd needed about 0.1 GB.
 - **A busy PC.** Furl keeps all cores busy; `-t 4` limits it to four threads. The fewer cores there are, the less there is of its lead in time: with 8 of
   them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#the-number-of-cores)).
 - **A young format.** Version 1.0 came out in December 2026; ZIP and 7z have been in use for decades. Do not expect other programs to open `.furl` files.

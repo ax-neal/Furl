@@ -118,7 +118,7 @@ folder `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py c
 ## Benchmarks
 
 The README always shows current ones. Whoever changes size, speed or memory measures again with `bench/compare.py` and brings `README.md` and `docs/BENCHMARKS.md` up to date in the same change, with the version that was measured.
-`--json docs/benchmarks.json` writes the numbers down, and `python bench/chart.py` draws the chart of the README from them (`docs/images/benchmarks-light.svg` and `-dark.svg`): nobody writes numbers into it by hand. All sets in the chart have to be
+`--json docs/benchmarks.json` writes the numbers down, and `python bench/chart.py` and `python bench/evidence.py` draw the charts and write the tables of the README and of `BENCHMARKS.md` from them (`docs/images/tradeoff-*.svg`, `unseen-*.svg` and `benchmarks-*.svg`): nobody writes numbers into it by hand. All sets in the chart have to be
 measured with the same number of processors. `python bench/when_quiet.py UNTIL FURL.exe` makes the final numbers on a PC that others use, too: every set waits until the rest of the PC is quiet.
 
 ## Releases
