@@ -6,7 +6,9 @@ use std::process::Command;
 
 use furl_engine::archive::other::crc32;
 use furl_tests::handmade::{Member, Zip, entry, member, tar, zip};
-use furl_tests::{Content, Kind, Scratch, files_in, in_old_letters, load, make, save};
+use furl_tests::{
+    Content, Kind, Scratch, a_folder, files_in, in_old_letters, load, make, remove_all, same_files, save,
+};
 
 /// Exit code, output, complaints.
 fn furl(folder: &Path, args: &[impl AsRef<OsStr>]) -> (i32, String, String) {
@@ -742,6 +744,24 @@ fn archives_that_unpack_themselves() {
     assert_eq!(run(&["a", "plain.exe", "more.txt"]).0, 1);
     assert_eq!(furl_tests::load(s.join("plain.exe")), furl_tests::load(&module));
     assert_eq!(run(&["a", "x.furl", "in", "--open", "in/one.txt"]).0, 2);
+
+    // it is built in another way than all other programs, so somebody has to see it unpack something of every kind
+    let mut c = Content::new("cli-self");
+    for level in ["-1", "-2", "-3", "-4"] {
+        let folder = s.fresh();
+        a_folder(&mut c).iter().for_each(|(name, data)| save(folder.join(name), data));
+        for (i, kind) in Kind::ALL.into_iter().enumerate() {
+            save(folder.join(format!("kinds/{i}")), c.make(kind, 100_000));
+        }
+        let from = folder.to_str().unwrap();
+        assert_eq!(run(&["a", "kinds.furl.exe", from, level, "-q"]).0, 0, "{level}");
+        assert_eq!(start("kinds.furl.exe", &["-s", "-o", "all"]), 0, "{level}");
+        let there = s.join("all");
+        let there = if there.join("kinds").exists() { there } else { there.join(folder.file_name().unwrap()) };
+        same_files(&files_in(&there), &files_in(&folder), level);
+        remove_all(&s.join("all")).unwrap();
+        std::fs::remove_file(s.join("kinds.furl.exe")).unwrap();
+    }
 }
 
 /// Old programs wrote names in the letters of the command line, and passwords in those of Windows. Neither the manifest nor
