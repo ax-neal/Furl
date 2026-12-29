@@ -2,6 +2,7 @@
 //! the disk so that nothing can be lost. `ledger.rs` has what such an archive looks like.
 use core::sync::atomic::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -77,6 +78,8 @@ struct Unread {
     places: Vec<(String, PathBuf)>,
     /// Links to folders that are packed under another name, and where they are on the disk.
     elsewhere: HashMap<String, PathBuf>,
+    /// See `Scanned`.
+    declined: HashSet<OsString>,
 }
 impl Unread {
     /// What was not there, or could not be listed. A link that leads to nothing is one of these: most likely it leads to a drive that is missing.
@@ -89,8 +92,10 @@ impl Unread {
         self.places.add((io::key_of(name), path.into()));
     }
     /// Of several links that lead to the same place only one is followed, and that may be another one than for the version before. If something in there is out of reach now, or cannot be read, that version
-    /// has it under a name where nobody has looked. Returns the first of what cannot stay under that name, because its place in the stream `is_taken` by another file with the same contents.
-    fn look_elsewhere(&mut self, previous: &[Item], mut is_taken: impl FnMut(&Item) -> bool) -> Option<PathBuf> {
+    /// has it under a name where nobody has looked. What is left out by its name, or because of where a link leads, stays out on that way as well. Returns the first of what cannot stay under that name, because its place in the stream `is_taken` by another file with the same contents.
+    fn look_elsewhere(
+        &mut self, previous: &[Item], exclude: &[String], mut is_taken: impl FnMut(&Item) -> bool,
+    ) -> Option<PathBuf> {
         if self.places.is_empty() || self.elsewhere.is_empty() {
             return None;
         }
@@ -113,12 +118,22 @@ impl Unread {
             }
             // from the link on, every step has to lead somewhere
             let mut path: Option<PathBuf> = None;
-            for end in key.match_indices('/').map(|(at, _)| at).chain([key.len()]) {
+            let ends = key.match_indices('/').map(|(at, _)| at).chain([key.len()]);
+            for (end, leaf) in ends.zip(x.path.split('/')) {
                 let name = &key[..end];
                 match &mut path {
                     None => path = self.elsewhere.get(name).cloned(),
                     Some(path) => {
-                        path.push(name.rsplit('/').next().unwrap());
+                        let is_declined = |folder: &Path| {
+                            real(folder).is_some_and(|x| self.declined.contains(&io::key_of_path(&x.join(leaf))))
+                        };
+                        if !reached.contains(name)
+                            && (io::is_excluded(leaf.as_ref(), exclude)
+                                || (!self.declined.is_empty() && is_declined(path)))
+                        {
+                            break;
+                        }
+                        path.push(leaf);
                         if reached.contains(name) {
                             continue;
                         }
@@ -259,7 +274,7 @@ impl Work<'_> {
         &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, stats: &mut Stats, unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let target = self.target;
-        let Scanned { mut found, missed, outside, elsewhere, .. } = match self.what {
+        let Scanned { mut found, missed, outside, elsewhere, declined, .. } = match self.what {
             What::Made(look) => {
                 let _span = trace::span("(scan)");
                 let found = look()?;
@@ -268,7 +283,7 @@ impl Work<'_> {
             }
             _ => look_around(inputs, self.options, pool, self.status, self.stop)?,
         };
-        stats.links_outside = outside;
+        (stats.links_outside, unread.declined) = (outside, declined);
         let skipped = &mut stats.skipped;
         for (name, path) in elsewhere {
             unread.elsewhere.make_room();
@@ -405,7 +420,7 @@ impl Work<'_> {
         if matches!(self.what, What::Changes(_)) {
             unread = Unread::default(); // everything that nobody has found stays anyway
         } else if !unread.places.is_empty() {
-            unread.look_elsewhere(previous, |_| false); // nothing has a place so far
+            unread.look_elsewhere(previous, &options.exclude, |_| false); // nothing has a place so far
             for (input, name) in inputs.iter().map(|x| (x, io::name_of(x))) {
                 let is_missing = if name.is_empty() { unread.drive } else { unread.folders.has(&io::key_of(&name)) };
                 if is_missing && stats.stale.is_none() {
@@ -473,7 +488,7 @@ impl Work<'_> {
         let written = w.stop_here();
         if known != stats.skipped.len()
             && !matches!(self.what, What::Changes(_))
-            && let Some(path) = unread.look_elsewhere(previous, |x| older.taken(x.start))
+            && let Some(path) = unread.look_elsewhere(previous, &options.exclude, |x| older.taken(x.start))
             && stats.stale.is_none()
         {
             stats.stale = Some(path);

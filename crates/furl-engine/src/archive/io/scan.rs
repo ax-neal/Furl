@@ -1,16 +1,16 @@
 //! Lists what is on the disk.
 use core::ops::Bound;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::names::{order_in_folder, wildcard_match};
-use super::{File, Fresh, HAS_LINKS, MadeUp, archive_name, error_of, facts_of, list_folder, usual_path};
+use super::{File, Fresh, HAS_LINKS, MadeUp, archive_name, error_of, facts_of, key_of_path, list_folder, usual_path};
 use crate::archive::attributes::{HIDDEN, SYSTEM, is_link};
 use crate::base::agenda::Agenda;
-use crate::base::heap::{self, Roomy};
+use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, lock};
 use crate::base::{Fault, Res};
 use crate::{Errc, Error, Input, LinkOutside, Result, Skipped};
@@ -91,7 +91,7 @@ pub fn refresh<'a>(files: impl Iterator<Item = &'a mut Found>) {
 }
 
 /// Whether something of this name is left out.
-fn is_excluded(leaf: &OsStr, exclude: &[String]) -> bool {
+pub fn is_excluded(leaf: &OsStr, exclude: &[String]) -> bool {
     !exclude.is_empty() && {
         let shown = archive_name(leaf);
         exclude.iter().any(|p| wildcard_match(p, &shown))
@@ -248,6 +248,7 @@ struct Scan<'a> {
     later: Mutex<Vec<Later>>,
     back: Mutex<Vec<Later>>,
     outside: Mutex<Vec<Outside>>,
+    declined: Mutex<HashSet<OsString>>,
     links_seen: Mutex<Vec<(PathBuf, PathBuf)>>,
     on_found: Mutex<&'a (dyn Fn(&Found) -> bool + Sync)>,
     cancelled: AtomicBool,
@@ -306,11 +307,14 @@ impl<'a> Scan<'a> {
             let to_folder = facts.as_ref().ok().filter(|facts| facts.link && facts.folder);
             let lead = to_folder.map(|facts| self.links().look(&path, facts.attributes, &folder.path));
             if let Some(out) = self.way_out(&path, &facts, lead.as_ref(), folder) {
-                let follows = self.follows(&out);
+                let (follows, real) = (self.follows(&out), key_of_path(&out.real));
                 if !follows || out.can_follow {
                     lock(&self.outside).add(out);
                 }
                 if !follows {
+                    let mut declined = lock(&self.declined);
+                    declined.make_room();
+                    declined.insert(real);
                     return true;
                 }
             }
@@ -411,6 +415,8 @@ pub struct Scanned {
     pub can_follow: Vec<(LinkOutside, PathBuf)>,
     /// Links to folders that are packed under another name, by their names in the archive and on the disk. Nobody has gone there.
     pub elsewhere: Vec<(String, PathBuf)>,
+    /// Links that were left out because of where they lead, by `key_of_path()` of what they are really called.
+    pub declined: HashSet<OsString>,
     /// All links, followed or not, and where they led.
     pub links_seen: Vec<(PathBuf, PathBuf)>,
 }
@@ -445,6 +451,7 @@ pub fn scan(
         later: Mutex::default(),
         back: Mutex::default(),
         outside: Mutex::default(),
+        declined: Mutex::default(),
         links_seen: Mutex::default(),
         on_found: Mutex::new(on_found),
         cancelled: AtomicBool::new(false),
@@ -512,7 +519,8 @@ pub fn scan(
     let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| (x.link.clone(), x.to.clone())));
     let outside = heap::gather(all.into_iter().map(|x| x.link));
     let links_seen = core::mem::take(&mut *lock(&scan.links_seen));
-    Ok(Scanned { found, missed, outside, can_follow, elsewhere, links_seen })
+    let declined = core::mem::take(&mut *lock(&scan.declined));
+    Ok(Scanned { found, missed, outside, can_follow, elsewhere, declined, links_seen })
 }
 fn walk(
     scan: &Scan<'_>, folders: Vec<Arc<Folder>>, pool: &Pool, found: &mut Vec<Found>, missed: &mut Vec<Missed>,

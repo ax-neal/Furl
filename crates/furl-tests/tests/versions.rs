@@ -1186,6 +1186,57 @@ fn links_that_lead_to_the_same_place() {
     fs::rename(s.join("unplugged"), s.join("drive")).unwrap();
     assert_eq!(shot("it is back"), (None, below("a")));
 }
+/// What is left out by its name or because it is a link that leads outside stays out, also if it is found in another way than for the version before, leads nowhere just now, and something else cannot be read.
+#[test]
+fn left_out_on_another_way() {
+    let _alone = alone();
+    let answer = |_: &[LinkOutside], _| AboutLinks::LeaveOut;
+    let ask = LinksOutside::Ask(Arc::new(answer));
+    let (follow, leave_out) = (LinksOutside::Follow, LinksOutside::LeaveOut);
+    // names that are left out, links, and whether what is behind the link stays when nobody finds it any more
+    for (exclude, links_outside, other, stays) in [
+        ("omitted", &follow, false, false),
+        ("OMIT*", &follow, false, false),
+        ("", &leave_out, false, false),
+        ("", &follow, false, true),
+        ("", &ask, false, true),
+        ("", &ask, true, true),
+    ] {
+        let s = Scratch::new("left-out-elsewhere");
+        ["in/help", "shared/good", "target/private", "else/new"].iter().for_each(|name| save(s.join(name), name));
+        fs::create_dir(s.join("first")).unwrap();
+        if HAS_LINKS || !link_to(&s.join("target"), &s.join("shared/omitted")) {
+            return println!("Links go into archives as links here, or nobody may make any");
+        }
+        assert!(link_to(&s.join("shared"), &s.join("first/x")) && link_to(&s.join("first"), &s.join("in/m")));
+        let archive = s.join("a.furl");
+        let shot = |inputs: &[&str], options: &CreateOptions| {
+            let inputs: Vec<Input> = inputs.iter().map(|x| s.join(x).into()).collect();
+            let r = good(snapshot(&archive, &inputs, options, NO_PROGRESS, &never()), "a snapshot");
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+            (r, files_in(&to).into_keys().collect::<Vec<_>>())
+        };
+        let options = at_level(Level::Fast);
+        assert_eq!(shot(&["in"], &options).1, ["in/help", "in/m/x/good", "in/m/x/omitted/private"]);
+        fs::rename(s.join("target"), s.join("away")).unwrap();
+        if other {
+            assert!(link_to(&s.join("else"), &s.join("shared/another")));
+        }
+        let exclude = if exclude.is_empty() { Vec::new() } else { vec![exclude.to_string()] };
+        let options = CreateOptions { exclude, links_outside: links_outside.clone(), ..options };
+        let lock = keep_away_from(&s.join("in/help"));
+        for round in 0..2 {
+            let what =
+                format!("without {:?}, {links_outside:?}, another link: {other}, round {round}", options.exclude);
+            let (r, now) = shot(&["in", "first", "shared"], &options);
+            let is_there = now.iter().any(|x| x.ends_with("omitted/private"));
+            assert_eq!(is_there, stays, "{what}: {now:?}");
+            assert!(now.contains(&"in/help".into()) && r.stale.is_some(), "{what}: {now:?}");
+        }
+        drop(lock);
+    }
+}
 /// Somebody says no to one link while nobody can follow another. That is no answer about the other one: what it led to is still in the new version, and the versions before have to stay.
 #[test]
 fn links_out_of_reach_while_somebody_is_asked() {
