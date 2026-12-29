@@ -34,10 +34,11 @@ def main():
                 print(f"---- {name}: {' '.join(command)}\n{p.stdout[-6000:]}", flush=True)
                 break
             # a test that failed at first is a finding, also if it was good the second time
-            print("".join(f"{name}: {line}\n" for line in p.stdout.splitlines() if "went well alone" in line), end="", flush=True)
         else:
             last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "good"
             print(f"{name:8}{time.perf_counter() - begin:6.0f} s   {last}", flush=True)
+            if "went well alone" in p.stdout:  # good in the end, but somebody has to look for the reason
+                print(p.stdout[-6000:], flush=True)
 
     python = lambda tool, *more: [sys.executable, os.path.join(ROOT, "tools", tool), *more]
     step("format", ["cargo", "fmt", "--all", "--", "--check"])

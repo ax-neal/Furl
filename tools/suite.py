@@ -112,6 +112,7 @@ def run_all(programs, only, seeds):
     for name, exe, folder, failed, seed, text in bad:
         again = [run_one((name, exe, folder, [t], seed, os.path.join(temp, "again"))) for t in failed]
         if failed and all(r[4] == 0 and r[5] == 1 for r in again):  # one that has not run at all is not good either
+            print(f"---- {name}, the first time\n{text[-4000:]}")  # all there is to go by when somebody looks for the reason
             print(f"{name}: {', '.join(failed)} went well alone")
             continue
         really += 1
