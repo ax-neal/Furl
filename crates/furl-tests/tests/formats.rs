@@ -1146,7 +1146,9 @@ fn archives_with_archives_in_them() {
                 let a = good(open_with(&parts[0], ""), &what);
                 good(check_alone(&*a), &what);
                 assert!(!a.info().damaged && !a.info().can_change, "{what}");
-                same_files(&contents(&*a), &want, &what);
+                let (have, complaint) = salvage_alone(&s, &*a);
+                assert!(!complaint, "{what}: extract");
+                same_files(&have, &want, &what);
                 drop(a);
                 fs::remove_file(&parts[1]).unwrap();
                 save(&plain, &bytes[..cut]);
@@ -1154,13 +1156,7 @@ fn archives_with_archives_in_them() {
                     let what = format!("{what}, {} alone", alone.file_name().unwrap().display());
                     let Ok(a) = open_with(alone, "") else { continue };
                     let sound = check_alone(&*a).is_ok();
-                    // to files for one of them, as that takes the longest
-                    let (have, complaint) = if alone == &parts[0] {
-                        salvage_alone(&s, &*a)
-                    } else {
-                        let files = a.entries().iter().enumerate().filter(|(_, x)| !x.is_folder());
-                        (files.filter_map(|(i, x)| Some((x.path.clone(), a.whole(i).ok()?))).collect(), !sound)
-                    };
+                    let (have, complaint) = salvage_alone(&s, &*a);
                     for (name, data) in &have {
                         assert!(want.get(name) == Some(data), "{what}: {name} is not from there, or not right");
                     }
@@ -1192,11 +1188,6 @@ fn salvage_alone(s: &Scratch, a: &dyn Archive) -> (Files, bool) {
 }
 fn inner_ends(all: &[u8], inner: &[u8], at: usize) -> bool {
     all[..at].ends_with(inner)
-}
-/// Of all files, read one by one.
-fn contents(a: &dyn Archive) -> Files {
-    let files = a.entries().iter().enumerate().filter(|(_, x)| !x.is_folder());
-    files.map(|(i, x)| (x.path.clone(), good(a.whole(i), &x.path))).collect()
 }
 
 /// The same with a password, where even the names are locked. Whatever is wrong with the parts, somebody hears of it, and no file comes out that is not right.
