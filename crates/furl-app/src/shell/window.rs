@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -38,6 +38,7 @@ use super::platform;
 use crate::EXTRACTOR;
 use crate::base::geom::*;
 use crate::core::app::App;
+use crate::core::job::wait_for_all;
 use crate::core::settings::{Settings, ThemeChoice};
 use crate::core::worker::Inbox;
 use crate::gfx::canvas::Canvas;
@@ -843,7 +844,12 @@ impl Window {
                 match app {
                     Some(_) if w.0 == 0 => {}
                     Some(_) if l.0 as u32 & ENDSESSION_CLOSEAPP != 0 => self.close_window(), // saves as well
-                    Some(_) => self.save_place(),
+                    Some(app) => {
+                        self.save_place();
+                        // The program ends as soon as this returns. A job must not leave behind what it has begun.
+                        app.cancel_job();
+                        wait_for_all(Duration::from_secs(4)); // Windows itself waits for five
+                    }
                     None => {}
                 }
                 DONE

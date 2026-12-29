@@ -29,6 +29,7 @@ use crate::base::format;
 use crate::base::geom::*;
 use crate::core::app::App;
 use crate::core::archive_model::{ArchiveModel, Column, Node, Sort};
+use crate::core::job::wait_for_all;
 use crate::core::names::{Query, compare_names};
 use crate::core::settings::ThemeChoice;
 use crate::shell::drag_drop::{DropCalls, drag_data, drop_target, dropped_files};
@@ -1372,6 +1373,23 @@ impl<'a> Test<'a> {
         self.key(key::ESCAPE);
         self.pause(0.3);
         r.check(!gone() && self.working() && !self.modal(), "Escape keeps the job going");
+        self.post(WM_CLOSE, 0, LPARAM(0));
+        self.pause(0.4);
+        // Windows ends, and only waits for as long as this message takes
+        self.key(key::ESCAPE);
+        self.pause(0.3);
+        r.check(
+            self.send(WM_QUERYENDSESSION, 0, LPARAM(0)) == 1,
+            "whoever wants to shut down the PC is not kept from it",
+        );
+        let start = Instant::now();
+        self.send(WM_ENDSESSION, 1, LPARAM(0));
+        wait_for_all(Duration::ZERO);
+        let took = start.elapsed().as_secs_f64();
+        self.until(1.0, || !self.working());
+        r.check(!self.working() && took < 1.0, format!("but the job clears up first, within {took:.2} s"));
+        self.extract("D:\\Nowhere", "Harbour.furl");
+        self.pause(0.2);
         self.post(WM_CLOSE, 0, LPARAM(0));
         self.pause(0.4);
         self.click("yes");
