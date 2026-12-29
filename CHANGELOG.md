@@ -33,6 +33,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
   two folders of the same name in one backup. Now this backup stays, and so do the earlier versions.
 - Important if you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that
   you make puts it right.
+- Important on Linux if several people change the same archive: what one copy of Furl had added could be lost if another one was at work at the same moment, although both said that it was done. That only happened with archives that belong to somebody else. Now the second one says that the archive is open.
 
 ### Better
 
@@ -63,6 +64,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - A name that is too long for the disk is called that. Furl said that it "was not found".
 - The app: if the disk is full in the middle of extracting, Furl says where that is which there was room for. An update whose download breaks off says so, instead of that the file is not what it should be, and so does a second window that wants to update at the same time.
 - Linux: files in `/proc`, `/sys` and the like went into archives as empty files. They have no size and lie on no disk, so Furl names them and leaves them out. A snapshot with `--keep` goes on as before.
+- Ctrl+C while Furl asks for a password always ends it. If it came just as the question appeared, Furl went on waiting.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - The app: should Furl come upon a mistake of its own during a job, while it opens an archive or while it looks for updates, it says so now. Its window would have waited for ever.
 - The app: files whose names Windows does not take, such as `aux.txt` or `notes.` from an archive that was made elsewhere, can be opened with a double click and dragged out. Until now nothing happened, or they were missing.

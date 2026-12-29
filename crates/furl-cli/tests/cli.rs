@@ -512,6 +512,19 @@ fn at_a_terminal() {
         hidden(&screen);
         assert!(!s.join("never").exists());
     }
+    // at the very moment in which the question appears, before anybody reads the answer
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..12 {
+                    let mut t = ask(&["x", "locked.furl", "-o", "never"]);
+                    t.interrupt();
+                    let (code, screen) = t.end();
+                    assert_eq!(code, 130, "{screen:?}");
+                }
+            });
+        }
+    });
     // in the middle of the work, and more than once, as impatient people do
     let mut content = Content::new("terminal");
     let new: Vec<(String, Vec<u8>)> =

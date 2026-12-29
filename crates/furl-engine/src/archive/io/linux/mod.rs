@@ -1,4 +1,5 @@
 //! Files and folders of Linux: positional reads and writes from many threads, links, modes, times.
+mod claim;
 mod mapping;
 mod names;
 
@@ -16,6 +17,7 @@ use std::time::SystemTime;
 
 use libc::*;
 
+pub use claim::{Claim, Turn};
 pub use mapping::{Mapping, View, load_soon};
 pub use names::{
     CASE_MATTERS, Name, archive_name, disk_name, key_of, key_of_path, name_for, name_for_others, name_from_outside,
@@ -23,7 +25,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{MADE_UP, MadeUp, Occupant, error_of};
+use super::{Disk, MADE_UP, MadeUp, Occupant, error_of, is_only_a};
 use crate::archive::attributes::{self, READ_ONLY, from_mode, mode_of};
 use crate::base::heap::Roomy;
 use crate::{Errc, Error, Result};
@@ -101,6 +103,8 @@ pub struct File {
     path: PathBuf,
     /// Opened to be changed, by nobody else.
     ours: bool,
+    /// If it is to be changed or replaced.
+    claim: Option<Claim>,
 }
 impl File {
     fn open_with(name: &Name, flags: c_int) -> core::result::Result<OwnedFd, u32> {
@@ -110,7 +114,7 @@ impl File {
     /// What is there already. Something that is no file, like a pipe, is not waited for.
     fn open_there(path: &Path, access: c_int) -> Result<Self> {
         let file = Self::open_with(&name_for(path), access | O_NONBLOCK).map_err(|e| error_of(e, path))?;
-        let file = Self { file: Ok(file), path: path.to_path_buf(), ours: false };
+        let file = Self { file: Ok(file), path: path.to_path_buf(), ours: false, claim: None };
         if file.facts()?.st_mode & S_IFMT == S_IFREG { Ok(file) } else { Err(no_file(path)) }
     }
     pub fn open(path: &Path) -> Result<Self> {
@@ -124,7 +128,8 @@ impl File {
         if file < 0 {
             return Err(last_error(path));
         }
-        let file = Self { file: Ok(unsafe { OwnedFd::from_raw_fd(file) }), path: path.to_path_buf(), ours: false };
+        let file = unsafe { OwnedFd::from_raw_fd(file) };
+        let file = Self { file: Ok(file), path: path.to_path_buf(), ours: false, claim: None };
         file.write_at(0, target.as_os_str().as_bytes())?;
         Ok(file)
     }
@@ -136,17 +141,27 @@ impl File {
     /// To write to a file that is there. As long as it is open nobody can open it like this once more, and nobody who is `held()` can be reading it if
     /// it is to be `alone`. Only Furl itself keeps to that.
     pub fn open_to_change(path: &Path, alone: bool) -> Result<Self> {
-        let file = Self::open_there(path, O_RDWR)?;
-        if !file.lock(F_WRLCK, WRITER) || (alone && !file.lock(F_WRLCK, READERS)) {
+        let file = Self::open_there(path, O_RDWR)?.for_us_alone()?;
+        if alone && !file.lock(F_WRLCK, READERS) {
             return Err(error_of(EAGAIN as u32, path));
         }
         Ok(Self { ours: true, ..file })
     }
     /// For a file that another one is going to replace. As long as this one is open nobody can open it like this once more, or to change it. Everybody can read it.
     pub fn open_to_replace(path: &Path) -> Result<Self> {
-        // The lock takes the right to write to the file. Who has only that to change its folder has to do without.
-        let file = Self::open_there(path, O_RDWR).or_else(|_| Self::open(path))?;
-        if file.lock(F_WRLCK, WRITER) { Ok(file) } else { Err(error_of(EAGAIN as u32, path)) }
+        Self::open_there(path, O_RDWR).or_else(|_| Self::open(path))?.for_us_alone()
+    }
+    /// The lock takes the right to write to the file, and not every disk has locks. Who has only the right to change its folder still replaces it. So there is a claim as well. Furl up to 1.5.6 only knows the lock, and
+    /// so does whoever sees these files from another container.
+    fn for_us_alone(mut self) -> Result<Self> {
+        let s = self.facts()?;
+        self.claim = Claim::to(s.st_dev, s.st_ino);
+        let good = self.claim.is_some() && self.lock(F_WRLCK, WRITER);
+        if good { Ok(self) } else { Err(error_of(EAGAIN as u32, &self.path)) }
+    }
+    /// Lasts longer than the file is open, for as long as anybody has it.
+    pub fn claim(&self) -> Option<Claim> {
+        self.claim.clone()
     }
     /// Which file this is, whatever has its name by now.
     pub fn identity(&self) -> Option<Identity> {
@@ -158,6 +173,9 @@ impl File {
     }
     /// Locks a byte of the file for as long as it is open. True where there are no locks.
     fn lock(&self, how: c_int, byte: i64) -> bool {
+        if is_only_a(Disk::Poor) {
+            return true;
+        }
         let mut l: flock = unsafe { core::mem::zeroed() };
         (l.l_type, l.l_whence, l.l_start, l.l_len) = (how as _, SEEK_SET as _, byte, 1);
         unsafe { fcntl(self.raw(), F_OFD_SETLK, &l) == 0 || !matches!(last_code() as c_int, EAGAIN | EACCES) }
@@ -177,7 +195,7 @@ impl File {
             file = make();
         }
         match file {
-            Ok(file) => Ok(Self { file: Ok(file), path, ours: false }),
+            Ok(file) => Ok(Self { file: Ok(file), path, ours: false, claim: None }),
             Err(e) => Err(error_of(e, &path)),
         }
     }
@@ -186,7 +204,7 @@ impl File {
     }
     /// `path`: what messages call it.
     pub fn made_up(made: Arc<dyn MadeUp>, path: &Path) -> Self {
-        Self { file: Err(made), path: path.to_path_buf(), ours: false }
+        Self { file: Err(made), path: path.to_path_buf(), ours: false, claim: None }
     }
     /// -1 if it is made up: then nothing works that Linux would have to do.
     fn raw(&self) -> c_int {
@@ -400,33 +418,29 @@ pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(),
         }
         return done(unsafe { libc::rename(from, to) });
     }
-    // glibc has a function for this only since 2.28
-    let r = unsafe { syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) };
-    if r == 0 || !matches!(last_code() as c_int, EINVAL | ENOSYS | ENOTSUP) {
-        return done(r as c_int);
+    if !is_only_a(Disk::Poor) {
+        // glibc has a function for this only since 2.28
+        let r = unsafe { syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) };
+        if r == 0 || !matches!(last_code() as c_int, EINVAL | ENOSYS | ENOTSUP) {
+            return done(r as c_int);
+        }
+        // a second name does the same where disks do not know that ...
+        if unsafe { link(from, to) } == 0 {
+            unsafe { unlink(from) };
+            return Ok(());
+        }
+        if last_code() == EEXIST as u32 {
+            return Err(EEXIST as u32);
+        }
     }
-    // a second name does the same where disks do not know that ...
-    if unsafe { link(from, to) } == 0 {
-        unsafe { unlink(from) };
-        return Ok(());
-    }
-    if last_code() == EEXIST as u32 {
-        return Err(EEXIST as u32);
-    }
-    // ... and some, like those of cameras, know neither
+    // ... and some, like those of cameras, know neither. Other programs can still come in between.
+    let _turn = Turn::take();
     let mut s = unsafe { core::mem::zeroed() };
     if unsafe { lstat64(to, &mut s) } == 0 { Err(EEXIST as u32) } else { done(unsafe { libc::rename(from, to) }) }
 }
 /// The same for a file that is there. Whether somebody has it `open` only matters on some network drives.
 pub fn replace(from: &Name, to: &Name, _open: bool) -> core::result::Result<(), u32> {
     rename(from, to, true)
-}
-/// Here the lock stays while an archive is replaced, so nobody has to wait for a turn.
-pub struct Turn;
-impl Turn {
-    pub fn take() -> Self {
-        Self
-    }
 }
 /// Whoever is in the way here does not go away after a moment.
 pub fn patiently(_to: &Name, mut act: impl FnMut() -> core::result::Result<(), u32>) -> core::result::Result<(), u32> {
