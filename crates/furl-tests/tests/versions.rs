@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use furl_engine::archive::container::Container;
+use furl_engine::archive::container::{Container, HEADER_SIZE};
+use furl_engine::archive::crypto::Cipher;
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{self, HAS_LINKS, IN_USE, never_map};
 use furl_engine::archive::ledger::{Book, Ledger, Scribe, VERSIONS};
@@ -1007,17 +1008,22 @@ fn the_header_is_written_once_more() {
         let (old, header) = (&before[..HEADER], &after[..HEADER]);
         assert!(old[7] == 4 && header[7] == 5);
 
-        // Before anybody touches it, there is a copy where the next page goes, and nothing else has changed.
+        // Before anybody touches it, there is a page with a copy where the next one goes, and nothing else has changed.
         let is_new = |at: &usize| after[*at..at + PAGE] != before[*at..at + PAGE];
         let next = [PAGE, 2 * PAGE].into_iter().find(is_new).unwrap();
         let mut stopped = before.clone();
-        stopped[next..next + PAGE].fill(0);
-        stopped[next + PAGE - HEADER..next + PAGE].copy_from_slice(header);
+        stopped[next..next + PAGE].copy_from_slice(&page_of_nothing(header, password));
         save(&archive, &before);
         if let Some(lock) = keep_the_beginning(&archive, HEADER as u32) {
             assert!(change(&archive).is_err(), "{name}: nobody can write to the header");
             drop(lock);
-            assert!(load(&archive) == stopped, "{name}: the copy does not come first");
+            let there = load(&archive);
+            // what is encrypted is other bytes every time
+            let is_same = |a: usize, b: usize| there[a..b] == stopped[a..b];
+            assert!(is_same(0, next) && is_same(next + PAGE, before.len()) && there.len() == before.len(), "{name}");
+            assert!(is_same(next + 8, next + 20) && is_same(next + PAGE - HEADER, next + PAGE), "{name}: no copy");
+            assert!(!password.is_empty() || there == stopped, "{name}: the copy does not come first");
+            assert!(look_at(&archive, "nobody can write to the header") == latest, "{name}");
         }
         // cut anywhere, or nothing that anybody has ever written
         let mut broken: Vec<Vec<u8>> = (0..=HEADER).map(|n| [&header[..n], &old[n..]].concat()).collect();
@@ -1157,20 +1163,47 @@ fn a_new_version_of_what_is_damaged() {
     assert!(load(&archive)[..] == bad[..], "the archive is not what it was");
 }
 
+/// The page that says that nobody has written a state there so far, as Furl writes it for this archive.
+fn page_of_nothing(header: &[u8], password: &str) -> Vec<u8> {
+    let header: &[u8; HEADER_SIZE] = header.first_chunk().unwrap();
+    let (salt, rounds) = (header[40..56].try_into().unwrap(), u32::from_le_bytes(header[12..16].try_into().unwrap()));
+    let cipher =
+        (!password.is_empty()).then(|| Cipher::new(password, salt, rounds).unwrap_or_else(|_| panic!("a key")));
+    Ledger::new().page(header, cipher.as_ref()).unwrap_or_else(|_| panic!("a page")).to_vec()
+}
+/// Gives a page a checksum that is right.
+fn seal_page(page: &mut [u8]) {
+    let check = hash_leaf(&page[8..], 0);
+    page[..8].copy_from_slice(&check.to_le_bytes());
+}
+
 /// Whatever becomes of the newest page of an archive with versions: the state before counts, Furl says that there was a newer one, in one message, the next version puts that right and gets a number of its own. If only
-/// the older page is not right, nobody needs to know. With and without a password, in an archive of this version, and in one of version 4 that has been changed once: its header and its newest page are of this one, the
-/// older page is not.
+/// the older page is not right, nobody needs to know, unless somebody has changed it. With and without a password, in an archive of this version that has one version or two before, and in one of version 4 that has
+/// been changed once: its header and its newest page are of this one, the older page is not.
 #[test]
 fn newest_pages_that_are_not_right() {
-    const HEADER: usize = 64;
+    const HEADER: usize = HEADER_SIZE;
     const PAGE: usize = 4096;
+    #[derive(Clone, Copy, PartialEq)]
+    enum Then {
+        /// The newest version is gone, and Furl says so.
+        Lost,
+        /// All versions are there, but somebody has changed the file, and nobody can say what it was.
+        Told,
+        /// The same, and both pages are where they do not belong.
+        Moved,
+        Good,
+        Refused,
+    }
+    use Then::*;
     let _alone = alone();
     let (s, mut c) = (Scratch::new("newest-page"), Content::new("newest-page"));
     let number = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
-    for (password, from) in
-        [("", None), ("secret", None), ("", Some("1.5.0-2-versions")), ("secret", Some("1.5.0-3-versions-secret"))]
-    {
-        let name = format!("{from:?} with {password:?}");
+    let older = [("", Some("1.5.0-2-versions"), 0), ("secret", Some("1.5.0-3-versions-secret"), 0)];
+    // the second version is written where a page lies that says that there is none
+    let own = [("", None, 1), ("secret", None, 1), ("", None, 2), ("secret", None, 2)];
+    for (password, from, versions_before) in own.into_iter().chain(older) {
+        let name = format!("{from:?} with {password:?}, {versions_before} before");
         let archive = s.join("a.furl");
         fs::remove_file(&archive).ok();
         let options = CreateOptions { password: password.into(), level: Level::Fast, ..Default::default() };
@@ -1179,7 +1212,7 @@ fn newest_pages_that_are_not_right() {
         match from {
             Some(old) => save(&archive, load(format!("tests/released/{old}.furl"))),
             None => {
-                for i in 0..2 {
+                for i in 0..versions_before {
                     save(folder.join(format!("{i}")), c.make(Kind::Text, 50_000));
                     good(keep(&archive), &name);
                 }
@@ -1192,79 +1225,113 @@ fn newest_pages_that_are_not_right() {
         let (new, old) =
             if number(&after, PAGE + 8) > number(&after, 2 * PAGE + 8) { (PAGE, 2 * PAGE) } else { (2 * PAGE, PAGE) };
         assert!(after[new..new + PAGE] != before[new..new + PAGE] && after[old..old + PAGE] == before[old..old + PAGE]);
+        // another one with the same password and as many pages
+        let other = s.join("other.furl");
+        fs::remove_file(&other).ok();
+        for _ in 0..number(&after, new + 8) {
+            good(keep(&other), &name);
+        }
+        let other = load(&other);
         let versions = |a: &dyn Archive| a.info().versions.iter().map(|v| v.number).collect::<Vec<_>>();
         let all = versions(&*good(open_with(&archive, password), &name));
         let (last, earlier) = all.split_last().unwrap();
-        let bad = s.join("bad.furl");
-        let try_it = |what: &str, change: &dyn Fn(&mut Vec<u8>)| {
+
+        let mut cases: Vec<(String, Vec<u8>, Then)> = Vec::new();
+        let mut add = |then: Then, what: &str, change: &dyn Fn(&mut Vec<u8>)| {
             let mut bytes = after.clone();
             change(&mut bytes);
-            save(&bad, bytes);
-            (format!("{name}, {what}"), open_with(&bad, password))
-        };
-        // the page as it is, but for something that somebody has done to it, with a checksum that is right again
-        let sealed = |change: fn(&mut [u8])| {
-            move |b: &mut Vec<u8>| {
-                let page = &mut b[new..new + PAGE];
-                change(page);
-                let check = hash_leaf(&page[8..], 0);
-                page[..8].copy_from_slice(&check.to_le_bytes());
-            }
-        };
-        let is_lost = |what: &str, change: &dyn Fn(&mut Vec<u8>)| {
-            let (what, a) = try_it(what, change);
-            let a = good(a, &what);
-            assert!(a.info().damaged && !a.info().flaw.is_empty(), "{what}: nobody says so");
-            assert_eq!(versions(&*a), earlier, "{what}");
-            assert_eq!(a.check().err().map(|e| e.code), Some(Errc::Corrupt), "{what}");
-            drop(a);
-            let r = good(keep(&bad), &what);
-            assert!(r.stale.is_some() && r.skipped.len() == 1, "{what}: {:?}", r.skipped);
-            assert!(r.version.unwrap().number > *last, "{what}: a number that another version may have had");
-            let a = good(open_with(&bad, password), &what);
-            assert!(!a.info().damaged && versions(&*a).len() == all.len(), "{what}: it is not put right");
-            good(a.check(), &what);
+            cases.push((format!("{name}, {what}"), bytes, then));
         };
         for at in [0, 8, 15, 16, 20, 100, PAGE - HEADER, PAGE - 1] {
-            is_lost(&format!("a wrong bit at {at}"), &|b| b[new + at] ^= 4);
+            add(Lost, &format!("a wrong bit at {at}"), &|b| b[new + at] ^= 4);
         }
-        is_lost("zeros", &|b| b[new..new + PAGE].fill(0));
-        is_lost("something else", &|b| {
+        add(Lost, "zeros", &|b| b[new..new + PAGE].fill(0));
+        add(Lost, "something else", &|b| {
             b[new..new + PAGE].iter_mut().enumerate().for_each(|(i, x)| *x = (i * 7 % 251) as u8)
         });
-        is_lost("some of the page before", &|b| b[new + 24..new + 90].copy_from_slice(&before[new + 24..new + 90]));
-        is_lost("what is new is cut off", &|b| b.truncate(before.len() + 100));
-        is_lost("what is new is something else", &|b| b[before.len()..].fill(1));
-        if from.is_none() {
-            // here nobody was about to write a header of a new version
-            is_lost("nothing but a copy of the header", &|b| b[new..new + PAGE - HEADER].fill(0));
-        }
+        add(Lost, "some of the page before", &|b| b[new + 24..new + 90].copy_from_slice(&before[new + 24..new + 90]));
+        add(Lost, "what is new is cut off", &|b| b.truncate(before.len() + 100));
+        add(Lost, "what is new is something else", &|b| b[before.len()..].fill(1));
+        add(Lost, "nothing but a copy of the header", &|b| b[new..new + PAGE - HEADER].fill(0));
+        add(Lost, "zeros, and something else where the copy goes", &|b| {
+            b[new..new + PAGE - HEADER].fill(0);
+            b[new + PAGE - HEADER..new + PAGE].fill(7);
+        });
+        // every state has its place, by its count
+        add(Lost, "the older page once more", &|b| b.copy_within(old..old + PAGE, new));
+        add(Lost, "the page of another archive", &|b| b[new..new + PAGE].copy_from_slice(&other[new..new + PAGE]));
         if !password.is_empty() {
-            is_lost("another count", &sealed(|p| p[8] ^= 64));
-            is_lost("no count at all", &sealed(|p| p[8..16].fill(0)));
-            is_lost("the highest count", &sealed(|p| p[8..16].fill(0xff)));
-            is_lost("other contents", &sealed(|p| p[30] ^= 1));
-            is_lost("no copy", &sealed(|p| p[PAGE - HEADER..].fill(0)));
+            // the page as it is, but for something that somebody has done to it, with a checksum that is right again
+            let changes: [(&str, &dyn Fn(&mut [u8])); 6] = [
+                ("another count", &|p| p[8] ^= 64),
+                ("no count at all", &|p| p[8..16].fill(0)),
+                ("the highest count", &|p| p[8..16].fill(0xff)),
+                ("other contents", &|p| p[30] ^= 1),
+                ("no copy", &|p| p[PAGE - HEADER..].fill(0)),
+                ("a page of nothing that is not encrypted", &|p| {
+                    let made_up = page_of_nothing(&p[PAGE - HEADER..], "");
+                    p.copy_from_slice(&made_up);
+                }),
+            ];
+            for (what, change) in changes {
+                add(Lost, what, &|b| {
+                    change(&mut b[new..new + PAGE]);
+                    seal_page(&mut b[new..new + PAGE]);
+                });
+            }
+            add(Told, "the older page is another one", &|b| {
+                b[old + 30] ^= 1;
+                seal_page(&mut b[old..old + PAGE]);
+            });
         }
-        let changes: [(&str, &dyn Fn(&mut Vec<u8>)); 4] = [
-            ("as it was", &|_| ()),
-            ("the older page is damaged", &|b| b[old + 30] ^= 1),
-            ("the older page is gone", &|b| b[old..old + PAGE].fill(0)),
-            ("the older page has only a copy", &|b| b[old..old + PAGE - HEADER].fill(0)),
-        ];
-        for (what, change) in changes {
-            let (what, a) = try_it(what, change);
-            let a = good(a, &what);
-            assert!(!a.info().damaged && versions(&*a) == all, "{what}: {}", a.info().flaw);
-            good(a.check(), &what);
-        }
+        add(Moved, "the pages have changed places", &|b| {
+            let (one, two) = b[PAGE..3 * PAGE].split_at_mut(PAGE);
+            one.swap_with_slice(two);
+        });
+        add(Good, "as it was", &|_| ());
+        add(Good, "the older page is damaged", &|b| b[old + 30] ^= 1);
+        add(Good, "the older page is gone", &|b| b[old..old + PAGE].fill(0));
+        add(Good, "the older page has only a copy", &|b| b[old..old + PAGE - HEADER].fill(0));
         for (what, size) in [("both pages", after.len()), ("no pages", PAGE), ("half a page", PAGE + 100)] {
-            let (what, a) = try_it(what, &|b| {
+            add(Refused, what, &|b| {
                 (b[old + 30], b[new + 30]) = (b[old + 30] ^ 1, b[new + 30] ^ 1);
                 b.truncate(size);
             });
-            fails(a.map(drop), Errc::Corrupt, &what);
         }
+        side_by_side(&cases, |(what, bytes, then)| {
+            let bad = s.fresh().join("bad.furl");
+            save(&bad, bytes);
+            let a = open_with(&bad, password);
+            if *then == Refused {
+                fails(a.map(drop), Errc::Corrupt, what);
+                return;
+            }
+            let a = good(a, what);
+            let is_good = *then == Good;
+            assert_eq!(
+                (a.info().damaged, !a.info().flaw.is_empty()),
+                (!is_good, !is_good),
+                "{what}: {}",
+                a.info().flaw
+            );
+            assert_eq!(versions(&*a), if *then == Lost { earlier } else { &all[..] }, "{what}");
+            assert_eq!(a.check().err().map(|e| e.code), (!is_good).then_some(Errc::Corrupt), "{what}");
+            drop(a);
+            let r = good(keep(&bad), what);
+            assert_eq!((r.stale.is_some(), r.skipped.len()), (!is_good, usize::from(!is_good)), "{what}");
+            assert!(r.version.unwrap().number > *last, "{what}: a number that another version may have had");
+            let mut there = all.len() + usize::from(*then != Lost);
+            if *then == Moved {
+                // the first one only takes the place of one of them
+                good(keep(&bad), what);
+                there += 1;
+            }
+            let a = good(open_with(&bad, password), what);
+            assert!(!a.info().damaged && versions(&*a).len() == there, "{what}: it is not put right");
+            good(a.check(), what);
+            drop(a);
+            remove_all(bad.parent().unwrap()).unwrap();
+        });
     }
 }
 
@@ -1276,7 +1343,8 @@ fn an_older_archive_whose_newest_page_is_not_right() {
     let _alone = alone();
     let s = Scratch::new("older-damaged");
     let number = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
-    for (name, password) in [("1.5.0-2-versions", ""), ("1.5.0-3-versions-secret", "secret"), ("1.5.2-2-notes", "")] {
+    let archives = [("1.5.0-2-versions", ""), ("1.5.0-3-versions-secret", "secret"), ("1.5.2-2-notes", "")];
+    for ((name, password), zeros) in archives.into_iter().flat_map(|x| [(x, false), (x, true)]) {
         let archive = s.join(format!("{name}.furl"));
         let mut bytes = load(format!("tests/released/{name}.furl"));
         let new = if number(&bytes, PAGE + 8) > number(&bytes, 2 * PAGE + 8) { PAGE } else { 2 * PAGE };
@@ -1286,14 +1354,21 @@ fn an_older_archive_whose_newest_page_is_not_right() {
             (a.info().versions.iter().map(|v| v.number).collect::<Vec<_>>(), a.info().flaw.clone())
         };
         let all = versions().0;
-        bytes[new + 40] ^= 1;
+        if zeros {
+            bytes[new..new + PAGE].fill(0);
+        } else {
+            bytes[new + 40] ^= 1;
+        }
         save(&archive, &bytes);
         let (left, flaw) = versions();
-        assert!(bytes[7] == 4 && flaw.contains("newest state") && left.len() <= all.len(), "{name}: {left:?}, {flaw}");
+        assert!(bytes[7] == 4 && left.len() <= all.len(), "{name}: {left:?}");
+        // When versions have gone both pages tell the same in the end. If one of them is full of zeros then, nothing says that it was the newer one, and nobody misses anything.
+        let is_told = flaw.contains("newest state");
+        assert!(is_told || zeros && left == all, "{name}: {left:?}, {flaw}");
         let options = CreateOptions { password: password.into(), level: Level::Fast, ..Default::default() };
         let request = UpdateRequest { add: vec![input("Cargo.toml", "one more")], ..Default::default() };
         let r = good(update(&archive, &request, &options, NO_PROGRESS, &never()), name);
-        assert!(r.stale.is_some(), "{name}: earlier versions have to stay");
+        assert_eq!(r.stale.is_some(), is_told, "{name}: earlier versions have to stay");
         let next = r.version.unwrap().number;
         assert!(next > *all.iter().max().unwrap(), "{name}: {next} may have been the number of another version");
         assert_eq!(load(&archive)[7], 5, "{name}");
@@ -1303,6 +1378,65 @@ fn an_older_archive_whose_newest_page_is_not_right() {
             good(good(open_at(&archive, n, password), name).check(), name);
         }
     }
+}
+
+/// Where the page of its second version is going to be, a new archive has one that says that there is none so far. So nobody takes a second version whose page is lost for one that never came to its end, or gives its number to
+/// another one. Archives of version 4 have zeros there: they only tell that something is wrong if there is something behind the first version.
+#[test]
+fn a_second_version_that_is_lost() {
+    const PAGE: usize = 4096;
+    let _alone = alone();
+    let s = Scratch::new("second-version");
+    let (archive, folder) = (s.join("a.furl"), s.join("in"));
+    let try_it = |what: &str, password: &str, bytes: &[u8], there: usize, is_lost: bool| {
+        let what = format!("{what}, password {password:?}");
+        save(&archive, bytes);
+        let a = good(open_with(&archive, password), &what);
+        let last = a.info().version;
+        assert_eq!((a.info().versions.len(), a.info().damaged), (there, is_lost), "{what}: {}", a.info().flaw);
+        assert_eq!(a.check().is_err(), is_lost, "{what}");
+        drop(a);
+        // the next one puts it right, and leaves out the number that the lost one had
+        let options = CreateOptions { password: password.into(), ..at_level(Level::Fast) };
+        let r = good(keep(&archive, &folder, &options), &what);
+        let next = last + 1 + u32::from(is_lost);
+        assert_eq!((r.version.unwrap().number, r.stale.is_some()), (next, is_lost), "{what}");
+        let a = good(open_with(&archive, password), &what);
+        assert!(!a.info().damaged && a.info().versions.len() == there + 1, "{what}: {}", a.info().flaw);
+        good(a.check(), &what);
+    };
+    for password in ["", "secret"] {
+        let options = CreateOptions { password: password.into(), ..at_level(Level::Fast) };
+        fs::remove_file(&archive).ok();
+        save(folder.join("one"), "one");
+        good(keep(&archive, &folder, &options), "first");
+        let first = load(&archive);
+        let page = &first[PAGE..2 * PAGE];
+        assert!(page[..8] == hash_leaf(&page[8..], 0).to_le_bytes() && page[8..16] == [0; 8], "there is no such page");
+        save(folder.join("two"), "two");
+        good(keep(&archive, &folder, &options), "second");
+        let second = load(&archive);
+        let without = |of: &[u8], page: usize| {
+            let mut bytes = of.to_vec();
+            bytes[page * PAGE..][..PAGE].fill(0);
+            bytes
+        };
+        try_it("as it was", password, &first, 1, false);
+        try_it("with a second one", password, &second, 2, false);
+        try_it("a second one that broke off", password, &[&first, &second[first.len()..]].concat(), 1, false);
+        try_it("a second one without its page", password, &without(&second, 1), 1, true);
+        // that page has nothing to say but that there is no other
+        try_it("without the page for the second", password, &without(&first, 1), 1, false);
+        // and is nothing to go back to
+        for bytes in [without(&first, 2), without(&without(&second, 1), 2)] {
+            save(&archive, bytes);
+            fails(open_with(&archive, password).map(drop), Errc::Corrupt, "without the first page");
+        }
+    }
+    let older = load("tests/released/1.5.0-2-image.furl");
+    assert!(older[7] == 4 && older[PAGE..2 * PAGE] == [0; PAGE], "it has a second page");
+    try_it("of version 4", "", &older, 1, false);
+    try_it("of version 4, and something behind it", "", &[&older[..], &[1; 5000]].concat(), 1, true);
 }
 
 /// A page that is encrypted knows the header of its archive. Whoever does not have the password cannot give it another one, or have it pass for a page of an older version, which knows none.
@@ -1365,12 +1499,14 @@ fn pages_know_their_header() {
         });
         changed("an older header", &|b| as_older(b));
     }
-    // Power that fails is no damage: the page of this version is not complete, the older one is there, and the header is the newer one already.
-    let mut half = after.clone();
-    half[new..new + PAGE - HEADER].fill(0);
-    save(&archive, half);
-    let a = good(open_with(&archive, "secret"), "the older page");
-    assert!(a.info().versions.len() == count - 1 && !a.info().damaged);
+    // Power that fails is no damage: nobody has written the page of this version so far, the older one is there, and the header is the newer one already. But zeros are.
+    for (page, is_damaged) in [(page_of_nothing(&after, "secret"), false), (vec![0; PAGE], true)] {
+        let mut half = after.clone();
+        half[new..new + PAGE].copy_from_slice(&page);
+        save(&archive, half);
+        let a = good(open_with(&archive, "secret"), "the older page");
+        assert_eq!((a.info().versions.len(), a.info().damaged), (count - 1, is_damaged));
+    }
 }
 
 /// The same contents can have one name in one version and another one in the next, and then both of them. In the archive they lie at one place, and only one file of a version can have that.
@@ -1936,6 +2072,104 @@ fn the_same_name_size_and_date() {
         assert_eq!(shot("3.furl", "once more"), (0, vec!["alpha".into(), "alpha".into()]));
     }
 }
+/// Furl up to 1.5.6 took such files for each other. In this archive, which it has made, "jobs/item" of the second version has the contents of a file that had gone by then. Nothing in there tells, and size and date still fit. So all files
+/// whose names several inputs have are read once, for the first version for which none of these inputs is out of reach, and no others. Every version says which Furl has made it and whether it vouches for its files, so nothing else that
+/// is done to the archive uses that up.
+#[test]
+fn what_an_older_furl_has_mixed_up() {
+    let _alone = alone();
+    let s = Scratch::new("mixed-up");
+    let (archive, folder) = (s.join("a.furl"), s.join("in"));
+    let o = CreateOptions { skip_unreadable: true, ..at_level(Level::Balanced) };
+    let latest = || {
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+        String::from_utf8(load(to.join("jobs/item"))).unwrap()
+    };
+    let last = || {
+        let c = Container::open(&archive, "", &never()).unwrap_or_else(|_| panic!("open"));
+        let v = c.book.as_ref().unwrap().versions.last().unwrap();
+        (v.by, v.proven)
+    };
+    // the bytes that were read for another version, what the file is in there, and whether that vouches for its files
+    let shot = |inputs: &[&str], what: &str| {
+        let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(folder.join(x))).collect();
+        let r = good(snapshot(&archive, &inputs, &o, NO_PROGRESS, &never()), what);
+        let (by, proven) = last();
+        assert_eq!(by, VERSION_NUMBER, "{what}");
+        (r.version.unwrap().read, latest(), proven)
+    };
+    let all = ["A/jobs", "B/jobs", "other"];
+    let begin = || {
+        remove_all(&folder).ok();
+        save(&archive, load("tests/released/1.5.6-2-mixed-up.furl"));
+        fs::create_dir_all(folder.join("A/jobs")).unwrap();
+        for (name, text) in [("B/jobs/item", "bravo"), ("other", "other")] {
+            save(folder.join(name), text);
+            io::set_folder_times(&folder.join(name), YEAR_2020).unwrap();
+        }
+        assert_eq!((latest(), last()), ("alpha".into(), (0, false)), "that archive is in order, so this says nothing");
+    };
+    let (wrong, right) = ("alpha".to_string(), "bravo".to_string());
+    let heals = |what: &str| {
+        assert_eq!(shot(&all, what), (5, right.clone(), true), "{what}: the first one");
+        assert_eq!(shot(&all, what), (0, right.clone(), true), "{what}: that is only necessary once");
+    };
+
+    begin();
+    heals("nothing else");
+
+    begin();
+    good(drop_versions(&archive, &[1], &o), "forget");
+    assert_eq!(last(), (0, false));
+    heals("a version has gone before");
+
+    begin();
+    save(s.join("new"), "new");
+    let request = UpdateRequest { add: vec![input(s.join("new"), "new")], ..Default::default() };
+    good(update(&archive, &request, &o, NO_PROGRESS, &never()), "add");
+    assert_eq!((last(), latest()), ((VERSION_NUMBER, false), wrong.clone()), "nobody has read that file");
+    heals("something was added before");
+
+    // a drive that is away, whichever of them
+    for name in ["A/jobs", "B/jobs"] {
+        begin();
+        let away = folder.join("away");
+        fs::rename(folder.join(name), &away).unwrap();
+        for _ in 0..2 {
+            assert_eq!(shot(&all, name), (0, wrong.clone(), false), "{name} is away");
+        }
+        fs::rename(&away, folder.join(name)).unwrap();
+        heals(name);
+    }
+
+    // as long as no other input has its names nobody asks
+    begin();
+    assert_eq!(shot(&["B/jobs", "other"], "one input"), (0, wrong, false));
+    heals("one input");
+
+    // a file that is always open must not cost the reading of all others every time
+    begin();
+    let open = folder.join("A/jobs/open");
+    save(&open, "open");
+    io::set_folder_times(&open, YEAR_2020).unwrap();
+    if let Some(lock) = keep_away_from(&open) {
+        heals("a file that is open");
+        drop(lock);
+        assert_eq!(shot(&all, "not any more"), (4, right, true));
+    }
+
+    // whatever this Furl has read itself is as good, also in an archive that has kept no versions so far
+    fs::remove_file(&archive).unwrap();
+    good(make(&archive, &[input(folder.join("B/jobs"), "jobs")], &o), "an ordinary one");
+    for _ in 0..2 {
+        shot(&all, "from an ordinary one");
+    }
+    let c = Container::open(&archive, "", &never()).unwrap_or_else(|_| panic!("open"));
+    let versions = &c.book.as_ref().unwrap().versions;
+    assert!(versions.len() == 3 && versions.iter().all(|v| v.by == VERSION_NUMBER && v.proven));
+}
+
 /// One of two folders of the same name is away while the files of the other one change again and again, and then that one is away. Only so many old states stay beside the files that have the name now. If the last one
 /// of what is out of reach is not among them it is in an earlier version, so all of those stay.
 #[test]

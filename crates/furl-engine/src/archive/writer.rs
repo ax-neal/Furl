@@ -771,7 +771,7 @@ impl<'a> Writer<'a> {
         {
             let _span = trace::span("(pack index)");
             let mut plain = ByteWriter::new();
-            (header.version, header.program) = (LATEST_VERSION, PROGRAM);
+            (header.version, header.program) = (LATEST_VERSION, VERSION_NUMBER);
             #[cfg(test)]
             let index = tests::perhaps_wrong(index);
             index.serialize_groups(&mut plain, header.version);

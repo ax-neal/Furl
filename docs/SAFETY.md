@@ -53,6 +53,7 @@ it only downloads and installs when you say so. The programs do not have a signa
 - It does not run in a sandbox: Furl may do whatever you may do.
 - It does not look for viruses. Files are written as they are, and the virus scanner sees them then.
 - An archive with a password shows how large it is, and that Furl made it.
+- Whoever can write to an archive and has an older copy of it can put that back, also with a password, and nothing in the file tells. With versions, the date of the newest one shows it.
 
 ## Found something?
 

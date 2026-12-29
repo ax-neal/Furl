@@ -915,7 +915,7 @@ fn released_archives() {
         assert!((1..=4).contains(&a.info().format_version), "{what}: version {}", a.info().format_version);
         good(a.check(), &what);
         let versions: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
-        let how_many = [("versions", 4), ("notes", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
+        let how_many = [("versions", 4), ("notes", 2), ("mixed", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
         assert_eq!(versions.len(), how_many.map_or(0, |x| x.1), "{what}");
         for n in &versions {
             good(good(open_version(&path, password, *n, &never()), &what).check(), &what);
@@ -956,7 +956,7 @@ fn released_archives() {
             good(a.check(), &what);
         }
     }
-    assert_eq!(count, 24);
+    assert_eq!(count, 25);
 }
 
 /// The header says which Furl has written an archive, and if that keeps versions, every page does. That is for people, and for a later Furl that knows of a mistake of an earlier one. A number that is higher than the own one is no

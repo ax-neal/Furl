@@ -11,9 +11,7 @@ use super::contents::{Family, thread_count};
 use super::create::{Going, kind_of_new, leave_out_itself, leave_out_names, look_around, make_unique, refuse_password};
 use super::index::{Group, Item};
 use super::io::{self, File, Found, Original, Scanned, There};
-use super::ledger::{
-    Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, VERSIONS, new_header, put_in_order, settle, turn_page,
-};
+use super::ledger::{Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, VERSIONS, begin, put_in_order, settle, turn_page};
 use super::older::{Older, Prints, write_prints};
 use super::progress::{Status, reporting};
 use super::writer::{Place, Writer, Written};
@@ -117,6 +115,10 @@ impl Shared {
     fn has(&self, key: &str) -> bool {
         self.any && self.count(key) > 1
     }
+    /// The same for anything that lies in there. A whole drive has no name of its own, and what is in it can share its name with another input.
+    fn has_some_in(&self, key: &str) -> bool {
+        self.has(key) || self.any && self.inputs.keys().any(|name| name != key && ways_to(name).any(|x| x == key))
+    }
     /// If several inputs are files of the same name, all but one of them are called "a (2)" and so on. No input has that name, so this says which one it was.
     fn wanted_by_several(&self, key: &str) -> Option<String> {
         if !self.any {
@@ -156,9 +158,12 @@ impl Shared {
     }
     /// Whether a file is as the version before has it, if size and date say so. In that version its name may have been that of another input's file, and files that come from the same place often have the same date. So
     /// that is only certain if all copies that look like this have the same contents, if there are no more files now that do, and if no numbers have moved.
-    /// `lacks`: something was out of reach when that version was made, so some names in there may be those of others.
-    fn is_certain(&self, key: &str, x: &Item, looks: &HashMap<String, Looks>, lacks: bool) -> bool {
+    /// `lacks`: something was out of reach when that version was made, so some names in there may be those of others. `in_doubt`: it may be of a Furl that did not know all this.
+    fn is_certain(&self, key: &str, x: &Item, looks: &HashMap<String, Looks>, lacks: bool, in_doubt: bool) -> bool {
         let Some(file) = self.files.get(key) else { return true };
+        if in_doubt {
+            return false;
+        }
         let (mut then, mut now) = (0, 0);
         let has_number = key != io::key_of(&file.wants);
         // a file that is really called "a (2)" can have the name that one had who is called "a", and has another number now
@@ -402,6 +407,10 @@ impl Unread {
         let mut links = Family::default();
         self.elsewhere.keys().for_each(|name| links.add(name));
         links
+    }
+    /// Whether something is out of reach whose files can have names in common with those of another input.
+    fn has_shared(&self) -> bool {
+        self.places.iter().any(|(name, _)| self.shared.has_some_in(name))
     }
     fn unreadable(&mut self, name: String, path: &Path) {
         let key = io::key_of(&name);
@@ -677,8 +686,10 @@ impl Work<'_> {
         })
     }
     /// Finds out which files are as some version has them. Those with the same size and date are, unless they have changed while that
-    /// version was being made: then the date does not tell.
-    fn sort_out(&self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared) -> Res<Sorted> {
+    /// version was being made: then the date does not tell. `proven`: see `Edition`, for the new version.
+    fn sort_out(
+        &self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared, proven: bool,
+    ) -> Res<Sorted> {
         let _span = trace::span("(sort out)");
         let mut out = Sorted::default();
         let mut open: Vec<Found> = Vec::new();
@@ -702,8 +713,9 @@ impl Work<'_> {
             }
             self.check()?;
             let list = c.items_of(number)?;
-            let about = &c.book.as_ref().unwrap().versions[number].about;
-            let (created, lacks) = (about.created, about.left_out != 0);
+            let edition = &c.book.as_ref().unwrap().versions[number];
+            let (created, lacks) = (edition.about.created, edition.about.left_out != 0);
+            let in_doubt = proven && !edition.proven;
             let mut by_path: HashMap<String, usize> = HashMap::new();
             for (i, x) in list.iter().enumerate().filter(|(_, x)| !x.folder) {
                 by_path.make_room();
@@ -728,7 +740,7 @@ impl Work<'_> {
                 hits += 1;
                 let as_before = !f.unsure
                     && (x.size, x.modified) == (f.size, f.modified)
-                    && shared.is_certain(&key, x, &looks, lacks);
+                    && shared.is_certain(&key, x, &looks, lacks, in_doubt);
                 if as_before && !self.options.read_all && x.modified.saturating_add(TWO_SECONDS) < created {
                     self.status.bytes_done.fetch_add(x.size, Ordering::Relaxed);
                     self.status.files_done.fetch_add(1, Ordering::Relaxed);
@@ -848,7 +860,12 @@ impl Work<'_> {
             self.look_again(&mut found, &pool)?;
             unread.shared.look_again(&found);
         }
-        let mut sorted = self.sort_out(found, there.as_ref(), &mut older, &unread.shared)?;
+        // In a version of Furl up to 1.5.6 a file can have the contents of another one that had the same name in another input, and the same size and date. Nothing in there tells. So all files with such names are read
+        // once, but not every time because a drive is away: the new version vouches for all of them as soon as nothing of that is out of reach, and what comes from such a version is as good. If just a single file cannot be
+        // read, it does as well: that may be one that is always open.
+        let latest = book.and_then(|b| b.versions.last());
+        let proven = latest.is_none_or(|v| v.proven) || unread.shared.any && !unread.has_shared();
+        let mut sorted = self.sort_out(found, there.as_ref(), &mut older, &unread.shared, proven)?;
         let changed = core::mem::take(&mut sorted.changed);
         let (mut w, kept) = match (&there, end) {
             (Some(c), Some(end)) => {
@@ -914,7 +931,8 @@ impl Work<'_> {
         };
         status.phase(Phase::Finishing);
         let base = sorted.base.as_ref().map(|(k, list)| (*k, &list[..]));
-        let finished = finish(&mut there, original, written, kept, about, options, &items, base, prints, &pool, stop)?;
+        let edition = Edition { about, level: options.level, by: VERSION_NUMBER, proven, ..Default::default() };
+        let finished = finish(&mut there, original, written, kept, edition, &items, base, prints, &pool, stop)?;
         let v = finished.version;
         (stats.files, stats.folders, stats.bytes_in) = (v.files, v.folders, v.bytes);
         (stats.archive, stats.bytes_packed) = (finished.archive, finished.size);
@@ -934,9 +952,8 @@ struct Finished {
 /// many of the groups come from there in that case.
 #[expect(clippy::too_many_arguments)]
 fn finish(
-    there: &mut Option<Container>, original: Original, mut written: Written, kept: usize, mut about: Version,
-    options: &CreateOptions, items: &[Item], base: Option<(usize, &[Item])>, prints: Option<Prints>, pool: &Pool,
-    stop: &StopToken,
+    there: &mut Option<Container>, original: Original, mut written: Written, kept: usize, mut edition: Edition,
+    items: &[Item], base: Option<(usize, &[Item])>, prints: Option<Prints>, pool: &Pool, stop: &StopToken,
 ) -> Res<Finished> {
     let _span = trace::span("(finish version)");
     let mut groups: Vec<Group> = Vec::new();
@@ -971,7 +988,9 @@ fn finish(
         let folders = items.len() as u32 - files;
         let number = 1;
         let about = Version { number, created, comment, files, folders, bytes, read: bytes, added, left_out: 0 };
-        book.add(Edition { about, level, ..Default::default() }, &items, None, &groups, &mut scribe)?;
+        // all of it has been read when that was packed
+        let first = Edition { about, level, by: VERSION_NUMBER, proven: true, ..Default::default() };
+        book.add(first, &items, None, &groups, &mut scribe)?;
         book.ledger.next_version = 2;
     }
     groups.add_each(core::mem::take(&mut written.groups));
@@ -979,9 +998,9 @@ fn finish(
         all.add_each(core::mem::take(&mut written.prints));
         scribe.shelve(&mut book.ledger.prints, &mut counts, all.len(), |from| write_prints(&all[from..]))?;
     }
-    about.number = book.ledger.next_version as u32;
+    edition.about.number = book.ledger.next_version as u32;
     book.ledger.next_version += 1;
-    let edition = Edition { about: about.clone(), level: options.level, ..Default::default() };
+    let mut about = edition.about.clone();
     book.add(edition, items, base, &groups, &mut scribe)?;
     about.added = scribe.at - end;
     book.versions.last_mut().unwrap().about.added = about.added;
@@ -1005,10 +1024,8 @@ fn finish(
             file.path().to_path_buf()
         }
         Place::New(new) => {
-            let mut header = written.header;
-            new_header(&mut header);
             let file = new.file();
-            file.write_at(0, &header.pack())?;
+            begin(file, written.header, cipher.as_deref())?;
             file.set_size(ledger.end)?;
             turn_page(file, ledger, &cipher, fresh)?;
             // the old content comes from where it came from

@@ -108,7 +108,6 @@ What tests and reviews have shown, and what is not closed yet:
 - **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before, and 100 if each of them has a folder of its own, because every folder is opened for that. Not measured on a cold disk, a network drive or a pool.
 - **Sectors that a disk cannot read.** From an archive with damaged bytes Furl gets all that is left. If the disk refuses to read a place, Furl ends there, for all kinds of archives: it cannot tell a bad sector from a drive that has gone.
 
-- **The second version of an archive.** If damage wipes out just the 4 KB that say where it is, Furl takes it for one that was never finished: it shows the first version and says nothing. With three versions or more it notices.
 - **The menu of Windows 11** has been tried in virtual machines only. Furl knows its package by the name; that it comes from Furl's own folder is all that is checked.
 - **Two tests with a graphics card** fail on the test machine with Windows 10, with 1.5.6 as well (`with_a_graphics_card`, `a_card_with_work_left`). Why is not known; that machine has no real card.
 

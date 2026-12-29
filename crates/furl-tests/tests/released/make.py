@@ -150,6 +150,21 @@ def notes(furl, archive, desk, level):
     sys.exit("none of these is what the notes begin with")
 
 
+def mixed_up(furl, archive, desk, level):
+    """Two versions of two folders that are both called "jobs". Each had an "item", with the same size and date. When the first of them had gone, Furl up to 1.5.6 gave its contents to the other one: "jobs/item"
+    of the second version is "alpha", and that file was "bravo"."""
+    def keep():
+        for folder, _, files in os.walk(desk, topdown=False):
+            for path in [*(os.path.join(folder, x) for x in files), folder]:
+                os.utime(path, (1_577_836_800, 1_577_836_800))  # 2020
+        subprocess.run([furl, "s", "-" + level, "-q", archive, "A/jobs", "B/jobs", "other"], check=True, cwd=desk)
+
+    write(desk, {"A/jobs/item": b"alpha", "B/jobs/item": b"bravo", "other": b"other"})
+    keep()
+    os.remove(os.path.join(desk, "A", "jobs", "item"))
+    keep()
+
+
 def main():
     programs, wanted = sys.argv[1], sys.argv[2:]
     with tempfile.TemporaryDirectory(prefix="furl-released-") as work:
@@ -175,7 +190,7 @@ def main():
             ("1.0.0", "13", small, []), ("1.3.1", "23", large, []), ("1.4.1", "123", small, []), ("1.4.1", "2", large, []),
             ("1.0.0", "3", os.path.join(small, "table"), []), ("1.4.1", "0", os.path.join(small, "packed"), []), ("1.4.1", "3", os.path.join(small, "source"), ["-p", "secret"]),
             ("1.5.0", "123", small, []), ("1.5.0", "123", new, []), ("1.5.0", "2", large, []), ("1.5.0", "2", "versions", []), ("1.5.0", "3", "versions", ["-p", "secret"]),
-            ("1.5.2", "2", "notes", []),
+            ("1.5.2", "2", "notes", []), ("1.5.6", "2", "mixed-up", []),
         ):
             if wanted and version not in wanted:
                 continue
@@ -187,6 +202,8 @@ def main():
                     versions(furl, to, os.path.join(work, "desk"), level, more)
                 elif folder == "notes":
                     notes(furl, to, os.path.join(work, "desk"), level)
+                elif folder == "mixed-up":
+                    mixed_up(furl, to, os.path.join(work, "jobs"), level)
                 else:
                     subprocess.run([furl, "a", "-" + level, "-q", *more, to, "."], check=True, cwd=folder)
                 shutil.copyfile(to, os.path.join(HERE, name))

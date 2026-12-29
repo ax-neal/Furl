@@ -24,7 +24,7 @@ use super::program::archive_behind;
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::hash::hash_leaf;
 use crate::base::{Buffer, Fault, Res};
-use crate::{Errc, Error, PROGRAM, StopToken};
+use crate::{Errc, Error, StopToken, VERSION_NUMBER};
 
 pub const HEADER_SIZE: usize = 64;
 /// PBKDF2-HMAC-SHA512
@@ -33,7 +33,7 @@ const PASSWORD_ROUNDS: u32 = 210_000;
 const MOST_ROUNDS: u32 = 10_000_000;
 pub const SIGNATURE: [u8; 7] = *b"FURL\x1a\x0d\x0a";
 
-/// What `PROGRAM` is for people: "1.6.0". Nothing if nobody knows.
+/// What `VERSION_NUMBER` is for people: "1.6.0". Nothing if nobody knows.
 pub fn name_of_program(program: u32) -> String {
     let [_, major, minor, patch] = program.to_be_bytes();
     if program == 0 { String::new() } else { format!("{major}.{minor}.{patch}") }
@@ -51,7 +51,7 @@ pub struct Header {
     pub version: u8,
     pub encrypted: bool,
     pub keeps_versions: bool,
-    /// Which Furl has written it, like `PROGRAM`. 0: one that did not say so, up to 1.5. If a mistake of a certain one comes to light, a later one knows where to look for it. It is no reason to refuse anything.
+    /// Which Furl has written it, like `VERSION_NUMBER`. 0: one that did not say so, up to 1.5. If a mistake of a certain one comes to light, a later one knows where to look for it. It is no reason to refuse anything.
     pub program: u32,
     pub rounds: u32,
     pub index_at: u64,
@@ -65,7 +65,7 @@ impl Default for Header {
             version: LATEST_VERSION,
             encrypted: false,
             keeps_versions: false,
-            program: PROGRAM,
+            program: VERSION_NUMBER,
             rounds: PASSWORD_ROUNDS,
             index_at: 0,
             index_size: 0,
@@ -385,7 +385,7 @@ mod tests {
     /// Up to version 4 of the format there is no room for it, and those numbers are flags. Nobody minds one that is higher than his own.
     #[test]
     fn who_has_written_a_header() {
-        assert_eq!(name_of_program(PROGRAM), crate::VERSION);
+        assert_eq!(name_of_program(VERSION_NUMBER), crate::VERSION);
         assert_eq!((name_of_program(0x0a_0b_0c), name_of_program(0)), ("10.11.12".into(), String::new()));
         let open = |mut h: [u8; HEADER_SIZE]| {
             let check = hash_leaf(&h[..56], 0);
@@ -399,7 +399,7 @@ mod tests {
             }
         };
         for (version, program, there) in
-            [(5, PROGRAM, PROGRAM), (5, 0xff_ff_ff, 0xff_ff_ff), (5, 0, 0), (4, PROGRAM, 0)]
+            [(5, VERSION_NUMBER, VERSION_NUMBER), (5, 0xff_ff_ff, 0xff_ff_ff), (5, 0, 0), (4, VERSION_NUMBER, 0)]
         {
             let h = Header { version, program, encrypted: true, ..Default::default() }.pack();
             assert_eq!(open(h), Some((there, true, false)), "{version}, {program}");
@@ -457,7 +457,7 @@ mod tests {
             Header { encrypted: false, ..header.clone() },
             Header { keeps_versions: true, ..header.clone() },
             Header { rounds: 1, ..header.clone() },
-            Header { program: PROGRAM + 1, ..header.clone() },
+            Header { program: VERSION_NUMBER + 1, ..header.clone() },
             Header { index_at: 1001, ..header.clone() },
             Header { index_size: 501, ..header.clone() },
             Header { salt: [8; Cipher::SALT], ..header.clone() },

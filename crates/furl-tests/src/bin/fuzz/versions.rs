@@ -9,8 +9,9 @@ use std::time::Instant;
 use furl_engine::archive::container::{Container, HEADER_SIZE, SIGNATURE};
 use furl_engine::archive::group::pack_small;
 use furl_engine::archive::index::{Index, LATEST_VERSION};
-use furl_engine::archive::ledger::{Book, PAGE, Sheet};
+use furl_engine::archive::ledger::{Book, Ledger, PAGE, Sheet};
 use furl_engine::archive::older::{Prints, write_prints};
+use furl_engine::base::bytes::ByteReader;
 use furl_engine::base::hash::hash_leaf;
 use furl_engine::base::memory;
 use furl_engine::*;
@@ -47,18 +48,23 @@ fn versions_in(archive: &Path) -> Result<Known> {
     };
     numbers.into_iter().map(look).collect()
 }
-/// Of a page that was begun and is not right: whether it still says that it is the one after the other. None if there is no such page. One with nothing but the copy of a new header at its end was not begun: the header is
-/// written once more before the page. If only zeros of that have come to the disk, nobody can tell it from a page that has been lost.
+/// Of a page that was begun and is not right: whether it still says that it is the one after the other. None if there is no such page. An archive of version 4 has zeros until its second version is written, and if there is
+/// nothing behind the first one, that has not been begun.
 fn broken_page(archive: &Path) -> Option<bool> {
     const COPY: usize = PAGE - HEADER_SIZE;
     let file = fs::read(archive).unwrap_or_default();
     let (one, two) = (file.get(PAGE..2 * PAGE)?, file.get(2 * PAGE..3 * PAGE)?);
     let count = |page: &[u8]| u64::from_le_bytes(page[8..16].try_into().unwrap());
     let is_empty = |bytes: &[u8]| bytes.iter().all(|&b| b == 0);
+    // the fifth number on a page says where the next data goes
+    let ends_there = |page: &[u8]| {
+        let mut numbers = ByteReader::new(&page[20..COPY]);
+        (0..4).for_each(|_| _ = numbers.number());
+        file.len() as u64 <= numbers.number()
+    };
     [(one, two), (two, one)].into_iter().find_map(|(page, other)| {
         let is_right = page[..8] == hash_leaf(&page[8..], 0).to_le_bytes();
-        let has_new_copy = !is_empty(&page[COPY..]) && page[COPY..] != other[COPY..];
-        let is_unused = is_empty(&page[..COPY]) && (has_new_copy || is_empty(page) && count(other) == 1);
+        let is_unused = is_empty(page) && is_empty(&other[COPY..]) && count(other) == 1 && ends_there(other);
         (!is_right && !is_unused).then(|| count(page) == count(other).wrapping_add(1))
     })
 }
@@ -153,7 +159,8 @@ fn check_versions(archive: &Path) -> Option<Known> {
     there.ok()
 }
 
-/// Turns an archive into one of those that Furl 1.5 has made: their header is written once more by whoever changes them, and there is no copy of it. What is in it stays as it is.
+/// Turns an archive into one of those that Furl 1.5 has made: their header is written once more by whoever changes them, and there is no copy of it, nor a page that says that nobody has written there so far. What is in it
+/// stays as it is.
 fn as_an_older_one(file: &mut [u8]) {
     file[7] = 4;
     file[9..12].fill(0); // it did not say which Furl it was
@@ -161,6 +168,10 @@ fn as_an_older_one(file: &mut [u8]) {
     file[HEADER_SIZE - 8..HEADER_SIZE].copy_from_slice(&check.to_le_bytes());
     for page in file[PAGE..3 * PAGE].chunks_mut(PAGE) {
         if page[..8] == hash_leaf(&page[8..], 0).to_le_bytes() {
+            if page[8..16] == [0; 8] {
+                page.fill(0);
+                continue;
+            }
             page[PAGE - HEADER_SIZE..].fill(0);
             let check = hash_leaf(&page[8..], 0);
             page[..8].copy_from_slice(&check.to_le_bytes());
@@ -441,9 +452,15 @@ impl Parts {
         }
         let page = ledger.page(&header, None).unwrap_or_else(|_| panic!("no memory for a page"));
         let place = ledger.place() as usize;
-        if rng.one_in(2) {
+        let older = rng.below(6);
+        if older < 4 {
             note("no older page");
             file[PAGE..3 * PAGE].fill(0);
+        }
+        if older == 3 {
+            note("but one that says so");
+            let nothing = Ledger::new().page(&header, None).unwrap_or_else(|_| panic!("no memory for a page"));
+            file[3 * PAGE - place..][..PAGE].copy_from_slice(&nothing);
         }
         file[place..place + PAGE].copy_from_slice(&page);
         if rng.one_in(4) {
@@ -502,13 +519,15 @@ impl Parts {
             _ => {
                 let k = rng.below(self.book.versions.len());
                 let v = &mut self.book.versions[k];
-                match rng.below(4) {
+                match rng.below(6) {
                     0 => v.back = odd_number(v.back.into(), rng) as u32,
                     1 => v.about.number = odd_number(v.about.number.into(), rng) as u32,
                     2 => v.about.files = odd_number(v.about.files.into(), rng) as u32,
+                    3 => v.by = odd_number(v.by.into(), rng) as u32,
+                    4 => v.proven = !v.proven,
                     _ => v.about.bytes = odd_number(v.about.bytes, rng),
                 }
-                note(format!("version {k} is {:?}, {} back", v.about, v.back));
+                note(format!("version {k} is {:?}, {} back, by {}, {}", v.about, v.back, v.by, v.proven));
             }
         }
     }

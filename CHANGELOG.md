@@ -23,7 +23,9 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Folders with thousands of small files are unpacked up to 12 % quicker.
 - Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened. An archive that keeps versions gets version 5 as soon as you add something to it.
 - Archives with a password: Furl notices if somebody has changed the beginning of the file, which says where everything lies, and refuses the archive. Contents and names were safe before as well. That goes for archives that this version makes or changes.
-- Archives that keep versions stand more damage: they have copies of their beginning, without which nobody could open them. So they can still be opened if just that gets damaged.
+- Archives that keep versions stand more damage: they have copies of their beginning, without which nobody could open them. So they can still be opened if just that gets damaged. And if an archive has two versions and the 4 KB that tell of the second one are damaged, Furl says so. Until now it showed the
+  first version as if there had never been another one.
+- If two folders with the same name go into one backup that Furl 1.5.7 or an older version has begun: Furl reads all files in these folders once more, whatever their size and date say, as soon as both are there. That puts right what may have been mixed up in there, see 1.5.7.
 
 ## 1.5.7
 

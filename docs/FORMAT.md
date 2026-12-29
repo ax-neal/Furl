@@ -82,9 +82,8 @@ What something is and where it belongs is authenticated along with it, so nothin
 
 "The header" is its first 56 bytes without the checksum of the index, so six numbers. Nobody can change it without the password then, or say that the index lies elsewhere. An update keeps old groups as they are, so for
 blocks it is the vintage of their group that counts, 2 or an older one. A page of version 4 has zeros where later ones have the copy, and can still be the one that counts when the header says 5 already. The copy on an encrypted page has to be the
-header of the archive, but its version may be a lower one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it. The other page counts then. Was that one the older one, which a higher
-count tells, or that the file goes on behind what it knows of, there was a newer state that nobody can read, as with a page whose checksum is wrong. What none of this prevents:
-whoever has a copy of an earlier state of an archive can put that back as a whole.
+header of the archive, but its version may be a lower one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it, and the other one counts, see "Archives that keep versions".
+What none of this prevents: whoever has a copy of an earlier state of an archive can put that back as a whole, and the same goes for a copy that somebody else has gone on with. Nothing in the file tells.
 
 **Archives that unpack themselves** (`archive/program.rs`, usually called "name.furl.exe") are a program with an archive behind it:
 
@@ -177,22 +176,28 @@ ask for another. It is not written once and for all, but grows in place, and so 
 | 8192 | 4096 | second page |
 | 12288 | | payloads of groups, and sheets, in any order |
 
-**Pages.** Eight bytes with the checksum of the rest, eight with a count, four with the size of what follows, then six numbers and lists: the end of the
+**Pages.** Eight bytes with the checksum of the rest, eight with a count, four with the size of what follows, then five numbers and three lists: the end of the
 stream, the end of all that groups have in memory, the number of the next version, that of the next sheet, where the next data goes, and three shelves:
 versions, groups, fingerprints. A shelf says how many sheets there are on it, 24 at most, and for each its position, its size, its checksum (8 bytes), its number, and how
 large it was before it was packed. From version 5 on, the last 64 bytes of a page are a copy of the header. Of the two pages that one counts whose checksum is right and whose count is higher. A change writes everything new behind what the current page
-knows of, makes sure that the disk has it, and then writes the other page (count modulo 2 says which) with the next count. So the current state is always there, whatever happens
+knows of, makes sure that the disk has it, and then writes the other page with the next count. The first page has the even ones, the second page the odd ones, from 1 on. So the current state is always there, whatever happens
 to that page while it is being written. If the newer page is right but what it tells of is not, the older one still counts, but the archive is damaged, and Furl says so.
 
 If the checksum of a page is wrong, it was the newer one if its count is one higher than that of the other page, or if the file goes on behind the place where the other page says that the next data goes.
 Then the other page counts, and there was a newer state that nobody can read: either the power went off while its page was written, or the page is damaged. Nothing in the file tells which, so Furl says both.
-Otherwise it was the older page, and nothing is missing. A page full of zeros beside one with the count 1 has never been written, and neither has one with nothing but a copy of a header that the other page does not have, see below. The next version after a state that is lost leaves out one number, as that state may have had
-a version of its own.
+Otherwise it was the older page, and nothing is missing. The next version after a state that is lost leaves out one number, as that state may have had a version of its own.
+
+If a page has the right checksum, but the password does not open it, it has the copy of another header, or it stands where one with its count does not belong, that is no accident: somebody has changed the file, and nobody can say what the newest state was.
+So Furl says the same then, whatever that page has for a count.
+
+A page with the count 0 is no state at all (from version 5 on). It has nothing on its shelves, 1 as the number of the next version, 12288 as the place of the next data and zeros for the other numbers, and it is encrypted like any other. It says that nobody has written a state there so far, so nothing is lost,
+even if the file goes on. A new archive has one as its first page, until its second state comes. Nobody goes back to it: if nothing else can be read, the archive is damaged. In version 4 there were zeros instead. These say the same as a page that is damaged: if the file goes on behind the first state,
+nobody can tell whether the second one is lost or never came to its end.
 
 **The header is written once more.** A reader that does not know what is new in a later version of the format would take it for such damage, go on from the older page, and write over the new version the next time. So
 whoever adds something that an older version of the format does not have first writes the header once more, with the new version, before the page that tells of it. If the power fails in the middle of that, there may be nothing left of
-the header. So this is the order, and after each step the disk has to have it: the copy of the new header, at the end of the page that is written next, with zeros in front of it; the header; the page. A copy that is there already is
-not written again, because it may be the only one.
+the header. So this is the order, and after each step the disk has to have it: where the page is going to be, one with the count 0, which has the copy of the new header at its end; the header; the page. If the copy is there already nobody
+writes it again, because it may be the only one.
 
 If the header cannot be read, or its signature or checksum is wrong, a copy takes its place, but only if there is a page with the right checksum where one with its count belongs (another file may have such an archive inside). Of two copies the one with the higher version
 counts, and if a reader does not know that version, it must not open the archive. The same goes for a header whose checksum is right. So all later versions of the format have to leave the signature, the version, the checksum of the header and the copies where
@@ -200,9 +205,12 @@ they are.
 
 **Sheets** are packed like half an index in version 2 and never change. No two in an archive ever have the same number, not even when one is gone.
 
-- *Versions:* how many, then for each: its number, the time when its files were listed, level, comment, numbers of files and folders, bytes in all files, in those that
+- *Versions:* how many, then for each: its number, the time when its files were listed, a byte with the level, comment, numbers of files and folders, bytes in all files, in those that
   were new or had changed, and that came into the archive for it, how many files could not be read, how many versions before it the one lies that its list is told as a difference
   to (0: the list is complete), and the sheet with that list.
+  From version 5 on, the byte with the level has 128 more, and the number of the Furl that has made this version follows it: 65536 for each 1 in the first part, 256 in the second, 1 in the third, so 67072 is Furl 1.6.0. 64 more say that this version vouches for the contents of its files. Up to
+  1.5.6 a file could get those of another one, if several inputs had something of the same name, size and date. A version vouches if it is the first one, if the one before does, or if all files with names that several inputs have were read for it, as far as they can be read, or come from a version that vouches. If it does
+  not, such files are read again as soon as none of these inputs is out of reach. If files are added to a version or taken out, the new one vouches if the old one did.
 - *Lists:* how many entries of the other version's list have gone, which (as gaps between them), then the new ones like the second half of an index. A list is in the order of the
   stream; folders and empty files come before that, by name.
 - *Groups:* like the first half of an index, without what stands there in front of the groups. The first group of a sheet counts its place in memory from 0.

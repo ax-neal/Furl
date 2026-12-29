@@ -10,20 +10,18 @@ use crate::base::pool::{lock, wait};
 use crate::base::system::message_of;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// The same as a number, for archives: 0x010600 is 1.6.0.
-pub const PROGRAM: u32 = {
-    let all = VERSION.as_bytes();
-    let (mut program, mut part, mut i) = (0, 0, 0);
-    while i < all.len() {
-        if all[i] == b'.' {
-            (program, part) = (program << 8 | part, 0);
-        } else {
-            part = part * 10 + (all[i] - b'0') as u32;
+/// The same as a number that grows with every release: 1.6.0 is 0x010600. Archives say with it which Furl has made something, so its three parts have to stay below 256.
+pub const VERSION_NUMBER: u32 = {
+    let (text, mut parts, mut i, mut k) = (VERSION.as_bytes(), [0; 3], 0, 0);
+    while i < text.len() && (text[i] == b'.' || text[i].is_ascii_digit()) {
+        match text[i] {
+            b'.' => k += 1,
+            digit => parts[k] = parts[k] * 10 + (digit - b'0') as u32,
         }
-        assert!(part < 256);
         i += 1;
     }
-    program << 8 | part
+    assert!(k == 2 && parts[0] != 0 && parts[0] < 256 && parts[1] < 256 && parts[2] < 256);
+    parts[0] << 16 | parts[1] << 8 | parts[2]
 };
 pub const EXTENSION: &str = ".furl";
 /// Of an archive that unpacks itself. Windows usually hides the last part, so that it looks like any other of Furl's, but for the icon.
@@ -360,13 +358,13 @@ pub static ARCHIVE_EXTENSIONS: [(&str, Format); 43] = {
     ]
 };
 /// Most programs are no archives, see `is_archive()`. But a new archive that somebody gives such a name is to be one that unpacks itself.
-static AS_PROGRAM: (&str, Format) = (PROGRAM_EXTENSION, Format::SelfExtracting);
+static PROGRAM: (&str, Format) = (PROGRAM_EXTENSION, Format::SelfExtracting);
 /// A name that is nothing but an extension does not count: that is a hidden file.
 fn extension_of(name: &str) -> Option<&'static (&'static str, Format)> {
     let name = &name.as_bytes()[name.rfind(['/', '\\']).map_or(0, |i| i + 1)..];
     ARCHIVE_EXTENSIONS
         .iter()
-        .chain([&AS_PROGRAM]) // comes last: it is the end of a longer one
+        .chain([&PROGRAM]) // comes last: it is the end of a longer one
         .find(|(end, _)| name.len() > end.len() && name[name.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes()))
 }
 /// The format of a new archive with this name. Nothing if the name does not say.
