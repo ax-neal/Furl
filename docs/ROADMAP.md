@@ -19,7 +19,7 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 - [ ] Programs at Balanced: blocks that copy from each other, and a better search for a few megabytes
 - [ ] Old Word files at Maximum
 - [ ] Text of Wikipedia at Balanced: enwik8 is 5 % larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
-- [ ] Source code in one TAR file, and large texts at Ultra
+- [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
 - [ ] Photographs at Balanced, textures of games, tables with prices: version 6 of the format
 
 **The app**
