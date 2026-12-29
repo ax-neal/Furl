@@ -171,16 +171,29 @@ fn a_page_that_nobody_can_read() {
         bytes[newer + from..newer + to].iter_mut().for_each(|b| *b = !*b);
         save(s.join("v.furl"), &bytes);
         let out = format!("out {what}");
-        for args in [&["t", "v.furl"][..], &["l", "v.furl"], &["v", "v.furl"], &["x", "v.furl", "-o", &out]] {
+        for args in [
+            &["t", "v.furl"][..],
+            &["l", "v.furl"],
+            &["v", "v.furl"],
+            &["x", "v.furl", "-o", &out],
+            &["x", "v.furl", "in/a.txt", "-o", "one"], // this file has been another one since
+            &["x", "v.furl", "*.txt", "-o", "some"],
+        ] {
             let (code, said, complaint) = run(args);
             assert_eq!(code, 1, "{what}, {args:?}: {said}");
             assert!(
                 complaint.contains("The newest state of this archive cannot be read"),
                 "{what}, {args:?}: {complaint}"
             );
+            assert_eq!(complaint.matches("The newest state").count(), 1, "{what}, {args:?}: {complaint}");
             assert!(!said.contains("in order"), "{what}, {args:?}: {said}");
         }
-        assert!(run(&["i", "v.furl"]).1.contains("The newest state"), "{what}");
+        let (code, said, _) = run(&["i", "v.furl"]);
+        assert!(code == 1 && said.contains("The newest state"), "{what}: {code}, {said}");
+        // whoever takes something out of it makes another state as well
+        save(s.join("d.furl"), &bytes);
+        let (code, _, complaint) = run(&["d", "d.furl", "in/a.txt"]);
+        assert!(code == 1 && complaint.contains("The newest state in there could not be read"), "{what}: {complaint}");
         assert_eq!(load(s.join(&out).join("in/a.txt")), b"two and more", "{what}");
         assert_eq!(
             run(&["x", "v.furl", "-v", "2", "-o", "asked", "-y"]).0,
