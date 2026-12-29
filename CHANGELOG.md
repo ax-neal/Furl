@@ -38,6 +38,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - TAR archives: files from before 1970 whose time has a fraction of a second got a time that other programs read up to two seconds too early.
 - `furl f 4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - Adding to an archive or deleting from it is safe if the power fails right afterwards. With versions it always was.
+- Two folders or files of the same name in one backup: if both had a file with the same name, size and date but other contents, and one of the two went away, the new version could have the contents of that one for the other. Furl reads such files now.
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
 - A file that seemed empty, and whose drive went away before it was read, went into the archive as an empty one. Now Furl names it.
 - While Furl asks about links, a file or folder can become a link itself. Nothing gets into the archive that way any more.

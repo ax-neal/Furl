@@ -183,6 +183,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Several inputs can have the same name, and their files come together under it: which name a file gets there ("a", "a (2)") depends on what the others have at that moment. So no name says whose file the version
   before has. `Shared` knows such names. What may be the last copy of something out of reach stays beside the files that have the names now. That can also be an older state of a file that is there,
   and there would be one more every time, so no more than twice as many stay as there are inputs (`add_beside`). Whatever is not among them is in an earlier version, and these stay (`Stats::stale`) for as long as anything is out of reach.
+  If the inputs are files themselves, the second one is called "a (2)", and that lies below the name of no input: `wanted_by_several` says whose name it is. By size and date alone such a file can pass for that of another input, so `is_certain` says when it has to be read.
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.
