@@ -1,6 +1,6 @@
 //! What archives of all kinds have in common once it is known what is in them: choosing files, names that the disk takes,
 //! files that are in the way, folders, links, times and marks. How the contents are decoded is up to each kind.
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use super::attributes::is_link;
 use super::group::Job;
 use super::index::Item;
-use super::io::{self, File, FrontToBack, Mapping, NewFile};
+use super::io::{self, File, FrontToBack, Mapping, NewFile, Occupant};
 use super::other::other_parts;
 use super::progress::{Status, reporting};
 use crate::base::hash::HASH_LEAF;
@@ -126,6 +126,10 @@ pub trait Kind: Send + Sync {
     fn tells_in_the_end(&self) -> bool {
         false
     }
+    /// For whoever wants all of it, or a whole folder: why something may be missing in what the archive lists, if `decode()` does not say so.
+    fn may_lack(&self) -> Option<Error> {
+        None
+    }
     /// The files that the archive lies in besides the first one, as far as their names do not tell.
     fn more_files(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -181,9 +185,6 @@ impl<K: Kind> Archive for Contents<K> {
         let work = || attempt(|| self.extract_files(which, destination, options, &status, stop));
         reporting(&status, progress, work).map_err(|e| e.into_error(&self.list.path))
     }
-    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
-        self.test_with_threads(0, progress, stop)
-    }
     fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
         let status = Status::new(Phase::Testing, stop);
         let work = || attempt(|| self.test_files(threads, &status, stop));
@@ -230,7 +231,8 @@ impl<K: Kind> Contents<K> {
             list,
             names: Mutex::default(),
             asking: Mutex::new(false),
-            left: AtomicU32::new(0),
+            files: AtomicU32::new(0),
+            bytes: AtomicU64::new(0),
             certain: self.kind.sizes_are_certain(),
             options,
             status,
@@ -250,7 +252,7 @@ impl<K: Kind> Contents<K> {
         }
         let mut folders = BTreeSet::from([destination.to_path_buf()]);
         let mut folder_items: Vec<(PathBuf, u32)> = Vec::new();
-        let mut files: Vec<u32> = Vec::new();
+        let (mut files, mut bytes): (Vec<u32>, u64) = (Vec::new(), 0);
         for e in self.choose(which)? {
             let i = list.order[e as usize];
             let item = list.item(i);
@@ -265,10 +267,10 @@ impl<K: Kind> Contents<K> {
                 }
                 target.outs[i as usize].path = p;
                 files.add(i);
-                stats.bytes_in += item.size;
+                bytes += item.size;
             }
         }
-        status.bytes_total.store(stats.bytes_in, Ordering::Relaxed);
+        status.bytes_total.store(bytes, Ordering::Relaxed);
         status.files_total.store(files.len() as u32, Ordering::Relaxed);
         let mut names = Names::default();
         for p in &folders {
@@ -291,7 +293,7 @@ impl<K: Kind> Contents<K> {
                     return Err(e.into());
                 }
                 // a name that the disk does not take must not keep the others from being extracted
-                stats.skipped.add(Skipped { path: p.clone(), reason: e });
+                stats.skipped.add(Skipped { path: p.clone(), reason: io::about_the_name(e) });
             }
         }
         // A file may stand where a folder was wanted. It must keep its own attributes and times.
@@ -306,15 +308,12 @@ impl<K: Kind> Contents<K> {
         let mut todo: Vec<u32> = Vec::new();
         for &i in &files {
             if options.on_conflict.is_some()
-                && let Some(there) = io::in_the_way(&target.outs[i as usize].path)
+                && let Some(there) = io::occupant(&target.outs[i as usize].path)
+                && target.ask(i, there)? == Conflict::Skip
             {
-                let choice = target.ask(i, there)?;
-                if choice == Conflict::Skip {
-                    status.files_done.fetch_add(1, Ordering::Relaxed);
-                    status.bytes_done.fetch_add(list.item(i).size, Ordering::Relaxed);
-                    continue;
-                }
-                target.outs[i as usize].choice = Some(choice);
+                status.files_done.fetch_add(1, Ordering::Relaxed);
+                status.bytes_done.fetch_add(list.item(i).size, Ordering::Relaxed);
+                continue;
             }
             todo.add(i);
         }
@@ -347,11 +346,10 @@ impl<K: Kind> Contents<K> {
             status.files_done.fetch_add(1, Ordering::Relaxed);
             Ok(())
         })?;
-        let count = todo.len() as u32;
         self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None })?;
         target.place_late_ones()?;
         target.make_links()?;
-        stats.files = count - target.left.load(Ordering::Relaxed);
+        (stats.files, stats.bytes_in) = (target.files.load(Ordering::Relaxed), target.bytes.load(Ordering::Relaxed));
         for (path, i) in folder_items.iter().rev() {
             if options.restore_attributes {
                 io::set_attributes(path, list.item(*i).attributes);
@@ -363,6 +361,11 @@ impl<K: Kind> Contents<K> {
         stats.folders = folder_items.len() as u32;
         stats.bytes_packed = list.info.bytes_packed;
         stats.skipped.append(&mut lock(&target.skipped));
+        if (which.is_empty() || !folder_items.is_empty())
+            && let Some(reason) = self.kind.may_lack()
+        {
+            stats.skipped.add(Skipped { path: list.path.clone(), reason });
+        }
         stats.seconds = status.seconds();
         Ok(stats)
     }
@@ -514,11 +517,16 @@ struct Out {
     path: PathBuf,
     /// Where it is instead, if both are to be kept.
     beside: OnceLock<PathBuf>,
-    /// What somebody has said about a file that is there already. None: there was nothing.
-    choice: Option<Conflict>,
+    /// None: there was nothing that somebody could have been asked about.
+    said: Mutex<Option<Box<Said>>>,
     once: OnceLock<Res>,
     open: Handed<Option<Opened>>,
     failed: AtomicBool,
+}
+/// What somebody has said about a file that is there already, and which one that was. Whatever stands there later is another matter.
+struct Said {
+    choice: Conflict,
+    about: Occupant,
 }
 impl Out {
     fn place(&self) -> &Path {
@@ -564,8 +572,9 @@ struct FileTarget<'a> {
     names: Mutex<Names>,
     /// Held while somebody is asked. True as soon as the answer was that all of this is to end.
     asking: Mutex<bool>,
-    /// How many files somebody has kept that came while this was at work.
-    left: AtomicU32,
+    /// How many files have got their places, and what is in them.
+    files: AtomicU32,
+    bytes: AtomicU64,
     certain: bool,
     options: &'a ExtractOptions<'a>,
     status: &'a Status,
@@ -574,7 +583,7 @@ struct FileTarget<'a> {
     /// The files that the archive lies in, and their sizes.
     own: Vec<(PathBuf, u64)>,
     /// Complete files that wait beside older ones until all of the archive has been read, if only then it is clear that they are good.
-    late: Option<Mutex<Vec<(u32, NewFile)>>>,
+    late: Option<Mutex<Vec<(u32, NewFile, u64)>>>,
 }
 /// What came of `FileTarget::make_new()`.
 enum Made<T> {
@@ -587,25 +596,55 @@ enum Made<T> {
 /// No path is longer.
 const LONGEST_LINK: u64 = 4096;
 impl FileTarget<'_> {
-    /// What can only be done when a file has its place.
-    fn dress(&self, i: u32) {
+    /// What can only be done when a file has its place. `size`: how much is in there.
+    fn dress(&self, i: u32, size: u64) -> Res {
         let (o, item) = (&self.outs[i as usize], self.list.item(i));
+        self.count(size);
         if self.options.restore_times && !self.web_mark.is_empty() {
             let _ = io::set_folder_times(o.place(), item.modified); // the mark changed it
         }
         if self.options.restore_attributes {
             io::set_attributes(o.place(), item.attributes);
         }
+        Ok(())
+    }
+    fn count(&self, size: u64) {
+        self.files.fetch_add(1, Ordering::Relaxed);
+        self.bytes.fetch_add(size, Ordering::Relaxed);
     }
     fn place_late_ones(&self) -> Res {
         let Some(late) = &self.late else { return Ok(()) };
-        for (i, new) in core::mem::take(&mut *lock(late)) {
-            match new.replace(&self.web_mark) {
-                Ok(()) => self.dress(i),
-                Err(e) => self.fail(i, e)?,
-            }
+        core::mem::take(&mut *lock(late)).into_iter().try_for_each(|(i, new, size)| self.put(i, new, size))
+    }
+    /// A complete file takes the place of an older one. By now that may be another one than somebody has agreed to: then they are asked once more.
+    fn put(&self, i: u32, new: NewFile, size: u64) -> Res {
+        let o = &self.outs[i as usize];
+        while self.options.on_conflict.is_some()
+            && let Some(there) = io::occupant(&o.path)
+            && !self.may_go(o, &there)
+        {
+            let done = match self.ask(i, there)? {
+                Conflict::Skip | Conflict::Abort => {
+                    o.failed.store(true, Ordering::Release);
+                    return Ok(());
+                }
+                // and it is looked at again: they may have taken their time
+                Conflict::Replace => match self.can_be_replaced(&o.path) {
+                    Err(e) if e.code != Errc::NotFound => Err(e),
+                    _ => continue,
+                },
+                Conflict::Rename => {
+                    let place = new.put_beside(&self.web_mark, || lock(&self.names).other(&o.path, true));
+                    place.map(|path| _ = o.beside.set(path))
+                }
+            };
+            return done.map_or_else(|e| self.fail(i, e), |()| self.dress(i, size));
         }
-        Ok(())
+        new.replace(&self.web_mark).map_or_else(|e| self.fail(i, e), |()| self.dress(i, size))
+    }
+    /// Whether somebody has said that this file may be replaced, and not only another one that was there before.
+    fn may_go(&self, o: &Out, there: &Occupant) -> bool {
+        lock(&o.said).as_ref().is_some_and(|said| said.choice == Conflict::Replace && said.about == *there)
     }
     /// Makes links of the files that say where these lead.
     fn make_links(&self) -> Res {
@@ -621,7 +660,9 @@ impl FileTarget<'_> {
             };
             match made {
                 Err(Fault::Error(e)) => self.fail(i, *e)?,
-                made => made?,
+                Err(e) => return Err(e),
+                Ok(()) if self.outs[i as usize].failed.load(Ordering::Acquire) => {}
+                Ok(()) => self.count(to.len() as u64),
             }
         }
         Ok(())
@@ -677,8 +718,13 @@ impl FileTarget<'_> {
     /// said that these may go. So whoever decides is asked again.
     fn make_new<T>(&self, i: u32, make: impl Fn(&Path) -> Result<T>) -> Res<Made<T>> {
         let o = &self.outs[i as usize];
-        let mut choice = o.choice;
         loop {
+            let choice = lock(&o.said).as_ref().map(|said| said.choice);
+            if choice == Some(Conflict::Skip) {
+                // also if there is nothing any more: nobody expects this file now
+                o.failed.store(true, Ordering::Release);
+                return Ok(Made::Not);
+            }
             let other = (choice == Some(Conflict::Rename)).then(|| lock(&self.names).other(&o.path, true));
             match make(other.as_ref().unwrap_or(&o.path)) {
                 Err(e) if e.code == Errc::AlreadyExists => {}
@@ -690,20 +736,18 @@ impl FileTarget<'_> {
                     return Ok(Made::New(made));
                 }
             }
-            match choice {
-                Some(Conflict::Rename) => {} // with the next number
-                Some(Conflict::Replace) => return Ok(Made::InTheWay),
-                Some(_) => {
-                    o.failed.store(true, Ordering::Release);
-                    self.left.fetch_add(1, Ordering::Relaxed);
-                    return Ok(Made::Not);
-                }
-                None => choice = Some(self.ask(i, io::in_the_way(&o.path).unwrap_or_default())?),
+            if choice == Some(Conflict::Rename) {
+                continue; // with the next number
             }
+            let there = io::occupant(&o.path).unwrap_or_default();
+            if self.options.on_conflict.is_none() || self.may_go(o, &there) {
+                return Ok(Made::InTheWay);
+            }
+            self.ask(i, there)?;
         }
     }
-    /// What is to become of a file that is there already. `there`: its size and time.
-    fn ask(&self, i: u32, (existing_size, existing_modified): (u64, u64)) -> Res<Conflict> {
+    /// What is to become of a file that is there already.
+    fn ask(&self, i: u32, there: Occupant) -> Res<Conflict> {
         let Some(ask) = self.options.on_conflict else { return Ok(Conflict::Replace) };
         let mut over = lock(&self.asking);
         if *over {
@@ -711,10 +755,15 @@ impl FileTarget<'_> {
         }
         let (entries, path) = (&self.list.entries, &self.list.item(i).path);
         let incoming = &entries[entries.binary_search_by(|x| x.path.cmp(path)).unwrap()];
-        let destination = &self.outs[i as usize].path;
+        let o = &self.outs[i as usize];
+        let (destination, existing_size, existing_modified) = (&o.path, there.size, there.modified);
         let choice = ask(&ConflictInfo { destination, existing_size, existing_modified, incoming });
         *over = choice == Conflict::Abort;
-        if *over { Err(Fault::Cancelled) } else { Ok(choice) }
+        if *over {
+            return Err(Fault::Cancelled);
+        }
+        *lock(&o.said) = Some(Box::new(Said { choice, about: there }));
+        Ok(choice)
     }
     /// Whether a new file can take the place of this one.
     fn can_be_replaced(&self, path: &Path) -> Result {
@@ -742,7 +791,7 @@ impl FileTarget<'_> {
         }
         let o = &self.outs[i as usize];
         if !o.failed.swap(true, Ordering::AcqRel) {
-            lock(&self.skipped).push(Skipped { path: o.place().into(), reason });
+            lock(&self.skipped).push(Skipped { path: o.place().into(), reason: io::about_the_name(reason) });
         }
         Ok(())
     }
@@ -807,6 +856,8 @@ impl Target for FileTarget<'_> {
             }
             return Ok(());
         }
+        // some kinds only learn it by unpacking
+        let size = if self.certain { item.size } else { place.file().size().unwrap_or(item.size) };
         let marked = !self.web_mark.is_empty();
         if options.restore_times && !marked {
             let _ = place.file().set_modified(item.modified);
@@ -819,16 +870,13 @@ impl Target for FileTarget<'_> {
             Place::Beside(mut new) => {
                 if let Some(late) = &self.late {
                     new.close(); // there may be more of them than files can be open
-                    lock(late).add((i, new));
+                    lock(late).add((i, new, size));
                     return Ok(());
                 }
-                if let Err(e) = new.replace(&self.web_mark) {
-                    return self.fail(i, e);
-                }
+                return self.put(i, new, size);
             }
         }
-        self.dress(i);
-        Ok(())
+        self.dress(i, size)
     }
     fn refuse(&self, i: u32, why: Error) -> Res {
         let r = self.fail(i, why);

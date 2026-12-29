@@ -1,12 +1,14 @@
-"""Draws the charts in the README that answer people who doubt: how size and time go together for all programs over all data, and how Furl does with data that it was not made with. Writes the tables that belong to them.
+"""Draws the bars in the README: what becomes of a gigabyte with every program, and how many kinds of files come out smaller or larger than with 7-Zip. Writes the tables that belong to them.
 
-    python bench/evidence.py        docs/images/tradeoff-*.svg, docs/images/unseen-*.svg, docs/BENCHMARKS-KINDS.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->"
+    python bench/evidence.py        docs/images/overview-*.svg, docs/images/unseen-*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->"
 
-Takes docs/benchmarks.json (bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
-all means are geometric ones of proportions. Colours, and that every point has a shape and a name as well, are chosen so that people who see colours differently can read them.
+Takes docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks.json (both from bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
+all means are geometric ones of proportions. The bars themselves come from bench/chart.py: from zero, with a number on each, because people have to understand them at first sight.
 """
 import json, math, os, re, sys
 from xml.sax.saxutils import escape
+
+import chart
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
@@ -20,17 +22,6 @@ NAMES = {
     "wide": "173 kinds of files, in one folder", "blind": "166 kinds of files, in one folder",
 }
 REFERENCE = "7-Zip -mx9"
-# program, its presets from quick to thorough: name in the measurements, name in the chart, where the name stands beside its point in both halves
-PROGRAMS = [
-    ("Furl", "furl", [("Furl -1", "Fast", "left", "left"), ("Furl -2 (default)", "Balanced", "right", "right"), ("Furl -3", "Maximum", "right", "right")]),
-    ("zstd", "zstd", [("zstd -1", "-1", "right", "right"), ("zstd (default, -3)", "-3 (default)", "below", "right"), ("zstd -19 -T0", "-19", "below", "right")]),
-    ("7-Zip", "seven", [("7-Zip (default, -mx5)", "default", "right", "right"), (REFERENCE, "Ultra (-mx9)", "below", "below")]),
-]
-THEMES = {
-    "light": dict(furl="#e0562a", zstd="#2a78d6", seven="#1f8a5b", ink="#191919", second="#5c6167", line="#d5d8dc", more="#8d939a", back="#ffffff"),
-    "dark": dict(furl="#f0693c", zstd="#4f9bee", seven="#3fa577", ink="#efefef", second="#a0a6ad", line="#363c43", more="#7d848c", back="#0d1117"),
-}
-WIDTH = 880
 
 
 def mean(proportions):
@@ -45,108 +36,43 @@ def tool(results, name, of):
     return tools.get(of) or tools.get("tar + " + of)
 
 
-def points(results, sets):
-    """For each preset: its size as a part of that of 7-Zip Ultra, and megabytes per second, to pack and to unpack."""
-    out = {}
-    for _, _, presets in PROGRAMS:
-        for name, *_ in presets:
-            size = mean(tool(results, s, name)["size"] / tool(results, s, REFERENCE)["size"] for s in sets)
-            out[name] = (size, *(mean(results[s]["bytes"] / 1e6 / tool(results, s, name)[what][0] for s in sets) for what in ("pack", "unpack")))
-    return out
-
-
-def page(height, theme, said, body):
-    c = THEMES[theme]
-    style = (f'text{{font:12px system-ui,-apple-system,"Segoe UI",sans-serif;fill:{c["second"]}}}.title{{font-size:15px;font-weight:600;fill:{c["ink"]}}}'
-             f'.name{{font-weight:600;fill:{c["ink"]}}}.ink{{fill:{c["ink"]}}}')
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" height="{height}" role="img"><title>{escape(said)}</title>'
-            f'<style>{style}</style>' + "".join(body) + "</svg>\n")
-
-
-def text(x, y, s, kind="", anchor="start"):
-    return f'<text x="{x:.1f}" y="{y:.1f}"' + (f' class="{kind}"' if kind else "") + (f' text-anchor="{anchor}"' if anchor != "start" else "") + f">{escape(s)}</text>"
-
-
-def mark(shape, x, y, color, back):
-    """A circle, a square or a triangle, each with a ring so that it stands out from the lines."""
-    ring = f'fill="{color}" stroke="{back}" stroke-width="2"'
-    if shape == "furl":
-        return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6.5" {ring}/>'
-    if shape == "zstd":
-        return f'<rect x="{x - 5.5:.1f}" y="{y - 5.5:.1f}" width="11" height="11" rx="1.5" {ring}/>'
-    return f'<path d="M{x:.1f} {y - 7:.1f}l7 12h-14z" {ring}/>'
-
-
-def tradeoff(results, sets, theme):
-    c, p = THEMES[theme], points(results, sets)
-    left, gap, top, high = 52, 66, 84, 270
-    wide = (WIDTH - left - gap - 16) / 2
-    sizes = [x[0] for x in p.values()]
-    low, most = math.floor(min(sizes) * 10) / 10, math.ceil(max(sizes) * 10) / 10
-    y = lambda size: top + (most - size) / (most - low) * high
-    out = [text(0, 16, "Down and to the right is better: smaller archives in less time", "title")]
-    x = 0
-    for name, key, _ in PROGRAMS:
-        out += [mark(key, x + 7, 38, c[key], c["back"]), text(x + 20, 42, name, "name")]
-        x += 82
-    for half, title in enumerate(("To pack", "To unpack")):
-        from_x = left + half * (wide + gap)
-        speeds = [v[1 + half] for v in p.values()]
-        begin, end = math.log10(min(speeds) / 1.35), math.log10(max(speeds) * 1.6)
-        at = lambda speed: from_x + (math.log10(speed) - begin) / (end - begin) * wide
-        out.append(text(from_x, top - 14, title + ", megabytes per second", "name"))
-        step = 0.1 if most - low < 0.75 else 0.2
-        for i in range(round((most - low) / step) + 1):
-            v = low + i * step
-            out.append(f'<path stroke="{c["line"]}" d="M{from_x:.1f} {y(v):.1f}h{wide:.1f}"/>')
-            out.append(text(from_x - 8, y(v) + 4, f"{100 * v:.0f} %", "", "end"))
-        for v in (1, 3, 10, 30, 100, 300, 1000, 3000):
-            if begin <= math.log10(v) <= end:
-                out += [f'<path stroke="{c["line"]}" d="M{at(v):.1f} {top + high}v5"/>', text(at(v), top + high + 19, f"{v:,}", "", "middle")]
-        for name, key, presets in PROGRAMS:
-            places = [(at(p[n][1 + half]), y(p[n][0])) for n, *_ in presets]
-            out.append(f'<path fill="none" stroke="{c[key]}" stroke-width="2" stroke-opacity=".55" d="M' + "L".join(f"{a:.1f} {b:.1f}" for a, b in places) + '"/>')
-        for name, key, presets in PROGRAMS:
-            for n, called, *where in presets:
-                a, b = at(p[n][1 + half]), y(p[n][0])
-                out += [mark(key, a, b, c[key], c["back"]), text(a + dict(left=-13, right=13, below=0)[where[half]], b + (21 if where[half] == "below" else 4), called, "ink" if key == "furl" else "", dict(left="end", right="start", below="middle")[where[half]])]
-    height = top + high + 56
-    out.append(text(0, height - 6, f"Size of the archive: 100 % is 7-Zip at its strongest. Mean over {len(sets)} sets of data that Furl's methods were not chosen with; each counts the same."))
-    said = "Size of the archive as a part of that of 7-Zip Ultra, and megabytes per second to pack and to unpack: " + "; ".join(
-        f"{program} {called} {100 * p[n][0]:.0f} %, {p[n][1]:,.0f} and {p[n][2]:,.0f}" for program, _, presets in PROGRAMS for n, called, *_ in presets)
-    return page(height, theme, said, out)
+def everyday_words(results, sets):
+    """What becomes of a gigabyte: the mean over all sets, in the form that bench/chart.py draws and describes."""
+    names = [name for name in results[sets[0]]["tools"] if not name.startswith("zpaq")]
+    names = [name.removeprefix("tar + ") for name in names]
+    per_byte = lambda name, value: mean(value(tool(results, s, name)) / results[s]["bytes"] for s in sets) * 1e9
+    tools = {n: dict(size=per_byte(n, lambda t: t["size"]), pack=[per_byte(n, lambda t: t["pack"][0])], unpack=[per_byte(n, lambda t: t["unpack"][0])]) for n in names if all(tool(results, s, n) for s in sets)}
+    return {"mean": {"bytes": 1e9, "files": 1, "tools": tools}}
 
 
 def shares(kinds, name):
     return sorted(k[name] / k[REFERENCE] - 1 for k in kinds.values())
 
 
+# how much smaller or larger, up to where, and whether Furl's colour belongs there
+STEPS = [("Over 20 % smaller", -.2, True), ("5 to 20 % smaller", -.05, True), ("Within 5 %", .05, False), ("5 to 20 % larger", .2, False), ("Over 20 % larger", math.inf, False)]
+
+
 def unseen(kinds, theme):
-    c = THEMES[theme]
-    left, gap, top, high, up, down = 52, 66, 76, 230, .5, -.6
-    wide = (WIDTH - left - gap - 8) / 2
-    y = lambda v: top + (up - max(min(v, up), down)) / (up - down) * high
-    out, said = [text(0, 16, f"{len(kinds)} folders that Furl was not made with, one kind of files in each: every line is one of them", "title")], []
+    """How many of the folders end up how much smaller or larger than with 7-Zip."""
+    c, left, gap, top = chart.THEMES[theme], 150, 40, 82
+    column = (chart.WIDTH - left - gap) / 2
+    text = lambda x, y, s, kind: f'<text x="{x:.1f}" y="{y:.1f}" class="{kind}">{escape(s)}</text>'
+    out, said = [text(0, 18, f"{len(kinds)} kinds of files, a folder for each", "title"), text(0, 37, "How many of them come out how much smaller or larger than with 7-Zip Ultra", "second")], []
+    out += [text(0, top + i * chart.ROW + chart.ROW / 2 + 4, label, "furl" if ours else "value") for i, (label, _, ours) in enumerate(STEPS)]
     for half, (name, called) in enumerate((("Furl -2", "Balanced"), ("Furl -3", "Maximum"))):
-        all_, from_x = shares(kinds, name), left + half * (wide + gap)
-        smaller, average = sum(v < 0 for v in all_), mean(1 + v for v in all_) - 1
-        out.append(text(from_x, top - 34, f"{called} against 7-Zip Ultra", "name"))
-        out.append(text(from_x, top - 16, f"smaller for {smaller}, larger for {len(all_) - smaller}; on average {abs(average):.1%} {'smaller' if average < 0 else 'larger'}".replace("%", " %")))
-        for v in (.4, .2, 0, -.2, -.4, -.6):
-            out.append(f'<path stroke="{c["second" if v == 0 else "line"]}" d="M{from_x:.1f} {y(v):.1f}h{wide:.1f}"/>')
-            out.append(text(from_x - 8, y(v) + 4, "same" if v == 0 else f"{v:+.0%}".replace("%", " %").replace("-", "\u2212"), "", "end"))
-        step = wide / len(all_)
-        for color, part in ((c["furl"], [(i, v) for i, v in enumerate(all_) if v < 0]), (c["more"], [(i, v) for i, v in enumerate(all_) if v >= 0])):
-            path = "".join(f"M{from_x + (i + .5) * step:.2f} {y(0):.1f}V{y(v):.1f}" for i, v in part)
-            out.append(f'<path stroke="{color}" stroke-width="{step + .15:.2f}" d="{path}"/>')
-        out.append(text(from_x + wide * .16, y(-.5) + 4, "Furl is smaller", "ink"))
-        out.append(text(from_x + wide * .97, y(.3) + 4, "Furl is larger", "ink", "end"))
-        beyond = sum(v > up for v in all_), sum(v < down for v in all_)
-        said.append(f"Furl {called} is smaller than 7-Zip Ultra for {smaller} of {len(all_)}, from {-all_[0]:.0%} smaller to {all_[-1]:.0%} larger, {abs(average):.1%} {'smaller' if average < 0 else 'larger'} on average")
-        note = [f"{n} of them {'is' if n == 1 else 'are'} beyond the {edge}" for n, edge in zip(beyond, ("top", "bottom")) if n]
-        if note:
-            out.append(text(from_x + wide, top + high + 18, "; ".join(note), "", "end"))
-    return page(top + high + 30, theme, "; ".join(said), out)
+        all_, x, below = shares(kinds, name), left + half * (column + gap), 0
+        counts = []
+        for _, up_to, _ in STEPS:
+            counts.append(sum(v <= up_to for v in all_) - below)
+            below += counts[-1]
+        out.append(text(x, top - 9, f"Furl {called}", "head"))
+        for i, (n, (_, _, ours)) in enumerate(zip(counts, STEPS)):
+            y, w = top + i * chart.ROW + (chart.ROW - chart.BAR) / 2, n / max(counts) * (column - chart.VALUE)
+            out += [chart.bar(x, y, w, c["furl" if ours else "other"]), text(x + max(w, 1.5) + 6, y + chart.BAR - 2, str(n), "furl" if ours else "value")]
+        out.append(f'<path stroke="{c["line"]}" d="M{x - .5:.1f} {top}v{len(STEPS) * chart.ROW}"/>')
+        said.append(f"Furl {called}: " + ", ".join(f"{n} {label.lower()}" for n, (label, _, _) in zip(counts, STEPS)))
+    return chart.page(top + len(STEPS) * chart.ROW + 4, theme, f"{len(kinds)} kinds of files against 7-Zip Ultra. " + "; ".join(said), out)
 
 
 def percent(v):
@@ -173,6 +99,46 @@ def tables(results, kinds):
     return {"sets": "\n".join(lines)}
 
 
+# the columns of the page about public data: name in the measurements, name there
+ALL_PROGRAMS = [("Furl -1", "Furl Fast"), ("Furl -2 (default)", "Furl Balanced"), ("Furl -3", "Furl Maximum"), ("zstd (default, -3)", "zstd"), ("zstd -19 -T0", "zstd -19"), ("lz4 (default, -1)", "LZ4"), ("7-Zip (default, -mx5)", "7-Zip"),
+                (REFERENCE, "7-Zip Ultra"), ("xz (default, -6)", "xz"), ("brotli (default, -11)", "Brotli"), ("7-Zip BZip2 -mx9", "BZip2"), ("7-Zip PPMd -mx9", "PPMd"), ("zpaq -m5", "ZPAQ")]
+
+
+def grid(results, value, middle=None):
+    """A row for each set, a column for each program."""
+    lines = ["| | " + " | ".join(called for _, called in ALL_PROGRAMS) + " |", "|---|" + "---:|" * len(ALL_PROGRAMS)]
+    for name in results:
+        cells = [value(name, t) if (t := tool(results, name, program)) else "" for program, _ in ALL_PROGRAMS]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    if middle:
+        lines.append("| **Mean** | " + " | ".join(f"**{middle(program)}**" if all(tool(results, s, program) for s in results) else "" for program, _ in ALL_PROGRAMS) + " |")
+    return lines
+
+
+def public_page(results, sets):
+    signed = lambda v: "same" if abs(v) < .0005 else f"{v:+.1%}".replace("%", " %").replace("-", "\u2212")
+    time = lambda v: f"{v:,.0f}" if v >= 99.5 else f"{v:.1f}" if v >= 9.95 else f"{v:.2f}"
+    against = lambda s, program: tool(results, s, program)["size"] / tool(results, s, REFERENCE)["size"]
+    some = next(iter(results.values()))
+    lines = ["# Benchmarks: data that everybody can fetch", "",
+             f"{len(results)} public collections, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files, measured with {some['furl'].replace('furl', 'Furl')} on a PC with {some['threads'] // 2} cores. `bench/evidence.py` writes this page from "
+             "`docs/benchmarks-public.json`.", "",
+             "**How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list with all checksums was written down before anything of it had been measured, and nothing was taken out afterwards. The methods of Furl 1.5.6 had been "
+             "released three days before. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md). The Canterbury Corpus would have been on the list, but its server did not answer.", "",
+             "**To repeat it,** with Python 3.12 or newer, 7-Zip, and Furl:", "", "```", "python bench/public.py programs programs", "python bench/public.py measure data -- --programs programs --furl furl.exe", "```", "",
+             "That fetches 1.2 GB, checks every file by SHA-256, measures, compares everything that was unpacked with the original, and puts your sizes beside these. Sizes are the same on every PC. All of it takes hours, because of the slow programs; `python bench/public.py measure data enwik8 kodak -- ...` only takes two sets.", "",
+             "## Size", "", "Against 7-Zip at its strongest (`-mx9`); below zero is smaller.", "", *grid(results, lambda s, t: signed(t["size"] / tool(results, s, REFERENCE)["size"] - 1), lambda p: signed(mean(against(s, p) for s in results) - 1)), "",
+             "## Time to pack", "", "In seconds, the best run.", "", *grid(results, lambda s, t: time(t["pack"][0])), "", "## Time to unpack", "", "In seconds, the best run.", "", *grid(results, lambda s, t: time(t["unpack"][0])), "",
+             "## Processor time to pack", "", "In seconds, all cores together. What takes four cores for a second counts as four. That is closer to what it costs in energy than the time on the clock.", "", *grid(results, lambda s, t: time(t.get("cpu") or 0)), "",
+             "## Memory to pack", "", "In megabytes, at most.", "", *grid(results, lambda s, t: f"{t['memory'][0]:,}"), "",
+             "ZPAQ, by far the slowest, was only measured with the sets below 110 MB. zstd, LZ4, xz and Brotli only know single files and got folders by way of the `tar.exe` of Windows. BZip2 and PPMd are the methods of 7-Zip. Programs without another word ran with their default settings.", "",
+             "## The data", "", "Nothing of it comes with Furl. Whose it is and on what terms stands beside each.", "", "| | What | Files | Bytes | From | Terms |", "|---|---|---:|---:|---|---|"]
+    for name in results:
+        x = sets[name]
+        lines.append(f"| {name} | {x['what']} | {x['files']:,} | {x['bytes']:,} | [{x['by']}]({x['page']}) | {x['terms']} |")
+    return "\n".join(lines) + "\n"
+
+
 def all_kinds(kinds):
     raw, files = sum(k["bytes"] for k in kinds.values()), sum(k["files"] for k in kinds.values())
     lines = ["# Benchmarks: single kinds of files", "",
@@ -180,7 +146,7 @@ def all_kinds(kinds):
              "**Nobody could have made Furl for these.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files. The methods of 1.5.6 are those of 1.5.0, which had been released on 25 December. Whoever has both versions can see it: 1.5.0 makes the same "
              "archives out of them, but for 11 bytes in 222 MB.", "",
              "The folders are small, most of them with a megabyte or two, because each is to show what Furl makes of one kind of files and nothing else. In a large folder there is more that repeats, and that is where Furl gains most. What the files are cannot be published: they belong to "
-             "others. So these numbers show what to expect, but nobody can repeat them. A part that everybody can fetch is [on the roadmap](ROADMAP.md#evidence-for-people-who-doubt).", "",
+             "others. So these numbers show what to expect, but nobody can repeat them. [BENCHMARKS-PUBLIC.md](BENCHMARKS-PUBLIC.md) has data that everybody can fetch.", "",
              "Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Furl is smaller. The list begins with those where Balanced does worst.", "",
              "| Kind | Files | Bytes | 7-Zip Ultra | zstd | Fast | Balanced | Maximum |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
     signed = lambda v: f"{v:+.1%}".replace("%", " %").replace("-", "\u2212")
@@ -193,25 +159,31 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     load = lambda name: json.load(open(os.path.join(DOCS, name), encoding="utf-8"))
     results, kinds = load("benchmarks.json")["inputs"], load("benchmarks-kinds.json")
+    with open(os.path.join(ROOT, "bench", "public.json"), encoding="utf-8") as f:
+        listed = json.load(f)
+    public = load("benchmarks-public.json")["inputs"]
+    public = {name: public[name] for name in listed}  # all of them, or it is no fair list
     sets = [s for s in MADE_WITH + CONFIRMED + LATER if s in results and tool(results, s, REFERENCE)]
 
     def put(path, content):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
 
-    for theme in THEMES:
-        put(os.path.join(DOCS, "images", f"tradeoff-{theme}.svg"), tradeoff(results, [s for s in sets if s not in MADE_WITH], theme))
+    overview, what = everyday_words(public, list(public)), f"Average of {len(public)} public collections that Furl's methods were not chosen with. Each counts the same."
+    for theme in chart.THEMES:
+        put(os.path.join(DOCS, "images", f"overview-{theme}.svg"), chart.draw(overview, theme, [("mean", "What becomes of 1 GB", what)]))
         put(os.path.join(DOCS, "images", f"unseen-{theme}.svg"), unseen(kinds, theme))
     put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), all_kinds(kinds))
+    put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
     written = tables(results, kinds)
     for path in (os.path.join(ROOT, "README.md"), os.path.join(DOCS, "BENCHMARKS.md")):
         with open(path, encoding="utf-8") as f:
             page_ = f.read()
         put(path, re.sub(r"(<!-- evidence: (\S+) -->)\n.*?(<!-- end -->)", lambda m: f"{m[1]}\n{written[m[2]]}\n{m[3]}", page_, flags=re.S))
     print(f"{len(sets)} sets, {sum(results[s]['bytes'] for s in sets) / 1e9:.1f} GB in {sum(results[s]['files'] for s in sets):,} files; {len(kinds)} kinds")
-    for name, (size, pack, unpack) in points(results, [s for s in sets if s not in MADE_WITH]).items():
-        print(f"  {name:24} {size:7.1%} {pack:8,.0f} {unpack:8,.0f} MB/s")
+    print(chart.describe(overview, "mean", "What becomes of 1 GB"))
     print(written["sets"])
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -173,7 +173,7 @@ impl Work<'_> {
         self.status.phase(Phase::Compressing);
         let pool = Pool::new(thread_count(self.options.threads))?;
         let file = &c.file;
-        let _undo = Undo::new(file.clone(), &book.ledger);
+        let _undo = Undo::new(file, book);
         let write = |at: u64, data: &[u8]| -> Res { Ok(file.write_at(at, data)?) };
         let (at, serial) = (book.ledger.end, book.ledger.next_serial);
         let mut scribe = Scribe { write: &write, cipher: c.cipher.as_deref(), pool: &pool, at, serial };

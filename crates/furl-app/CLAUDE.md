@@ -14,6 +14,7 @@ behaves; read section 7 before you write a text that people see.
 
 Views know the window only as a `Host` (`ui/host.rs`): `shell/window.rs` is the real one, `dev/stage.rs` that of tests and pictures. All of this lives in one thread; calls of the
 engine have threads of their own (`core/job.rs`, `worker.rs`) and report to it. A mistake inside leaves a line in `%LOCALAPPDATA%\Furl\crash.log`.
+Somebody waits for every one of these threads: what it does goes through `or_error` (`core/worker.rs`), or a mistake there would leave the window waiting for ever.
 
 ## What people want from it
 
@@ -37,14 +38,24 @@ takes the settings of whoever uses this PC.
 ## Rules that are easy to break
 
 - The thread of the window, and whoever holds a lock that it needs, never calls `StopToken::stopped()`: that waits while a job is paused. They ask `cancelled()`.
-- Views count in units of the layout, never in pixels. In the compact look (`gfx/density.rs`) a unit has fewer pixels, but text shrinks by less and needs more units: multiply a width that
+- Views count in units of the layout, never in pixels. In the compact look (`gfx/density.rs`) a unit has fewer pixels, but text keeps its size and needs more units: multiply a width that
   is there for words by `room()`, and keep nothing that you have measured from one layout to the next. The self-test `labels` finds words that are cut off; `--shot all OUT --compact --cut`
   makes the pictures and names such words.
+- Several windows have the same settings file, and each only reads it when it opens. So it is written with `Settings::save_changes`, which only takes along what this window has changed; a new field goes into its list.
 - No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.
+- The window has to be there as soon as possible. The graphics device takes longest and is made by another thread meanwhile (`gfx/device.rs`). What loads libraries of Explorer, such as
+  the helper for drag and drop, waits until somebody needs it. The part `pace` of the self-test says what a frame of everyday things costs.
 - Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
 - Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a
   pretended registry; only `installer/test.ps1` uses the real one, in a part of its own (`--below`), and cleans up.
 - The programs' manifest (`crates/furl.manifest`) must not switch the character set of the process to UTF-8: old ZIP files and their passwords need the old ones.
+
+**Languages**
+- Every text that people read goes through `t!("...")` (`base/words.rs`), with the English text as its key; `t!("{} of {}", a, b)` fills in. Always whole sentences: put together from pieces they cannot be translated. A number with a word is
+  `format::plural`, a tooltip with keys `words::with_keys`, an error `words::of_error`. Texts in tables and constants stay plain, and are looked up where they are shown (`words::of`).
+- Translations lie in `languages/zh-CN.txt`, two lines for each text. What is missing there stays English: `cargo test -p furl-app missing -- --nocapture` lists it. Whoever changes an English text changes its key there as well.
+- Tests and pictures speak English, whatever Windows speaks. `--shot all OUT --language zh-CN --cut` makes the others.
+- The command line, `Furl.sfx`, the entries in Explorer and the installer are only in English.
 
 **The updater**
 - It looks at the newest release on GitHub at most once a day and sends nothing but Furl's own version. It trusts nothing but the signature of the manifest (`key.rs`), and downloads

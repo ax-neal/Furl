@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::Receiver;
 use super::library::{KIND_MASK, LINK, wide_at};
 use super::volumes::Volumes;
-use crate::archive::attributes::{HAS_MODE, REPARSE_POINT};
+use crate::archive::attributes::{HAS_MODE, REPARSE_POINT, is_device};
 use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
 use crate::base::heap;
 use crate::base::pool::{attempt, lock};
@@ -596,6 +596,8 @@ pub struct Item {
     pub name: String,
     pub folder: bool,
     pub link: bool,
+    /// Or a pipe, or a socket. It has no content, but the archive says what it is.
+    pub device: bool,
     pub encrypted: bool,
     /// Unless nobody knows.
     pub size: Option<u64>,
@@ -757,7 +759,8 @@ impl SevenZip {
         let mut items = heap::list(count as usize);
         for i in 0..count {
             let attributes = property(i, ATTRIBUTES).number().unwrap_or(0) as u32;
-            let mode = property(i, UNIX_MODE).number().map_or(attributes >> 16, |mode| mode as u32);
+            let unix_mode = property(i, UNIX_MODE).number().map(|mode| mode as u32);
+            let mode = unix_mode.unwrap_or(attributes >> 16);
             let (leads_to, size) = (property(i, LINK_TO).text(), property(i, SIZE).number());
             // these are extracted like files
             let has_target = HAS_LINKS && mode & KIND_MASK == LINK && leads_to.is_empty() && size.unwrap_or(0) != 0;
@@ -769,6 +772,10 @@ impl SevenZip {
                     || (mode & KIND_MASK == LINK && !has_target)
                     || attributes & REPARSE_POINT != 0
                     || property(i, REMOVES).yes(),
+                // some attributes of Windows look like that unless it is said that there is a mode
+                device: size.unwrap_or(0) == 0
+                    && is_device(mode)
+                    && (unix_mode.is_some() || attributes & HAS_MODE != 0),
                 encrypted: property(i, ENCRYPTED).yes(),
                 size,
                 packed: property(i, PACKED).number().unwrap_or(0),

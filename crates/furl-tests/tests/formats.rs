@@ -1000,6 +1000,19 @@ fn archives_in_parts() {
             Err(e) => assert_eq!((e.code, e.path), (Errc::NotFound, part_name(3)), "{}: which part is missing", k.name),
         }
     }
+    // the last one is gone, and only a piece of the directory of a ZIP file was in there
+    let b = load(s.join("a.zip"));
+    let at = |mark: &[u8]| b.windows(4).rposition(|w| w == mark).unwrap();
+    for cut in [at(b"PK\x01\x02") + 9, at(b"PK\x05\x06"), b.len() - 3] {
+        let p = s.join("last.zip.001");
+        save(&p, &b[..1000]);
+        save(s.join("last.zip.002"), &b[1000..cut]);
+        let what = format!("ZIP in parts, only the first {cut} bytes");
+        let a = good(open_with(&p, ""), &what);
+        assert!(a.info().damaged, "{what}: nobody hears that a part is missing");
+        fails(a.check(), Errc::Corrupt, &what);
+        assert_eq!(salvage(&s, &*a), (want.clone(), true), "{what}");
+    }
     // behind a.999 comes a.1000
     good(pack(s.join("many.tar"), &folder, &CreateOptions::default()), "many parts");
     let b = load(s.join("many.tar"));
@@ -1352,6 +1365,49 @@ fn pausing() {
             assert!(there.remove("large again").is_some_and(|data| data == all["large"]), "{}", what("changing"));
             same_files(&there, &all, &what("extracting"));
             remove_all(&to).unwrap();
+        }
+    }
+}
+
+/// Devices, pipes and sockets are said to be there and not made, in all kinds of archives alike. In ZIP and 7z files they look like empty files.
+#[test]
+fn devices() {
+    let s = Scratch::new("devices");
+    let with_mode =
+        |name: &str, data: &str, mode: u32| Member { outside: mode << 16 | 0x8000, made_by: 3, ..member(name, data) };
+    let members = [
+        with_mode("disk", "", 0o060_660),
+        with_mode("empty", "", 0o100_644),
+        with_mode("pipe", "", 0o010_644),
+        with_mode("socket", "", 0o140_755),
+        with_mode("terminal", "", 0o020_620),
+        // for Windows this is something else: a file with no content that is there as a whole
+        Member { outside: 0x2000_0020, ..member("other", "") },
+        with_mode("x.txt", "content", 0o100_644),
+    ];
+    save(s.join("new"), "more");
+    for (name, format, bytes) in
+        [("a.zip", Format::Zip, zip(&members)), ("a.7z", Format::SevenZip, seven_zip(&members))]
+    {
+        let p = s.join(name);
+        save(&p, bytes);
+        let mut want = files([("empty", ""), ("other", ""), ("x.txt", "content")]);
+        let a = expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name);
+        let can_change = a.info().can_change;
+        assert!(can_change || !with_7zip(), "{name}");
+        drop(a);
+        if can_change {
+            // they stay what they are when something else changes
+            good(
+                change(
+                    &p,
+                    &UpdateRequest { add: vec![s.join("new").into()], ..Default::default() },
+                    &CreateOptions::default(),
+                ),
+                name,
+            );
+            want.insert("new".into(), b"more".to_vec());
+            expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name);
         }
     }
 }

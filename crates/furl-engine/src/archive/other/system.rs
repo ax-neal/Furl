@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::Receiver;
-use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, name_without_ending, share_out};
+use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, may_lack, name_without_ending, share_out};
 use super::reader::{Manner, Reader, tidy_name};
 use super::volumes::Volumes;
 use crate::archive::contents::{Contents, Kind, Listing, Request};
@@ -462,6 +462,9 @@ fn tar_size(field: [u8; 12]) -> u64 {
 }
 
 impl Kind for LibraryArchive {
+    fn may_lack(&self) -> Option<Error> {
+        may_lack(&self.damage)
+    }
     fn sizes_are_certain(&self) -> bool {
         false
     }

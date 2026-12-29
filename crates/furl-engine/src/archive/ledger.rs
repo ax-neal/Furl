@@ -182,8 +182,10 @@ impl Ledger {
         }
         Ok((r.ok() && r.at_end()).then_some(x))
     }
-    /// What stands on the pages, the newer one first, and whether there is a still newer one that is complete but cannot be opened: somebody has changed it.
-    fn read(file: &File, start: u64, header: &Header, cipher: Option<&Cipher>) -> Res<(Vec<Self>, bool)> {
+    /// What stands on the pages, the newer one first, and whether there was a still newer one that nobody can read.
+    fn read(
+        file: &File, start: u64, file_size: u64, header: &Header, cipher: Option<&Cipher>,
+    ) -> Res<(Vec<Self>, bool)> {
         let mut pages = [0; 2 * PAGE];
         file.read_at(start + PAGE as u64, &mut pages)?;
         let (mut all, mut fault) = (Vec::new(), None);
@@ -193,10 +195,23 @@ impl Ledger {
                 Err(e) => fault = Some((e, u64::from_le_bytes(page[8..16].try_into().unwrap()))),
             }
         }
-        all.sort_by_key(|x| core::cmp::Reverse(x.count));
+        all.sort_by_key(|x: &Self| core::cmp::Reverse(x.count));
         let Some(newest) = all.first() else { return Err(fault.map_or_else(|| corrupt(file.path()), |x| x.0)) };
-        let lost = fault.is_some_and(|x| x.1 > newest.count);
-        Ok((all, lost))
+        // One that is complete, but cannot be opened with the password that opens the other one, has been changed by somebody.
+        let was_changed = fault.is_some_and(|x| x.1 > newest.count);
+        // Of a page that cannot be read it matters whether it was the newer one. If its count is the next one, it was. Otherwise the file tells: what is new
+        // goes behind all that the page before knows of. If there is nothing, only the older page is damaged, which nobody needs any more.
+        let goes_on = file_size.saturating_sub(start) > newest.end;
+        let broken = pages.chunks(PAGE).any(|page| {
+            let number = |i: usize| u64::from_le_bytes(page[i..i + 8].try_into().unwrap());
+            let is_empty = page[..COPY].iter().all(|&b| b == 0);
+            let has_a_copy = page[COPY..].iter().any(|&b| b != 0);
+            // With nothing but a copy of the header somebody was about to write it, see `renew_header`: there has never been such a state.
+            let was_never_written = is_empty && (has_a_copy || newest.count == 1);
+            let is_right = number(0) == hash_leaf(&page[8..], 0);
+            !is_right && !was_never_written && (number(8) == newest.count.wrapping_add(1) || goes_on)
+        });
+        Ok((all, broken || was_changed))
     }
 }
 /// Cuts an archive to the size that it had if nothing has come of what was written behind it. That can end in many ways, also in the middle
@@ -207,8 +222,10 @@ pub struct Undo {
     count: u64,
 }
 impl Undo {
-    pub fn new(file: Arc<File>, before: &Ledger) -> Self {
-        Self { file, size: before.end, count: before.count }
+    /// None if there is a newer state that nobody can read: what is left of it tells that there was one.
+    pub fn new(file: &Arc<File>, before: &Book) -> Option<Self> {
+        let Ledger { end: size, count, .. } = before.ledger;
+        before.lost.is_none().then(|| Self { file: file.clone(), size, count })
     }
 }
 impl Drop for Undo {
@@ -275,15 +292,18 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
 fn is_damaged(file: &Arc<File>, cipher: &Option<Arc<Cipher>>, fresh: &Fresh) -> bool {
     // a new archive has nothing that could have been damaged before
     let Ok(header) = Header::read(file, 0) else { return false };
-    if Ledger::read(file, 0, &header, cipher.as_deref()).is_err() {
+    let Ok(file_size) = file.size() else { return false };
+    if Ledger::read(file, 0, file_size, &header, cipher.as_deref()).is_err() {
         return false;
     }
     let look = || {
-        let (file_size, index) = (file.size()?, Index::default());
+        let index = Index::default();
         let (file, cipher) = (file.clone(), cipher.clone());
         let mut c =
             Container { file, start: 0, header, file_size, cipher, index, book: None, versions: Some(&VERSIONS) };
         c.open_book(None)?;
+        // that a still newer state is lost is known, and no reason why this one could not be read
+        c.book.as_mut().unwrap().lost = None;
         for s in &c.book.as_ref().unwrap().ledger.prints {
             c.read_sheet(s)?;
         }
@@ -363,9 +383,34 @@ pub struct Book {
     /// How many of them stand on each sheet, and how many of the groups.
     of_versions: Vec<usize>,
     of_groups: Vec<usize>,
-    /// There is a newer page, but what it tells of is not there. That takes a disk that says that something is written when it is not,
-    /// and a power failure; or damage.
-    pub lost_the_newest: bool,
+    /// There is a newer state than this one, but nobody can read it.
+    pub lost: Option<Lost>,
+}
+
+/// Why the newest state of an archive is not to be had.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lost {
+    /// Its page is right, but what that tells of is not there. All of it has been on the disk before the page was written, so this is damage, or a disk that
+    /// says that something is written when it is not.
+    Damaged,
+    /// Its page cannot be read. Either the power went off while that was written, or it is damaged: nothing in the file tells which.
+    Unreadable,
+}
+impl Lost {
+    /// For people. `newest`: the number of the last version that is there, 0 if there is none.
+    pub fn text(self, newest: u32) -> String {
+        match self {
+            Lost::Damaged => format!("There is a newer version than number {newest}, but it is damaged."),
+            Lost::Unreadable => {
+                let before =
+                    if newest == 0 { String::new() } else { format!(", with version {newest} as the last one") };
+                format!(
+                    "The newest state of this archive cannot be read: either the power went off while it was written, or the file is damaged. \
+                     This is the state before it{before}."
+                )
+            }
+        }
+    }
 }
 
 fn refuse(b: bool) -> Res {
@@ -511,6 +556,10 @@ impl Book {
         check(r.ok() && r.at_end())
     }
 
+    /// What to say if there is a newer state that nobody can read.
+    pub fn why_lost(&self) -> Option<String> {
+        self.lost.map(|lost| lost.text(self.versions.last().map_or(0, |v| v.about.number)))
+    }
     /// Where the version with this number is in the list; the last one if it is `None`.
     pub fn find(&self, number: Option<u32>) -> Option<usize> {
         match number {
@@ -552,14 +601,24 @@ impl Container {
         let (cipher, path) = (self.cipher.as_deref(), self.file.path());
         let damaged = |e: Fault| if matches!(e, Fault::Damaged) { corrupt(path) } else { e };
         let mut open = Err(corrupt(path));
-        let (ledgers, lost) = Ledger::read(&self.file, self.start, &self.header, cipher)?;
+        let (ledgers, broken) = Ledger::read(&self.file, self.start, self.file_size, &self.header, cipher)?;
+        let claimed = ledgers[0].next_version;
         for (i, ledger) in ledgers.into_iter().enumerate() {
             let mut index = Index::default();
             open = Book::open(ledger, &self.file, self.start, self.file_size, cipher, &mut index)
                 .map(|book| (book, index));
             match &mut open {
                 Err(Fault::Damaged) => continue,
-                Ok((book, _)) => book.lost_the_newest = lost || i != 0,
+                Ok((book, _)) => {
+                    book.lost = match i {
+                        0 => broken.then_some(Lost::Unreadable),
+                        _ => Some(Lost::Damaged),
+                    };
+                    // No number is ever given to another version, not even that of a lost one. A change adds one at most, whatever its page claims.
+                    let next = &mut book.ledger.next_version;
+                    let had_one = broken || claimed > *next;
+                    *next = (*next + u64::from(had_one)).min(u32::MAX.into());
+                }
                 _ => {}
             }
             break;
@@ -584,8 +643,8 @@ impl Container {
     /// The files of all versions, each once.
     fn all_files(&self) -> Res<Vec<Item>> {
         let book = self.book.as_ref().unwrap();
-        if book.lost_the_newest {
-            return Err(Error::new(Errc::Corrupt, "The newest version is damaged.", self.file.path()).into());
+        if let Some(why) = book.why_lost() {
+            return Err(Error::new(Errc::Corrupt, why, self.file.path()).into());
         }
         let mut files: BTreeMap<u64, Item> = BTreeMap::new();
         for k in 0..book.versions.len() {

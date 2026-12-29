@@ -664,6 +664,9 @@ pub struct ArchiveInfo {
     pub has_checksums: bool,
     /// Something is missing or broken apart from the contents of single files. What is listed can still be extracted.
     pub damaged: bool,
+    /// What there is to say about that, in a sentence or two for people, if it is about more than single files: that the newest state of an archive with
+    /// versions cannot be read, and this is the one before. Otherwise empty.
+    pub flaw: String,
     pub bytes_unpacked: u64,
     /// Size of the archive file.
     pub bytes_packed: u64,
@@ -695,6 +698,7 @@ impl Default for ArchiveInfo {
             can_change: true,
             has_checksums: true,
             damaged: false,
+            flaw: String::new(),
             bytes_unpacked: 0,
             bytes_packed: 0,
             bytes_deduplicated: 0,
@@ -767,11 +771,11 @@ pub trait Archive: Send + Sync {
         stop: &StopToken,
     ) -> Result<Stats>;
     /// Decodes everything and verifies every checksum without writing files.
-    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats>;
-    /// Like `test` with a requested worker count. Zero uses all logical processors.
-    fn test_with_threads(&self, _threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
-        self.test(progress, stop)
+    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+        self.test_with_threads(0, progress, stop)
     }
+    /// The same with a requested worker count. Zero uses all logical processors.
+    fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats>;
     /// Decodes one file into memory, stopping after `limit` bytes. For previews.
     fn read(&self, entry: u32, limit: u64) -> Result<Vec<u8>>;
 }

@@ -6,11 +6,15 @@ use std::time::Duration;
 
 use furl_engine::{Format, Level, find_format, format_of};
 use serde_json::{Map, Value, json};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::core::w;
 
 use crate::base::kinds::Kind;
+use crate::base::words::Language;
 use crate::gfx::roll::Stripe;
 use crate::shell::explorer::{OldRecord, RegistryValue};
 
@@ -82,6 +86,8 @@ pub struct Settings {
     pub compact: bool,
     /// The level Ultra can be chosen. It is an experiment, so nobody meets it without having asked for it.
     pub ultra: bool,
+    /// None: the one of Windows.
+    pub language: Option<Language>,
     /// FILETIME of the last time.
     pub updates_checked: u64,
     pub old_records: [OldRecord; 4],
@@ -107,9 +113,33 @@ impl Default for Settings {
             look_for_updates: true,
             compact: false,
             ultra: false,
+            language: None,
             updates_checked: 0,
             old_records: Default::default(),
             unreadable: false,
+        }
+    }
+}
+
+/// Several windows save one after the other: each has to see what the one before has written.
+struct Turn(Option<HANDLE>);
+impl Turn {
+    fn take() -> Self {
+        unsafe {
+            let turn = CreateMutexW(None, false, w!("Local\\FurlSavesSettings")).ok();
+            // nobody needs that long, and to save without a turn is better than not at all
+            turn.iter().for_each(|&turn| _ = WaitForSingleObject(turn, 2000));
+            Self(turn)
+        }
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if let Some(turn) = self.0 {
+            unsafe {
+                _ = ReleaseMutex(turn);
+                _ = CloseHandle(turn);
+            }
         }
     }
 }
@@ -213,6 +243,7 @@ impl Settings {
             "theme": THEMES[self.theme as usize],
             "compact": self.compact,
             "ultra": self.ultra,
+            "language": self.language.map_or("system", Language::code),
             "level": LEVELS[self.level as usize],
             "format": find_format(self.format).map_or("", |f| f.extension),
             "besideFiles": self.beside,
@@ -242,8 +273,12 @@ impl Settings {
 
     /// Falls back to defaults piece by piece.
     pub fn from_json(json: &str) -> Self {
+        Self::parse(json).unwrap_or_default()
+    }
+    /// None if it makes no sense at all.
+    fn parse(json: &str) -> Option<Self> {
         let d = Self::default();
-        let Ok(v) = serde_json::from_str::<Value>(json.trim_start_matches('\u{feff}')) else { return d };
+        let v = serde_json::from_str::<Value>(json.trim_start_matches('\u{feff}')).ok().filter(Value::is_object)?;
         let pick = |names: &[&str], v: &Value| names.iter().position(|n| v.as_str() == Some(n));
         let place = |name: &str| v["window"][name].as_f64().unwrap_or(0.0).clamp(-1e6, 1e6) as i32;
         let recent = items(&v["recent"]).iter().map(|r| Recent {
@@ -258,10 +293,11 @@ impl Settings {
             (PathBuf::from(text(&s["archive"])), from.filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>())
         });
         let columns = items(&v["columns"]).iter().map(|w| w.as_f64().unwrap_or(100.0).clamp(40.0, 4000.0) as f32);
-        Self {
+        Some(Self {
             theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| ThemeChoice::ALL[i]),
             compact: v["compact"].as_bool().unwrap_or(d.compact),
             ultra: v["ultra"].as_bool().unwrap_or(d.ultra),
+            language: Language::ALL.into_iter().find(|l| v["language"].as_str() == Some(l.code())),
             level: pick(&LEVELS, &v["level"]).map_or(d.level, |i| Level::ALL[i]),
             format: format_of(Path::new(&format!("new{}", text(&v["format"]))))
                 // 1.4.0 remembered that, too
@@ -294,14 +330,53 @@ impl Settings {
             updates_checked: time(&v["updatesChecked"]),
             old_records: OLD_RECORDS.map(|name| record(&v[name])),
             unreadable: false,
-        }
+        })
     }
 
     pub fn default_file() -> Option<PathBuf> {
         Some(local_folder()?.join("settings.json"))
     }
     pub fn load(file: Option<&Path>) -> Self {
-        let Some(file) = file else { return Self::default() };
+        match file.map_or(Ok(None), Self::read) {
+            Ok(there) => there.unwrap_or_default(),
+            Err(_) => Self { unreadable: true, ..Self::default() },
+        }
+    }
+    /// What this window has changed since `before`, on top of what the others have saved meanwhile. Each window only reads the file when it
+    /// opens, so all that it knows of the rest may be old: whatever somebody has switched off in one window must not come back when
+    /// another one is closed. `before` is what this one knows to be saved, from now on all of it.
+    pub fn save_changes(&self, before: &mut Self, file: &Path) -> bool {
+        let _turn = Turn::take();
+        let there = match Self::read(file) {
+            Err(_) => return false, // what is in there must not get lost, and the changes are for the next time
+            Ok(there) => there,
+        };
+        let new = Self { unreadable: false, ..there.map_or_else(|| self.clone(), |there| self.changes(before, there)) };
+        let done = new.save(file);
+        if done {
+            *before = self.clone();
+        }
+        done
+    }
+    fn changes(&self, before: &Self, mut to: Self) -> Self {
+        macro_rules! changed {
+            ($($field:ident)*) => { $( if self.$field != before.$field { to.$field = self.$field.clone(); } )* };
+        }
+        changed!(theme level format beside folder threads window columns sort_column sort_descending);
+        changed!(close_after look_for_updates compact language updates_checked old_records);
+        // a list that is full has lost its last one to a new one, and nobody has taken that out
+        if self.recent.len() < Self::MOST_RECENT {
+            let gone = before.recent.iter().filter(|r| !self.recent.iter().any(|x| same_path(&x.path, &r.path)));
+            gone.for_each(|r| to.forget(&r.path));
+        }
+        let new = self.recent.iter().rev().filter(|r| !before.recent.contains(r));
+        new.for_each(|r| to.remember(r.clone()));
+        let new = self.sources.iter().rev().filter(|s| !before.sources.contains(s));
+        new.for_each(|(archive, from)| to.remember_sources(archive, from.clone()));
+        to
+    }
+    /// None if there is none, or if nobody can make sense of it.
+    fn read(file: &Path) -> std::io::Result<Option<Self>> {
         let mut json = fs::read(file);
         // a backup program or a virus scanner may have it at the moment
         for _ in 0..20 {
@@ -311,8 +386,10 @@ impl Settings {
             std::thread::sleep(Duration::from_millis(25));
             json = fs::read(file);
         }
-        let unreadable = json.as_ref().is_err_and(|e| e.kind() != ErrorKind::NotFound);
-        Self { unreadable, ..Self::from_json(&String::from_utf8_lossy(&json.unwrap_or_default())) }
+        match json {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            json => Ok(Self::parse(&String::from_utf8_lossy(&json?))),
+        }
     }
     pub fn save(&self, file: &Path) -> bool {
         if self.unreadable {
@@ -363,6 +440,7 @@ mod tests {
             look_for_updates: false,
             compact: true,
             ultra: true,
+            language: Some(Language::Chinese),
             updates_checked: u64::MAX,
             old_records: [record, Default::default(), Default::default(), Default::default()],
             unreadable: false,
@@ -434,6 +512,62 @@ mod tests {
         assert_eq!(Settings::load(Some(&file)), full(), "it is still there");
         fs::remove_dir_all(&folder).unwrap();
         assert!(!Settings::load(Some(&file)).unreadable, "none at all is no reason to worry");
+    }
+
+    /// Two windows that were open at the same time, and save one after the other.
+    #[test]
+    fn several_windows() {
+        let folder = std::env::temp_dir().join(format!("furl-windows-{}", std::process::id()));
+        let file = folder.join("settings.json");
+        let archive = |i: u64| Recent { path: format!("C:\\{i}.furl").into(), opened: i, ..Default::default() };
+        let mut start = Settings { threads: 4, ..Settings::default() };
+        (0..3).for_each(|i| start.remember(archive(i)));
+        assert!(start.save(&file));
+        let open = || (Settings::load(Some(&file)), Settings::load(Some(&file)));
+        let ((mut a, mut a_saved), (mut b, mut b_saved)) = (open(), open());
+
+        b.look_for_updates = false;
+        b.level = Level::Maximum;
+        b.remember(archive(7));
+        b.remember_sources(Path::new("C:\\7.furl"), vec!["C:\\x".into()]);
+        b.forget(Path::new("C:\\1.furl"));
+        assert!(b.save_changes(&mut b_saved, &file));
+        a.threads = 8;
+        a.remember(archive(8));
+        a.window.w = 900;
+        assert!(a.save_changes(&mut a_saved, &file) && a.save_changes(&mut a_saved, &file));
+        let s = Settings::load(Some(&file));
+        assert_eq!((s.look_for_updates, s.level, s.threads, s.window.w), (false, Level::Maximum, 8, 900));
+        let recent: Vec<u64> = s.recent.iter().map(|r| r.opened).collect();
+        assert_eq!((recent, s.sources.len()), (vec![8, 7, 2, 0], 1));
+        // what is changed back counts as well
+        b.level = Level::Balanced;
+        assert!(b.save_changes(&mut b_saved, &file));
+        let s = Settings::load(Some(&file));
+        assert_eq!((s.level, s.threads, s.recent.len()), (Level::Balanced, 8, 4));
+        // A list that is full loses its oldest one, and only that one.
+        (10..17).for_each(|i| a.remember(archive(i)));
+        assert!(a.save_changes(&mut a_saved, &file));
+        let recent: Vec<u64> = Settings::load(Some(&file)).recent.iter().map(|r| r.opened).collect();
+        assert_eq!(recent, [16, 15, 14, 13, 12, 11, 10, 8]);
+
+        // While nobody can read it nothing is changed, and what this window knows is not lost.
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _held = fs::File::options().read(true).share_mode(0).open(&file).unwrap();
+            a.threads = 2;
+            assert!(!a.save_changes(&mut a_saved, &file));
+        }
+        assert!(a.save_changes(&mut a_saved, &file) && Settings::load(Some(&file)).threads == 2);
+        // damaged, or gone: then all of it is written
+        for text in ["{\"theme\": \"li", "", "null", "[1]"] {
+            fs::write(&file, text).unwrap();
+            assert!(a.save_changes(&mut a_saved, &file));
+            assert_eq!(Settings::load(Some(&file)), a, "after {text}");
+        }
+        fs::remove_file(&file).unwrap();
+        assert!(a.save_changes(&mut a_saved, &file) && Settings::load(Some(&file)) == a);
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

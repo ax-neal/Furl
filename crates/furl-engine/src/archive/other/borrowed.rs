@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, TryLockError};
 
 use super::Receiver;
-use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, name_without_ending, share_out};
+use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, may_lack, name_without_ending, share_out};
 use super::seven_zip::{Opened, SevenZip};
 use super::volumes::Volumes;
 use crate::archive::contents::{Contents, Kind, Listing, Request};
@@ -26,6 +26,7 @@ pub struct BorrowedArchive {
     position: Arc<AtomicU64>,
     /// By item.
     entry_of: Vec<u32>,
+    /// Links and devices.
     links: Vec<bool>,
 }
 
@@ -39,7 +40,7 @@ pub fn open(
     let mut catalog = Catalog::default();
     let mut links = false;
     for x in &all {
-        if x.size.is_none() && !x.folder && !x.link {
+        if x.size.is_none() && !x.folder && !x.link && !x.device {
             let detail = "This archive does not say how large its files are.";
             return Err(Error::new(Errc::Unsupported, detail, path).into());
         }
@@ -81,7 +82,7 @@ pub fn open(
         password: password.into(),
         position: opened.position.clone(),
         opened: Mutex::new(opened),
-        links: heap::gather(entry_of.iter().map(|&k| all[k as usize].link)),
+        links: heap::gather(entry_of.iter().map(|&k| all[k as usize].link || all[k as usize].device)),
         entry_of,
     };
     Ok(Contents { list, kind })
@@ -258,6 +259,9 @@ impl Receiver for Unpacking<'_> {
 }
 
 impl Kind for BorrowedArchive {
+    fn may_lack(&self) -> Option<Error> {
+        may_lack(&self.damage)
+    }
     fn sizes_are_certain(&self) -> bool {
         false
     }
@@ -275,7 +279,7 @@ impl Kind for BorrowedArchive {
                 continue;
             }
             if self.links[i as usize] {
-                outcome.link(i, Error::new(Errc::Unsupported, "Links are not extracted.", ""))?;
+                outcome.link(i, Error::new(Errc::Unsupported, "Links and devices are not extracted.", ""))?;
             } else {
                 entries.add(self.entry_of[i as usize]);
             }

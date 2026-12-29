@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use super::catalog::{Belongs, Catalog};
 use super::seven_zip::SevenZip;
 use super::volumes::Volumes;
-use super::zip::ZipDirectory;
+use super::zip::{ZipDirectory, has_end};
 use super::{Originals, Receiver, borrowed, library, seven_zip, system, volumes, zip_archive};
 use crate::archive::contents::{Contents, Kind, Listing, Request};
 use crate::archive::io::File;
@@ -74,6 +74,9 @@ impl Kind for Other {
     fn tells_in_the_end(&self) -> bool {
         self.kind().tells_in_the_end()
     }
+    fn may_lack(&self) -> Option<Error> {
+        self.kind().may_lack()
+    }
 }
 fn other<K>(c: Contents<K>, which: fn(K) -> Other) -> Contents<Other> {
     Contents { list: c.list, kind: which(c.kind) }
@@ -97,7 +100,7 @@ fn open_what_is_there(path: &Path, password: &str, stop: &StopToken) -> Res<Cont
     // programs that unpack themselves are what lies in them
     file.read_at(archive_behind(&file)?.map_or(0, |b| b.start), &mut head)?;
     let mut rare = false;
-    let mut no_directory = !Volumes::is_in_parts(path); // several parts can do without
+    let mut no_directory = true;
     if let Some(directory) = ZipDirectory::read(&file) {
         no_directory = false;
         // Windows itself packs large files in a way that its own library cannot unpack
@@ -108,6 +111,9 @@ fn open_what_is_there(path: &Path, password: &str, stop: &StopToken) -> Res<Cont
         }
     }
     drop(file);
+    if Volumes::is_in_parts(path) {
+        no_directory = !has_end(&Volumes::open(path)?); // the one of the first part says nothing
+    }
     // 7-Zip knows its own archives and RAR best, and unpacks them with several threads.
     let first = rare || head == *b"7z\xbc\xaf\x27\x1c" || head == *b"Rar!\x1a\x07";
     let borrow = |library| Ok(other(borrowed::open(library, path, password, stop)?, Other::Borrowed));

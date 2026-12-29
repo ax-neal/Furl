@@ -68,6 +68,140 @@ fn exit_codes() {
     assert_eq!(run(&["a", "a.furl", "missing.txt"]).0, 1);
 }
 
+/// A folder does not take the place of a file, nor the other way round, and a name that no disk takes is called what it is.
+#[test]
+fn a_folder_over_a_file() {
+    let s = Scratch::new("cli-over");
+    save(s.join("file/x"), "file");
+    save(s.join("folder/x/in.txt"), "folder");
+    for name in ["a.furl", "v.furl", "a.zip", "a.7z", "a.tar"] {
+        if (name == "a.7z" && !furl_tests::with_7zip()) || (name == "a.tar" && !furl_tests::with_library()) {
+            continue;
+        }
+        for order in [["file", "folder"], ["folder", "file"]] {
+            let archive = s.join(order[0]).with_extension(name);
+            let path = archive.to_str().unwrap();
+            for (i, from) in order.into_iter().enumerate() {
+                let command = if name == "v.furl" && i == 0 { "s" } else { "a" };
+                let (code, _, complaint) = furl(&s.join(from), &[command, path, "x"]);
+                assert_eq!(code, 0, "{name}, {order:?}: {complaint}");
+            }
+            assert_eq!(furl(s.path(), &["t", path]).0, 0, "{name}, {order:?}");
+            let to = s.fresh();
+            let (code, _, complaint) = furl(s.path(), &["x", path, "-o", to.to_str().unwrap()]);
+            assert_eq!(code, 0, "{name}, {order:?}: {complaint}");
+            let want = furl_tests::files([("x (2)", "file"), ("x/in.txt", "folder")]);
+            furl_tests::same_files(&files_in(&to), &want, &format!("{name}, {order:?}"));
+        }
+    }
+    let long = "l".repeat(300);
+    save(s.join("long.zip"), zip(&[member(&long, "1"), member(format!("{long}/a"), "2"), member("good", "3")]));
+    let (code, _, complaint) = furl(s.path(), &["x", "long.zip", "-o", "out"]);
+    assert!(code == 1 && !complaint.contains("not found"), "{complaint}");
+    assert!(complaint.matches("This name is too long for the disk.").count() >= 2, "{complaint}");
+    assert_eq!(files_in(&s.join("out")), furl_tests::files([("good", "3")]));
+}
+
+/// Where something may be missing, nobody gets a 0 and no word.
+#[test]
+fn what_damage_leaves_out() {
+    let s = Scratch::new("cli-damage");
+    let run = |args: &[&str]| furl(s.path(), args);
+    if furl_tests::with_library() {
+        let all = tar(&["a.txt", "docs/b.txt", "docs/c.txt"].map(|name| entry(name, name)));
+        save(s.join("cut.tar"), &all[..2500]);
+        for (args, code) in [
+            (&["l", "cut.tar"][..], 1),
+            (&["x", "cut.tar", "-o", "1"], 1),
+            (&["x", "cut.tar", "docs", "-o", "2"], 1),
+            (&["x", "cut.tar", "docs/*", "-o", "3"], 1),
+            (&["x", "cut.tar", "a.txt", "-o", "4"], 0), // this one is there for sure
+        ] {
+            let (got, _, complaint) = run(args);
+            assert_eq!((got, complaint.contains("damaged")), (code, code == 1), "{args:?}: {complaint}");
+        }
+        assert_eq!(files_in(&s.join("3")).len(), 1);
+    }
+    // the newest version is damaged, those before it are not
+    save(s.join("in/a.txt"), "one");
+    assert_eq!(run(&["s", "v.furl", "in"]).0, 0);
+    let first = load(s.join("v.furl")).len();
+    save(s.join("in/a.txt"), "two and more");
+    assert_eq!(run(&["s", "v.furl", "in"]).0, 0);
+    let mut bytes = load(s.join("v.furl"));
+    let last = bytes.len() - 1;
+    assert!(last > first);
+    bytes[last] ^= 1;
+    save(s.join("v.furl"), bytes);
+    for (args, code) in [
+        (&["l", "v.furl"][..], 1),
+        (&["x", "v.furl", "-o", "5"], 1),
+        (&["x", "v.furl", "in", "-o", "6"], 1),
+        (&["x", "v.furl", "-v", "1", "-o", "7"], 0), // whoever asks for it gets what they want
+    ] {
+        let (got, _, complaint) = run(args);
+        assert_eq!((got, complaint.contains("damaged")), (code, code == 1), "{args:?}: {complaint}");
+    }
+    assert_eq!(load(s.join("5/in/a.txt")), b"one");
+}
+
+/// The page with the newest state of an archive with versions cannot be read. Whether the power went off or something is damaged, everybody hears of it, and nothing goes that
+/// somebody may want.
+#[test]
+fn a_page_that_nobody_can_read() {
+    let s = Scratch::new("cli-page");
+    let run = |args: &[&str]| furl(s.path(), args);
+    for (i, text) in ["one", "two and more", "number three"].iter().enumerate() {
+        save(s.join("in/a.txt"), text);
+        assert_eq!(run(&["s", "v.furl", "in"]).0, 0, "{i}");
+    }
+    let good = load(s.join("v.furl"));
+    let count = |page: usize| u64::from_le_bytes(good[page + 8..page + 16].try_into().unwrap());
+    let (newer, older) = if count(4096) > count(8192) { (4096, 8192) } else { (8192, 4096) };
+    // the older page is of no use to anybody any more
+    let mut bytes = good.clone();
+    bytes[older + 100] ^= 1;
+    save(s.join("v.furl"), &bytes);
+    assert_eq!((run(&["t", "v.furl"]).0, run(&["l", "v.furl"]).0), (0, 0));
+    assert_eq!(run(&["x", "v.furl", "-o", "newest"]).0, 0);
+    assert_eq!(load(s.join("newest/in/a.txt")), b"number three");
+    // one bit of what it says, all of its count, or all of it
+    for (what, from, to) in [("a byte", 100, 101), ("the count", 8, 16), ("everything", 0, 4096)] {
+        let mut bytes = good.clone();
+        bytes[newer + from..newer + to].iter_mut().for_each(|b| *b = !*b);
+        save(s.join("v.furl"), &bytes);
+        let out = format!("out {what}");
+        for args in [&["t", "v.furl"][..], &["l", "v.furl"], &["v", "v.furl"], &["x", "v.furl", "-o", &out]] {
+            let (code, said, complaint) = run(args);
+            assert_eq!(code, 1, "{what}, {args:?}: {said}");
+            assert!(
+                complaint.contains("The newest state of this archive cannot be read"),
+                "{what}, {args:?}: {complaint}"
+            );
+            assert!(!said.contains("in order"), "{what}, {args:?}: {said}");
+        }
+        assert!(run(&["i", "v.furl"]).1.contains("The newest state"), "{what}");
+        assert_eq!(load(s.join(&out).join("in/a.txt")), b"two and more", "{what}");
+        assert_eq!(
+            run(&["x", "v.furl", "-v", "2", "-o", "asked", "-y"]).0,
+            0,
+            "{what}: whoever asks for a version gets it"
+        );
+        // nothing goes now, and the number of the lost one is not given to another
+        assert_eq!(run(&["f", "v.furl", "--keep", "1"]).0, 1, "{what}");
+        let (code, _, complaint) = run(&["s", "v.furl", "in", "--keep", "1"]);
+        assert!(code == 1 && complaint.contains("all versions are kept"), "{what}: {complaint}");
+        let numbers = |list: String| -> Vec<String> {
+            list.lines().skip(1).map(|line| line.split_whitespace().next().unwrap().to_string()).collect()
+        };
+        let (code, list, _) = run(&["v", "v.furl"]);
+        assert_eq!((code, numbers(list)), (0, vec!["1".into(), "2".into(), "4".into()]), "{what}");
+        assert_eq!(run(&["t", "v.furl"]).0, 0, "{what}: all is well again");
+        assert_eq!(run(&["s", "v.furl", "in", "--keep", "1"]).0, 0, "{what}");
+        assert_eq!(numbers(run(&["v", "v.furl"]).1), ["5"], "{what}");
+    }
+}
+
 /// `-p` protects what it is given for, or nothing happens at all.
 #[test]
 fn passwords() {
@@ -301,6 +435,30 @@ fn what_linux_makes() {
                 assert_eq!(load(to.join("behind them")), b"behind them", "{what}");
             }
         }
+    }
+}
+
+/// What is in /proc has no size and is on no disk. It never passes for empty files, and nobody has to keep all versions because of it, unless there was something real.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_linux_makes_up() {
+    let s = Scratch::new("cli-proc");
+    let run = |args: &[&str]| furl(s.path(), args);
+    for args in [&["a", "a.furl", "/proc/version", "in"][..], &["s", "s.furl", "/proc", "in"]] {
+        save(s.join("in/a.txt"), "a");
+        let (code, _, complaint) = run(args);
+        assert!(code == 1 && complaint.contains("The system makes this up"), "{args:?}: {code}, {complaint}");
+        assert_eq!(complaint.lines().count(), 1, "{complaint}");
+        assert!(run(&["l", args[1]]).1.contains("1 files, "), "{args:?}");
+    }
+    for (content, left) in [("", 1), ("something real", 2)] {
+        let archive = format!("v{left}.furl");
+        // as versions before 1.5.7 have packed it
+        save(s.join("proc/version"), content);
+        assert_eq!(run(&["s", &archive, "proc"]).0, 0);
+        let (code, _, complaint) = run(&["s", &archive, "/proc", "--keep", "1"]);
+        assert_eq!(code, 1, "{complaint}");
+        assert_eq!(run(&["v", &archive]).1.lines().count(), 1 + left, "{content:?}: {complaint}");
     }
 }
 

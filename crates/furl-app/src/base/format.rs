@@ -1,4 +1,5 @@
 //! Numbers, sizes, times and dates the way the app shows them. Separators follow the user's locale.
+use super::words;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
@@ -110,8 +111,8 @@ pub fn seconds(seconds: f64) -> String {
     match (whole / 60, whole % 60) {
         (0, s) => format!("{s} s"),
         (m, 0) if m < 60 => format!("{m} min"),
-        (m, s) if m < 60 => format!("{m} min {s} s"),
-        (m, _) => format!("{} h {} min", m / 60, m % 60),
+        (m, s) if m < 60 => t!("{} min {} s", m, s),
+        (m, _) => t!("{} h {} min", m / 60, m % 60),
     }
 }
 /// 0:12, 1:02:33
@@ -139,14 +140,17 @@ pub fn day(filetime: u64) -> String {
     }
     let t = local_time(filetime);
     match day_number(&local_time(now())) - day_number(&t) {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
+        0 => t!("Today").into(),
+        1 => t!("Yesterday").into(),
         2..7 => date_text(&t, ENUM_DATE_FORMATS_FLAGS(0), w!("dddd")),
         _ => date_text(&t, DATE_SHORTDATE, PCWSTR::null()),
     }
 }
-/// 3 files
+/// 3 files. Other languages may have one form for all numbers: then the text is "{} files".
 pub fn plural(n: u64, one: &str, many: &str) -> String {
+    if let Some(text) = words::known(&format!("{{}} {many}")) {
+        return words::fill(text, &[&count(n)]);
+    }
     format!("{} {}", count(n), if n == 1 { one } else { many })
 }
 
@@ -162,7 +166,7 @@ pub fn saved_percent(size: u64, packed: u64) -> u32 {
 pub fn saved_text(size: u64, packed: u64) -> String {
     match saved_percent(size, packed) {
         0 => String::new(),
-        percent => format!("{percent}% smaller"),
+        percent => t!("{}% smaller", percent),
     }
 }
 

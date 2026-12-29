@@ -298,6 +298,14 @@ fn select(a: &dyn Archive, names: &[OsString]) -> (Vec<u32>, bool) {
     (found, missing)
 }
 
+/// Whether each of them is the name of something in the archive, and none only stands for what lies below it.
+fn lists_names(a: &dyn Archive, names: &[OsString]) -> bool {
+    names.iter().all(|name| {
+        let name = pattern_for(name);
+        a.entries().iter().any(|e| matches(name.trim_end_matches('/'), &e.path))
+    })
+}
+
 // ---- the commands
 
 fn add(o: &Options) -> Code {
@@ -456,10 +464,18 @@ fn after_snapshot(o: &Options, archive: &Path, r: &Stats, images: &[ImageInfo]) 
 }
 /// These versions, or all but the last ones.
 fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
-    let there = match o.open_at(archive) {
-        Ok(a) => a.info().versions.iter().map(|v| v.number).collect::<Vec<u32>>(),
+    let (there, flaw) = match o.open_at(archive) {
+        Ok(a) => (a.info().versions.iter().map(|v| v.number).collect::<Vec<u32>>(), a.info().flaw.clone()),
         Err(e) => return fail(e),
     };
+    if !flaw.is_empty() {
+        complain!("furl: {flaw}");
+        if o.keep.is_some() {
+            // the last ones are not those that somebody has in mind
+            complain!("furl: nothing is deleted this time. furl s adds a version, and from then on --keep works again");
+            return 1;
+        }
+    }
     let mut gone: Vec<u32> = Vec::new();
     for &(first, last) in numbers {
         let some = there.iter().copied().filter(|n| (first..=last).contains(n));
@@ -491,7 +507,7 @@ fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
                     bytes(before.saturating_sub(r.bytes_packed))
                 );
             }
-            0
+            Code::from(!flaw.is_empty())
         }
         Err(e) => fail(e),
     }
@@ -523,7 +539,7 @@ fn versions(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     let i = a.info();
-    if i.versions.is_empty() {
+    if i.versions.is_empty() && i.flaw.is_empty() {
         complain!("furl: this archive does not keep versions. furl s adds one, and then it does");
         return 1;
     }
@@ -541,11 +557,16 @@ fn versions(o: &Options) -> Code {
         out.push('\n');
     }
     show!("{out}");
-    if i.damaged {
-        complain!("furl: a newer version than these is damaged");
-        return 1;
+    tell_damage(i)
+}
+/// Whoever reads a list, or a script that does, has to know that something may be missing in it.
+fn tell_damage(i: &ArchiveInfo) -> Code {
+    match (i.damaged, &i.flaw[..]) {
+        (false, _) => return 0,
+        (_, "") => complain!("furl: this archive is damaged, and something may be missing in this list"),
+        (_, flaw) => complain!("furl: {flaw}"),
     }
-    0
+    1
 }
 
 fn extract(o: &Options) -> Code {
@@ -595,6 +616,14 @@ fn extract(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
+    // of a folder the engine knows that something may be missing, but it never hears of a pattern
+    let i = a.info();
+    let by_pattern =
+        o.names[1..].iter().any(|n| n.to_string_lossy().contains(['*', '?'])) || !lists_names(&*a, &o.names[1..]);
+    let lacks = i.damaged && i.flaw.is_empty() && r.skipped.is_empty() && by_pattern;
+    if lacks {
+        complain!("furl: this archive is damaged, and something may be missing");
+    }
     let left = left.into_inner();
     if left != 0 {
         complain!("furl: {left} files were there already and stay as they are; -y replaces them");
@@ -602,7 +631,7 @@ fn extract(o: &Options) -> Code {
     if !o.quiet {
         say!("{} files, {}, {}", r.files, bytes(r.bytes_in), speed(&r));
     }
-    Code::from(!r.skipped.is_empty() || missing || left != 0)
+    Code::from(!r.skipped.is_empty() || missing || lacks || left != 0)
 }
 
 fn list(o: &Options) -> Code {
@@ -625,7 +654,7 @@ fn list(o: &Options) -> Code {
     let (before, after) = (bytes(i.bytes_unpacked), bytes(i.bytes_packed));
     let gain = gain(i.bytes_unpacked, i.bytes_packed);
     say!("{out}{} files, {} folders, {before} -> {after} ({gain})", i.files, i.folders);
-    0
+    tell_damage(i)
 }
 
 fn test(o: &Options) -> Code {
@@ -635,15 +664,12 @@ fn test(o: &Options) -> Code {
     };
     let r = match o.watch(|progress| a.test_with_threads(o.create.threads, progress, stop())) {
         Ok(r) => r,
-        Err(e) => {
-            if let Some(last) = a.info().versions.last().filter(|_| a.info().damaged) {
-                complain!(
-                    "furl: there is a newer version than number {}, but it is damaged. -v tests one of the others",
-                    last.number
-                );
-            }
-            return fail(e);
+        // it need not be damage, see `ledger::Lost`
+        Err(e) if e.code == Errc::Corrupt && !a.info().flaw.is_empty() && o.version.is_none() => {
+            complain!("furl: {} -v tests one of the versions that are there", a.info().flaw);
+            return 1;
         }
+        Err(e) => return fail(e),
     };
     if !o.quiet {
         let verdict = if a.info().has_checksums {
@@ -689,7 +715,7 @@ fn info(o: &Options) -> Code {
         say!("Checksums  none for the contents of files");
     }
     if i.damaged {
-        say!("Damaged    yes, something may be missing");
+        say!("Damaged    {}", if i.flaw.is_empty() { "yes, something may be missing" } else { &i.flaw });
     }
     if i.created != 0 {
         say!("Created    {}", date(i.created));

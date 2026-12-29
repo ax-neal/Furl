@@ -1,8 +1,9 @@
 //! ZIP files. The system's library can write them as well, but only with one thread, and it cannot change them.
 use super::library::{FOLDER, KIND_MASK, LINK};
 use super::reader::from_utf8;
+use super::volumes::Volumes;
 use crate::StopToken;
-use crate::archive::attributes::{self, A_FILE, HIDDEN, READ_ONLY, SYSTEM, from_mode};
+use crate::archive::attributes::{self, A_FILE, HIDDEN, READ_ONLY, SYSTEM, from_mode, is_device};
 use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
 use crate::base::heap::{self, Roomy};
 use crate::base::system::{decoded, from_local_time, old_code_pages};
@@ -255,6 +256,16 @@ impl ZipDirectory {
     }
 }
 
+/// Whether a ZIP file that lies in several parts has its end. Without the last ones all contents may still be there, but nobody knows.
+pub fn has_end(file: &Volumes) -> bool {
+    let size = file.size().min((END_SIZE + 0xffff) as u64) as usize;
+    let mut tail = heap::filled(0, size);
+    let got = file.read_at(file.size() - size as u64, &mut tail);
+    // all of it, with its comment
+    let is_end = |k: usize| u32_at(&tail, k) == END_32 && k + END_SIZE + size_at(&tail, k + 20) <= size;
+    got.is_ok_and(|n| n == size) && size >= END_SIZE && (0..=size - END_SIZE).any(is_end)
+}
+
 // ---- reading
 
 /// What the record of an entry says.
@@ -262,7 +273,7 @@ impl ZipDirectory {
 pub struct ZipFacts {
     pub name: String,
     pub folder: bool,
-    /// One that cannot be extracted here.
+    /// One that cannot be extracted here, or a device.
     pub link: bool,
     pub encrypted: bool,
     /// `unpack()` can deal with it.
@@ -303,7 +314,7 @@ impl ZipFacts {
                 || kind == FOLDER
                 || (!unix_like && outside & attributes::FOLDER != 0 && entry.size == 0),
             name,
-            link: kind == LINK && !HAS_LINKS,
+            link: (kind == LINK && !HAS_LINKS) || (is_device(kind) && entry.size == 0),
             encrypted,
             plain: !encrypted
                 && flags & 0x20 == 0

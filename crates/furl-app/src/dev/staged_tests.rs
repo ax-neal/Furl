@@ -3,14 +3,17 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use furl_engine::{CREATABLE_FORMATS, Format, Level};
 
+use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
 use super::selftest::Report;
 use super::stage::{Setup, Stage};
 use crate::base::geom::*;
+use crate::base::words::{self, Language};
 use crate::core::app::Wishes;
 use crate::core::job::JobKind;
 use crate::core::settings::Settings;
@@ -33,11 +36,13 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 13] = [
+pub const ALL: [(&str, fn(&Report)); 16] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
+    ("processors", processors),
     ("background", background),
+    ("mistakes", mistakes),
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
@@ -46,6 +51,7 @@ pub const ALL: [(&str, fn(&Report)); 13] = [
     ("explorer", explorer_switches),
     ("updates", updates),
     ("compact", compact),
+    ("languages", languages),
     ("labels", labels),
 ];
 
@@ -427,6 +433,27 @@ fn stands(s: &Stage) -> bool {
     wait(s);
     s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
 }
+/// How many processors Furl may use is a setting, and it goes for every job.
+fn processors(r: &Report) {
+    r.section("Processors");
+    for threads in [1, 3] {
+        for test in [true, false] {
+            let s = stage();
+            s.app.settings.borrow_mut().threads = threads;
+            let path = "D:\\Backups\\quick clean.furl";
+            if test {
+                open(&s, path);
+                s.app.test_archive();
+            } else {
+                s.app.run_command_line(&["--extract-here".into(), path.into()]);
+            }
+            let headline = finished(&s);
+            let what = if test { "testing" } else { "extracting" };
+            let used = mock_engine::THREADS.swap(0, Relaxed);
+            r.check(used == threads, format!("{what} takes {used} of {threads} threads: {headline}"));
+        }
+    }
+}
 /// A job can stand still, for as long as somebody wants.
 fn pausing(r: &Report) {
     r.section("Pausing");
@@ -583,6 +610,103 @@ fn background(r: &Report) {
         r.check(!s.host.in_background.get() && !enabled(&s, "background"), "nobody has to wait long after Cancel");
         s.wait_for(|| !s.app.working());
     }
+}
+
+/// What Windows does not take has another name on the disk than in the archive.
+fn odd_names(r: &Report) {
+    r.section("Odd names");
+    let s = stage();
+    open(&s, "D:\\Backups\\odd.tar");
+    let model = s.app.model().unwrap();
+    for (name, there) in [("aux.txt", "aux_.txt"), ("the end.", "the end_")] {
+        let id = (1..model.len() as u32).find(|&id| model.name(id) == name).unwrap();
+        s.app.open_entry(id);
+        s.wait_for(|| !s.app.working());
+        let opened = s.host.opened.borrow().file_name().unwrap_or_default().to_string_lossy().into_owned();
+        r.check(opened == there, format!("\"{name}\" is opened as {opened}"));
+    }
+}
+
+/// The newest state of an archive cannot be read. Wherever somebody looks, it says so.
+fn lost_state(r: &Report) {
+    r.section("A newest state that cannot be read");
+    let s = stage();
+    open(&s, "D:\\Backups\\quick clean lost versions.furl");
+    let facts = s.app.view().unwrap().value();
+    r.check(facts.ends_with(". Its newest state cannot be read"), format!("the page of the archive: {facts}"));
+    const WHY: &str = "The newest state of this archive cannot be read: either the power went off";
+    s.click("versions");
+    s.advance(0.3);
+    r.check(top(&s).is_some_and(|w| w.value().contains(WHY)), "the list of versions says why");
+    escape(&s);
+    s.app.test_archive();
+    let headline = finished(&s);
+    let summary = job_view(&s).unwrap().summary();
+    r.check(headline == "The newest state cannot be read" && summary.starts_with(WHY), format!("a test: {summary}"));
+    s.app.view().unwrap().back();
+    s.app.extract_into(Vec::new(), String::new(), "D:\\Nowhere".into(), "all".into());
+    let headline = finished(&s);
+    let view = job_view(&s).unwrap();
+    r.check(
+        headline == "An older state was unfurled" && view.summary().contains(WHY) && view.skipped().is_empty(),
+        "and so does the result when everything is extracted",
+    );
+    let s = command(&["--extract-here", "D:\\Backups\\quick clean lost versions.furl"]);
+    finished(&s);
+    s.advance(5.0);
+    r.check(
+        job_view(&s).is_some() && !s.host.closed.get(),
+        "also in the small window, which stays until somebody has read it",
+    );
+}
+
+/// The disk is full in the middle of a job. What has been extracted by then stays, and somebody has to know that this is not all.
+fn full_disk(r: &Report) {
+    r.section("A full disk");
+    for small in [false, true] {
+        let path = "D:\\Backups\\quick clean full.furl";
+        let s = if small {
+            command(&["--extract-here", path])
+        } else {
+            let s = stage();
+            open(&s, path);
+            s.app.extract_into(Vec::new(), String::new(), "D:\\Nowhere".into(), "all".into());
+            s
+        };
+        let (headline, summary) = (finished(&s), job_view(&s).unwrap().summary());
+        r.check(
+            headline == "Not everything was extracted"
+                && summary.starts_with("There is not enough space on the disk.")
+                && summary.contains("What there was room for is in ")
+                && shows(&s, "show"),
+            format!("extracting says where the rest is: {}", summary.replace('\n', " / ")),
+        );
+        s.advance(5.0);
+        r.check(!s.host.closed.get() && !s.app.working(), "and the window stays");
+    }
+}
+
+/// Whatever goes wrong inside of Furl, nobody waits for ever.
+fn mistakes(r: &Report) {
+    full_disk(r);
+    r.section("Mistakes in Furl itself");
+    let s = stage();
+    let failed = |s: &Stage| {
+        s.wait_for(|| job_view(s).is_some_and(|v| v.finished()));
+        job_view(s).is_some_and(|v| v.finished()) && !s.app.working() && !s.host.busy.get()
+    };
+    open(&s, "D:\\Backups\\mistake.furl");
+    s.app.test_archive();
+    r.check(failed(&s), format!("a job ends: {}", job_view(&s).map_or(String::new(), |v| v.summary())));
+    r.check(s.host.taskbar.get() == TaskbarState::Error, "and the taskbar shows it");
+    let s = command(&["--extract-here", "D:\\Backups\\mistake.furl"]);
+    r.check(failed(&s), "also in the small window");
+    let s = command(&["--test", "D:\\Backups\\mistaken.furl"]);
+    s.wait_for(|| s.app.ui.modal());
+    r.check(s.app.ui.modal(), "an archive that cannot be opened for that is reported");
+    let s = stage();
+    open(&s, "D:\\Backups\\mistaken.furl");
+    r.check(s.app.ui.modal() && s.app.view_as::<HomeView>().is_some(), "and the large window is where it was");
 }
 
 /// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
@@ -1230,6 +1354,7 @@ fn links(r: &Report) {
 
 /// Archives that keep what was in them before.
 fn versions(r: &Report) {
+    lost_state(r);
     r.section("Versions");
     let s = stage();
     let said = listen(&s);
@@ -1534,6 +1659,7 @@ fn versions(r: &Report) {
 
 /// Archives that others have made.
 fn other_archives(r: &Report) {
+    odd_names(r);
     r.section("Archives of other kinds");
     let s = stage();
     let said = listen(&s);
@@ -1828,15 +1954,54 @@ fn compact(r: &Report) {
     r.check(compact.2, "and has room for the result");
 }
 
+/// The language can be changed at any time, and all that is on the screen changes with it.
+fn languages(r: &Report) {
+    r.section("Languages");
+    let s = stage();
+    open(&s, "D:\\Backups\\quick clean.furl");
+    let choose = |i: usize| {
+        s.app.show_settings();
+        s.advance(0.3);
+        s.click("language");
+        s.advance(0.2);
+        let menu = top(&s).unwrap();
+        let names: Vec<String> = menu.items().map(|i| menu.item(i).name).collect();
+        menu.invoke_item(i);
+        s.advance(0.5);
+        names
+    };
+    let button = |tag: &str| s.find(tag).unwrap().as_a::<Button>().unwrap().text();
+    let (english, chinese) = (button("extract"), Language::Chinese.name());
+    let names = choose(2);
+    r.check(names[1..] == ["English", chinese], "each has its own name in the list, whatever is spoken now");
+    r.check(s.app.settings.borrow().language == Some(Language::Chinese), "the choice is in the settings");
+    r.check(
+        button("extract") == "\u{89e3}\u{538b}" && english == "Unfurl",
+        "the archive that is open speaks it at once",
+    );
+    r.check(button("ok") == "\u{5b8c}\u{6210}", "and so do the settings, which stay open");
+    s.key(key::ESCAPE);
+    s.advance(0.3);
+    s.app.show_home();
+    s.advance(0.3);
+    r.check(button("open").contains('\u{6253}'), "as well as all that comes later");
+    choose(1);
+    s.key(key::ESCAPE);
+    s.advance(0.3);
+    r.check(button("open") == "Open archive", "and back again");
+}
+
 /// Buttons and menus have room for their words, in the narrowest window, at every scale and in both looks.
 fn labels(r: &Report) {
     r.section("Labels");
     // What has to end in an ellipsis in the normal look: long names.
     let long = RefCell::new(BTreeSet::new());
     let looks = [1.0, 1.25, 1.5, 1.75, 2.0].map(|scale| (scale, false)).into_iter().chain([(1.0, true), (1.5, true)]);
-    for (scale, compact) in looks {
-        let window = size(760.0 * if compact { density::ROOM } else { 1.0 }, 520.0);
-        let s = Stage::new(Setup { scale, compact, size: window, ..Default::default() }).unwrap();
+    let looks = looks.map(|(scale, compact)| (scale, compact, Language::English));
+    let looks = looks.chain([(1.0, false, Language::Chinese), (1.5, true, Language::Chinese)]);
+    for (scale, compact, language) in looks {
+        let window = size(760.0 * if compact { density::NARROWEST } else { 1.0 }, 520.0);
+        let s = Stage::new(Setup { scale, compact, language, size: window, ..Default::default() }).unwrap();
         let (seen, cut) = (RefCell::new(BTreeSet::new()), RefCell::new(BTreeSet::new()));
         let fits = |text: String, r: Rect, wanted: f32| {
             if wanted > r.w + 0.5 || r.x < 0.0 || r.right() > window.w {
@@ -1939,13 +2104,18 @@ fn labels(r: &Report) {
             "Try again",
             "Open download page",
         ];
-        let missing: Vec<&str> = expected.into_iter().filter(|&text| !seen.contains(text)).collect();
+        // with a number in it, a text is another one
+        let known = expected.into_iter().filter(|text| language == Language::English || !text.contains('"'));
+        let missing: Vec<&str> = known.map(words::of).filter(|&text| !seen.contains(text)).collect();
         if !missing.is_empty() {
             r.note(format!("never seen: {missing:?}"));
         }
         let look = if compact { " in the compact look" } else { "" };
         let what = format!("{} labels fit at {} %{look}", seen.len(), scale * 100.0);
-        r.check(cut.is_empty() && missing.is_empty(), what);
+        r.check(cut.is_empty() && missing.is_empty(), format!("{what}, in {}", language.code()));
+        if language != Language::English {
+            continue; // other words are long there
+        }
         let mut long = long.borrow_mut();
         let now = s.text.cut_off.borrow();
         if compact {

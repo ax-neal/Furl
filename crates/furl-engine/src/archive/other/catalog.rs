@@ -19,7 +19,7 @@ use crate::archive::progress::Status;
 use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, lock, wait};
 use crate::base::{Fault, Res};
-use crate::{Error, MethodShare, extension_length};
+use crate::{Errc, Error, MethodShare, extension_length};
 
 /// Which item an entry of the archive belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -216,6 +216,12 @@ pub fn share_out(list: &mut Listing) -> Res {
 pub fn name_without_ending(path: &Path) -> String {
     let file = Volumes::name(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
     file[..file.len() - extension_length(&file)].to_string()
+}
+
+/// Whoever takes a folder out of an archive that is damaged itself does not see what was in there. Who wants all of it gets the damage as an error.
+pub fn may_lack(damage: &Option<Error>) -> Option<Error> {
+    let detail = "The archive is damaged, so something may be missing.";
+    damage.as_ref().map(|e| Error::new(Errc::NotFound, detail, &e.path))
 }
 
 /// Reports what went wrong with single items, or keeps the first one if nobody else keeps a list.

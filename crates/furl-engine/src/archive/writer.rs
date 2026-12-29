@@ -547,8 +547,9 @@ impl<'a> Writer<'a> {
         // Folder listings can be behind, for example when a file was written through another of its names. Nothing would read a
         // file that seems to be empty, so ask again.
         let mut empty: Vec<&mut Source> = heap::gather(sources.iter_mut().filter(|s| s.found.size == 0));
-        works.pool.each_of(&mut empty, Priority::Normal, |_, s| {
-            io::refresh_size(&mut s.found);
+        let mut parts: Vec<&mut [&mut Source]> = heap::gather(empty.chunks_mut(128));
+        works.pool.each_of(&mut parts, Priority::Normal, |_, part| {
+            io::refresh(part.iter_mut().map(|s| &mut s.found));
             Ok(())
         })?;
 

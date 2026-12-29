@@ -72,20 +72,22 @@ must each be obvious at a glance, in both themes, without relying on hue alone.
 - Icons: Segoe Fluent Icons (Segoe MDL2 Assets when missing), 16 px, one weight.
 - Space-efficient: at 1080 x 720 the archive view shows at least 14 rows.
 - **Compact UI**, a switch in the settings that is off at first, is the same layout at 25/32 of its size, in every window: rows and buttons have 25 px, the title bar 34, the small
-  window 360 x 186, and the window with an archive shows 21 rows. Text shrinks by less, because people have to read it: 23, 16, 13, 12 and 11, the percentage 46; icons have 14 px. Rows
+  window 360 x 186, and the window with an archive shows 21 rows. Text that people read keeps its size (14, 13 and 12), because smaller text was hard to read; only titles shrink, to 24 and 17, and the percentage to 46. Icons have 14 px. Rows
   are whole pixels at every scale of the monitor. The switch works at once, in other open windows as well: they stay as large as they are, and only small ones fit themselves around their contents.
   Large ones can be made as small as 706 x 406, otherwise 760 x 520. Archives that unpack themselves always have the normal look.
 
 ## 4. Motion
 
 - Hover and press: 90 ms. Views and sheets: 220 ms ease-out with a 12 px rise. Menus 120 ms.
-- The roll turns at a speed tied to real throughput and eases to a stop.
-- Jobs are often done in a fraction of a second. Never delay the result for the animation: let the roll finish
-  winding (400 ms) while the result text is already on screen.
+- The roll turns at a speed tied to real throughput. It hangs on a spring that keeps its speed, because progress comes in steps, and moves the same way at every refresh rate.
+  The quicker it turns, the tighter the ribbon is pulled; when it is slow or paused, the ribbon hangs in waves.
+- Jobs are often done in a fraction of a second. Never delay the result for the animation: the roll goes on from where it is, without a jump, while the result is
+  already there to read. Furling ends with a little tug on the end of the ribbon (half a second); unfurling lets the roll open, and the ribbon swings until it lies still (1.3 s).
 - Respect the Windows "animation effects" setting: when off, everything snaps.
 - Zero CPU and GPU work while idle. Nothing loops forever: the wave on the start page coasts to a stop in a few
   seconds and wakes when the pointer brushes past or files are dragged over; the text cursor stops blinking after 5 s.
-- While a job runs, monitors faster than 110 Hz are drawn at half their rate; the cores are needed elsewhere.
+- While a job runs, monitors faster than 110 Hz are drawn at half their rate if frames would take more than a tenth of a core; the cores are needed elsewhere.
+- To judge how something moves: `--shot SCENE OUT.png --film 30` makes a series of pictures.
 
 ## 5. Window
 
@@ -228,8 +230,10 @@ A new archive only replaces a file when somebody has said so. If another one wit
 new archive gets a number; the result says which.
 
 From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, "What
-could be read is in Harbour, but something may be missing", and `Show in folder`. Files dragged out come as far as they
-could be read, with a short message about the rest. A single damaged file is not opened; a message says why.
+could be read is in Harbour, but something may be missing", and `Show in folder`. If the disk is full, it is "What there was room for is in Harbour, but the rest is missing". Files dragged out come as far as they
+could be read, with a short message about the rest. A single damaged file is not opened; a message says why. If the newest version of an archive is
+damaged, or the page with the newest state cannot be read, the state before comes out: the headline is **An older state was unfurled**, with a warning, the summary says why, and the small window stays. The page
+of the archive says "Its newest state cannot be read", the list of versions why, and a test ends with **The newest state cannot be read**.
 
 A test ends with **No problems found**. TAR, ISO and a few others have no checksums; for them it is **Everything could be
 read**, and "This archive has no checksums, so damage inside a file would not show." A test that fails says **This archive
@@ -278,9 +282,11 @@ written as for those of 7-Zip and WinRAR. It writes nothing to the registry, kee
 it lies in, where anybody may have put something.
 
 ### Settings (sheet)
-Theme (System, Light, Dark) and beside it `Compact UI`, default level, `Ultra level (experimental)`, which is off, where new archives go (next to the files, or a folder), processor use
+Theme (System, Light, Dark) and beside it a globe for the language and `Compact UI`, default level, `Ultra level (experimental)`, which is off, where new archives go (next to the files, or a folder), processor use
 (slider up to all cores), Explorer: open `.furl` with Furl, right-click menu, both also for archives of other
-kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
+kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one; the language is for this one
+and all that are opened from then on. In its menu each language stands under its own name, so that whoever cannot read the others finds it.
+The others stay as they are in windows that are open already, but no window undoes what was changed in another one.
 
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
 folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing but what to do about links that lead outside: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
@@ -360,6 +366,9 @@ in the job view ("Furling", "Unfurled in 0.31 s"). The other verbs are Open, Add
 guess: wherever something is explained, asked or has gone wrong it is "create" and "extract". That goes for tooltips
 (`Furl`: "Create the archive"), the lines under headlines, questions ("Stop creating Harbour.furl?"), the title of the
 folder picker, the settings, and for what screen readers say about a button, a menu entry or a running job.
+
+**Other languages** say the same as plainly, and need not keep the play on words: in Chinese both Furl and create are 压缩. Every text is a whole sentence with places to fill in, because other languages have another
+order. `crates/furl-app/languages` has them, and nobody needs to know Rust to correct one.
 
 ## 8. Keyboard
 

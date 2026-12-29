@@ -33,11 +33,12 @@ def main():
                 bad.append(name)
                 print(f"---- {name}: {' '.join(command)}\n{p.stdout[-6000:]}", flush=True)
                 break
+            # a test that failed at first is a finding, also if it was good the second time: what it said is all there is to go by when somebody looks for the reason
+            if "went well alone" in p.stdout:
+                print(f"{name}: {p.stdout[-6000:]}", flush=True)
         else:
             last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "good"
             print(f"{name:8}{time.perf_counter() - begin:6.0f} s   {last}", flush=True)
-            if "went well alone" in p.stdout:  # good in the end, but somebody has to look for the reason
-                print(p.stdout[-6000:], flush=True)
 
     python = lambda tool, *more: [sys.executable, os.path.join(ROOT, "tools", tool), *more]
     step("format", ["cargo", "fmt", "--all", "--", "--check"])

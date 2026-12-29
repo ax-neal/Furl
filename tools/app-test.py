@@ -35,7 +35,11 @@ def run_all(only):
     temp = tempfile.mkdtemp(prefix="furl-app-test-")
     try:
         exe = shutil.copy(BUILT, temp)  # so that the next build can write
-        listed = subprocess.run([exe, "--selftest", "--names"], cwd=FOLDER, capture_output=True, text=True, encoding="utf-8").stdout.split()
+        p = subprocess.run([exe, "--selftest", "--names"], cwd=FOLDER, capture_output=True, text=True, encoding="utf-8")
+        if p.returncode:
+            print(f"the app does not say which parts it has (exit code {p.returncode}): {(p.stdout + p.stderr)[-2000:]}")
+            return 2
+        listed = p.stdout.split()
         names = only or listed
         if not listed or not set(names) <= set(listed):
             print("these are the parts:", ", ".join(listed))

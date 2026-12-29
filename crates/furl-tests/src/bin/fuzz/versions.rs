@@ -31,10 +31,34 @@ fn list_of(a: &dyn Archive) -> Vec<(String, u64, u64)> {
 }
 fn versions_in(archive: &Path) -> Result<Known> {
     let a = open_with(archive, "")?;
-    a.check()?;
+    let is_flawed = !a.info().flaw.is_empty();
+    // a test of all of it only says that then, and whoever says it needs a reason
+    if !is_flawed || !has_broken_page(archive) {
+        a.check()?;
+    }
     let numbers: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
     drop(a);
-    numbers.into_iter().map(|n| Ok((n, list_of(&*open_version(archive, "", n, &StopToken::new())?)))).collect()
+    let look = |n| {
+        let a = open_version(archive, "", n, &StopToken::new())?;
+        if is_flawed {
+            a.check()?;
+        }
+        Ok((n, list_of(&*a)))
+    };
+    numbers.into_iter().map(look).collect()
+}
+/// Whether one of the two pages was begun and is not right. One with nothing but the copy of a new header at its end was not: the header is written once more before the page.
+fn has_broken_page(archive: &Path) -> bool {
+    let file = fs::read(archive).unwrap_or_default();
+    file.chunks(PAGE).skip(1).take(2).any(|page| {
+        page.len() == PAGE
+            && page[..PAGE - HEADER_SIZE].iter().any(|&b| b != 0)
+            && page[..8] != hash_leaf(&page[8..], 0).to_le_bytes()
+    })
+}
+/// Whether it says that there was something newer.
+fn is_flawed(archive: &Path) -> bool {
+    open_with(archive, "").is_ok_and(|a| !a.info().flaw.is_empty())
 }
 
 /// A folder that changes, and its archive.
@@ -224,13 +248,18 @@ pub fn power(desk: &Desk, rng: &mut Rng) {
                     "{before}; round {round}, step {step}, {what}; the power fails after {until} of {}",
                     ops.len()
                 ));
+                let flawed = is_flawed(&diary.archive);
+                // which of the pages is the newer one can be seen in nearly all cases
+                check(flawed || !has_broken_page(&diary.archive), "nobody hears that a page is broken");
                 if is_whole(&diary.archive, &known, Some(&after), &gone) && rng.one_in(4) {
-                    // whoever comes next must not be disturbed by what is left of it
+                    // whoever comes next must not be disturbed by what is left of it, but hears of it
                     let r = diary.snapshot();
-                    check(r.as_ref().is_ok_and(|r| r.skipped.is_empty()), format!("the next one fails: {}", full(&r)));
+                    let said = |r: &Stats| r.skipped.len() == usize::from(flawed) && r.stale.is_some() == flawed;
+                    check(r.as_ref().is_ok_and(said), format!("the next one fails: {}", full(&r)));
+                    check(!is_flawed(&diary.archive), "and does not put it right");
                     check_versions(&diary.archive);
                 }
-                count("the power has failed");
+                count(if flawed { "the power has failed at a page" } else { "the power has failed" });
             }
             fs::write(&diary.archive, &now).unwrap();
             known = after;

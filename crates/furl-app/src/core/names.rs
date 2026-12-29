@@ -108,8 +108,8 @@ pub fn bare_name(file: &str) -> &str {
 pub fn folder_name(file: &str) -> String {
     // Windows takes dots and spaces off the end of a name without saying so.
     match bare_name(file).trim_end_matches(['.', ' ']) {
-        "" => "Archive".into(),
-        name if name == file => format!("{name} files"),
+        "" => t!("Archive").into(),
+        name if name == file => t!("{} files", name),
         name => name.into(),
     }
 }

@@ -6,6 +6,7 @@
 //! any.rar       and of a kind that can only be read: any.iso, any.tar.lz4, any.gz ...
 //! huge.*        1,000,000 entries, half of them in one folder
 //! empty.*       nothing at all
+//! odd.*         two files with names that Windows does not take
 //! locked.*      needs the password "furl"
 //! broken.*      fails with Errc::Corrupt
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
@@ -16,20 +17,26 @@
 //! program.exe   a program without anything in it
 //! links.*       has something in it that would get lost, so it cannot be changed whatever its kind
 //! *versions*    keeps 14 versions; the older ones have fewer files
+//! *lost*        with versions: there was a newer state, but nobody can read it
 //! *quick*       jobs take 0.3 s instead of 4 s
 //! *clean*       jobs without conflicts and skipped files
 //! *outside*     links in what goes into it lead elsewhere
 //! *twice*       and so do others in what these lead to
+//! *mistake*     jobs come upon a mistake in Furl itself, and mistaken.* cannot even be opened for that
 //! ```
 //! What `create()` made in this process opens again as the kind it was asked for, with its password.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use furl_engine::archive::ledger::Lost;
 use furl_engine::archive::program::Settings;
 use furl_engine::*;
 
+/// What the last job that extracts or tests was told about threads.
+pub static THREADS: AtomicU32 = AtomicU32::new(0);
 const DAY: u64 = 864_000_000_000;
 /// A day in December 2025.
 const LATEST: u64 = 134_108_352_000_000_000;
@@ -50,6 +57,11 @@ fn failed<T>(code: Errc, detail: &str, path: &Path, os_code: u32) -> Result<T> {
 }
 fn error(code: Errc, detail: &str, path: impl Into<PathBuf>, os_code: u32) -> Error {
     Error { code, detail: detail.into(), path: path.into(), os_code }
+}
+
+/// A mistake in the program, if the name wants one.
+fn slip(path: &Path) {
+    assert!(!says(path, "mistake"), "this one is on purpose");
 }
 
 // ---- contents
@@ -430,6 +442,12 @@ fn huge() -> Vec<Entry> {
     out
 }
 
+fn odd() -> Vec<Entry> {
+    let mut t = Tree { random: Random::new(7), entries: Vec::new() };
+    ["aux.txt", "the end."].iter().for_each(|name| t.file(*name, 9_000.0, 0.4));
+    t.take()
+}
+
 // ---- pretend work
 
 /// Counts up to `total` bytes over `seconds`, with a speed that wanders, naming files as it goes.
@@ -707,6 +725,9 @@ impl MockArchive {
         self.info.comment.clear();
         self.info.can_change = shown == last;
         self.info.damaged = says(&self.path, "lost");
+        if self.info.damaged {
+            self.info.flaw = Lost::Unreadable.text(last);
+        }
         self.info.bytes_packed = 26_000 + versions.iter().map(|v| v.added).sum::<u64>();
         (self.info.versions, self.info.version) = (versions, shown);
         self
@@ -743,6 +764,8 @@ impl Archive for MockArchive {
         &self, which: &[u32], destination: &Path, options: &ExtractOptions<'_>, progress: Option<ProgressFn<'_>>,
         stop: &StopToken,
     ) -> Result<Stats> {
+        THREADS.store(options.threads, Relaxed);
+        slip(&self.path);
         let (start, files) = (Instant::now(), self.files_in(which));
         let of = |i: u32| &self.entries[files[i as usize] as usize];
         let total = files.len() as u32;
@@ -803,6 +826,9 @@ impl Archive for MockArchive {
         if !finished {
             return cancelled();
         }
+        if says(&self.path, "full") {
+            return failed(Errc::DiskFull, "", destination, 112);
+        }
         if says(&self.path, "torn") && total >= self.info.files {
             return failed(Errc::Corrupt, "", &self.path, 0);
         }
@@ -811,11 +837,17 @@ impl Archive for MockArchive {
             let why = "harbour.exe is running. Close it and extract it again.";
             skipped.push(Skipped { reason: error(Errc::AccessDenied, why, &target, 32), path: target });
         }
+        if which.is_empty() && !self.info.flaw.is_empty() {
+            let reason = error(Errc::NotFound, &self.info.flaw, &self.path, 0);
+            skipped.push(Skipped { path: self.path.clone(), reason });
+        }
         stats.skipped = skipped;
         stats.seconds = start.elapsed().as_secs_f64();
         Ok(stats)
     }
-    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+    fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+        THREADS.store(threads, Relaxed);
+        slip(&self.path);
         let (start, files, info) = (Instant::now(), self.files_in(&[]), &self.info);
         let work = Work {
             phase: Phase::Testing,
@@ -829,8 +861,8 @@ impl Archive for MockArchive {
         if !work.run(|i| self.entries[files[i as usize] as usize].path.clone(), |_| true) {
             return cancelled();
         }
-        if says(&self.path, "torn") {
-            return failed(Errc::Corrupt, "", &self.path, 0);
+        if says(&self.path, "torn") || !info.flaw.is_empty() {
+            return failed(Errc::Corrupt, &info.flaw, &self.path, 0);
         }
         if says(&self.path, "damaged") {
             let why = "Block 17 of 26 does not match its checksum.";
@@ -863,6 +895,7 @@ pub fn open(path: &Path, password: &str, version: Option<u32>, _: &StopToken) ->
         return failed(Errc::NotAnArchive, "No known signature at the start.", path, 0);
     }
     match &stem[..] {
+        "mistaken" => slip(path),
         "missing" => return failed(Errc::NotFound, "The system cannot find the file specified.", path, 2),
         "broken" => {
             let why = "The index does not match its checksum (expected 9F2C 11D0, found 0000 0000).";
@@ -881,6 +914,7 @@ pub fn open(path: &Path, password: &str, version: Option<u32>, _: &StopToken) ->
     let mut entries = match &stem[..] {
         "huge" => huge(),
         "empty" => Vec::new(),
+        "odd" => odd(),
         _ => project().to_vec(),
     };
     let (versions, encrypted) = (versions_of(path), !nature.password.is_empty());
@@ -940,6 +974,7 @@ pub fn create(
     let Some(first) = inputs.first() else {
         return failed(Errc::InvalidArgument, "There is nothing to put into the archive.", Path::new(""), 0);
     };
+    slip(archive);
     if says(archive, "full") {
         return failed(Errc::DiskFull, "There is not enough space on the disk.", archive, 112);
     }

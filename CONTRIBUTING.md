@@ -8,6 +8,7 @@ For people and for AI agents. Both are welcome; Furl itself is developed with th
 2. **Data where Furl misses its aim** (see the table in [CLAUDE.md](CLAUDE.md#what-decides)): larger than 7-Zip or slower than zstd. Say what kind of data it is, and give the numbers.
 3. **Trying it where nobody has:** Linux on a real PC and in several distributions, unusual disks, screen readers, other languages of Windows.
 4. **A small correction with a test.**
+5. **A better translation.** The Chinese texts lie in [one plain file](crates/furl-app/languages/zh-CN.txt), two lines for each. Ask first about a new language: somebody has to keep it up to date.
 
 **Ask first, in an issue,** before you write more than a small correction, and always for: a change to the archive format, a new dependency, a new setting or command, another look, anything about the installer or the updater. Look into
 the [roadmap](docs/ROADMAP.md) and [research notes](docs/RESEARCH.md) first. The work may be under way or have been tried and measured.

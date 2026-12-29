@@ -50,7 +50,8 @@ pub fn open(
         let last = info.versions.last().map(|v| v.number);
         info.version = version.or(last).unwrap_or(0);
         info.can_change = info.version == last.unwrap_or(0);
-        info.damaged = book.lost_the_newest;
+        info.flaw = book.why_lost().unwrap_or_default();
+        info.damaged = !info.flaw.is_empty();
     }
     if c.start != 0 {
         info.format = Format::SelfExtracting;
@@ -388,6 +389,11 @@ impl Kind for Own {
     }
     fn decode(&self, list: &Listing, request: Request) -> Res {
         decode_items(&self.c, &list.items, list.info.level >= Level::Maximum, request)
+    }
+    fn may_lack(&self) -> Option<Error> {
+        let detail = self.c.book.as_ref().filter(|_| self.whole)?.why_lost()?;
+        // not `Corrupt`: what has been extracted is in order
+        Some(Error::new(Errc::NotFound, detail, self.c.file.path()))
     }
     fn all_there_is(&self) -> Res<Option<Vec<Item>>> {
         let all = self.c.versions.filter(|_| self.whole && self.c.book.is_some()).map(|v| (v.all_files)(&self.c));

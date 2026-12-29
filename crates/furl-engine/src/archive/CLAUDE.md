@@ -172,8 +172,10 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **What somebody has already**
 - A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
+- Whoever replaces an archive by a changed one calls `flush()` first (`put_in_place`): systems write names to the disk before contents, and what was in the old one may be nowhere else. A new archive does without, as its
+  sources are still there.
 - What was free when somebody looked may be taken when it is written. Whatever has not been allowed to replace something is made in a way that fails if there is a file already (`FileTarget::make_new`), and then the question
-  is asked again, or the next number tried. A look beforehand is only there to ask early.
+  is asked again, or the next number tried. A look beforehand is only there to ask early. An answer is about one file as it was then (`Said`, `Occupant`): `may_go` compares that right before it is replaced (`put`), and asks again if it is another one.
 - Whoever makes an archive out of one that is there takes `Original::hold()` before anything is read from it, and gives it to `put_in_place()`. It keeps away others who want to change the archive, but nobody who reads it, and notices what other programs have done to it.
   Archives that keep versions are changed where they lie, and `open_to_change` does the same for them.
 - Disks differ, and the tests lie on one that can do everything. Pools of disks, memory cards and some network drives cannot replace a file while it is open, not even if Furl itself has it open; the folders of WSL have no locks.
@@ -185,7 +187,12 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   their drive may be missing. `Stats::stale` tells that something has been kept in this way, so that nobody forgets versions now. What has never been in the archive is no reason to wait, or a
   single file that is always locked would keep all versions for ever. What nobody finds any more when it is to be read is only deleted if its folder is still there (`is_deleted`): drives go away in the
   middle. And it is found again by its name: a folder that somebody renames while what is behind a link in there is out of reach takes nothing along.
-  A folder whose listing breaks off counts as unread as a whole. Of several links to one place only one is followed, and not always the same: whatever cannot be read is also looked for under the names of the others (`look_elsewhere`).
+  A folder whose listing breaks off counts as unread as a whole. Of several links to one place only one is followed, and not always the same: whatever cannot be read is also looked for under the names of the others (`look_elsewhere`),
+  except for what is left out there by its name or by an answer (`Scanned::declined`). Only reading shows that a file cannot be read. So whatever may turn out to be that has its place in the stream reserved before anything is packed:
+  a copy that got it would be the last one, and gone as soon as somebody deletes it.
+- Several inputs can have the same name, and their files come together under it: which name a file gets there ("a", "a (2)") depends on what the others have at that moment. So no name says whose file the version
+  before has. `Shared` knows such names. What may be the last copy of something out of reach stays beside the files that have the names now. That can also be an older state of a file that is there,
+  and there would be one more every time, so no more than twice as many stay as there are inputs (`add_beside`). Whatever is not among them is in an earlier version, and these stay (`Stats::stale`) for as long as anything is out of reach.
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.
@@ -201,9 +208,12 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Links that lead out of everything that somebody has named are up to `CreateOptions::links_outside`. `look_around` in `create.rs` asks, before anything is written, and then lists everything once more: the archive has
   to be the same as without the question. Whoever names a link has chosen what is behind it. The mark that tells links from files in the cloud is `leads_elsewhere`.
   An answer only counts for the links that people were shown. Those that nobody can follow at the moment were not among them, so they are missing like anything else, whatever the answer is: otherwise a
-  "no" to one link took the last copy of what lies behind another. People take their time, so all links are looked at once more after an answer (`links_are_as_before`), before a list from before the question is used. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
+  "no" to one link took the last copy of what lies behind another. People take their time, and meanwhile a file or folder can become a link: so no list from before a question is used after it. `Agreed` takes along
+  what they have said, also about links that lead nowhere by then. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
 - The archive leaves itself out (`leave_out_itself`) by what it is, not by its name. With versions it is changed where it lies, and all its names lead to it; a new one takes the place of the old one, whose
-  other names (hard links) are ordinary files from then on.
+  other names (hard links) are ordinary files from then on. An ordinary archive that begins to keep versions is a new one.
+- What a folder says about its files on Windows can be older than they are: it only follows when a file is closed, and only under the name by which it was open. Whoever takes a file for unchanged asks the file
+  itself (`look_again`, `Fresh`), and one that cannot answer is read (`Found::unsure`).
 - Files that are not mapped are written from front to back (`io::FrontToBack`): a write behind a gap makes NTFS fill it with zeros first.
 - Map files only through `File`, `View` and `Mapping` in `io`. They ask which driver runs the disk and leave everything that is not NTFS, ReFS, exFAT or FAT by Microsoft
   unmapped. Never make sections of one file from several threads at once: StableBit DrivePool says it is NTFS, loses a lock then, and hangs the whole PC. The test
@@ -218,6 +228,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   `flush()`: that is `turn_page()`. Before something is overwritten that the current state no longer needs, both pages have to know the new state (`Book::rewrite`).
 - A group that is packed again (`renew`) keeps its place in the stream and must not get any longer, not by a byte, because the next one begins where it ends. Nothing of its own can be left of it: then it has copies only.
 - To ask `decode_group` for no part of a group means all of it, with everything that takes from other groups.
+- A newer page that nobody can read is told (`Lost`), but Furl never claims to know whether that is damage or a write that broke off. Whoever changes such an archive leaves out the number that the lost version may have had, sets
+  `Stats::stale`, and cuts nothing off (`Undo::new`), because what is left tells that there was something.
 - The end of the file is only cut by `Undo`, which looks at the pages itself, because the code may be unwinding, or behind what the current page knows of.
 - `torn_writes`, `killed_at_any_moment` and `cargo fuzz --only attacks` (from "the power fails" on) try all of that.
 

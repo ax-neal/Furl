@@ -1,7 +1,8 @@
 """Fair comparison of Furl, 7-Zip, zstd and CompressionAlgo on the same input: size, time to pack and to unpack, memory.
 
     python bench/compare.py [-n RUNS] [--reuse | --quick] [--slow] [--mmt N] [--levels 1,2,3,4] [--tools WORD,...] [--cores N] [--furl PATH] [--7z PATH] [--zstd PATH]
-                            [--algo PATH] [--out table.md] [--json FILE] input...
+                            [--algo PATH] [--programs FOLDER] [--threads N]
+                            [--out table.md] [--json FILE] input...
 
 Inputs are files or folders, or names of sets in bench/sets.json. For each of them the last line says whether -2 reaches the goal: smaller than 7-Zip
 -mx9, and quicker than zstd at its default in both directions (best times).
@@ -16,7 +17,8 @@ by a pipe: tar | zstd to pack, zstd | tar to unpack. CompressionAlgo (--algo, be
 but no pipes: for a folder there is a TAR first, on the same disk, and the time counts. The tools take turns, run one at a time a little above normal priority (tools/benchlock.py), read from and
 write to the same disk, and everything unpacked is compared with the original. Files are in the system's cache for all
 of them. The best and the middle one of all runs are shown; slow settings run less often. --slow adds the strongest
-settings of the other tools. Windows Defender decides how long many small files take, and Windows switches it on again by itself: every
+settings of the other tools. --programs takes zstd from a folder that `bench/public.py programs FOLDER` has filled, and adds xz, Brotli, LZ4 and ZPAQ from there, and the methods BZip2 and PPMd of 7-Zip.
+--threads tells every program how many threads it may use; without it each does what it does by default. Windows Defender decides how long many small files take, and Windows switches it on again by itself: every
 result says whether it was on, and is not valid if that has changed meanwhile. All tools get the processors that this script may use, and the results say how many; --cores gives them only so many
 of these cores, with both of their threads. --tools only measures those with one of the words in their names, and leaves the numbers of all others in --json as they are, if these had as many
 processors: for tools that need so much memory that they have to run by themselves. --json brings a file with the numbers up to date, from which bench/chart.py and bench/evidence.py draw the charts.
@@ -36,12 +38,15 @@ class Counters(ctypes.Structure):
 
 
 def run(commands):
-    """Wall time, processor time and peak memory of programs that are connected by pipes, the last one's output is not wanted."""
+    """Wall time, processor time and peak memory of programs that are connected by pipes. What the last one says is not wanted, unless its last word is ">FILE"."""
+    *before, final = commands
+    to = open(final[-1][1:], "wb") if final[-1].startswith(">") else subprocess.DEVNULL
+    commands = [*before, final[:-1] if final[-1].startswith(">") else final]
     start = time.perf_counter()
     running, source = [], subprocess.DEVNULL
     for i, command in enumerate(commands):
         last = i + 1 == len(commands)
-        p = subprocess.Popen(command, stdin=source, stdout=subprocess.DEVNULL if last else subprocess.PIPE,
+        p = subprocess.Popen(command, stdin=source, stdout=to if last else subprocess.PIPE,
                              stderr=subprocess.PIPE if last else subprocess.DEVNULL, creationflags=subprocess.ABOVE_NORMAL_PRIORITY_CLASS)
         if i:
             source.close()  # it belongs to the new program alone, which notices when the other one ends
@@ -50,6 +55,8 @@ def run(commands):
     error = running[-1].stderr.read()
     codes = [p.wait() for p in running]
     wall = time.perf_counter() - start
+    if to != subprocess.DEVNULL:
+        to.close()
     if any(codes):
         sys.exit(f"{commands} failed: {error.decode('utf-8', 'replace')[-500:]}")
     kernel = ctypes.WinDLL("kernel32")
@@ -79,7 +86,10 @@ def version_of(program):
     if os.path.exists(beside):
         with open(beside, encoding="utf-8") as f:
             return f.read().strip()
-    said = subprocess.run([program] if "7z" in os.path.basename(program).lower() else [program, "--version"], capture_output=True, text=True).stdout
+    try:
+        said = subprocess.run([program] if "7z" in os.path.basename(program).lower() else [program, "--version"], capture_output=True, text=True).stdout
+    except OSError:
+        return "unknown"
     first = next((line.strip(" *") for line in said.splitlines() if line.strip()), "unknown")
     return first.split(" : ")[0].split(", by ")[0]
 
@@ -133,7 +143,7 @@ def stored(path, name, raw, files):
     # the best and the middle time are all that is left of the runs: like this they come out of `min` and `median` again as they were
     times = lambda x: [x[0], x[1], x[1]]
     return {tool: dict(size=t["size"], pack=times(t["pack"]), unpack=times(t["unpack"]), memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"],
-                       version=t.get("version", "unknown"), command=t.get("command", "unknown"))
+                       cpu=t.get("cpu"), version=t.get("version"), command=t.get("command"))
             for tool, t in x["tools"].items()}
 
 
@@ -146,11 +156,21 @@ def write_down(path, name, raw, files, results, o):
     version = subprocess.run([o.furl, "--version"], capture_output=True, text=True).stdout.strip()
     rounded = lambda times: [round(min(times), 3), round(statistics.median(times), 3)]
     tools = {tool: dict(size=r["size"], pack=rounded(r["pack"]), unpack=rounded(r["unpack"]), memory=[round(r["memory"] / 1e6), round(r["memory_x"] / 1e6)],
-                        runs=r.get("count") or len(r["pack"]), version=r["version"], command=r["command"]) for tool, r in results.items()}
-    new = dict(bytes=raw, files=files, furl=version, day=time.strftime("%Y-%m-%d"), threads=processors(), scanner=scanner(), tools=tools)
+                        runs=r.get("count") or len(r["pack"]), **{k: r[k] for k in ("cpu", "version", "command") if r.get(k)}) for tool, r in results.items()}
+    new = dict(bytes=raw, files=files, furl=version, day=time.strftime("%Y-%m-%d"), threads=processors(), scanner=scanner(), tools=tools, **({"limit": o.threads} if o.threads else {}))
     old = everything["inputs"].get(name, {})
-    if o.tools and all(old.get(x) == new[x] for x in ("bytes", "files", "threads", "scanner")):
-        new = {**new, "tools": {**old["tools"], **tools}, **({} if any(t.startswith("Furl") for t in tools) else {"furl": old["furl"]})}
+    is_furl = lambda tool: tool.startswith("Furl")
+    if o.tools and all(old.get(x) == new.get(x) for x in ("bytes", "files", "threads", "scanner", "limit")):
+        kept = old["tools"]
+        if not any(map(is_furl, tools)):
+            new["furl"] = old["furl"]  # those of Furl are from there
+        elif old["furl"] != version and any(map(is_furl, kept)):
+            # there is one version for all of them, so nobody may take numbers of an older one for its own
+            gone = [t for t in kept if is_furl(t) and t not in tools]
+            kept = {t: r for t, r in kept.items() if not is_furl(t)}
+            if gone:
+                print(f"{name}: {', '.join(gone)} had been measured with {old['furl']} and must be measured again", flush=True)
+        new["tools"] = {**kept, **tools}
     everything["inputs"][name] = new
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(everything, f, indent=1)
@@ -183,10 +203,14 @@ def main():
     a.add_argument("--7z", dest="seven", default=r"C:\Program Files\7-Zip\7z.exe")
     a.add_argument("--zstd", default=shutil.which("zstd") or "")
     a.add_argument("--algo", default="", help="CompressionAlgo's fast.exe, see bench/compressionalgo/build.sh")
+    a.add_argument("--programs", help="a folder with zstd.exe, xz.exe, brotli.exe, lz4.exe and zpaq.exe")
+    a.add_argument("--threads", type=int, default=0)
     a.add_argument("--work", default=tempfile.gettempdir())
     a.add_argument("--out")
     a.add_argument("--json")
     o = a.parse_args()
+    if o.programs:
+        o.zstd = os.path.join(o.programs, "zstd.exe")
     benchlock.normal_io_priority()
     if o.cores:  # inherited by everything that is started from here
         k32 = benchlock.k32
@@ -196,29 +220,42 @@ def main():
     # Steps to pack and to unpack, end of the name; {i} input, {p} folder it is in, {n} its name, {o} archive, {d} empty folder.
     # A step is a program, or several that are connected by pipes. With tar, the first steps are for a file and the second ones for a folder.
     tar = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")
-    furl = lambda level: ([[[o.furl, "a", "-q", level, "{o}.furl", "{i}"]]], [[[o.furl, "x", "-q", "-y", "{o}.furl", "-o", "{d}"]]], ".furl")
-    seven = lambda *s: ([[[o.seven, "a", *s, "-bso0", "-bsp0", "-y", "{o}.7z", "{i}"]]], [[[o.seven, "x", "-bso0", "-bsp0", "-y", "{o}.7z", "-o{d}"]]], ".7z")
+    limit = lambda word: [f"{word}{o.threads}"] if o.threads else []
+    furl = lambda level: ([[[o.furl, "a", "-q", level, *limit("-t"), "{o}.furl", "{i}"]]], [[[o.furl, "x", "-q", "-y", *limit("-t"), "{o}.furl", "-o", "{d}"]]], ".furl")
+    seven = lambda *s: ([[[o.seven, "a", *s, *limit("-mmt="), "-bso0", "-bsp0", "-y", "{o}.7z", "{i}"]]], [[[o.seven, "x", *limit("-mmt="), "-bso0", "-bsp0", "-y", "{o}.7z", "-o{d}"]]], ".7z")
     zstd = lambda *s: (([[[o.zstd, "-q", "-f", *s, "{i}", "-o", "{o}.zst"]]],
                         [[[tar, "-cf", "-", "-C", "{p}", "{n}"], [o.zstd, "-q", "-f", *s, "-", "-o", "{o}.zst"]]]),
                        ([[[o.zstd, "-q", "-f", "-d", "{o}.zst", "-o", "{d}/{n}"]]], [[[o.zstd, "-q", "-d", "-c", "{o}.zst"], [tar, "-xf", "-", "-C", "{d}"]]]), ".zst")
+    # those that write to their output; like zstd they get folders from tar
+    stream = lambda name, end, *s: (([[[o.programs + f"/{name}.exe", *s, "-c", "{i}", ">{o}" + end]]],
+                                     [[[tar, "-cf", "-", "-C", "{p}", "{n}"], [o.programs + f"/{name}.exe", *s, "-c", ">{o}" + end]]]),
+                                    ([[[o.programs + f"/{name}.exe", "-d", "-c", "{o}" + end, ">{d}/{n}"]]],
+                                     [[[o.programs + f"/{name}.exe", "-d", "-c", "{o}" + end], [tar, "-xf", "-", "-C", "{d}"]]]), end)
+    zpaq = lambda *s: ([[[o.programs + "/zpaq.exe", "a", "{o}.zpaq", "{i}", *s, *limit("-t")]]], [[[o.programs + "/zpaq.exe", "x", "{o}.zpaq", "{i}", "-to", "{d}/{n}", *limit("-t")]]], ".zpaq")
     algo = (([[[o.algo, "c", "{i}", "{o}.fst"]]], [[[tar, "-cf", "{o}.tar", "-C", "{p}", "{n}"]], [[o.algo, "c", "{o}.tar", "{o}.fst"]]]),
             ([[[o.algo, "d", "{o}.fst", "{d}/{n}"]]], [[[o.algo, "d", "{o}.fst", "{o}.tar"]], [[tar, "-xf", "{o}.tar", "-C", "{d}"]]]), ".fst")
     tools = [(n, *t) for l, n, *t in (("1", "Furl -1", furl("-1"), 1), ("2", "Furl -2 (default)", furl("-2"), 1), ("3", "Furl -3", furl("-3"), .5), ("4", "Furl -4", furl("-4"), .5)) if l in o.levels.split(",")]
-    if o.zstd:
+    if o.zstd and o.threads:
+        tools += [("zstd (default, -3)", zstd(*limit("-T")), 1), ("zstd -19", zstd("-19", *limit("-T")), .12)]
+    elif o.zstd:
         tools += [("zstd (default, -3)", zstd(), 1), ("zstd -T0", zstd("-T0"), 1), ("zstd -1", zstd("-1"), 1),
                   ("zstd -19 -T0", zstd("-19", "-T0"), .12)]
     tools += [("7-Zip (default, -mx5)", seven("-mx5"), .12), ("7-Zip -mx9", seven("-mx9", *([f"-mmt={o.mmt}"] if o.mmt else [])), .01)]
     if o.algo:
         tools += [("CompressionAlgo", algo, .01)]
-        os.environ["OMP_NUM_THREADS"] = str(processors())  # it does not notice a limit itself
+        os.environ["OMP_NUM_THREADS"] = str(o.threads or processors())  # it does not notice a limit itself
     if o.slow:
         if o.zstd:
             tools += [("zstd --ultra -22 -T0", zstd("--ultra", "-22", "-T0"), .01)]
         tools += [("7-Zip -mx9, one solid block", seven("-mx9", "-ms=on", "-md=256m"), .01)]
 
+    if o.programs:
+        tools += [("lz4 (default, -1)", stream("lz4", ".lz4", "-q", *limit("-T")), .5), ("xz (default, -6)", stream("xz", ".xz", "-q", *limit("-T")), .01), ("brotli (default, -11)", stream("brotli", ".br"), .01),
+                  ("7-Zip BZip2 -mx9", seven("-mx9", "-m0=BZip2"), .01), ("7-Zip PPMd -mx9", seven("-mx9", "-m0=PPMd"), .01), ("zpaq -m5", zpaq("-m5"), .01)]
     if o.tools:
         tools = [t for t in tools if any(word in t[0] for word in o.tools.split(","))]
-    program = lambda name: o.furl if name.startswith("Furl") else o.seven if name.startswith("7-Zip") else o.algo if name == "CompressionAlgo" else o.zstd
+    of = lambda name: o.furl if name.startswith("Furl") else o.seven if name.startswith("7-Zip") else o.algo if name == "CompressionAlgo" else o.zstd
+    program = lambda name: f"{o.programs}/{name.split()[0]}.exe" if name.split()[0] in ("lz4", "xz", "brotli", "zpaq") else of(name)
     versions = {p: version_of(p) for p in {program(name) for name, *_ in tools}}
     lines, verdicts, sets = [", ".join(f"{os.path.basename(p)}: {v}" for p, v in sorted(versions.items())) + f"; {processors()} threads", ""], [], data.load()
     print(lines[0] + "\n", flush=True)
@@ -260,9 +297,8 @@ def main():
                         os.remove(archive + ".tar")
                     wall, cpu, r["memory_x"] = steps(fill(unpack))
                     r["unpack"].append(wall)
-                    if turn == 0:
-                        if not same(source, os.path.join(folder, os.path.basename(source))):
-                            sys.exit(f"{name}: what was unpacked differs from the original")
+                    if os.listdir(folder) != [os.path.basename(source)] or not same(source, os.path.join(folder, os.path.basename(source))):
+                        sys.exit(f"{name}: what was unpacked differs from the original in run {turn + 1}")
                     for x in (end, ".tar"):
                         if os.path.exists(archive + x):
                             os.remove(archive + x)

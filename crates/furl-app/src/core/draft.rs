@@ -138,7 +138,7 @@ impl Draft {
             while format_of(Path::new(name)).is_some() {
                 name = bare_name(name);
             }
-            self.name = if name.is_empty() { "Archive".into() } else { name.into() };
+            self.name = if name.is_empty() { t!("Archive").into() } else { name.into() };
         }
         if !self.folder_typed {
             let next = settings.beside || settings.folder.as_os_str().is_empty();

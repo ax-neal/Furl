@@ -2,7 +2,7 @@
 
     python tools/selftest.py
 """
-import contextlib, importlib.util, io, json, os, stat, sys, tempfile
+import contextlib, importlib.util, io, json, os, pathlib, stat, subprocess, sys, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wrong = []
@@ -60,6 +60,48 @@ def suite(work):
     ]:
         r = ends(tool.run_all, programs, only, [])
         check(f"suite.py, {what}: {r}", r == right if isinstance(right, int) else right in str(r))
+    # what failed is run once more: a test counts as good if it has run then, and gone well
+    for what, again, right in [("goes well alone", "1 passed; 0 failed; 0 ignored", 0), ("is not found again", "0 passed; 0 failed; 0 ignored", 1)]:
+        path, folder = program("again", "a: test\n\n1 test, 0 benchmarks", said=again)
+        ran = os.path.join(work, "ran")
+        with open(os.path.join(work, "again.py")) as f:
+            script = f.read()
+        with open(os.path.join(work, "again.py"), "w") as f:
+            f.write(script + f"import os\nif not os.path.exists({ran!r}): open({ran!r}, 'w').close(); print('test a ... FAILED'); sys.exit(101)\n")
+        r = ends(tool.run_all, {"unit": (path, folder)}, [], [])
+        check(f"suite.py, a test that fails and then {what}: {r}", r == right and os.path.exists(ran))
+        os.remove(ran)
+
+
+def check_all(work):
+    """tools/check.py only shows the last line of what is good. That one of the tests has failed at first must be seen all the same."""
+    for what, said, right in ("good", "5 passed, 1 s", False), ("a test that went well alone", "unit: a went well alone\n5 passed, 1 s", True):
+        real, words, code, out = subprocess.run, sys.argv, None, io.StringIO()
+        subprocess.run, sys.argv = lambda *_, **__: subprocess.CompletedProcess([], 0, said + "\n", ""), ["check.py", "--only", "unit"]
+        try:
+            with contextlib.redirect_stdout(out):
+                load("tools/check.py")
+        except SystemExit as e:
+            code = e.code
+        finally:
+            subprocess.run, sys.argv = real, words
+        check(f"check.py, {what}: {code}, {out.getvalue()!r}", not code and "all good" in out.getvalue() and ("a went well alone" in out.getvalue()) == right)
+
+
+def app_test(work):
+    """An app that crashes when it is to list its parts has told some of them already, and these are all good."""
+    tool = load("tools/app-test.py")
+    said = lambda code, out: tool.subprocess.CompletedProcess([], code, out, "")
+    tool.BUILT = os.path.join(work, "app")
+    open(tool.BUILT, "w").close()
+    real = tool.subprocess.run
+    try:
+        for what, code, right in ("good", 0, 0), ("a crash when it lists them", 101, 2):
+            tool.subprocess.run = lambda command, **_: said(code, "one\n") if "--names" in command else said(0, "1 passed, 0 failed")
+            r = ends(tool.run_all, [])
+            check(f"app-test.py, {what}: {r}", r == right)
+    finally:
+        tool.subprocess.run = real
 
 
 def corpora(work):
@@ -124,11 +166,62 @@ def readers(work):
         check(f"readers.py, {name}: {tool.wrong}", any(what in x for x in tool.wrong))
 
 
+def public(work):
+    """Data from the network is what it was, or it does not take its place. Here the network is a folder."""
+    tool = load("bench/public.py")
+    tool.LIST, folder, argv = os.path.join(work, "list.json"), os.path.join(work, "data"), sys.argv
+
+    def packed(name, files):
+        path = os.path.join(work, name)
+        with zipfile.ZipFile(path, "w") as z:
+            for n, text in files.items():
+                z.writestr(n, text)
+        return dict(url=pathlib.Path(path).as_uri(), how="zip")
+
+    def run(what, name):
+        said, end = io.StringIO(), None
+        sys.argv = ["public.py", what, folder, name]
+        try:
+            with contextlib.redirect_stdout(said):
+                tool.main()
+        except SystemExit as e:
+            end = e.code
+        finally:
+            sys.argv = argv
+        return end, said.getvalue()
+
+    def is_good(what, name, good, word):
+        end, said = run(what, name)
+        check(f"public.py {what}, {name}: {end!r}, {said!r}", (not end) == good and word in said)
+
+    sets = {"set": {"parts": [packed("set.zip", {"one.txt": "one", "deep/two.txt": "two"})]}}
+    tool.save(sets)
+    is_good("note", "set", True, "good")
+    with open(tool.LIST, encoding="utf-8") as f:
+        sets = json.load(f)
+    part, facts = sets["set"]["parts"][0], {k: v for k, v in sets["set"].items() if k != "parts"}
+    sets["another download"] = {**facts, "parts": [{**part, "sha256": "0" * 64}]}
+    sets["other contents"] = {**facts, "contents": "0" * 64, "parts": [part]}
+    sets["leads out"] = {**facts, "parts": [packed("bad.zip", {"../../../out.txt": "out"})]}
+    tool.save(sets)
+    is_good("check", "set", True, "good")
+    for name, word in ("another download", "not what it was"), ("other contents", "not what was measured"), ("leads out", "leads out of"):
+        is_good("get", name, False, word)
+        is_good("check", name, False, "MISSING")
+    check("public.py, a name that leads out", not any("out.txt" in names for _, _, names in os.walk(work)))
+    two = os.path.join(folder, "set", "deep", "two.txt")
+    with open(two, "w") as f:
+        f.write("twa")
+    is_good("check", "set", False, "DIFFERENT")
+    os.remove(two)
+    is_good("check", "set", False, "DIFFERENT")
+
+
 def compare(work):
     """Numbers that are stored and used again without being measured stay what they are."""
     tool = load("bench/compare.py")
     tool.scanner = lambda: "off"
-    options = type("Options", (), {"furl": sys.executable, "tools": None})
+    options = type("Options", (), {"furl": sys.executable, "tools": None, "threads": 0})
     path = os.path.join(work, "others.json")
     tool.write_down(path, "x", 100, 1, {"7-Zip": dict(pack=[1.0, 3.0, 5.0], unpack=[0.5, 0.7, 0.6], size=10, memory=5e6, memory_x=6e6, version="1", command="x")}, options)
     with open(path) as f:
@@ -137,6 +230,48 @@ def compare(work):
         tool.write_down(path, "x", 100, 1, tool.stored(path, "x", 100, 1), options)
     with open(path) as f:
         check("compare.py, stored numbers", f.read() == first and json.loads(first)["inputs"]["x"]["tools"]["7-Zip"]["pack"] == [1.0, 3.0])
+    # numbers of one version never pass for those of another
+    path, says = os.path.join(work, "numbers.json"), [""]
+    real, one = tool.subprocess.run, dict(pack=[1.0], unpack=[1.0], size=10, memory=5e6, memory_x=6e6)
+    tool.subprocess.run = lambda *_, **__: tool.subprocess.CompletedProcess([], 0, says[0] + "\n", "")
+    try:
+        for version, only, results, want in [
+            ("furl 1", None, ["Furl -1", "Furl -3", "7-Zip"], ("furl 1", ["Furl -1", "Furl -3", "7-Zip"])),
+            ("furl 1", "Furl -2", ["Furl -2"], ("furl 1", ["Furl -1", "Furl -3", "7-Zip", "Furl -2"])),
+            ("furl 2", "zstd", ["zstd"], ("furl 1", ["Furl -1", "Furl -3", "7-Zip", "Furl -2", "zstd"])),
+            ("furl 2", "Furl -2", ["Furl -2"], ("furl 2", ["7-Zip", "zstd", "Furl -2"])),
+        ]:
+            says[0], options.tools = version, only
+            ends(tool.write_down, path, "x", 100, 1, {t: one for t in results}, options)
+            with open(path) as f:
+                x = json.load(f)["inputs"]["x"]
+            check(f"compare.py, {results} of {version}: {x['furl']}, {list(x['tools'])}", (x["furl"], list(x["tools"])) == want)
+    finally:
+        tool.subprocess.run = real
+    # a program that unpacks something else in the second run, or something more
+    source = os.path.join(work, "data")
+    with open(source, "w") as f:
+        f.write("good")
+    for what, first, second in ("good", ["data"], ["data"]), ("other contents", ["data"], ["data", "?"]), ("one more file", ["data"], ["data", "more"]):
+        turns = []
+
+        def program(commands):
+            command = commands[0]
+            if command[1] == "a":
+                open(command[-2], "w").close()
+            else:
+                turns.append(0)
+                for name in first if len(turns) == 1 else second:
+                    with open(os.path.join(command[-1], "data" if name == "?" else name), "w") as f:
+                        f.write("bad!" if name == "?" else "good")
+            return 1.0, 1.0, 1.0
+
+        tool.run, tool.benchlock.normal_io_priority = program, lambda: None
+        words = ["compare.py", source, "-n", "2", "--tools", "Furl", "--levels", "1", "--others", os.path.join(work, "none.json"), "--work", work]
+        before, sys.argv = sys.argv, words
+        r = ends(tool.main)
+        sys.argv = before
+        check(f"compare.py, {what}: {r}", len(turns) == 2 and (r is None if what == "good" else "in run 2" in str(r)))
 
 
 def trial(work):
@@ -151,7 +286,7 @@ def trial(work):
 
 
 def main():
-    for tool in [suite, corpora, disks, readers, *([compare, trial] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, check_all, app_test, corpora, disks, readers, public, *([compare, trial] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

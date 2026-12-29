@@ -1961,7 +1961,7 @@ fn links_that_lead_outside() {
     let r = good(make(s.join("c.furl"), &[s.join("chosen").into()], &options(LinksOutside::LeaveOut)), "a chosen link");
     assert_eq!((r.files, r.links_outside.len(), r.skipped.len()), (1, 0, 0));
 }
-/// While somebody thinks about the answer, somebody else lets a link lead to another place. Whatever the answer is, nothing goes in from there: nobody has heard of it.
+/// While somebody thinks about the answer, somebody else lets a link lead to another place, or puts one where a file or folder was. Whatever the answer is, nothing goes in from there: nobody has heard of it.
 #[test]
 fn links_that_change_while_somebody_is_asked() {
     let _alone = alone();
@@ -1991,11 +1991,27 @@ fn links_that_change_while_somebody_is_asked() {
             &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
             &["in/inner", "in/own", "in/plans/file"],
         ),
+        // a file and a folder, which were no links when the question came
+        ("in/alone", "in/alone", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/lonely", "in/lonely", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        (
+            "in/alone",
+            "in/alone",
+            1,
+            &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
+            &["in/plans/file"],
+        ),
+        // the same, and links lead to them
+        ("in/own", "in/own", 0, &[AboutLinks::LeaveOut], &["in/sub/file"]),
+        ("in/sub", "in/sub", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/sub", "in/sub", 0, &[AboutLinks::Follow, AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/own", "in/own", 1, &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut], &["in/plans/file"]),
+        ("far/file", "far/file", 1, &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut], &["in/own"]),
     ] {
         for kind in ["a.furl", "a.zip", "v.furl"] {
             let what = format!("{kind}, {link} after question {at}");
             let s = Scratch::new("links-change");
-            for name in ["in/own", "in/sub/file", "far/file", "other/file"] {
+            for name in ["in/own", "in/sub/file", "in/alone", "in/lonely/file", "far/file", "other/file"] {
                 save(s.join(name), name);
             }
             // the same names, and the same size
@@ -2014,7 +2030,13 @@ fn links_that_change_while_somebody_is_asked() {
             let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], _| {
                 let mut asked = count.lock().unwrap();
                 if asked.len() == at {
-                    fs::remove_dir(&path).or_else(|_| fs::remove_file(&path)).unwrap();
+                    let is_folder = !path.is_symlink() && path.is_dir();
+                    if is_folder {
+                        remove_all(&path)
+                    } else {
+                        fs::remove_dir(&path).or_else(|_| fs::remove_file(&path))
+                    }
+                    .unwrap();
                     assert!(link_to(&to, &path));
                 }
                 asked.push(links.iter().map(|x| x.path.clone()).collect::<Vec<_>>());
@@ -2434,6 +2456,21 @@ fn the_archive_in_itself(disk: Disk) {
         }
         fs::remove_file(&archive).unwrap();
     }
+    // An ordinary archive that begins to keep versions makes room for a new file as well: its other name leads to the old one from then on, and that is in every version. Afterwards it is changed where it lies.
+    let archive = folder.join("a.furl");
+    good(make(&archive, &[folder.join("own").into()], &Fast.options()), "an ordinary archive");
+    let ordinary = load(&archive);
+    fs::hard_link(&archive, folder.join("another name")).unwrap();
+    for round in 0..3 {
+        let what = format!("{disk:?}, it begins to keep versions, round {round}");
+        let r = snapshot(&archive, &[folder.clone().into()], &Fast.options(), NO_PROGRESS, &never());
+        assert!(good(r, &what).skipped.is_empty(), "{what}");
+        assert!(load(folder.join("another name")) == ordinary, "{what}");
+        let want = files([("in/own", &b"own"[..]), ("in/empty", b""), ("in/another name", &ordinary)]);
+        same_files(&names(&archive, &what), &want, &what);
+    }
+    fs::remove_file(folder.join("another name")).unwrap();
+    fs::remove_file(&archive).unwrap();
     // A link in the place of the archive gives way to it. What it leads to does not.
     if HAS_LINKS || !link_to(&s.join("far/old"), &folder.join("a.furl")) {
         return;
@@ -2716,6 +2753,101 @@ fn files_that_come_after_a_look() {
     }
 }
 
+/// Somebody says what is to become of a file that is there already. That goes for this file, and not for another one that has its name when it is about to be replaced. And who wants nothing does not get
+/// it because there is room for it by now. What is counted in the end is what has been written.
+#[test]
+fn an_answer_is_about_one_file() {
+    let _alone = alone();
+    let s = Scratch::new("one-answer");
+    let folder = s.join("in");
+    let new = files(["a", "c", "z"].map(|name| (format!("{name}.txt"), format!("the new {name}"))));
+    new.iter().for_each(|(name, data)| save(folder.join(name), data));
+    /// What happens to a.txt after somebody has answered.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Then {
+        AnotherFile,
+        OtherContents,
+        Gone,
+    }
+    for name in names_of_kinds() {
+        good(pack(s.join(name), &folder, &Fast.options()), name);
+        let a = good(open_with(s.join(name), ""), name);
+        for then in [Then::AnotherFile, Then::OtherContents, Then::Gone] {
+            // the question about the last file, before anything is written, or one about a file that comes while others are written already, or wait for the end of the archive
+            for late in [false, true] {
+                for again in [Conflict::Skip, Conflict::Rename, Conflict::Replace] {
+                    let (what, to) = (format!("{name}, {then:?}, late: {late}, then {again:?}"), s.fresh());
+                    save(to.join("a.txt"), "the old a");
+                    save(to.join("z.txt"), "mine");
+                    let happens = || match then {
+                        Then::AnotherFile => {
+                            save(to.join("made beside it"), "another a");
+                            fs::rename(to.join("made beside it"), to.join("a.txt")).unwrap();
+                        }
+                        Then::OtherContents => save(to.join("a.txt"), "changed since then"),
+                        Then::Gone => fs::remove_file(to.join("a.txt")).unwrap(),
+                    };
+                    let (asked, before) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+                    let ask = |i: &ConflictInfo| match &i.incoming.path[..] {
+                        "a.txt" if asked.fetch_add(1, Relaxed) == 0 => Conflict::Replace,
+                        "a.txt" => again,
+                        "z.txt" => {
+                            if late {
+                                save(to.join("c.txt"), "theirs")
+                            } else {
+                                happens()
+                            }
+                            Conflict::Skip
+                        }
+                        _ => {
+                            // it may have been replaced already: then what happens now is no business of Furl's
+                            before.lock().unwrap().push(load(to.join("a.txt")) == new["a.txt"]);
+                            happens();
+                            Conflict::Skip
+                        }
+                    };
+                    let options = ExtractOptions { on_conflict: Some(&ask), threads: 1, ..Default::default() };
+                    let r = good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
+                    let was_done = before.into_inner().unwrap().contains(&true);
+                    let theirs = match then {
+                        Then::AnotherFile => Some("another a"),
+                        Then::OtherContents => Some("changed since then"),
+                        Then::Gone => None,
+                    };
+                    let is_asked_again = theirs.is_some() && !was_done;
+                    assert_eq!(asked.into_inner(), 1 + usize::from(is_asked_again), "{what}: questions");
+                    let mut want = files([("z.txt", "mine"), ("c.txt", if late { "theirs" } else { "the new c" })]);
+                    if let Some(theirs) = theirs {
+                        want.insert("a.txt".into(), theirs.into());
+                    }
+                    match again {
+                        _ if was_done => {}
+                        Conflict::Rename if is_asked_again => _ = want.insert("a (2).txt".into(), new["a.txt"].clone()),
+                        Conflict::Skip if is_asked_again => {}
+                        _ => _ = want.insert("a.txt".into(), new["a.txt"].clone()),
+                    }
+                    same_files(&files_in(&to), &want, &what);
+                    let written = u32::from(!late) + u32::from(!(is_asked_again && again == Conflict::Skip));
+                    assert_eq!((r.files, r.bytes_in, r.skipped.len()), (written, 9 * u64::from(written), 0), "{what}");
+                }
+            }
+        }
+        // nothing is wanted, and then there is room for it
+        let to = s.fresh();
+        save(to.join("z.txt"), "mine");
+        let ask = |i: &ConflictInfo| {
+            match &i.incoming.path[..] {
+                "z.txt" => save(to.join("a.txt"), "theirs"),
+                _ => fs::rename(to.join("a.txt"), to.join("aside")).unwrap(),
+            }
+            Conflict::Skip
+        };
+        let options = ExtractOptions { on_conflict: Some(&ask), ..Default::default() };
+        let r = good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), name);
+        same_files(&files_in(&to), &files([("aside", "theirs"), ("c.txt", "the new c"), ("z.txt", "mine")]), name);
+        assert_eq!((r.files, r.bytes_in, r.skipped.len()), (1, 9, 0), "{name}");
+    }
+}
 /// Kinds of archives that can be made here, by their names.
 fn names_of_kinds() -> Vec<&'static str> {
     let all = ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz"];
@@ -3136,6 +3268,41 @@ fn hostile_names() {
     assert!(!Path::new("C:\\root.txt").exists() && !Path::new("C:\\root2.txt").exists());
 }
 
+/// What is said in the end about the files that went into an archive is what has been read of them, and not what their folder said before.
+#[test]
+fn what_was_read_is_counted() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("counted"), Content::new("counted"));
+    let folder = s.join("in");
+    let contents = [("small", "", c.make(Kind::Random, 26)), ("large", "old", c.make(Kind::Random, 5_000_000))];
+    for name in names_of_kinds() {
+        for password in ["", "secret"] {
+            if name.contains(".tar") && !password.is_empty() {
+                continue;
+            }
+            let (what, archive) = (format!("{name}, password {password:?}"), s.join(name));
+            // Each time anew: as soon as anybody opens a file under this name, its folder knows better.
+            remove_all(&folder).unwrap();
+            save(folder.join("before"), "0123456789");
+            for (file, old, now) in &contents {
+                let _ = fs::remove_file(s.join(file));
+                save(folder.join(file), old);
+                fs::hard_link(folder.join(file), s.join(file)).unwrap();
+                save(s.join(file), now);
+            }
+            let options = CreateOptions { password: password.into(), ..Fast.options() };
+            let r = good(make(&archive, &[folder.clone().into()], &options), &what);
+            assert_eq!((r.files, r.bytes_in), (3, 5_000_036), "{what}");
+            // and once more with what is in there already
+            save(s.join("new"), "new");
+            let add = UpdateRequest { add: vec![s.join("new").into()], ..Default::default() };
+            let r = good(update(&archive, &add, &options, NO_PROGRESS, &never()), &what);
+            assert_eq!((r.files, r.bytes_in), (4, 5_000_039), "{what}, and one more");
+            let a = good(open_with(&archive, password), &what);
+            assert_eq!(a.info().bytes_unpacked, 5_000_039, "{what}");
+        }
+    }
+}
 /// Folder listings lag behind for files written through another name, and files may grow while they are read.
 #[test]
 fn moving_targets() {

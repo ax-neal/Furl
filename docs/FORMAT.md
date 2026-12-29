@@ -168,6 +168,11 @@ large it was before it was packed. From version 5 on, the last 64 bytes of a pag
 knows of, makes sure that the disk has it, and then writes the other page (count modulo 2 says which) with the next count. So the current state is always there, whatever happens
 to that page while it is being written. If the newer page is right but what it tells of is not, the older one still counts, but the archive is damaged, and Furl says so.
 
+If the checksum of a page is wrong, it was the newer one if its count is one higher than that of the other page, or if the file goes on behind the place where the other page says that the next data goes.
+Then the other page counts, and there was a newer state that nobody can read: either the power went off while its page was written, or the page is damaged. Nothing in the file tells which, so Furl says both.
+Otherwise it was the older page, and nothing is missing. A page full of zeros beside one with the count 1 has never been written, and neither has one with nothing but a copy of the header, see below. The next version after a state that is lost leaves out one number, as that state may have had
+a version of its own.
+
 **The header is written once more.** A reader that does not know what is new in a later version of the format would take it for such damage, go on from the older page, and write over the new version the next time. So
 whoever adds something that an older version of the format does not have first writes the header once more, with the new version, before the page that tells of it. If the power fails in the middle of that, there may be nothing left of
 the header. So this is the order, and after each step the disk has to have it: the copy of the new header, at the end of the page that is written next, with zeros in front of it; the header; the page. A copy that is there already is

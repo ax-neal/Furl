@@ -19,7 +19,8 @@ use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
 pub use scan::{
-    Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, name_of, of_a_link, refresh_size, scan, source_of,
+    Agreed, Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, is_excluded, name_of, of_a_link, refresh,
+    scan, source_of,
 };
 pub use system::*;
 
@@ -33,10 +34,37 @@ pub fn error_of(os_code: u32, path: &Path) -> Error {
     Error { code: classify(os_code), path: path.to_path_buf(), os_code, ..Default::default() }
 }
 
+/// The system says that something was not found if the disk does not take its name, or that of a folder on the way there.
+pub fn about_the_name(e: Error) -> Error {
+    let is_too_long = |part: std::path::Component| name_length(part.as_os_str()) > LONGEST_NAME;
+    let detail = match e.os_code {
+        NAME_TOO_LONG => TOO_LONG,
+        _ if e.code == Errc::NotFound && e.path.components().any(is_too_long) => TOO_LONG,
+        NO_SUCH_NAME => NOT_A_NAME,
+        _ => return e,
+    };
+    Error { code: Errc::InvalidArgument, detail: detail.into(), ..e }
+}
+const TOO_LONG: &str = "This name is too long for the disk.";
+/// Of a file or folder, as every disk has it that people use.
+const LONGEST_NAME: usize = 255;
+
+/// Only on Linux, of what is in no disk. See `is_made_up` there.
+pub const MADE_UP: &str = "The system makes this up when somebody reads it and does not say how much it is, so nobody can tell whether all of it was read. It is not in the archive.";
+
 /// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     let a = identity(a);
     a.is_some() && a == identity(b)
+}
+
+/// What stands where a new file is wanted: enough to notice when it is another one, or has other contents.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Occupant {
+    /// None if nobody may look at it.
+    pub which: Option<Identity>,
+    pub size: u64,
+    pub modified: u64,
 }
 
 /// Something that is read like a file, although nobody has written one.
@@ -234,6 +262,9 @@ pub fn local_path(folder: &Path, name: &str) -> PathBuf {
     p
 }
 
+#[cfg(test)]
+thread_local!(static FLUSHED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
+
 /// What stands where an archive is going to be made or changed. Two jobs that change the same one at the same time both begin with what is there, and what one of them has added would be gone with the other.
 #[derive(Default)]
 pub struct Original {
@@ -337,7 +368,7 @@ impl NewFile {
     fn called(target: &Path, mut end: impl FnMut() -> String) -> Result<Self> {
         let refuse = |os_code| Error {
             code: Errc::InvalidArgument,
-            detail: NOT_A_NAME.into(),
+            detail: if os_code == NAME_TOO_LONG { TOO_LONG } else { NOT_A_NAME }.into(),
             path: target.to_path_buf(),
             os_code,
         };
@@ -388,6 +419,11 @@ impl NewFile {
     }
     /// Gives the file its name, in one step that nothing can come between. Returns the path that it has in the end.
     pub fn put_in_place(mut self, web_mark: &[u8], there: There) -> Result<PathBuf> {
+        // Windows and Linux write names to the disk before contents. If the power fails in between, the old archive is gone and the new one full of zeros,
+        // and what was in there may be nowhere else any more.
+        if let (There::IsStill(Original { facts: Some(_), .. }), Some(file)) = (&there, &self.file) {
+            file.flush()?;
+        }
         self.close();
         set_web_mark(&self.temporary, web_mark);
         let keep_existing = match there {
@@ -412,6 +448,22 @@ impl NewFile {
         }
         self.there = false;
         Ok(self.placed.take().unwrap_or_else(|| core::mem::take(&mut self.target)))
+    }
+    /// The same under a name that nobody has: the first of these that is free.
+    pub fn put_beside(mut self, web_mark: &[u8], mut name: impl FnMut() -> PathBuf) -> Result<PathBuf> {
+        self.close();
+        set_web_mark(&self.temporary, web_mark);
+        loop {
+            let path = name();
+            match rename(&self.from, &name_for(&path), false) {
+                Ok(()) => {
+                    self.there = false;
+                    return Ok(path);
+                }
+                Err(e) if classify(e) == Errc::AlreadyExists => {}
+                Err(e) => return Err(error_of(e, &path)),
+            }
+        }
     }
     /// The same if somebody has said that the old file may go, whatever it is. If this fails it is still there.
     pub fn replace(mut self, web_mark: &[u8]) -> Result {
@@ -458,6 +510,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Who changes an archive only has the old one until the new one is on the disk, and not only in the memory of the system.
+    #[test]
+    fn a_changed_archive_is_on_the_disk() {
+        let folder = Folder::new("flushed");
+        let path = folder.0.join("a.furl");
+        let flushed = || FLUSHED.with(core::cell::Cell::get);
+        let mut before = flushed();
+        for (there, flushes) in [(false, 0), (true, 1)] {
+            let original = if there { Original::hold(&path).unwrap() } else { Original::default() };
+            let new = NewFile::new(&path).unwrap();
+            new.file().write_at(0, if there { b"two" } else { b"one" }).unwrap();
+            new.put_in_place(b"", There::IsStill(original)).unwrap();
+            assert_eq!(flushed(), before + flushes, "an old one: {there}");
+            before = flushed();
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
     }
 
     #[test]

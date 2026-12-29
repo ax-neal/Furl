@@ -2,6 +2,7 @@
 //! the disk so that nothing can be lost. `ledger.rs` has what such an archive looks like.
 use core::sync::atomic::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -16,8 +17,8 @@ use super::ledger::{
 use super::older::{Older, Prints, write_prints};
 use super::progress::{Status, reporting};
 use super::writer::{Place, Writer, Written};
-use crate::base::heap::{Roomy, RoomyTable};
-use crate::base::pool::{Pool, attempt};
+use crate::base::heap::{self, Roomy, RoomyTable};
+use crate::base::pool::{Pool, Priority, attempt};
 use crate::base::{Fault, Res, trace};
 use crate::*;
 
@@ -61,6 +62,139 @@ struct Sorted {
     base: Option<(usize, Vec<Item>)>,
 }
 
+/// Names in the archive that several inputs have in common, like two folders called "jobs": their files come together there. One that is out of reach leaves its names to those of the others, and then no
+/// name tells whose file the version before has.
+#[derive(Default)]
+struct Shared {
+    /// How many inputs have this name.
+    inputs: HashMap<String, usize>,
+    /// Whether what one of them has can lie below another one's name at all.
+    any: bool,
+    /// What was found there, by its name. Folders count as well: one can have the name that a file had which is out of reach.
+    files: HashMap<String, Candidate>,
+}
+struct Candidate {
+    source: PathBuf,
+    /// Its name without a number.
+    wants: String,
+    /// What its folder says about it.
+    size: u64,
+    modified: u64,
+}
+impl Shared {
+    fn of(inputs: &[Input]) -> Self {
+        let mut x = Self::default();
+        for name in inputs.iter().map(|input| io::key_of(&io::name_of(input))) {
+            x.inputs.make_room();
+            *x.inputs.entry(name).or_default() += 1;
+        }
+        x.any = inputs.len() > 1 && x.inputs.keys().any(|name| x.count(name) > 1);
+        x
+    }
+    /// How many inputs can have something of this name.
+    fn count(&self, key: &str) -> usize {
+        ways_to(key).filter_map(|name| self.inputs.get(name)).sum()
+    }
+    fn has(&self, key: &str) -> bool {
+        self.any && self.count(key) > 1
+    }
+    /// `renamed`: the names that some of these files wanted, see `make_unique`.
+    fn add(&mut self, found: &[Found], renamed: &HashMap<String, String>) {
+        for f in found.iter().filter(|_| self.any) {
+            let key = io::key_of(&f.name);
+            let wants = renamed.get(&key).unwrap_or(&f.name).clone();
+            if self.count(&io::key_of(&wants)) > 1 {
+                self.files.make_room();
+                self.files.entry(key).or_insert(Candidate {
+                    source: f.source.clone(),
+                    wants,
+                    size: f.size,
+                    modified: f.modified,
+                });
+            }
+        }
+    }
+}
+/// The names of all folders that something lies in, the empty one first, and its own.
+fn ways_to(key: &str) -> impl Iterator<Item = &str> {
+    let above = key.match_indices('/').map(|(at, _)| &key[..at]);
+    core::iter::once("").chain(above).chain((!key.is_empty()).then_some(key))
+}
+
+/// The files of a new version, to which some of the one before come that have to stay.
+struct Staying<'a> {
+    items: &'a mut Vec<Item>,
+    /// By their names.
+    there: HashMap<String, usize>,
+    /// Where they begin in the stream: no two of them lie at the same place.
+    starts: HashSet<u64>,
+    /// How many there are of the new version itself. Behind these come those that stay.
+    new: usize,
+    /// The first name for which something stays.
+    first: Option<String>,
+}
+impl<'a> Staying<'a> {
+    fn new(items: &'a mut Vec<Item>) -> Self {
+        let (mut there, mut starts) = (HashMap::new(), HashSet::new());
+        for (i, x) in items.iter().enumerate() {
+            there.make_room();
+            there.insert(io::key_of(&x.path), i);
+            if !x.folder && x.size != 0 {
+                starts.make_room();
+                starts.insert(x.start);
+            }
+        }
+        let new = items.len();
+        Self { items, there, starts, new, first: None }
+    }
+    /// `why`: the name of what is out of reach. The name must be free. If another file has these very contents, that is all that can be had, but the versions before stay.
+    fn add(&mut self, path: &str, x: &Item, why: &str) {
+        self.first.get_or_insert_with(|| why.to_string());
+        self.starts.make_room();
+        if !x.folder && x.size != 0 && !self.starts.insert(x.start) {
+            return;
+        }
+        self.there.make_room();
+        self.there.insert(io::key_of(path), self.items.len());
+        self.items.add(Item { path: path.into(), ..x.clone() });
+    }
+    fn is_the_same(&self, i: usize, x: &Item) -> bool {
+        let new = &self.items[i];
+        !new.folder && (new.size, new.checksum) == (x.size, x.checksum)
+    }
+    /// Under the first of these names that is free, unless one of them has the same contents. `files`: how many can have wanted this name. If twice as many have stayed already that are not there otherwise,
+    /// this is what some file was before it changed, which is no loss, and there would be more of them every time.
+    fn add_beside(&mut self, names: &[String], x: &Item, why: &str, files: usize) {
+        let (mut free, mut new, mut stay) = (None, Vec::new(), Vec::new());
+        for name in names {
+            match self.there.get(&io::key_of(name)) {
+                Some(&i) if self.is_the_same(i, x) => return,
+                Some(&i) if i < self.new => new.add(i),
+                Some(&i) => stay.add(i),
+                None => _ = free.get_or_insert(name),
+            }
+        }
+        stay.retain(|&i| !new.iter().any(|&other| self.is_the_same(other, &self.items[i])));
+        self.first.get_or_insert_with(|| why.to_string());
+        if stay.len() < 2 * files
+            && let Some(name) = free
+        {
+            self.add(name, x, why);
+        }
+    }
+}
+/// "a", "a (2)" and so on: the names that several files can have got which wanted the same one. Some in between may be free by now, and others are really called like this.
+fn family(path: &str, files: usize, is_known: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut names = vec![path.to_string()];
+    let mut in_vain = 0;
+    while in_vain <= files {
+        let name = io::numbered(path, names.len() as u32 + 1);
+        in_vain = if is_known(&io::key_of(&name)) { 0 } else { in_vain + 1 };
+        names.add(name);
+    }
+    names
+}
+
 /// Names in the archive for which the last good copy has to stay.
 #[derive(Default)]
 struct Unread {
@@ -75,6 +209,10 @@ struct Unread {
     places: Vec<(String, PathBuf)>,
     /// Links to folders that are packed under another name, and where they are on the disk.
     elsewhere: HashMap<String, PathBuf>,
+    /// See `Scanned`.
+    declined: HashSet<OsString>,
+    refused: Family,
+    shared: Shared,
 }
 impl Unread {
     /// What was not there, or could not be listed. A link that leads to nothing is one of these: most likely it leads to a drive that is missing.
@@ -87,8 +225,10 @@ impl Unread {
         self.places.add((io::key_of(name), path.into()));
     }
     /// Of several links that lead to the same place only one is followed, and that may be another one than for the version before. If something in there is out of reach now, or cannot be read, that version
-    /// has it under a name where nobody has looked. Returns the first of what cannot stay under that name, because its place in the stream `is_taken` by another file with the same contents.
-    fn look_elsewhere(&mut self, previous: &[Item], mut is_taken: impl FnMut(&Item) -> bool) -> Option<PathBuf> {
+    /// has it under a name where nobody has looked. What is left out by its name, or because of where a link leads, stays out on that way as well. Returns the first of what cannot stay under that name, because its place in the stream `is_taken` by another file with the same contents.
+    fn look_elsewhere(
+        &mut self, previous: &[Item], exclude: &[String], mut is_taken: impl FnMut(&Item) -> bool,
+    ) -> Option<PathBuf> {
         if self.places.is_empty() || self.elsewhere.is_empty() {
             return None;
         }
@@ -103,8 +243,7 @@ impl Unread {
             !unread.is_empty() && real(path).is_some_and(|path| path.ancestors().any(|x| unread.contains(x)))
         };
         let mut lost = None;
-        let (mut links, mut reached) = (Family::default(), HashSet::new());
-        self.elsewhere.keys().for_each(|name| links.add(name));
+        let (links, mut reached) = (self.other_ways(), HashSet::new());
         for x in previous {
             let key = io::key_of(&x.path);
             if !links.has(&key) || self.below(&key) {
@@ -112,12 +251,22 @@ impl Unread {
             }
             // from the link on, every step has to lead somewhere
             let mut path: Option<PathBuf> = None;
-            for end in key.match_indices('/').map(|(at, _)| at).chain([key.len()]) {
+            let ends = key.match_indices('/').map(|(at, _)| at).chain([key.len()]);
+            for (end, leaf) in ends.zip(x.path.split('/')) {
                 let name = &key[..end];
                 match &mut path {
                     None => path = self.elsewhere.get(name).cloned(),
                     Some(path) => {
-                        path.push(name.rsplit('/').next().unwrap());
+                        let is_declined = |folder: &Path| {
+                            real(folder).is_some_and(|x| self.declined.contains(&io::key_of_path(&x.join(leaf))))
+                        };
+                        if !reached.contains(name)
+                            && (io::is_excluded(leaf.as_ref(), exclude)
+                                || (!self.declined.is_empty() && is_declined(path)))
+                        {
+                            break;
+                        }
+                        path.push(leaf);
                         if reached.contains(name) {
                             continue;
                         }
@@ -135,8 +284,8 @@ impl Unread {
                             reached.insert(name.to_string());
                             continue;
                         }
-                        // a link that is there, but leads nowhere
-                        if std::fs::symlink_metadata(&path).is_ok() {
+                        // a link that is there, but leads nowhere, or a drive that has gone since then
+                        if !is_deleted(path) {
                             let path = path.clone();
                             self.missed(name, &path);
                         }
@@ -146,6 +295,12 @@ impl Unread {
             }
         }
         lost
+    }
+    /// What lies below links to folders that are packed under another name.
+    fn other_ways(&self) -> Family {
+        let mut links = Family::default();
+        self.elsewhere.keys().for_each(|name| links.add(name));
+        links
     }
     fn unreadable(&mut self, name: String, path: &Path) {
         let key = io::key_of(&name);
@@ -172,6 +327,10 @@ impl Unread {
             0 => Some(path),
             n => path.match_indices('/').nth(n - 1).map(|(at, _)| &path[at + 1..]),
         };
+        // Somebody has just said no to the link that led there, and be it that the drive has gone since then. But another input can have a file of that name.
+        if self.refused.has(key) && !self.shared.has(key) {
+            return true;
+        }
         has_one(path) && self.reason_of(key).and_then(|(name, _)| rest(name)).is_some_and(has_one)
     }
 
@@ -181,25 +340,93 @@ impl Unread {
         if self.places.is_empty() {
             return None;
         }
-        let mut first = None;
-        let mut there = HashSet::new();
-        for item in &*items {
-            there.make_room();
-            there.insert(io::key_of(&item.path));
+        let mut new = Staying::new(items);
+        // where something is out of reach, by its name
+        let mut places: HashMap<&str, Vec<&Path>> = HashMap::new();
+        for (name, path) in self.places.iter().filter(|_| self.shared.any) {
+            places.make_room();
+            places.entry(name).or_default().add(path);
         }
+        // Whether the new version has a file of this name that does not come from there.
+        let is_from_elsewhere = |key: &str| {
+            let there = || ways_to(key).filter_map(|name| places.get(name)).flatten();
+            self.shared.files.get(key).is_some_and(|file| there().any(|path| !file.source.starts_with(path)))
+        };
+        // those whose names belong to files of other inputs now
+        let mut displaced: Vec<(&Item, String)> = Vec::new();
         for x in previous {
             let key = io::key_of(&x.path);
-            let name = self.files.get(&key).filter(|_| !x.folder);
+            // of files that share their names with others it takes more to say what they were called, see below
+            let name = self.files.get(&key).filter(|_| !x.folder && !self.shared.files.contains_key(&key));
             if name.is_none() && (!self.below(&key) || self.is_excluded(&key, &x.path, exclude)) {
                 continue;
             }
-            there.make_room();
-            if there.insert(key.clone()) {
-                items.add(Item { path: name.unwrap_or(&x.path).clone(), ..x.clone() });
-                first.get_or_insert(key);
+            match new.there.get(&key) {
+                None => new.add(name.unwrap_or(&x.path), x, &key),
+                Some(&i) if !x.folder && !new.is_the_same(i, x) && is_from_elsewhere(&key) => {
+                    displaced.add((x, key));
+                }
+                _ => {}
             }
         }
-        first
+        for (x, key) in displaced {
+            let wants = &self.shared.files[&key].wants;
+            let most = self.shared.count(&io::key_of(wants));
+            new.add_beside(&family(wants, most, |key| new.there.contains_key(key)), x, &key, most);
+        }
+        self.keep_shared(previous, &mut new);
+        new.first
+    }
+    /// The last good copies of files that cannot be read and share their names with those of other inputs. "a" and "a (2)" are what two of them are called that both want to be "a". If one comes or goes, the
+    /// other gets another name. So its last copy may be the one of any of these names.
+    fn keep_shared(&self, previous: &[Item], new: &mut Staying) {
+        let mut keys: Vec<&String> = heap::gather(self.files.keys().filter(|key| self.shared.files.contains_key(*key)));
+        if keys.is_empty() {
+            return;
+        }
+        keys.sort_unstable();
+        let mut before: HashMap<String, &Item> = HashMap::new();
+        for x in previous.iter().filter(|x| !x.folder) {
+            let key = io::key_of(&x.path);
+            if self.shared.has(&key) {
+                before.make_room();
+                before.insert(key, x);
+            }
+        }
+        for key in keys {
+            if new.there.contains_key(key) {
+                continue; // it lies in a folder that is out of reach as a whole
+            }
+            let (name, file) = (&self.files[key], &self.shared.files[key]);
+            let most = self.shared.count(&io::key_of(&file.wants));
+            let names = family(&file.wants, most, |key| before.contains_key(key) || new.there.contains_key(key));
+            let mut maybe: Vec<&Item> =
+                heap::gather(names.iter().filter_map(|name| before.get(&io::key_of(name)).copied()));
+            // what another file has is that file's
+            let is_there = |x: &Item| {
+                let mut others = names.iter().filter_map(|name| new.there.get(&io::key_of(name)));
+                (x.size != 0 && new.starts.contains(&x.start)) || others.any(|&i| new.is_the_same(i, x))
+            };
+            maybe.retain(|x| !is_there(x));
+            // It is the one of its name if that alone is as the file still is: what is written in one go often has the same date.
+            let mut alike = maybe.iter().filter(|x| (x.size, x.modified) == (file.size, file.modified));
+            if let (Some(x), None) = (alike.next(), alike.next())
+                && io::key_of(&x.path) == *key
+            {
+                new.add(name, x, key);
+                continue;
+            }
+            // Otherwise nobody can tell, so all of them stay: first those whose names are free.
+            let (free, others): (Vec<&Item>, Vec<&Item>) =
+                maybe.into_iter().partition(|x| !new.there.contains_key(&io::key_of(&x.path)));
+            free.into_iter().for_each(|x| new.add(&x.path, x, key));
+            for x in others {
+                match new.there.contains_key(key) {
+                    true => new.add_beside(&names, x, key, most),
+                    false => new.add(name, x, key),
+                }
+            }
+        }
     }
 }
 
@@ -247,12 +474,13 @@ impl Work<'_> {
         Ok((Some(c), original))
     }
 
-    /// `unread`: hears of everything that people miss, by its name in the archive.
+    /// `stays`: the archive is changed where it lies. `unread`: hears of everything that people miss, by its name in the archive.
     fn scan(
-        &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, stats: &mut Stats, unread: &mut Unread,
+        &self, inputs: &[Input], pool: &Pool, stays: bool, taken: &HashSet<String>, had_content: &dyn Fn(&str) -> bool,
+        stats: &mut Stats, unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let target = self.target;
-        let Scanned { mut found, missed, outside, elsewhere, .. } = match self.what {
+        let Scanned { mut found, missed, outside, elsewhere, declined, refused, .. } = match self.what {
             What::Made(look) => {
                 let _span = trace::span("(scan)");
                 let found = look()?;
@@ -261,25 +489,42 @@ impl Work<'_> {
             }
             _ => look_around(inputs, self.options, pool, self.status, self.stop)?,
         };
-        stats.links_outside = outside;
+        (stats.links_outside, unread.declined) = (outside, declined);
+        refused.iter().for_each(|name| unread.refused.add(name));
         let skipped = &mut stats.skipped;
         for (name, path) in elsewhere {
             unread.elsewhere.make_room();
             unread.elsewhere.insert(io::key_of(&name), path);
         }
         for (s, name) in missed {
-            // What is there now but does not go into archives, like a link to a drive, is no gap.
-            if s.reason.code != Errc::Unsupported {
+            // What is there now but does not go into archives, like a link to a drive, is no gap. Nor is what Linux makes up, unless there has been
+            // something real in its place: before 1.5.7 such files went into archives, always empty.
+            if s.reason.code != Errc::Unsupported || (s.reason.detail == io::MADE_UP && had_content(&name)) {
                 unread.missed(&name, &s.path);
             }
             skipped.add(s);
         }
         leave_out_names(&mut found, skipped);
-        leave_out_itself(&mut found, target, true);
-        make_unique(&mut found, taken);
+        leave_out_itself(&mut found, target, stays);
+        let renamed = make_unique(&mut found, taken);
+        unread.shared = Shared::of(inputs);
+        unread.shared.add(&found, &renamed);
         Ok(found)
     }
 
+    /// Whoever goes by size and date has to know what they are now: a file that was written through another of its names, or that somebody still has open to write, looks in its folder as it was before.
+    fn look_again(&self, found: &mut [Found], pool: &Pool) -> Res {
+        let _span = trace::span("(look again)");
+        let bytes = |all: &[Found]| all.iter().map(|f| f.size).fold(0, u64::wrapping_add);
+        let mut parts: Vec<&mut [Found]> = heap::gather(found.chunks_mut(128));
+        pool.each_of(&mut parts, Priority::Normal, |_, part| {
+            self.check()?;
+            let before = bytes(part);
+            io::refresh(part.iter_mut());
+            self.status.bytes_total.fetch_add(bytes(part).wrapping_sub(before), Ordering::Relaxed);
+            Ok(())
+        })
+    }
     /// Finds out which files are as some version has them. Those with the same size and date are, unless they have changed while that
     /// version was being made: then the date does not tell.
     fn sort_out(&self, found: Vec<Found>, c: Option<&Container>, older: &mut Older) -> Res<Sorted> {
@@ -327,7 +572,7 @@ impl Work<'_> {
                     continue;
                 }
                 hits += 1;
-                let as_before = (x.size, x.modified) == (f.size, f.modified);
+                let as_before = !f.unsure && (x.size, x.modified) == (f.size, f.modified);
                 if as_before && !self.options.read_all && x.modified.saturating_add(TWO_SECONDS) < created {
                     self.status.bytes_done.fetch_add(x.size, Ordering::Relaxed);
                     self.status.files_done.fetch_add(1, Ordering::Relaxed);
@@ -375,44 +620,76 @@ impl Work<'_> {
             }
         }
         let mut unread = Unread::default();
-        let found = self.scan(inputs, &pool, &taken, &mut stats, &mut unread)?;
+        // An ordinary archive makes room for a new file, and its other names lead to the old one from then on.
+        let stays = there.as_ref().is_some_and(|c| c.book.is_some());
+        // whether some version has a file with something in it there
+        let had_content = |name: &str| {
+            let mut place = Family::default();
+            place.add(name);
+            let has = |all: &[Item]| all.iter().any(|x| x.size != 0 && place.has(&io::key_of(&x.path)));
+            let Some(c) = &there else { return false };
+            let versions = c.book.as_ref().map_or(0, |book| book.versions.len());
+            has(&c.index.items) || (0..versions).any(|k| c.items_of(k).map_or(true, |all| has(&all)))
+        };
+        let mut found = self.scan(inputs, &pool, stays, &taken, &had_content, &mut stats, &mut unread)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());
-            staying.add_each(c.index.items.iter().filter(|x| !going.takes(&x.path, &x.path)).cloned());
+            staying.add_each(c.index.items.iter().filter(|x| !going.takes(x.folder, &x.path, &x.path)).cloned());
         }
         let previous = there.as_ref().map_or(&[][..], |c| &c.index.items);
         if matches!(self.what, What::Changes(_)) {
             unread = Unread::default(); // everything that nobody has found stays anyway
         } else if !unread.places.is_empty() {
-            unread.look_elsewhere(previous, |_| false); // nothing has a place so far
+            unread.look_elsewhere(previous, &options.exclude, |_| false); // nothing has a place so far
+            let mut missing: Vec<PathBuf> = Vec::new();
             for (input, name) in inputs.iter().map(|x| (x, io::name_of(x))) {
                 let is_missing = if name.is_empty() { unread.drive } else { unread.folders.has(&io::key_of(&name)) };
-                if is_missing && stats.stale.is_none() {
-                    stats.stale = Some(io::source_of(input));
+                if is_missing {
+                    missing.add(io::source_of(input));
                 }
                 if !name.is_empty() {
                     unread.named.add(&name);
                 }
             }
+            // of several with the same name the one that is really missing
+            let itself = missing.iter().position(|input| unread.places.iter().any(|(_, path)| path == input));
+            stats.stale = missing.into_iter().nth(itself.unwrap_or(0)).or(stats.stale.take());
         }
         status.phase(Phase::Compressing);
         self.check()?;
 
         // an ordinary archive becomes the first version of one that keeps them
         let book = there.as_ref().and_then(|c| c.book.as_ref());
-        if book.is_some_and(|b| b.lost_the_newest) {
-            let why = "The newest version in there was damaged. This one takes its place.";
+        if book.is_some_and(|b| b.lost.is_some()) {
+            let why =
+                "The newest state in there could not be read. The new version takes its place, and all others stay.";
             stats.skipped.push(Skipped { path: target.into(), reason: Error::new(Errc::Unsupported, why, target) });
             stats.stale = Some(target.into());
         }
         let end = book.map(|b| [b.ledger.end, b.ledger.stream, b.ledger.held]);
-        let _undo = there.as_ref().zip(book).map(|(c, book)| Undo::new(c.file.clone(), &book.ledger));
+        let _undo = there.as_ref().zip(book).map(|(c, book)| Undo::new(&c.file, book));
         let mut older = Older::new(there.as_ref());
         // Nobody else gets the place in the stream of what stays, and be it for the same contents.
         staying.iter().for_each(|x| older.takes(x));
         if unread.drive || !unread.folders.is_empty() {
             previous.iter().filter(|x| unread.below(&io::key_of(&x.path))).for_each(|x| older.takes(x));
+        }
+        // What the version before has under a name where nobody looks this time may turn out to be out of reach only when it is read. If a copy had its place by then it could not stay, and as soon as
+        // that copy is deleted nothing would be left of it.
+        if options.skip_unreadable && !unread.elsewhere.is_empty() {
+            let links = unread.other_ways();
+            previous
+                .iter()
+                .filter(|x| x.size != 0 && links.has(&io::key_of(&x.path)))
+                .for_each(|x| older.reserve(x.start));
+        }
+        if options.skip_unreadable && unread.shared.any {
+            let of_several = |x: &&Item| x.size != 0 && unread.shared.has(&io::key_of(&x.path));
+            previous.iter().filter(of_several).for_each(|x| older.reserve(x.start));
+        }
+        if io::LISTINGS_LAG && book.is_some() && !options.read_all && !matches!(self.what, What::Made(_)) {
+            self.look_again(&mut found, &pool)?;
         }
         let mut sorted = self.sort_out(found, there.as_ref(), &mut older)?;
         let changed = core::mem::take(&mut sorted.changed);
@@ -441,7 +718,7 @@ impl Work<'_> {
         let written = w.stop_here();
         if known != stats.skipped.len()
             && !matches!(self.what, What::Changes(_))
-            && let Some(path) = unread.look_elsewhere(previous, |x| older.taken(x.start))
+            && let Some(path) = unread.look_elsewhere(previous, &options.exclude, |x| older.taken(x.start))
             && stats.stale.is_none()
         {
             stats.stale = Some(path);

@@ -52,14 +52,14 @@ def bar(x, y, w, color):
             f'a{r:.1f} {r:.1f} 0 0 1 {-r:.1f} {r:.1f}h{-(w - r):.1f}z"/>')
 
 
-def draw(results, theme):
+def draw(results, theme, panels=PANELS):
     c = THEMES[theme]
     out, y = [], 0
     column = (WIDTH - LEFT - 2 * GAP) / 3
     text = lambda x, y, s, kind: out.append(f'<text x="{x:.1f}" y="{y:.1f}" class="{kind}">{escape(s)}</text>')
     right = lambda y, s: out.append(f'<text x="{WIDTH}" y="{y}" text-anchor="end">{escape(s)}</text>')
     right(18, "Shorter bars are better")
-    for key, title, what in PANELS:
+    for key, title, what in panels:
         if key not in results:
             continue
         r = results[key]
@@ -87,10 +87,14 @@ def draw(results, theme):
             text(0, y + k * ROW + ROW / 2 + 4, name, "furl" if is_furl else "value")
         y += len(rows) * ROW + 26
     y -= 20
+    return page(y, theme, "; ".join(describe(results, key, title) for key, title, _ in panels if key in results), out)
+
+
+def page(height, theme, said, out):
+    c = THEMES[theme]
     style = (f'text{{font:12px system-ui,-apple-system,"Segoe UI",sans-serif;fill:{c["second"]}}}.title{{font-size:15px;font-weight:600;fill:{c["ink"]}}}'
              f'.second{{font-size:13px}}.furl{{font-weight:600;fill:{c["ink"]}}}.value{{fill:{c["second"]}}}.head{{fill:{c["second"]}}}')
-    said = "; ".join(describe(results, key, title) for key, title, _ in PANELS if key in results)
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {y:.0f}" width="{WIDTH}" height="{y:.0f}" role="img">'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height:.0f}" width="{WIDTH}" height="{height:.0f}" role="img">'
             f'<title>{escape(said)}</title><style>{style}</style>' + "".join(out) + "</svg>\n")
 
 
@@ -134,4 +138,5 @@ def main():
     print("; ".join(describe(results, key, title) for key, title, _ in PANELS if key in results))
 
 
-main()
+if __name__ == "__main__":
+    main()

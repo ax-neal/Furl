@@ -6,29 +6,30 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::core::{BOOL, PCWSTR, Result, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
 use super::density;
 use super::icons::Icon;
 use crate::EXTRACTOR;
 use crate::base::geom::{Size, size};
+use crate::base::words;
 
 /// The numbers are sizes, the second ones those of the compact look.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Type {
     /// 56 or 46, light: the percentage of a running job.
     Huge,
-    /// 28 or 23, semibold: view titles.
+    /// 28 or 24, semibold: view titles.
     Title,
-    /// 18 or 16, semibold
+    /// 18 or 17, semibold
     Heading,
-    /// 14 or 13
+    /// 14
     Body,
     BodyStrong,
-    /// 13 or 12: list rows and buttons.
+    /// 13: list rows and buttons.
     Row,
     RowStrong,
-    /// 12 or 11
+    /// 12
     Caption,
     CaptionStrong,
 }
@@ -102,14 +103,14 @@ const RAMP: [Face; TYPES] = {
     }
     [
         face(DISPLAY, w!("Segoe UI Light"), DWRITE_FONT_WEIGHT_LIGHT, 56.0, 46.0),
-        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 28.0, 23.0),
-        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 18.0, 16.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 14.0, 13.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0, 13.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 13.0, 12.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.0, 12.0),
-        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 12.0, 11.0),
-        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.0, 11.0),
+        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 28.0, 24.0),
+        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 18.0, 17.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 14.0, 14.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0, 14.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 13.0, 13.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.0, 13.0),
+        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 12.0, 12.0),
+        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.0, 12.0),
     ]
 };
 
@@ -125,8 +126,20 @@ pub struct Shaped {
     pub width: f32,
     pub height: f32,
     pub baseline: f32,
+    /// Without the spaces at the end, if the layout is as wide as the text and knows nothing about the room there is.
+    natural: Option<f32>,
     text: String,
     used: Cell<u64>,
+}
+impl Shaped {
+    /// How much of this width is left beside a text that does not stand at its beginning.
+    pub fn spare(&self, width: f32) -> f32 {
+        self.natural.map_or(0.0, |w| (rounded(width) - w).max(0.0))
+    }
+}
+/// Widths that hardly differ share a layout.
+fn rounded(width: f32) -> f32 {
+    ((width * 4.0).round() / 4.0).clamp(0.0, UNLIMITED)
 }
 
 /// One icon glyph in an em box.
@@ -205,7 +218,9 @@ impl TextEngine {
         let make = |(f, &family): (&Face, &PCWSTR)| unsafe {
             let size = if compact { density::seen_as(f.compact) } else { f.size };
             let (style, stretch) = (DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL);
-            let format = factory.CreateTextFormat(family, None, f.weight, style, stretch, size, w!("en-us"))?;
+            // Chinese and Japanese write some characters differently, and Windows takes the font by this.
+            let language = HSTRING::from(words::spoken().code());
+            let format = factory.CreateTextFormat(family, None, f.weight, style, stretch, size, &language)?;
             let ellipsis = factory.CreateEllipsisTrimmingSign(&format)?;
             let probe = factory.CreateTextLayout(&utf16("Xg"), &format, 1000.0, 1000.0)?;
             let mut m = DWRITE_TEXT_METRICS::default();
@@ -216,9 +231,15 @@ impl TextEngine {
     }
     /// Whatever has been measured before is wrong afterwards.
     pub fn use_compact(&self, on: bool) {
-        if EXTRACTOR || self.compact.get() == on {
-            return;
+        if !EXTRACTOR && self.compact.get() != on {
+            self.renew(on);
         }
+    }
+    /// After another language has been chosen.
+    pub fn language_changed(&self) {
+        self.renew(self.compact.get());
+    }
+    fn renew(&self, on: bool) {
         if let Ok(formats) = Self::make_formats(&self.factory, &self.families, on) {
             self.formats.replace(formats);
             self.compact.set(on);
@@ -238,8 +259,18 @@ impl TextEngine {
     }
 
     pub fn shape(&self, text: &str, style: impl Into<TextStyle>, max_width: f32) -> Rc<Shaped> {
-        let style = style.into();
-        let max_width = ((max_width * 4.0).round() / 4.0).clamp(0.0, UNLIMITED);
+        let (style, max_width) = (style.into(), rounded(max_width));
+        // Most texts fit. Then it does not matter how much room there is, and nothing is shaped anew when a window or a column
+        // gets another width.
+        if !style.wrap && !style.clip && max_width < UNLIMITED {
+            let natural = self.shape_for(text, TextStyle { align: Align::Start, clip: true, ..style }, UNLIMITED);
+            if natural.layout.is_some() && natural.width <= max_width {
+                return natural;
+            }
+        }
+        self.shape_for(text, style, max_width)
+    }
+    fn shape_for(&self, text: &str, style: TextStyle, max_width: f32) -> Rc<Shaped> {
         let mut key = DefaultHasher::new();
         (text, style, max_width.to_bits()).hash(&mut key);
         let key = key.finish();
@@ -253,6 +284,7 @@ impl TextEngine {
             width: 0.0,
             height: 0.0,
             baseline: 0.0,
+            natural: None,
             text: text.into(),
             used: Cell::new(0),
         });
@@ -301,6 +333,7 @@ impl TextEngine {
                 width: m.widthIncludingTrailingWhitespace,
                 height: m.height,
                 baseline: line[0].baseline,
+                natural: (max_width >= UNLIMITED).then_some(m.width),
                 text: text.into(),
                 used: Cell::new(0),
             })

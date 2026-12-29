@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -37,10 +37,13 @@ use super::old_copy;
 use super::platform;
 use crate::EXTRACTOR;
 use crate::base::geom::*;
+use crate::base::words::Language;
 use crate::core::app::App;
+use crate::core::job::wait_for_all;
 use crate::core::settings::{Settings, ThemeChoice};
 use crate::core::worker::Inbox;
 use crate::gfx::canvas::Canvas;
+use crate::gfx::density;
 use crate::gfx::device::{Gfx, WindowSurface, render_offscreen};
 use crate::gfx::text::{TextEngine, Type};
 use crate::gfx::theme::Tok;
@@ -127,9 +130,27 @@ impl Mailbox {
     }
     fn post(&self, work: Work) {
         self.queue().push_back(work);
+        self.knock();
+    }
+    fn knock(&self) {
         let window = self.window.load(Ordering::Acquire);
         if window != 0 {
             _ = unsafe { PostMessageW(Some(HWND(window as _)), POSTED, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
+
+/// What is still to be done of some work. A mistake in one piece of it does not take the others along: one of them may say that a
+/// job is done, and nobody would ever hear of it.
+struct Rest<'a>(&'a Mailbox, VecDeque<Work>);
+impl Drop for Rest<'_> {
+    fn drop(&mut self) {
+        if !self.1.is_empty() {
+            let mut queue = self.0.queue();
+            self.1.append(&mut queue);
+            std::mem::swap(&mut self.1, &mut queue);
+            drop(queue);
+            self.0.knock();
         }
     }
 }
@@ -178,6 +199,8 @@ pub struct Window {
     files_arrived: Cell<u32>,
     frames: Cell<u64>,
     last_frame: Cell<f64>,
+    /// What frames have cost lately, in seconds.
+    usual_frame: Cell<f64>,
 }
 
 impl Window {
@@ -215,6 +238,7 @@ impl Window {
             files_arrived: Cell::default(),
             frames: Cell::default(),
             last_frame: Cell::default(),
+            usual_frame: Cell::default(),
         });
         window.open_hidden().then_some(window)
     }
@@ -261,6 +285,9 @@ impl Window {
         self.read_scale();
         let host: Weak<dyn Host> = self.me.clone();
         let mut settings = if EXTRACTOR { Settings::default() } else { Settings::load(o.settings.as_deref()) };
+        if o.test {
+            settings.language = Some(Language::English); // whatever this Windows speaks
+        }
         let old = settings.old_records.iter().any(|r| !r.is_empty());
         if !o.test && !EXTRACTOR && old && explorer::are_free(&settings.old_records, &platform::own_path()) {
             self.renew_explorer(&mut settings);
@@ -516,7 +543,7 @@ impl Window {
     }
     /// A width is there for words.
     fn roomy(&self, s: Size) -> Size {
-        size(s.w * self.text.room(), s.h)
+        size(s.w * if self.text.room() > 1.0 { density::NARROWEST } else { 1.0 }, s.h)
     }
     /// The window stays as large as it is, unless the new look needs more. The small one fits itself around its contents.
     fn rescale(&self) {
@@ -631,10 +658,14 @@ impl Window {
             dc.EndDraw(None, None)
         };
         self.last_frame.set(self.now() - started);
-        // While a job runs every core is wanted elsewhere: half the rate of a fast monitor is smooth enough.
+        let usual = self.usual_frame.get();
+        self.usual_frame.set(usual + (self.last_frame.get() - usual) * 0.1);
+        // While a job runs the cores are wanted elsewhere. If frames would take more than a tenth of one, half the rate of a
+        // fast monitor is smooth enough.
+        let fast = f64::from(self.refresh_rate.get());
         let interval = match () {
             _ if self.sizing.get() => 0,
-            _ if app.working() && self.refresh_rate.get() >= 110 => 2,
+            _ if app.working() && fast >= 110.0 && self.usual_frame.get() * fast > 0.1 => 2,
             _ => 1,
         };
         let shown = self.surface.borrow().present(&self.gfx, interval);
@@ -767,8 +798,10 @@ impl Window {
             }
             POSTED => {
                 // Only what is there now: work posted by this work comes with a message of its own.
-                let work = std::mem::take(&mut *self.mailbox.queue());
-                work.into_iter().for_each(|f| f());
+                let mut rest = Rest(&self.mailbox, std::mem::take(&mut *self.mailbox.queue()));
+                while let Some(f) = rest.1.pop_front() {
+                    f();
+                }
                 DONE
             }
             FIT => {
@@ -815,7 +848,12 @@ impl Window {
                 match app {
                     Some(_) if w.0 == 0 => {}
                     Some(_) if l.0 as u32 & ENDSESSION_CLOSEAPP != 0 => self.close_window(), // saves as well
-                    Some(_) => self.save_place(),
+                    Some(app) => {
+                        self.save_place();
+                        // The program ends as soon as this returns. A job must not leave behind what it has begun.
+                        app.cancel_job();
+                        wait_for_all(Duration::from_secs(4)); // Windows itself waits for five
+                    }
                     None => {}
                 }
                 DONE
@@ -1381,7 +1419,7 @@ impl Host for Window {
         // A small label under the pointer: what is being dragged.
         let text = match &drag.names[..] {
             [name] => name.rsplit('/').next().unwrap_or(name).to_string(),
-            names => format!("{} items", names.len()),
+            names => t!("{} items", names.len()),
         };
         let wide = self.text.measure(&text, Type::RowStrong).w.min(260.0) + DRAG_LABEL_ROOM;
         let (w, h, scale) = (self.px(wide) as u32, self.px(DRAG_LABEL_HEIGHT) as u32, self.scale.get());

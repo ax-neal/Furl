@@ -332,6 +332,8 @@ No. Every file comes out byte for byte as it went in, sound and photographs incl
 - **A trial while packing.** Photographs and files that were packed already have to be made again. Furl does that once while it packs, and compares. If
   anything differs, it stores the original bytes.
 
+What an archive from somebody else could try, and what stops it, stands in [SAFETY.md](SAFETY.md).
+
 Two things are left to you. Furl does not unpack a new archive by itself to see whether all of it is right: *Test* in the app and `furl t photos.furl` do
 that, without writing files. And damage that comes later, from a failing disk for example, is noticed but cannot be repaired. So keep a second copy of
 everything that matters.
@@ -349,7 +351,7 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
 - If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
   in the app.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
-  complete and has been checked.
+  complete and has been checked. If you add to an archive or delete from it, the old one only goes when the new one is on the disk for sure, so a power failure costs neither.
 - Tests pack made-up files of every kind at all levels, unpack them and compare every byte. They change archives, cancel jobs at any moment, and break off
   writing as if the power had failed. They also open archives that released versions have made, from 1.0.0 on.
 - A program called fuzzer makes archives that are wrong on purpose, but have the right checksums. With these, Furl must neither crash nor use up all memory,
@@ -373,6 +375,10 @@ PC goes off in the middle, all earlier versions are still there.
 - Such an archive grows at its end. Two small pages at its beginning take turns to say what counts. Furl writes everything new first, makes sure that the disk
   has it, and only then writes the page that is not in use. Whatever happens before that, the other page still describes the state before. Each page also has a
   copy of the first bytes of the archive, without which nobody could read any of it.
+- Size and date come from the files themselves, not from their folders. Those of Windows can be behind: a file that was written through another of its names (a hard link), or that a program still
+  has open, looks there as it was before.
+- What cannot be read at the moment stays in the new version as it was in the one before, and `--keep` deletes nothing this time. If two folders of the same name go into one archive, nobody can always tell
+  whose file that was, so it stays beside those that have the names now, with a number in its name. If there are many of these, some are only in the versions before, which stay as well.
 - Changed files are compared with their older selves. Pieces of about 64 KB are also known by a fingerprint (SHA-256), so contents are found again if a file
   has moved or has another name.
 - From the second version on, new files are read back and checked before the version counts, if they have no more than 2 GB together.
