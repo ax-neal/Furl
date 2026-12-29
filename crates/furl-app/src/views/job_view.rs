@@ -692,7 +692,7 @@ impl JobView {
         let creates = self.kind.creates();
         // of an archive with versions the summary only says what is new, and most of the files are not even read
         let next = s.version.as_ref().is_some_and(|v| v.number > 1);
-        let [files, folders] = [("file", t!("files"), s.files), (t!("folder"), t!("folders"), s.folders)]
+        let [files, folders] = [(t!("file"), t!("files"), s.files), (t!("folder"), t!("folders"), s.folders)]
             .map(|(one, many, n)| (format::count(n.into()), if n == 1 { one } else { many }));
         let mut all = Vec::new();
         let mut add = |there: bool, stat: (String, &'static str)| all.extend(there.then_some(stat));

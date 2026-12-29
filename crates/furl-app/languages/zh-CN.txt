@@ -769,6 +769,9 @@ unpacked
 packed
 已压缩
 
+file
+文件
+
 files
 文件
 
@@ -1233,8 +1236,17 @@ Files that are already extracted stay where they are.
 The archive stays as it was.
 压缩包保持原样。
 
-Stop {} {}?
-停止{} {}？
+Stop creating {}?
+停止创建 {}？
+
+Stop extracting {}?
+停止解压 {}？
+
+Stop testing {}?
+停止测试 {}？
+
+Stop changing {}?
+停止更改 {}？
 
 Keep going
 继续执行

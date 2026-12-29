@@ -1961,6 +1961,24 @@ fn languages(r: &Report) {
     // what goes to the disk is the same for everybody, and is no number of files
     let names = ["photos", "... .zip"].map(folder_name);
     r.check(names == ["photos files", "Archive"], format!("folders are called as in English: {names:?}"));
+    let question = |start: &dyn Fn()| {
+        start();
+        s.advance(0.1);
+        s.app.ask_to_stop();
+        s.advance(0.3);
+        let title = top(&s).map_or(String::new(), |w| w.label());
+        escape(&s);
+        s.app.cancel_job();
+        s.wait_for(|| !s.app.working());
+        title
+    };
+    open(&s, "D:\\Backups\\Harbour clean.furl");
+    let title = question(&|| s.app.test_archive());
+    let rest = title.replace("Harbour clean.furl", "");
+    r.check(
+        rest.len() > 3 && !rest.contains(|c: char| c.is_ascii_alphabetic()),
+        format!("a question is one sentence: {title}"),
+    );
     choose(1);
     s.key(key::ESCAPE);
     s.advance(0.3);

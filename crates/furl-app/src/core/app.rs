@@ -1580,18 +1580,18 @@ impl App {
         let (title, note) = {
             let job = self.job.borrow();
             let Some(c) = &*job else { return };
-            let verb = match c.kind {
-                JobKind::Create | JobKind::Snapshot => "creating",
-                JobKind::Extract => "extracting",
-                JobKind::Test => "testing",
-                _ => "changing",
+            let title = match c.kind {
+                JobKind::Create | JobKind::Snapshot => t!("Stop creating {}?", c.subject),
+                JobKind::Extract => t!("Stop extracting {}?", c.subject),
+                JobKind::Test => t!("Stop testing {}?", c.subject),
+                _ => t!("Stop changing {}?", c.subject),
             };
             let note = match c.kind {
                 JobKind::Create => t!("The unfinished archive will be removed."),
                 JobKind::Extract => t!("Files that are already extracted stay where they are."),
                 _ => t!("The archive stays as it was."),
             };
-            (t!("Stop {} {}?", verb, c.subject), note)
+            (title, note)
         };
         let action = when(&self.me, action);
         self.question.set(confirm(&self.ui, &title, note, (yes, Look::Danger), t!("Keep going"), action));
