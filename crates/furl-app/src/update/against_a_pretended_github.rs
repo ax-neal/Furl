@@ -90,7 +90,8 @@ struct Server {
     /// The connection breaks in the middle of this one.
     breaks: Mutex<String>,
     requests: AtomicU32,
-    slow: AtomicBool,
+    /// Downloads come to a halt after 40,000 bytes, until somebody lets them go on.
+    halts: AtomicBool,
     /// No request gets an answer.
     hangs: AtomicBool,
     /// Requests come upon a mistake in the program.
@@ -145,11 +146,11 @@ impl Web for PretendWeb {
             if *s.breaks.lock().unwrap() == url && i * 1000 > all.len() / 2 {
                 return no_answer("The connection was interrupted.");
             }
-            if !take(part) {
-                return no_answer("The download was stopped.");
+            while i == 40 && s.halts.load(SeqCst) && !self.stopped.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
             }
-            if s.slow.load(SeqCst) {
-                std::thread::sleep(Duration::from_millis(2));
+            if self.stopped.load(SeqCst) || !take(part) {
+                return no_answer("The download was stopped.");
             }
         }
         answer(200)
@@ -342,7 +343,7 @@ fn downloads() {
         assert!(updates.status().message.contains(said), "{}", updates.status().message);
     }
     s.put(SETUP, installer());
-    s.slow.store(true, SeqCst);
+    s.halts.store(true, SeqCst);
     updates.download();
     let start = Instant::now();
     while updates.status().progress == 0.0 && start.elapsed() < Duration::from_secs(5) {
@@ -363,7 +364,7 @@ fn downloads() {
     assert!(partial.exists(), "but not what another one is downloading");
     updates.cancel();
     assert!(until(&updates, Stage::Available) && !partial.exists(), "it can be cancelled");
-    s.slow.store(false, SeqCst);
+    s.halts.store(false, SeqCst);
     updates.download();
     assert!(until(&updates, Stage::Ready));
     assert_eq!((std::fs::read(&there).unwrap(), updates.status().progress), (installer(), 1.0));
@@ -391,7 +392,7 @@ fn downloads() {
     std::fs::remove_file(&there).unwrap();
 
     // the end comes in the middle of a download
-    s.slow.store(true, SeqCst);
+    s.halts.store(true, SeqCst);
     let last = make(changes.clone());
     last.check();
     assert!(until(&last, Stage::Available));
@@ -403,7 +404,7 @@ fn downloads() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!partial.exists(), "and stops the download");
-    s.slow.store(false, SeqCst);
+    s.halts.store(false, SeqCst);
 
     // a server that says nothing
     let last = make(changes);
@@ -433,7 +434,7 @@ fn a_disk_that_is_full() {
     let updates = RealUpdates::with(web, &signer.public, now(), folder.0.clone(), Box::new(|| {}));
     updates.check();
     assert!(until(&updates, Stage::Available));
-    s.slow.store(true, SeqCst);
+    s.halts.store(true, SeqCst);
     updates.download();
     // nobody can write to what somebody else has locked, which for the program is the same as no room
     let start = Instant::now();
@@ -444,11 +445,11 @@ fn a_disk_that_is_full() {
         }
     };
     unsafe { LockFile(HANDLE(held.as_raw_handle()), 45_000, 0, 1000, 0) }.unwrap();
+    s.halts.store(false, SeqCst);
     assert!(until(&updates, Stage::Failed), "it goes on at {:?}", updates.status().stage);
     assert_eq!(updates.status().message, "The download could not be written to the disk.");
     drop(held);
     assert!(!there.exists() && !partial.exists(), "something stays behind");
-    s.slow.store(false, SeqCst);
     updates.download();
     assert!(until(&updates, Stage::Ready) && std::fs::read(&there).unwrap() == installer());
 }
