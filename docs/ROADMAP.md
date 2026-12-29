@@ -231,7 +231,6 @@ Measure today's Maximum and Ultra separately before quoting either level's perfo
 - **Linux:** the tests have to run there once: `tools/linux/tests.sh` builds them here and runs them in WSL, in four minutes. For all of them it needs `libarchive13t64` and `7zip` there.
 - **New pictures of the app** for the README: the window of a job has a third button now.
 - **After the release:** examples of version 5 for `tests/released`, made with the released program.
-- Small and older than this branch: in one of some 2,000 archives that the fuzzer has damaged, adding a version ends with "Furl or the disk has made a mistake", though the archive was damaged before (`fuzz --only versions`). It does no harm, but the message is wrong.
 
 **Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from audits of 1.4.1. The owner wants every claim checked, also for whether it fits the project; valid improvements are welcome. All have been checked by now, by reading and where possible by trying. Nothing of their code has been taken or run.
 All are answered and closed since 27 December, as is #12. What is right has been corrected, in 1.5.0 or 1.5.2:

@@ -519,6 +519,8 @@ fn use_versions(desk: &Desk, file: &[u8], diary: &Diary, rng: &mut Rng, good: bo
     begin_case();
     let (numbers, refused): (Vec<u32>, _) = match open_with(&desk.archive, "") {
         Ok(a) => (a.info().versions.iter().map(|v| v.number).collect(), None),
+        // what is no archive at all cannot keep versions either
+        Err(e) if e.code == Errc::NotAnArchive => (Vec::new(), Some(Errc::InvalidArgument)),
         Err(e) => (Vec::new(), Some(e.code)),
     };
     for &n in numbers.iter().take(4) {

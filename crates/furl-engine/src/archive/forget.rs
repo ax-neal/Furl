@@ -285,10 +285,9 @@ impl Work<'_> {
         // Contents stay behind the files as far as something is made of them or somebody copies from there. Notes follow.
         let mut all = live.wanted.clone();
         let remakes: Vec<&Remake> = heap::gather(old.remakes.iter().filter(|m| live.wanted.has_some_of(m)));
-        // A file has all of what is made again in it, and nobody else may refer to that. If the list of files says something else, the archive is damaged, and
-        // the group stays as it is.
+        // A file has all of what is made again in it, and nobody else may refer to that. If the list of files says something else, the archive is damaged.
         if !remakes.iter().flat_map(|m| m.places()).all(|(at, size)| live.wanted.has_all_of(at, size)) {
-            return Ok(None);
+            return Err(Fault::Damaged);
         }
         remakes.iter().flat_map(|m| m.needs()).for_each(|(at, size)| all.add(at, size));
         let contents_end = all.iter().last().map_or(0, |s| s.offset + s.size).max(old.raw_size);

@@ -919,8 +919,8 @@ Found on the way, while asking why some sets grew:
   debugger of 60 lines in Python that only passes events on, 1,072 of 1,072 runs were good. What only dies there is no mistake of Furl.
 
 **Found by the fuzzer and by new contents** (27 December), the first two in released versions as well: a WAV file whose head says that it never ends (programs that record into a pipe write that) with photos behind it in the same TAR file or disc image. Both claimed the same bytes, and `can_be_opened()` refused every such archive at `-3`. A table of partitions whose chain leads back to
-itself without any partition in it kept `furl m` busy for ever. Forgetting a version of an archive with a damaged list of files ended with "Furl has made a mistake". The first one only showed because a new kind of made-up contents (`Kind::Readings`) shifted all others. Still open: in one of some 2,000 damaged archives, adding a version ends with
-"Furl or the disk has made a mistake", where the archive was damaged before; nothing is lost.
+itself without any partition in it kept `furl m` busy for ever. Forgetting a version of an archive with a damaged list of files ended with "Furl has made a mistake". The first one only showed because a new kind of made-up contents (`Kind::Readings`) shifted all others. In one of some 2,000 damaged archives, adding a version ended with
+"Furl or the disk has made a mistake", where the archive was damaged before: what is new was made of that. Now Furl looks whether the state before can be read (`is_damaged` in `ledger.rs`), and says what is true. Cases of the fuzzer are no tests for such things: a part of the contents comes from its own program, so case 570, which had shown the first one, shows nothing any more a day later.
 
 **A review found seven mistakes in what is new here** (28 December), none of them in a released version. Each is corrected, with a test that fails without the correction. Why nobody had noticed:
 

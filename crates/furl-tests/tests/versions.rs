@@ -6,10 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use furl_engine::archive::container::Container;
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{self, HAS_LINKS, IN_USE, never_map};
+use furl_engine::archive::ledger::{Book, Ledger, Scribe, VERSIONS};
 use furl_engine::archive::versions::keeps_versions;
 use furl_engine::base::hash::hash_leaf;
+use furl_engine::base::pool::Pool;
 use furl_engine::*;
 use furl_tests::system::{BrokenListing, add_peculiar_files, junction_to, keep_away_from, keep_the_beginning, link_to};
 use furl_tests::*;
@@ -1023,6 +1026,87 @@ fn the_header_is_written_once_more() {
             fails(open_with(&archive, password).map(drop), Errc::NotAnArchive, name);
         }
     }
+}
+
+/// A list of files with checksums that are right, but it says that a packed file is shorter than it is. What is made again in there would belong to nobody then. Whoever packs that group once more has to call the
+/// archive damaged, and must not take it for a mistake of Furl. All versions stay.
+#[test]
+fn a_list_that_is_wrong_about_a_packed_file() {
+    let _alone = alone();
+    let s = Scratch::new("wrong-list");
+    let (archive, folder) = (s.join("a.furl"), s.join("in"));
+    let mut desk = Desk::new(folder.clone(), "wrong-list");
+    let (text, noise) = (desk.c.make(Kind::Code, 600_000), desk.c.make(Kind::Random, 300_000));
+    let packed = Wrap::Gzip.around(&Packer::usual(1).pack(&text, &mut desk.c.rng), &text, &mut desk.c.rng);
+    desk.write(&folder.join("goes"), &noise);
+    desk.write(&folder.join("stays.gz"), &packed);
+    let options = at_level(Level::Balanced);
+    good(keep(&archive, &folder, &options), "first");
+    fs::remove_file(folder.join("goes")).unwrap();
+    good(keep(&archive, &folder, &options), "second");
+    let sound = load(&archive);
+
+    // `size`: what the lists say about that file
+    let with_size = |size: u64| {
+        save(&archive, &sound);
+        let file = io::File::open_to_change(&archive, true).unwrap_or_else(|_| panic!("open"));
+        let mut c = Container::of(file, "", None, Some(&VERSIONS), &never()).unwrap_or_else(|_| panic!("open"));
+        assert!(c.index.groups.iter().any(|g| !g.remakes.is_empty()), "nothing is made again");
+        let old = c.book.as_deref().unwrap();
+        let mut new = Book::new();
+        new.ledger = Ledger { versions: Vec::new(), groups: Vec::new(), ..old.ledger.clone() };
+        let (file, pool) = (c.file.clone(), Pool::new(2).unwrap_or_else(|_| panic!("threads")));
+        let write = |at: u64, data: &[u8]| Ok(file.write_at(at, data)?);
+        let mut scribe =
+            Scribe { write: &write, cipher: None, pool: &pool, at: old.ledger.end, serial: old.ledger.next_serial };
+        for (k, v) in old.versions.iter().enumerate() {
+            let mut items = c.items_of(k).unwrap_or_else(|_| panic!("a list"));
+            items.iter_mut().filter(|x| x.path.ends_with("stays.gz")).for_each(|x| x.size = size);
+            new.add(v.clone(), &items, None, &[], &mut scribe).unwrap_or_else(|_| panic!("a list"));
+        }
+        new.ledger.next_serial = scribe.serial;
+        let groups = std::mem::take(&mut c.index.groups);
+        new.rewrite(scribe.at, &groups, &file, &None, &pool).unwrap_or_else(|_| panic!("a page"));
+    };
+    let there = || good(open_with(&archive, ""), "open").info().versions.len();
+    let size = packed.len() as u64;
+    with_size(size);
+    good(drop_versions(&archive, &[1], &options), "as it was");
+    assert!(
+        there() == 1 && load(&archive).len() < sound.len() - noise.len() / 2,
+        "that group is not packed again, so this says nothing"
+    );
+    for less in [size - 9, size / 2, 100] {
+        with_size(less);
+        let e = fails(drop_versions(&archive, &[1], &options), Errc::Corrupt, &format!("{less} of {size} bytes"));
+        assert!(!e.to_string().contains("mistake") && there() == 2, "{less} of {size} bytes: {e}");
+    }
+}
+
+/// What a new version has in common with older ones is copied from there, and if that is damaged nobody can read the new one either. That is neither a mistake of Furl nor of the disk.
+#[test]
+fn a_new_version_of_what_is_damaged() {
+    let _alone = alone();
+    let s = Scratch::new("damaged-before");
+    let (archive, folder) = (s.join("a.furl"), s.join("in"));
+    let mut desk = Desk::new(folder.clone(), "damaged-before");
+    let old = desk.c.make(Kind::Random, 3_000_000);
+    desk.write(&folder.join("old"), &old);
+    let options = at_level(Level::Balanced);
+    good(keep(&archive, &folder, &options), "first");
+    let sound = load(&archive);
+    let place =
+        sound.windows(64).position(|x| *x == old[1_500_000..1_500_064]).expect("it does not lie there as it is");
+    let new = [&desk.c.make(Kind::Text, 100_000)[..], &old[500_000..2_500_000], b"the end"].concat();
+    desk.write(&folder.join("new"), &new);
+    good(keep(&archive, &folder, &options), "sound");
+    assert!(load(&archive).len() < sound.len() + 500_000, "nothing is copied, so this says nothing");
+    let mut bad = sound.clone();
+    bad[place] ^= 1;
+    save(&archive, &bad);
+    let e = fails(keep(&archive, &folder, &options), Errc::Corrupt, "damaged before");
+    assert!(!e.to_string().contains("mistake"), "{e}");
+    assert!(load(&archive)[..] == bad[..], "the archive is not what it was");
 }
 
 /// The same contents can have one name in one version and another one in the next, and then both of them. In the archive they lie at one place, and only one file of a version can have that.

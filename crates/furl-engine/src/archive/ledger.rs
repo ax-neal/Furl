@@ -239,13 +239,43 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
         }
         if fresh.files.is_empty() { Ok(()) } else { read_back(&c, fresh.files, fresh.pool, fresh.stop) }
     };
-    look().map_err(|e| if matches!(e, Fault::Damaged) { mistake(file.path()) } else { e })?;
+    if let Err(e) = look() {
+        return Err(if !matches!(e, Fault::Damaged) {
+            e
+        } else if is_damaged(file, cipher, &fresh) {
+            corrupt(file.path())
+        } else {
+            mistake(file.path())
+        });
+    }
     file.flush()?;
     renew_header(file, &header, ledger.place())?;
     file.write_at(ledger.place(), &page)?;
     file.flush()?;
     let mut there = [0; PAGE];
     if file.read_at(ledger.place(), &mut there)? == PAGE && there == page { Ok(()) } else { Err(mistake(file.path())) }
+}
+
+/// Whether what counts so far cannot be read either: what is new may be made of that. Takes long, so only when something is wrong.
+fn is_damaged(file: &Arc<File>, cipher: &Option<Arc<Cipher>>, fresh: &Fresh) -> bool {
+    // a new archive has nothing that could have been damaged before
+    let Ok(header) = Header::read(file, 0) else { return false };
+    if Ledger::read(file, 0, cipher.as_deref()).is_err() {
+        return false;
+    }
+    let look = || {
+        let (file_size, index) = (file.size()?, Index::default());
+        let (file, cipher) = (file.clone(), cipher.clone());
+        let mut c =
+            Container { file, start: 0, header, file_size, cipher, index, book: None, versions: Some(&VERSIONS) };
+        c.open_book(None)?;
+        for s in &c.book.as_ref().unwrap().ledger.prints {
+            c.read_sheet(s)?;
+        }
+        read_back(&c, &c.all_files()?, fresh.pool, fresh.stop)
+    };
+    look()
+        .is_err_and(|e: Fault| matches!(&e, Fault::Damaged) || matches!(&e, Fault::Error(e) if e.code == Errc::Corrupt))
 }
 
 /// An older Furl takes what a newer one has added for damage: it goes on from the page before, and the next time it writes over all that is new. So an archive says that it takes a newer one before
