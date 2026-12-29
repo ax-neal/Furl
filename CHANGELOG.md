@@ -28,6 +28,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - "Test archive" in the app uses no more processor threads than the settings allow.
 - The totals after a job count what was really packed or extracted, so without the files that you skip.
 - An archive with versions whose newest version is damaged: `furl x` and "Extract here" took the one before that without a word. Now Furl says so, and the command line ends with 1. The same goes for a single folder out of a damaged TAR, ZIP or 7z file, and `furl l` tells that an archive is damaged.
+- An archive with versions whose newest state cannot be read, because the power went off while it was written or because the file is damaged: Furl used the state before that. `furl x` and "Extract here" did so without a word, and sometimes even `furl t` said that everything is in order.
+  Now Furl says so everywhere, and the command line ends with 1. The next snapshot puts it right, gets a number of its own, and `--keep` deletes nothing that time. The same goes for a single folder out of a damaged TAR, ZIP or 7z file, and `furl l` tells that an archive is damaged.
 - ZIP files in parts (`.zip.001`): if only the last part is missing, Furl notices that now. It said that everything is in order when all files happened to lie in the others.
 - If the PC is shut down while the app is at work, it clears up first and leaves no unfinished file behind.
 - Adding to an archive or deleting from it is safe if the power fails right afterwards: the old archive only goes when the new one is on the disk for sure. Archives with versions always did that.

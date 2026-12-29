@@ -682,6 +682,24 @@ const SCENES: &[(&str, Scene)] = &[
     ("archive-rar-empty", |s| open(s, "D:\\Backups\\empty.rar")),
     ("versions-archive", |s| open(s, VERSIONS)),
     ("versions", versions),
+    ("versions-lost", |s| {
+        open(s, "D:\\Backups\\Harbour lost versions.furl");
+        s.click("versions");
+        s.advance(0.3);
+    }),
+    ("versions-lost-archive", |s| open(s, "D:\\Backups\\Harbour lost versions.furl")),
+    ("versions-lost-test", |s| {
+        open(s, "D:\\Backups\\quick lost versions.furl");
+        s.app.test_archive();
+        s.wait_for(|| !s.app.working());
+        s.advance(1.0);
+    }),
+    ("versions-lost-small", |s| {
+        small_command(s, "--extract-here", "D:\\Backups\\quick clean lost versions.furl");
+        s.wait_for(|| s.app.view_as::<JobView>().is_some_and(|v| v.finished()));
+        s.resize(s.app.small_size());
+        s.advance(1.0);
+    }),
     ("versions-selected", |s| {
         versions(s);
         s.key(key::DOWN);

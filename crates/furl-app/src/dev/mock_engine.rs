@@ -17,6 +17,7 @@
 //! program.exe   a program without anything in it
 //! links.*       has something in it that would get lost, so it cannot be changed whatever its kind
 //! *versions*    keeps 14 versions; the older ones have fewer files
+//! *lost*        with versions: there was a newer state, but nobody can read it
 //! *quick*       jobs take 0.3 s instead of 4 s
 //! *clean*       jobs without conflicts and skipped files
 //! *outside*     links in what goes into it lead elsewhere
@@ -30,6 +31,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use furl_engine::archive::ledger::Lost;
 use furl_engine::archive::program::Settings;
 use furl_engine::*;
 
@@ -723,6 +725,9 @@ impl MockArchive {
         self.info.comment.clear();
         self.info.can_change = shown == last;
         self.info.damaged = says(&self.path, "lost");
+        if self.info.damaged {
+            self.info.flaw = Lost::Unreadable.text(last);
+        }
         self.info.bytes_packed = 26_000 + versions.iter().map(|v| v.added).sum::<u64>();
         (self.info.versions, self.info.version) = (versions, shown);
         self
@@ -829,6 +834,10 @@ impl Archive for MockArchive {
             let why = "harbour.exe is running. Close it and extract it again.";
             skipped.push(Skipped { reason: error(Errc::AccessDenied, why, &target, 32), path: target });
         }
+        if which.is_empty() && !self.info.flaw.is_empty() {
+            let reason = error(Errc::NotFound, &self.info.flaw, &self.path, 0);
+            skipped.push(Skipped { path: self.path.clone(), reason });
+        }
         stats.skipped = skipped;
         stats.seconds = start.elapsed().as_secs_f64();
         Ok(stats)
@@ -849,8 +858,8 @@ impl Archive for MockArchive {
         if !work.run(|i| self.entries[files[i as usize] as usize].path.clone(), |_| true) {
             return cancelled();
         }
-        if says(&self.path, "torn") {
-            return failed(Errc::Corrupt, "", &self.path, 0);
+        if says(&self.path, "torn") || !info.flaw.is_empty() {
+            return failed(Errc::Corrupt, &info.flaw, &self.path, 0);
         }
         if says(&self.path, "damaged") {
             let why = "Block 17 of 26 does not match its checksum.";

@@ -625,6 +625,39 @@ fn odd_names(r: &Report) {
     }
 }
 
+/// The newest state of an archive cannot be read. Wherever somebody looks, it says so.
+fn lost_state(r: &Report) {
+    r.section("A newest state that cannot be read");
+    let s = stage();
+    open(&s, "D:\\Backups\\quick clean lost versions.furl");
+    let facts = s.app.view().unwrap().value();
+    r.check(facts.ends_with(". Its newest state cannot be read"), format!("the page of the archive: {facts}"));
+    const WHY: &str = "The newest state of this archive cannot be read: either the power went off";
+    s.click("versions");
+    s.advance(0.3);
+    r.check(top(&s).is_some_and(|w| w.value().contains(WHY)), "the list of versions says why");
+    escape(&s);
+    s.app.test_archive();
+    let headline = finished(&s);
+    let summary = job_view(&s).unwrap().summary();
+    r.check(headline == "The newest state cannot be read" && summary.starts_with(WHY), format!("a test: {summary}"));
+    s.app.view().unwrap().back();
+    s.app.extract_into(Vec::new(), String::new(), "D:\\Nowhere".into(), "all".into());
+    let headline = finished(&s);
+    let view = job_view(&s).unwrap();
+    r.check(
+        headline == "An older state was unfurled" && view.summary().contains(WHY) && view.skipped().is_empty(),
+        "and so does the result when everything is extracted",
+    );
+    let s = command(&["--extract-here", "D:\\Backups\\quick clean lost versions.furl"]);
+    finished(&s);
+    s.advance(5.0);
+    r.check(
+        job_view(&s).is_some() && !s.host.closed.get(),
+        "also in the small window, which stays until somebody has read it",
+    );
+}
+
 /// Whatever goes wrong inside of Furl, nobody waits for ever.
 fn mistakes(r: &Report) {
     r.section("Mistakes in Furl itself");
@@ -1264,6 +1297,7 @@ fn links(r: &Report) {
 
 /// Archives that keep what was in them before.
 fn versions(r: &Report) {
+    lost_state(r);
     r.section("Versions");
     let s = stage();
     let said = listen(&s);

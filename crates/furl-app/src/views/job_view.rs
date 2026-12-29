@@ -185,6 +185,8 @@ pub struct JobView {
     kind: JobKind,
     /// Of the archive that is tested.
     checksums: bool,
+    /// Why its newest state cannot be read, if that is so.
+    flaw: String,
     subject: String,
     verb: &'static str,
     archive: RefCell<PathBuf>,
@@ -193,6 +195,8 @@ pub struct JobView {
     result: PathBuf,
     stripes: Vec<Stripe>,
     state: Cell<State>,
+    /// What has been extracted is not the newest state of the archive.
+    is_older: Cell<bool>,
     texts: RefCell<Texts>,
 
     /// How long it has been going on.
@@ -250,6 +254,7 @@ impl JobView {
             small,
             kind: w.kind,
             checksums: w.source.as_ref().is_none_or(|s| s.info().has_checksums),
+            flaw: w.source.as_ref().map_or(String::new(), |s| s.info().flaw.clone()),
             subject: plan.subject.clone(),
             verb,
             archive: RefCell::new(w.archive.clone()),
@@ -257,6 +262,7 @@ impl JobView {
             result: plan.result.clone().unwrap_or_else(|| w.destination.clone()),
             stripes: plan.stripes.clone(),
             state: Cell::new(State::Running),
+            is_older: Cell::default(),
             texts: RefCell::new(Texts {
                 headline: "0%".into(),
                 spoken: spoken.into(),
@@ -343,6 +349,11 @@ impl JobView {
     }
     pub fn summary(&self) -> String {
         self.texts.borrow().summary.clone()
+    }
+    /// What was left out and why, for tests.
+    #[cfg(feature = "mock")]
+    pub fn skipped(&self) -> String {
+        (0..self.skipped.count()).map(|i| self.skipped.row_label(i) + "\n").collect()
     }
 
     pub fn cancel(&self) {
@@ -540,15 +551,18 @@ impl JobView {
         if name.is_empty() { folder.display().to_string() } else { name }
     }
     fn fail(&self, e: &furl_engine::Error) {
+        // that need not be damage, and only what is newer than all that is listed is concerned
+        let is_flaw = e.code == Errc::Corrupt && !self.flaw.is_empty() && e.detail == self.flaw;
         let headline = match self.kind {
             JobKind::Create => "The archive was not created",
             JobKind::Snapshot if !self.archive.borrow().exists() => "The archive was not created",
             JobKind::Extract => "Not everything was extracted",
+            JobKind::Test if is_flaw => "The newest state cannot be read",
             JobKind::Test if e.code == Errc::Corrupt => "This archive is damaged",
             JobKind::Test => "This archive could not be tested",
             _ => "The archive was not changed",
         };
-        let mut summary = e.to_string();
+        let mut summary = if is_flaw { self.flaw.clone() } else { e.to_string() };
         let back = match self.kind {
             _ if self.small => "Close",
             JobKind::Create | JobKind::Snapshot => "Change and try again",
@@ -579,6 +593,10 @@ impl JobView {
     fn succeed(&self, s: &Stats) {
         let (files, time) = (format::plural(s.files.into(), "file", "files"), format::seconds(s.seconds));
         let (headline, spoken, summary);
+        // what the archive has is not its newest state: that is no file among others
+        let is_flaw = |x: &&Skipped| !self.flaw.is_empty() && x.reason.detail == self.flaw;
+        let older = s.skipped.iter().any(|x| is_flaw(&x));
+        self.is_older.set(older);
         match self.kind {
             JobKind::Test => {
                 // Without checksums a file with wrong bytes in it reads as well as any other. Do not promise more.
@@ -591,10 +609,12 @@ impl JobView {
                 self.add_result_button("Done", "done", Self::leave);
             }
             JobKind::Extract => {
-                headline = format!("Unfurled in {time}");
-                spoken = format!("Done in {time}");
+                // not everything that somebody may have expected, and that is said first
+                headline = if older { "An older state was unfurled".into() } else { format!("Unfurled in {time}") };
+                spoken = if older { headline.clone() } else { format!("Done in {time}") };
                 let bytes = format::size_round(s.bytes_in);
-                summary = format!("{files}, {bytes}, extracted to {}", self.folder());
+                summary = format!("{files}, {bytes}, extracted to {}", self.folder())
+                    + &if older { format!(".\n{}", self.flaw) } else { String::new() };
                 self.add_result_button("Show in folder", "show", Self::reveal);
                 self.add_result_button("Done", "done", Self::leave);
             }
@@ -642,12 +662,13 @@ impl JobView {
             (t.stats, t.stats_told) = self.stats(s);
         }
         drop(t);
-        if !s.skipped.is_empty() {
-            let reason =
-                |s: &Skipped| if s.reason.detail.is_empty() { s.reason.to_string() } else { s.reason.detail.clone() };
-            self.skipped.set(s.skipped.iter().map(|s| (name_of(&s.path), reason(s))).collect());
+        let reason =
+            |s: &Skipped| if s.reason.detail.is_empty() { s.reason.to_string() } else { s.reason.detail.clone() };
+        let left: Vec<_> = s.skipped.iter().filter(|x| !is_flaw(x)).map(|s| (name_of(&s.path), reason(s))).collect();
+        if !left.is_empty() {
+            self.skipped.set(left);
             self.skipped.show(true);
-        } else {
+        } else if !older {
             self.close_soon();
         }
     }
@@ -985,8 +1006,11 @@ impl JobView {
         } else {
             let shown = c.follow(&self.facts_out);
             let _fade = c.layer(shown, self.rect());
-            let (icon, ink) =
-                if self.state.get() == State::Finished { (Icon::Success, Tok::Good) } else { (Icon::Error, Tok::Bad) };
+            let (icon, ink) = match self.state.get() {
+                State::Finished if self.is_older.get() => (Icon::Warning, Tok::Warn),
+                State::Finished => (Icon::Success, Tok::Good),
+                _ => (Icon::Error, Tok::Bad),
+            };
             let mut line = p.subject;
             c.icon(line.cut_left(18.0, 8.0), icon, c[ink]);
             c.text(line, &self.headline(), Type::BodyStrong.tabular(), c[Tok::Text1]);
@@ -1011,7 +1035,10 @@ impl JobView {
     fn whole_summary(&self) -> String {
         match self.skipped.count() as u64 {
             0 => self.summary(),
-            n => format!("{}. {} skipped.", self.summary(), format::plural(n, "file was", "files were")),
+            n => {
+                let summary = self.summary();
+                format!("{}. {} skipped.", summary.trim_end_matches('.'), format::plural(n, "file was", "files were"))
+            }
         }
     }
     fn paint_large(&self, c: &Canvas) {

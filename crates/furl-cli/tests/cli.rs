@@ -111,6 +111,63 @@ fn what_damage_leaves_out() {
     assert_eq!(load(s.join("5/in/a.txt")), b"one");
 }
 
+/// The page with the newest state of an archive with versions cannot be read. Whether the power went off or something is damaged, everybody hears of it, and nothing goes that
+/// somebody may want.
+#[test]
+fn a_page_that_nobody_can_read() {
+    let s = Scratch::new("cli-page");
+    let run = |args: &[&str]| furl(s.path(), args);
+    for (i, text) in ["one", "two and more", "number three"].iter().enumerate() {
+        save(s.join("in/a.txt"), text);
+        assert_eq!(run(&["s", "v.furl", "in"]).0, 0, "{i}");
+    }
+    let good = load(s.join("v.furl"));
+    let count = |page: usize| u64::from_le_bytes(good[page + 8..page + 16].try_into().unwrap());
+    let (newer, older) = if count(4096) > count(8192) { (4096, 8192) } else { (8192, 4096) };
+    // the older page is of no use to anybody any more
+    let mut bytes = good.clone();
+    bytes[older + 100] ^= 1;
+    save(s.join("v.furl"), &bytes);
+    assert_eq!((run(&["t", "v.furl"]).0, run(&["l", "v.furl"]).0), (0, 0));
+    assert_eq!(run(&["x", "v.furl", "-o", "newest"]).0, 0);
+    assert_eq!(load(s.join("newest/in/a.txt")), b"number three");
+    // one bit of what it says, all of its count, or all of it
+    for (what, from, to) in [("a byte", 100, 101), ("the count", 8, 16), ("everything", 0, 4096)] {
+        let mut bytes = good.clone();
+        bytes[newer + from..newer + to].iter_mut().for_each(|b| *b = !*b);
+        save(s.join("v.furl"), &bytes);
+        let out = format!("out {what}");
+        for args in [&["t", "v.furl"][..], &["l", "v.furl"], &["v", "v.furl"], &["x", "v.furl", "-o", &out]] {
+            let (code, said, complaint) = run(args);
+            assert_eq!(code, 1, "{what}, {args:?}: {said}");
+            assert!(
+                complaint.contains("The newest state of this archive cannot be read"),
+                "{what}, {args:?}: {complaint}"
+            );
+            assert!(!said.contains("in order"), "{what}, {args:?}: {said}");
+        }
+        assert!(run(&["i", "v.furl"]).1.contains("The newest state"), "{what}");
+        assert_eq!(load(s.join(&out).join("in/a.txt")), b"two and more", "{what}");
+        assert_eq!(
+            run(&["x", "v.furl", "-v", "2", "-o", "asked", "-y"]).0,
+            0,
+            "{what}: whoever asks for a version gets it"
+        );
+        // nothing goes now, and the number of the lost one is not given to another
+        assert_eq!(run(&["f", "v.furl", "--keep", "1"]).0, 1, "{what}");
+        let (code, _, complaint) = run(&["s", "v.furl", "in", "--keep", "1"]);
+        assert!(code == 1 && complaint.contains("all versions are kept"), "{what}: {complaint}");
+        let numbers = |list: String| -> Vec<String> {
+            list.lines().skip(1).map(|line| line.split_whitespace().next().unwrap().to_string()).collect()
+        };
+        let (code, list, _) = run(&["v", "v.furl"]);
+        assert_eq!((code, numbers(list)), (0, vec!["1".into(), "2".into(), "4".into()]), "{what}");
+        assert_eq!(run(&["t", "v.furl"]).0, 0, "{what}: all is well again");
+        assert_eq!(run(&["s", "v.furl", "in", "--keep", "1"]).0, 0, "{what}");
+        assert_eq!(numbers(run(&["v", "v.furl"]).1), ["5"], "{what}");
+    }
+}
+
 /// `-p` protects what it is given for, or nothing happens at all.
 #[test]
 fn passwords() {

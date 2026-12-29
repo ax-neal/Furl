@@ -368,8 +368,8 @@ impl ArchiveView {
         if info.encrypted {
             facts += ", protected";
         }
-        if info.damaged && !info.versions.is_empty() {
-            facts += ". There is a newer version, but it is damaged";
+        if !info.flaw.is_empty() {
+            facts += ". Its newest state cannot be read"; // why stands with the versions, and in the results
         } else if info.damaged {
             facts += ". Damaged, something may be missing";
         }

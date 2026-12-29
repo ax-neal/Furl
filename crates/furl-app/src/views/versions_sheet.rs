@@ -267,8 +267,8 @@ pub fn versions_sheet(app: &Rc<App>, session: &Session, model: &ArchiveModel) ->
     }
     let count = format::plural(info.versions.len() as u64, "version takes", "versions take");
     let mut note = format!("{count} {} together.", format::size(info.bytes_packed));
-    if info.damaged {
-        note += " There is a newer one, but it is damaged.";
+    if !info.flaw.is_empty() {
+        note += &format!(" {}", info.flaw);
     }
     let dialog = Dialog::new(format!("Versions of {name}"), note, 620.0);
     dialog.set_tag("versions-sheet");

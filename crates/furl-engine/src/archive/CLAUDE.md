@@ -202,6 +202,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   `flush()`: that is `turn_page()`. Before something is overwritten that the current state no longer needs, both pages have to know the new state (`Book::rewrite`).
 - A group that is packed again (`renew`) keeps its place in the stream and must not get any longer, not by a byte, because the next one begins where it ends. Nothing of its own can be left of it: then it has copies only.
 - To ask `decode_group` for no part of a group means all of it, with everything that takes from other groups.
+- A newer page that nobody can read is told (`Lost`), but Furl never claims to know whether that is damage or a write that broke off. Whoever changes such an archive leaves out the number that the lost version may have had, sets
+  `Stats::stale`, and cuts nothing off (`Undo::new`), because what is left tells that there was something.
 - The end of the file is only cut by `Undo`, which looks at the pages itself, because the code may be unwinding, or behind what the current page knows of.
 - `torn_writes`, `killed_at_any_moment` and `cargo fuzz --only attacks` (from "the power fails" on) try all of that.
 

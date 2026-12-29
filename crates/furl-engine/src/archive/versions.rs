@@ -653,13 +653,14 @@ impl Work<'_> {
 
         // an ordinary archive becomes the first version of one that keeps them
         let book = there.as_ref().and_then(|c| c.book.as_ref());
-        if book.is_some_and(|b| b.lost_the_newest) {
-            let why = "The newest version in there was damaged. This one takes its place.";
+        if book.is_some_and(|b| b.lost.is_some()) {
+            let why =
+                "The newest state in there could not be read. The new version takes its place, and all others stay.";
             stats.skipped.push(Skipped { path: target.into(), reason: Error::new(Errc::Unsupported, why, target) });
             stats.stale = Some(target.into());
         }
         let end = book.map(|b| [b.ledger.end, b.ledger.stream, b.ledger.held]);
-        let _undo = there.as_ref().zip(book).map(|(c, book)| Undo::new(c.file.clone(), &book.ledger));
+        let _undo = there.as_ref().zip(book).map(|(c, book)| Undo::new(&c.file, book));
         let mut older = Older::new(there.as_ref());
         // Nobody else gets the place in the stream of what stays, and be it for the same contents.
         staying.iter().for_each(|x| older.takes(x));

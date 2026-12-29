@@ -854,14 +854,24 @@ fn torn_writes() {
                 save(&bad, bytes);
                 let a = good(open_with(&bad, password), what);
                 assert_eq!(a.info().versions.len() as u32, number - 1, "{what}");
-                assert!(!a.info().damaged, "{what}: it is not damage");
+                // a page that is neither the old nor the new one tells that there was something newer
+                let is_torn = [4096, 8192].iter().any(|&at| {
+                    let of = |all: &[u8]| all[at..at + 4096].to_vec();
+                    of(bytes) != of(&before) && of(bytes) != of(&after)
+                });
+                assert_eq!(a.info().damaged, is_torn, "{what}: {}", a.info().flaw);
+                assert_eq!(a.info().flaw.contains("newest state"), is_torn, "{what}: {}", a.info().flaw);
+                assert_eq!(a.check().is_err(), is_torn, "{what}: test");
                 drop(a);
                 is_as_it_was(&s, &bad, *n, password, &trees[*n as usize - 1], what);
                 // and life goes on
                 let r = good(keep(&bad, &desk.folder, &o), what);
-                assert_eq!(r.version.unwrap().number, number, "{what}");
-                assert!(r.skipped.is_empty() && fs::metadata(&bad).unwrap().len() == r.bytes_packed, "{what}");
-                is_as_it_was(&s, &bad, number, password, &trees[number as usize - 1], what);
+                // no number is ever given to another version, not even that of a lost one
+                let next = number + u32::from(is_torn);
+                assert_eq!(r.version.unwrap().number, next, "{what}");
+                assert_eq!((r.skipped.len(), r.stale.is_some()), (usize::from(is_torn), is_torn), "{what}");
+                assert_eq!(fs::metadata(&bad).unwrap().len(), r.bytes_packed, "{what}");
+                is_as_it_was(&s, &bad, next, password, &trees[number as usize - 1], what);
                 remove_all(bad.parent().unwrap()).unwrap();
             });
         }

@@ -659,6 +659,9 @@ pub struct ArchiveInfo {
     pub has_checksums: bool,
     /// Something is missing or broken apart from the contents of single files. What is listed can still be extracted.
     pub damaged: bool,
+    /// What there is to say about that, in a sentence or two for people, if it is about more than single files: that the newest state of an archive with
+    /// versions cannot be read, and this is the one before. Otherwise empty.
+    pub flaw: String,
     pub bytes_unpacked: u64,
     /// Size of the archive file.
     pub bytes_packed: u64,
@@ -690,6 +693,7 @@ impl Default for ArchiveInfo {
             can_change: true,
             has_checksums: true,
             damaged: false,
+            flaw: String::new(),
             bytes_unpacked: 0,
             bytes_packed: 0,
             bytes_deduplicated: 0,

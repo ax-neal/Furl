@@ -150,6 +150,11 @@ large it was before it was packed. Of the two pages that one counts whose checks
 knows of, makes sure that the disk has it, and then writes the other page (count modulo 2 says which) with the next count. So the current state is always there, whatever happens
 to that page while it is being written. If the newer page is right but what it tells of is not, the older one still counts, but the archive is damaged, and Furl says so.
 
+If the checksum of a page is wrong, it was the newer one if its count is one higher than that of the other page, or if the file goes on behind the place where the other page says that the next data goes.
+Then the other page counts, and there was a newer state that nobody can read: either the power went off while its page was written, or the page is damaged. Nothing in the file tells which, so Furl says both.
+Otherwise it was the older page, and nothing is missing. A page full of zeros beside one with the count 1 has never been written. The next version after a state that is lost leaves out one number, as that state may have had
+a version of its own.
+
 **Sheets** are packed like half an index in version 2 and never change. No two in an archive ever have the same number, not even when one is gone.
 
 - *Versions:* how many, then for each: its number, the time when its files were listed, level, comment, numbers of files and folders, bytes in all files, in those that
