@@ -299,6 +299,8 @@ impl Original {
         let detail = "Somebody else has made or changed this archive in the meantime. It stays as it is now, without what was to go into it here. Try again.";
         let changed = || Error::new(Errc::InvalidArgument, detail, path);
         let Self { mut held, facts } = self;
+        // it stays while the file is closed for a moment
+        let _claim = held.as_ref().map(|file| file.claim());
         if facts.is_none() {
             return rename(from, to, false).map_err(|e| match classify(e) {
                 Errc::AlreadyExists => changed(),

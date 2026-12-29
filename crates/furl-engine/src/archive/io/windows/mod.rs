@@ -157,6 +157,8 @@ impl File {
     pub fn identity(&self) -> Option<Identity> {
         Some(id_of(self.raw(), &self.path))
     }
+    /// Linux needs something that lasts longer than the file is open. Here nobody can replace a file while somebody else has it open to do the same.
+    pub fn claim(&self) {}
     fn open_shared(path: &Path, share: u32) -> Result<Self> {
         let h = Self::open_handle(&name_for(path), GENERIC_READ, share, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN);
         let handle = h.ok_or_else(|| last_error(path))?;

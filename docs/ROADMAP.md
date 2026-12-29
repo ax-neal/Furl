@@ -75,9 +75,8 @@ What tests and reviews have shown, and what is not closed yet:
   link that is changed after the last question and before its files are read.
 - **Disks that cannot replace a file while it is open:** another PC or another program could come in between at that moment. Copies of Furl on the same PC wait for their turn. `tools/disks.py` tries such disks. It has been run on NTFS, a pool of DrivePool and the folders of WSL, but not on FAT, exFAT or
   the drive of another PC.
-- **On Linux, copies of Furl do not wait for their turn there:** `Turn` in `io/linux` does nothing. The test `where_no_open_file_is_replaced` pretends such disks, and fails there in a third of its runs if many of them work at once. Mostly somebody is told that an archive is damaged, or that something follows
-  behind its end, when it was replaced while Furl read it. In one of 200 runs a file was missing that somebody had added. In an experiment with a real lock in `Turn` none was missing in 400 runs. The wrong messages stayed.
-- **On Linux disks that know neither `RENAME_NOREPLACE` nor hard links,** a file that comes between the last look and the renaming is replaced.
+- **On Linux disks that know neither `RENAME_NOREPLACE` nor hard links,** another program can come in between the last look and the renaming, and its file is replaced. Copies of Furl on the same PC wait for their turn.
+- **On Linux, containers with a network of their own** do not see the claims of others (`io/linux/claim.rs`). Between them only the lock counts, which takes the right to write to the archive.
 - **Extracting:** a moment is left between the last look at a file that may be replaced and the replacement.
 - **Two inputs of the same name,** one out of reach while files of that name in the other one change again and again: so that there is not one more every time, no more than twice as many old copies stay in the newest version as there are inputs. If the other input goes away later, its last copy may only be in an
   earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.

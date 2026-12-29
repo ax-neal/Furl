@@ -2355,6 +2355,69 @@ fn where_no_open_file_is_replaced() {
     pretend(Disk::AsItIs);
 }
 
+/// Only one at a time holds an archive that is to be replaced, also where there are no locks, or for somebody who may not write to the file but replace it. That lasts until the new one is in place.
+#[test]
+fn only_one_holds_an_archive() {
+    use furl_engine::archive::io::{NewFile, Original, There};
+    let _alone = alone();
+    let s = Scratch::new("one-holds");
+    for disk in [Disk::AsItIs, Disk::Pool, Disk::Poor] {
+        pretend(disk);
+        let path = s.join(format!("{disk:?}.furl"));
+        save(&path, "old");
+        #[cfg(target_os = "linux")]
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o444)).unwrap();
+        for round in 0..3 {
+            let what = format!("{disk:?}, round {round}");
+            let first = good(Original::hold(&path), &what);
+            let second = Original::hold(&path).err();
+            assert!(second.is_some_and(|e| e.os_code == IN_USE[0]), "{what}: two hold it");
+            // who gives up lets go of it
+            if round == 1 {
+                drop(first);
+                continue;
+            }
+            let new = good(NewFile::new(&path), &what);
+            new.file().write_at(0, format!("new {round}").as_bytes()).unwrap();
+            good(new.put_in_place(b"", There::IsStill(first)), &what);
+            assert_eq!(load(&path), format!("new {round}").into_bytes(), "{what}");
+        }
+    }
+    pretend(Disk::AsItIs);
+}
+/// Several make an archive of the same name at the same moment, each of something else. One of them has made it, and all others are told so.
+#[test]
+fn several_make_the_same_archive() {
+    let _alone = alone();
+    let s = Scratch::new("same-new");
+    (0..6).for_each(|i| save(s.join(format!("{i}.txt")), format!("this is {i}")));
+    let o = CreateOptions { only_new: true, threads: 1, ..at_level(Level::Fast) };
+    for (disk, round) in [Disk::AsItIs, Disk::Poor].into_iter().flat_map(|d| (0..or_long(20, 300)).map(move |r| (d, r)))
+    {
+        pretend(disk);
+        let archive = s.join(format!("{disk:?} {round}.furl"));
+        let made: Vec<usize> = std::thread::scope(|scope| {
+            let one = |i: usize| make(&archive, &[s.join(format!("{i}.txt")).into()], &o);
+            let all: Vec<_> = (0..6).map(|i| scope.spawn(move || (i, one(i)))).collect();
+            let done = all.into_iter().map(|x| x.join().unwrap());
+            done.filter_map(|(i, r)| match r {
+                Ok(_) => Some(i),
+                Err(e) => {
+                    assert!(e.to_string().contains("in the meantime") || e.code == Errc::AlreadyExists, "{e}");
+                    None
+                }
+            })
+            .collect()
+        });
+        let a = good(open_with(&archive, ""), "open");
+        let there: Vec<_> = a.entries().iter().map(|e| e.path.clone()).collect();
+        assert!(
+            made.len() == 1 && there == [format!("{}.txt", made[0])],
+            "{disk:?}, {round}: {made:?} say so, {there:?}"
+        );
+    }
+    pretend(Disk::AsItIs);
+}
 /// Where no open file can be replaced, Furl lets go of the old archive for each attempt. While it waits for the next one nobody else may begin to change it.
 #[cfg(windows)]
 #[test]

@@ -210,5 +210,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **Linux**
 - Nobody can keep others from changing a file there. So `File::open_still` always fails and inputs are read once, and whoever reads an archive that keeps versions has it
   `held()`, which is what `forget` looks for.
+- A lock takes the right to write to the file, is gone as soon as the file is closed, and some disks have none. But who may only change the folder can replace the file all the same, and `give_way` closes it at the moment that matters. So
+  whoever changes or replaces an archive has a `Claim` as well (`io/linux/claim.rs`): a name that the kernel keeps for a program, which takes no rights and no file, and ends with the program. Furl up to 1.5.6 only knows the lock, so both stay.
 - What Linux takes from archives must stay in the folder that somebody has named: links are made when all else is done, nothing goes through one that is there already
   (`Ways` in `contents.rs`), and `disk_name` turns nothing back into a byte that is a letter, a dot or a `/`.

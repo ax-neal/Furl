@@ -10,6 +10,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
   two folders of the same name in one backup. Now this backup stays, and so do the earlier versions.
 - Important if you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that
   you make puts it right.
+- Important on Linux if several people change the same archive: what one copy of Furl had added could be lost if another one was at work at the same moment, although both said that it was done. That only happened with archives that belong to somebody else. Now the second one says that the archive is open.
 
 ### Better
 
