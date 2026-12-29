@@ -19,9 +19,9 @@ new ones. Pushing and releasing is left to the owner.
 
 **1.5.1 and 1.5.2 have been published** on 26 December: 1.5.1 because of archives that nobody could open, see task 13, and 1.5.2 with the corrections that came out of the pull requests (see below) and of the owner's audit of 1.5.1, all seven findings, see task 14. 1.5.3 followed the same day: versions that could not be taken out of an archive, see task 15. 1.5.4 has the pause, see task 12, and 1.5.5 links on Windows and what the audit of 1.5.4 has found, see tasks 16 and 17.
 
-**1.5.6 is ready on `dev`** since 28 December and waits for the owner's word: the right-click menu for any number of files, meters, everything that is known about a job when it is done, a compact look, links that lead out of a folder (wished for by the
+**1.5.6 has been published** on 28 December, on the owner's word: the right-click menu for any number of files, meters, everything that is known about a job when it is done, a compact look, links that lead out of a folder (wished for by the
 author of #10), background mode, and corrections. Its archives have the size of those of 1.5.0, and it takes no longer. The version is raised, the installer has been tried with a real setup (`installer/test.ps1`), and `CHANGELOG.md` has all that is new.
-After that, an external review (task 18) and the first six [tests that were missing](#tests-that-are-missing) led to a dozen corrections on the same day. Two of these mistakes are in what has been published: a password protects nothing that is added to an archive without one (since 1.0.0, tried with 1.0.0 to 1.5.5), and no version can be added any more
+After that, an external review (task 18) and the first six [tests that were missing](#tests-that-are-missing) led to a dozen corrections on the same day. Two of these mistakes were in what had been published before: a password protects nothing that is added to an archive without one (since 1.0.0, tried with 1.0.0 to 1.5.5), and no version can be added any more
 once a file has come back under an earlier name (since 1.5.0).
 
 **Not answered yet:** issues #13 and #14 and pull request #15, see [Requests](#requests). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead, and 1.5.6 asks about those that lead outside.
