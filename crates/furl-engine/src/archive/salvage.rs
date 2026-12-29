@@ -106,8 +106,21 @@ impl<'a> Damage<'a> {
             }
         }
         self.own[k] = Some(own);
-        self.follow(k);
         Ok(true)
+    }
+    /// The same for some of those behind it, in case that these are damaged as well: every one that is found later costs another round. What cannot be read there may be something that nobody needs.
+    fn look_ahead(&mut self, k: usize, count: usize, job: Job) {
+        let mut left = count;
+        for next in k + 1..self.own.len() {
+            if left == 0 {
+                break;
+            }
+            match self.look_at(next, job) {
+                Ok(true) => left -= 1,
+                Ok(false) => {}
+                Err(_) => break,
+            }
+        }
     }
     /// How far it reaches, from group number `first` on: they only copy from earlier ones.
     fn follow(&mut self, first: usize) {
@@ -129,11 +142,13 @@ impl<'a> Damage<'a> {
     }
     /// Whether a file has a part in what is lost.
     fn reaches(&self, f: &Item) -> bool {
-        let of = |(g, lost): (&Group, &Ranges)| {
-            let (from, to) = (f.start.max(g.start), (f.start + f.size).min(g.end()));
+        let (groups, end) = (&self.c.index.groups, f.start + f.size);
+        let first = groups.partition_point(|g| g.end() <= f.start);
+        let its = groups[first..].iter().zip(&self.all[first..]).take_while(|(g, _)| g.start < end);
+        its.into_iter().any(|(g, lost)| {
+            let (from, to) = (f.start.max(g.start), end.min(g.end()));
             from < to && lost.touches(from - g.start, to - from)
-        };
-        self.c.index.groups.iter().zip(&self.all).filter(|(_, lost)| !lost.is_empty()).any(of)
+        })
     }
 }
 /// Adds what is copied from there within the group, and what is made again from it.
@@ -177,6 +192,8 @@ pub fn decode(c: &Container, items: &[Item], chained: bool, request: Request) ->
         watch.refuse(i, why())
     };
     let (mut damage, mut tries) = (Damage::new(c), 0);
+    // One bad place is all there is in most cases. With each further one more groups are looked at together, or an archive with thousands of them would take as many rounds.
+    let mut ahead = 0;
     // Tried together, and that ended with a mistake in group number `at`. Others wait until it is their turn.
     let (mut files, mut todo): (Vec<u32>, Vec<Vec<u32>>) = (wanted, Vec::new());
     loop {
@@ -186,6 +203,9 @@ pub fn decode(c: &Container, items: &[Item], chained: bool, request: Request) ->
             // Every group was good, but these never got complete: a part of them belongs to nobody.
             files.drain(..).try_for_each(refuse)?;
         } else if damage.look_at(k, job)? {
+            damage.look_ahead(k, ahead, job);
+            damage.follow(k);
+            ahead = 2 * ahead + 1;
             todo.add(files);
             let reached = todo.iter().flatten().filter(|i| is_open(i) && damage.reaches(&items[**i as usize]));
             let reached: Vec<u32> = heap::gather(reached.copied());

@@ -420,7 +420,7 @@ impl<K: Kind> Contents<K> {
             bad.iter().map(|(&i, why)| Skipped { path: PathBuf::from(&list.item(i).path), reason: why.clone() }),
         );
         // several versions can have a file of the same name
-        skipped.sort_by(|a, b| a.path.cmp(&b.path));
+        skipped.sort_unstable_by(|a, b| a.path.cmp(&b.path)); // the other one asks for memory of its own
         skipped.dedup_by(|a, b| a.path == b.path);
         Ok(Stats {
             files: files - lost_files,

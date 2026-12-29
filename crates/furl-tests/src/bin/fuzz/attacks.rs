@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use std::{panic, thread};
 
 use furl_engine::archive::attributes::{A_LINK, HAS_MODE};
-use furl_engine::archive::container::{Container, Header};
+use furl_engine::archive::container::{Container, HEADER_SIZE, Header};
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::index::{CODE, Codec, Group, Index, Item, Lane, REPEATS, Remake, Repeat, WORDS};
 use furl_engine::archive::io::{self, Mapping};
@@ -254,6 +254,32 @@ fn from_what_was_copied() -> Attack {
     g.raw_size += 100;
     a.model.index.items.push(file_item("chain", g.start + 1500, &pattern(1000)[200..300]));
     a
+}
+/// A small archive with thousands of groups, all of which are damaged. Whoever began once more for each of them, and asked all groups about every file, took a minute for this one and eight times as long for twice as many.
+fn damaged_groups(desk: &Desk, _: &mut Rng) {
+    const GROUPS: usize = 4000;
+    for (codec, lane) in [(Codec::Stored, Lane::Stored), (Codec::Quick, Lane::Code)] {
+        let content = pattern(16);
+        let mut m = Model::default();
+        for i in 0..GROUPS as u64 {
+            let mut g = Group { raw_size: 16, start: 16 * i, ..Default::default() };
+            g.blocks.push(block_of(codec, lane, vec![piece(0, 16, 16, 0)]));
+            m.index.groups.push(g);
+            m.index.items.push(file_item(i.to_string(), 16 * i, &content));
+            m.payloads.push(vec![content.clone()]);
+        }
+        let mut file = write(&mut m, &mut honestly);
+        // the last one is in order, if it can be at all
+        (0..GROUPS - 1).for_each(|i| file[HEADER_SIZE + 16 * i] ^= 1);
+        save_file(&desk.archive, &file);
+        let a = open_with(&desk.archive, "").unwrap_or_else(|e| panic!("{}", full(&e)));
+        let start = Instant::now();
+        let r = a.test(NO_PROGRESS, &StopToken::new());
+        let seconds = start.elapsed().as_secs_f64();
+        let right = if codec == Codec::Stored { GROUPS - 1 } else { GROUPS };
+        check(r.as_ref().is_ok_and(|r| r.skipped.len() == right), format!("{codec:?}: {}", full(&r)));
+        check(seconds < 10.0, format!("{codec:?}: that takes {seconds:.1} s"));
+    }
 }
 /// Very many groups, each of which wants a little of all that came before it.
 fn everybody_wants_something() -> Attack {
@@ -1700,7 +1726,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 73] = [
+const ATTACKS: [(&str, How, bool); 74] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1708,6 +1734,7 @@ const ATTACKS: [(&str, How, bool); 73] = [
     ("a hole as a big file", A(|| hole_as_file(2 << 20)), false),
     ("a gap as a file", A(gap_as_file), false),
     ("a lane that nobody reads", A(lane_nobody_reads), false),
+    ("very many damaged groups", H(damaged_groups), false),
     ("names", H(names), false),
     ("links in the way", H(links), false),
     ("links in archives", H(links_inside), false),
