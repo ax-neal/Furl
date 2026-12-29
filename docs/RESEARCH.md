@@ -74,7 +74,9 @@ for choosing, but not for the others: `e-svg` got 2 % larger.
 
 At `-3` text is 71 % of the archive of go and 86 % of py's, and there LZ is no better than 7-Zip. Can every byte be foretold by a dozen contexts at once, at a speed that keeps unpacking ahead of
 7-Zip? Tried in a program of its own, on the blocks that the lab has recorded of `-3`, words already replaced. Percentages compare with what `-3` made of the same text. All
-decisions were made on samba, a quarter of go and a sixth of py and of go.tar, so only the last two rows had no part in them.
+decisions were made on samba, a quarter of go and a sixth of py and of go.tar, so only the last two rows had no part in them. That program was `experiments/mix`, until it had nothing left to say that does not stand here or in
+`codec/mix`: a coder bit by bit as a measure (`m1`), the two questions with floating point numbers and every choice open (`m3`, `m4`), the same with vectors (`fast`), and what became the codec (`lean`). It is in the history up to d89a1ba. Two of its tools are worth remembering for
+the next kernel: one stops a thread every now and then and notes where it is, the other runs single steps for 600 of every 100,000 bytes and counts how often each instruction runs.
 
 | | text | in one piece per 4 MB | in up to 32 parts | packs / unpacks, 32 threads |
 |---|---:|---:|---:|---:|
@@ -965,6 +967,7 @@ program, in turns, it is 1,516 and 670 s, and the suite takes 85 s. A quarter of
 - All of the app in there: 4.1 MB. With every way to unneeded pages cut off where it branches: 2.0 MB, and 1.6 without settings on the disk,
   Explorer, dragging and the pages behind an open archive. Of these, 195 KB tell how to unwind the stack, 106 are what the models for programs
   begin with.
+- With the decoders of version 5 of the format, and all that has come since 1.5.6, it takes 2,063,360 bytes instead of 1,907,712.
 - A plain dialog of Windows would save about half a megabyte, but does not know dark mode, large screens or the roll.
 - To pack the program itself, as some do, was not even tried: virus scanners take that for what malware does.
 - Windows' `d3d11.dll` takes `dxgi.dll` from the folder of the program if there is one, whatever the linker has been told (`/DEPENDENTLOADFLAG`). So the
