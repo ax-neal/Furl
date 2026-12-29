@@ -73,6 +73,7 @@ fn together<'a>() -> Vec<(&'static str, fn(&Test<'a>))> {
         ("million", Test::million),
         ("pace", Test::pace),
         ("idling", Test::idling),
+        ("slips", Test::slips),
         ("closing", Test::closing),
     ];
     let real: &[(&str, fn(&Test<'a>))] = &[
@@ -1333,6 +1334,29 @@ impl<'a> Test<'a> {
         r.note(format!("closed in {:.0} ms", (since(start) - 0.4) * 1000.0));
     }
 
+    /// A mistake in one thing that the window has to do does not take along what comes after it.
+    fn slips(&self) {
+        let r = self.r;
+        r.section("Mistakes in the window");
+        let (seen, ui) = (std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), &self.app().ui);
+        let see = |i: u32| {
+            let seen = seen.clone();
+            move || {
+                assert!(i != 1, "this one is on purpose");
+                seen.lock().unwrap().push(i);
+            }
+        };
+        let post = self.window().post();
+        (0..4).for_each(|i| post(Box::new(see(i))));
+        self.until(2.0, || seen.lock().unwrap().len() == 3);
+        r.check(*seen.lock().unwrap() == [0, 2, 3], "news from other threads still arrive, in their order");
+        seen.lock().unwrap().clear();
+        (0..4).for_each(|i| ui.after(0.0, crate::ui::widget::next_id(), see(i)));
+        self.until(2.0, || seen.lock().unwrap().len() == 3);
+        let mut all = seen.lock().unwrap().clone();
+        all.sort();
+        r.check(all == [0, 2, 3], "and so does what was to happen later");
+    }
     fn closing(&self) {
         let r = self.r;
         r.section("Closing");

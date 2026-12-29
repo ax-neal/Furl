@@ -16,6 +16,7 @@ use super::release::{INSTALLER, PROJECT, Release, Verdict, newest_release};
 use super::trust::Sha256;
 use super::web::{Web, WindowsWeb};
 use super::{Stage, UpdateStatus, Updates, Version};
+use crate::core::worker::or_error;
 
 /// Called whenever the status is another one, from any thread.
 pub type Changed = Box<dyn Fn() + Send + Sync>;
@@ -172,7 +173,12 @@ impl RealUpdates {
         shared.stop.store(false, Relaxed);
         shared.web.resume();
         let mine = shared.clone();
-        let started = std::thread::Builder::new().name("furl updates".into()).spawn(move || work(&mine));
+        let work = move || {
+            if let Err(e) = or_error(|| Ok(work(&mine))) {
+                mine.fail(e.detail);
+            }
+        };
+        let started = std::thread::Builder::new().name("furl updates".into()).spawn(work);
         match started {
             Ok(worker) => *self.worker.borrow_mut() = Some(worker),
             Err(_) => shared.fail("There is not enough memory."),

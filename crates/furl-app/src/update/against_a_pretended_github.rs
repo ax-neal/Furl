@@ -93,6 +93,8 @@ struct Server {
     slow: AtomicBool,
     /// No request gets an answer.
     hangs: AtomicBool,
+    /// Requests come upon a mistake in the program.
+    slips: AtomicBool,
 }
 impl Server {
     fn put(&self, url: &str, data: impl Into<Vec<u8>>) {
@@ -124,6 +126,7 @@ impl Web for PretendWeb {
     fn fetch(&self, url: &str, take: &mut dyn FnMut(&[u8]) -> bool) -> Answer {
         let s = &self.server;
         s.requests.fetch_add(1, SeqCst);
+        assert!(!s.slips.load(SeqCst), "this one is on purpose");
         while s.hangs.load(SeqCst) && !self.stopped.load(SeqCst) {
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -401,6 +404,29 @@ fn downloads() {
     assert!(until(&last, Stage::Available), "a download that hangs can be cancelled");
     s.hangs.store(false, SeqCst);
     assert!(!is_installed_copy(), "this program was not installed");
+}
+
+/// Nobody waits for ever because of a mistake in here, and the next try can go well.
+#[test]
+fn mistakes_of_the_updater() {
+    let folder = Folder(std::env::temp_dir().join(format!("furl-update-slip-{}", std::process::id())));
+    let signer = Signer::new();
+    let s = publish(&signer, "v1.1.0", |_| {});
+    let web = Box::new(PretendWeb::new(&s));
+    let updates = RealUpdates::with(web, &signer.public, now(), folder.0.clone(), Box::new(|| {}));
+    let fails = |begin: &dyn Fn()| {
+        s.slips.store(true, SeqCst);
+        begin();
+        assert!(until(&updates, Stage::Failed), "it stays at {:?}", updates.status().stage);
+        assert!(updates.status().message.contains("mistake"), "{}", updates.status().message);
+        s.slips.store(false, SeqCst);
+    };
+    fails(&|| updates.check());
+    updates.check();
+    assert!(until(&updates, Stage::Available));
+    fails(&|| updates.download());
+    updates.download();
+    assert!(until(&updates, Stage::Ready));
 }
 
 /// The real way into the web, as far as it can be tried without going there.

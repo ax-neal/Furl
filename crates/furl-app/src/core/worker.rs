@@ -3,9 +3,12 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::rc::Rc;
 
-use furl_engine::StopToken;
+use furl_engine::base::pool::attempt;
+use furl_engine::{Result, StopToken};
 
 use crate::ui::host::{Host, Post};
 
@@ -63,6 +66,12 @@ impl<T: Send + 'static> Sender<T> {
     }
 }
 
+/// For everything that somebody waits for: a mistake in it is an error like any other. Otherwise the thread would be gone without a
+/// word, and the window would wait for ever. The engine catches its own mistakes; this is about ours around it.
+pub fn or_error<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    attempt(|| Ok(work()?)).map_err(|e| e.into_error(Path::new("")))
+}
+
 /// Only cares about the newest request: a new one asks the running one to stop, whose result does not count any more, and
 /// never keeps the caller waiting.
 #[derive(Default)]
@@ -73,7 +82,8 @@ pub struct LatestWorker {
     busy: Rc<Cell<bool>>,
 }
 impl LatestWorker {
-    /// `work` runs in another thread, `done` in this one with what came out, if anything did.
+    /// `work` runs in another thread, `done` in this one with what came out, if anything did. Nothing comes out of a mistake:
+    /// whoever has to tell people about it uses `or_error()`.
     pub fn run<T: Send + 'static>(
         &self, host: &dyn Host, work: impl FnOnce(&StopToken) -> Option<T> + Send + 'static, done: impl Fn(T) + 'static,
     ) {
@@ -90,7 +100,7 @@ impl LatestWorker {
         let sender = inbox.sender(host);
         *self.inbox.borrow_mut() = Some(Box::new(inbox));
         self.busy.set(true);
-        let run = move || sender.send(work(&stop));
+        let run = move || sender.send(catch_unwind(AssertUnwindSafe(|| work(&stop))).unwrap_or(None));
         if std::thread::Builder::new().name("furl worker".into()).spawn(run).is_err() {
             self.busy.set(false);
         }

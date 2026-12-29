@@ -15,7 +15,7 @@ use crate::base::kinds::kind_of;
 use crate::core::app::App;
 use crate::core::draft::{Draft, DraftItem, free_name, password_strength};
 use crate::core::scan::{ScanTotals, name_of, scan};
-use crate::core::worker::Inbox;
+use crate::core::worker::{Inbox, or_error};
 use crate::engine;
 use crate::gfx::canvas::Canvas;
 use crate::gfx::icons::Icon;
@@ -896,7 +896,8 @@ impl CreateView {
         // without a thread the sizes are missing, and that is all
         _ = std::thread::Builder::new().name("furl scan".into()).spawn(move || {
             for (id, path) in work {
-                let totals = scan(&path, &stop, &|t| news.send((id, t.clone(), false)));
+                let totals = or_error(|| Ok(scan(&path, &stop, &|t| news.send((id, t.clone(), false)))));
+                let totals = totals.unwrap_or_default(); // the same after a mistake
                 if stop.stopped() {
                     return;
                 }

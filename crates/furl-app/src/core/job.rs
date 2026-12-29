@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use furl_engine::*;
 
 use super::archive_model::ArchiveModel;
-use super::worker::{Inbox, Sender};
+use super::worker::{Inbox, Sender, or_error};
 use crate::engine::{create, forget, snapshot, update};
 use crate::gfx::roll::Stripe;
 use crate::ui::host::Host;
@@ -147,8 +147,8 @@ impl Job {
         };
         let (tell, count) = (done.sender(host), Running::new());
         let run = move || {
-            let result = runner.run();
-            drop(runner); // with the archive that it may hold
+            // with the runner goes the archive that it may hold
+            let result = or_error(move || runner.run());
             tell.send(result);
             drop(count);
         };

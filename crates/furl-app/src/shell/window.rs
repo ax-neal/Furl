@@ -128,9 +128,27 @@ impl Mailbox {
     }
     fn post(&self, work: Work) {
         self.queue().push_back(work);
+        self.knock();
+    }
+    fn knock(&self) {
         let window = self.window.load(Ordering::Acquire);
         if window != 0 {
             _ = unsafe { PostMessageW(Some(HWND(window as _)), POSTED, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
+
+/// What is still to be done of some work. A mistake in one piece of it does not take the others along: one of them may say that a
+/// job is done, and nobody would ever hear of it.
+struct Rest<'a>(&'a Mailbox, VecDeque<Work>);
+impl Drop for Rest<'_> {
+    fn drop(&mut self) {
+        if !self.1.is_empty() {
+            let mut queue = self.0.queue();
+            self.1.append(&mut queue);
+            std::mem::swap(&mut self.1, &mut queue);
+            drop(queue);
+            self.0.knock();
         }
     }
 }
@@ -775,8 +793,10 @@ impl Window {
             }
             POSTED => {
                 // Only what is there now: work posted by this work comes with a message of its own.
-                let work = std::mem::take(&mut *self.mailbox.queue());
-                work.into_iter().for_each(|f| f());
+                let mut rest = Rest(&self.mailbox, std::mem::take(&mut *self.mailbox.queue()));
+                while let Some(f) = rest.1.pop_front() {
+                    f();
+                }
                 DONE
             }
             FIT => {

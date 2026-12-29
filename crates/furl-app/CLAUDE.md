@@ -14,6 +14,7 @@ behaves; read section 7 before you write a text that people see.
 
 Views know the window only as a `Host` (`ui/host.rs`): `shell/window.rs` is the real one, `dev/stage.rs` that of tests and pictures. All of this lives in one thread; calls of the
 engine have threads of their own (`core/job.rs`, `worker.rs`) and report to it. A mistake inside leaves a line in `%LOCALAPPDATA%\Furl\crash.log`.
+Somebody waits for every one of these threads: what it does goes through `or_error` (`core/worker.rs`), or a mistake there would leave the window waiting for ever.
 
 ## What people want from it
 

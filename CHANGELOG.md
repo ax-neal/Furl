@@ -30,6 +30,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
+- The app: should Furl come upon a mistake of its own during a job, while it opens an archive or while it looks for updates, it says so now. Its window would have waited for ever.
 
 ## 1.5.6
 

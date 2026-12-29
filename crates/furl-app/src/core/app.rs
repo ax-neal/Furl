@@ -19,7 +19,7 @@ use super::job::{Job, JobKind, JobPlan, JobQuestion, Listener, Work};
 use super::names::{bare_name, compare_names};
 use super::scan::name_of;
 use super::settings::{Recent, Settings, ThemeChoice};
-use super::worker::LatestWorker;
+use super::worker::{LatestWorker, or_error};
 use crate::base::format;
 use crate::base::geom::*;
 use crate::gfx::canvas::Canvas;
@@ -517,10 +517,7 @@ impl App {
         type Opened = std::result::Result<Arc<ArchiveModel>, Error>;
         let (file, secret) = (path.to_path_buf(), password.to_string());
         let work = move |stop: &StopToken| -> Option<Opened> {
-            match engine::open(&file, &secret, version, stop) {
-                Ok(archive) => ArchiveModel::build(archive, stop).map(Ok),
-                Err(e) => Some(Err(e)),
-            }
+            or_error(|| Ok(ArchiveModel::build(engine::open(&file, &secret, version, stop)?, stop))).transpose()
         };
         let (me, file, secret, toast) = (self.me.clone(), path.to_path_buf(), password.to_string(), toast.to_string());
         let done = move |opened: Opened| {

@@ -20,6 +20,7 @@
 //! *clean*       jobs without conflicts and skipped files
 //! *outside*     links in what goes into it lead elsewhere
 //! *twice*       and so do others in what these lead to
+//! *mistake*     jobs come upon a mistake in Furl itself, and mistaken.* cannot even be opened for that
 //! ```
 //! What `create()` made in this process opens again as the kind it was asked for, with its password.
 use std::collections::HashMap;
@@ -53,6 +54,11 @@ fn failed<T>(code: Errc, detail: &str, path: &Path, os_code: u32) -> Result<T> {
 }
 fn error(code: Errc, detail: &str, path: impl Into<PathBuf>, os_code: u32) -> Error {
     Error { code, detail: detail.into(), path: path.into(), os_code }
+}
+
+/// A mistake in the program, if the name wants one.
+fn slip(path: &Path) {
+    assert!(!says(path, "mistake"), "this one is on purpose");
 }
 
 // ---- contents
@@ -747,6 +753,7 @@ impl Archive for MockArchive {
         stop: &StopToken,
     ) -> Result<Stats> {
         THREADS.store(options.threads, Relaxed);
+        slip(&self.path);
         let (start, files) = (Instant::now(), self.files_in(which));
         let of = |i: u32| &self.entries[files[i as usize] as usize];
         let total = files.len() as u32;
@@ -821,6 +828,7 @@ impl Archive for MockArchive {
     }
     fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
         THREADS.store(threads, Relaxed);
+        slip(&self.path);
         let (start, files, info) = (Instant::now(), self.files_in(&[]), &self.info);
         let work = Work {
             phase: Phase::Testing,
@@ -868,6 +876,7 @@ pub fn open(path: &Path, password: &str, version: Option<u32>, _: &StopToken) ->
         return failed(Errc::NotAnArchive, "No known signature at the start.", path, 0);
     }
     match &stem[..] {
+        "mistaken" => slip(path),
         "missing" => return failed(Errc::NotFound, "The system cannot find the file specified.", path, 2),
         "broken" => {
             let why = "The index does not match its checksum (expected 9F2C 11D0, found 0000 0000).";
@@ -945,6 +954,7 @@ pub fn create(
     let Some(first) = inputs.first() else {
         return failed(Errc::InvalidArgument, "There is nothing to put into the archive.", Path::new(""), 0);
     };
+    slip(archive);
     if says(archive, "full") {
         return failed(Errc::DiskFull, "There is not enough space on the disk.", archive, 112);
     }

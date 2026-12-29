@@ -35,12 +35,13 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 14] = [
+pub const ALL: [(&str, fn(&Report)); 15] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
     ("processors", processors),
     ("background", background),
+    ("mistakes", mistakes),
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
@@ -607,6 +608,28 @@ fn background(r: &Report) {
         r.check(!s.host.in_background.get() && !enabled(&s, "background"), "nobody has to wait long after Cancel");
         s.wait_for(|| !s.app.working());
     }
+}
+
+/// Whatever goes wrong inside of Furl, nobody waits for ever.
+fn mistakes(r: &Report) {
+    r.section("Mistakes in Furl itself");
+    let s = stage();
+    let failed = |s: &Stage| {
+        s.wait_for(|| job_view(s).is_some_and(|v| v.finished()));
+        job_view(s).is_some_and(|v| v.finished()) && !s.app.working() && !s.host.busy.get()
+    };
+    open(&s, "D:\\Backups\\mistake.furl");
+    s.app.test_archive();
+    r.check(failed(&s), format!("a job ends: {}", job_view(&s).map_or(String::new(), |v| v.summary())));
+    r.check(s.host.taskbar.get() == TaskbarState::Error, "and the taskbar shows it");
+    let s = command(&["--extract-here", "D:\\Backups\\mistake.furl"]);
+    r.check(failed(&s), "also in the small window");
+    let s = command(&["--test", "D:\\Backups\\mistaken.furl"]);
+    s.wait_for(|| s.app.ui.modal());
+    r.check(s.app.ui.modal(), "an archive that cannot be opened for that is reported");
+    let s = stage();
+    open(&s, "D:\\Backups\\mistaken.furl");
+    r.check(s.app.ui.modal() && s.app.view_as::<HomeView>().is_some(), "and the large window is where it was");
 }
 
 /// Archives that unpack themselves: the window that they show, how they are made, and what the app does with them.
