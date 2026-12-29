@@ -82,7 +82,7 @@ What something is and where it belongs is authenticated along with it, so nothin
 
 "The header" is its first 56 bytes without the checksum of the index, so six numbers. Nobody can change it without the password then, or say that the index lies elsewhere. An update keeps old groups as they are, so for
 blocks it is the vintage of their group that counts, 2 or an older one. A page of version 4 has zeros where later ones have the copy, and can still be the one that counts when the header says 5 already. The copy on an encrypted page has to be the
-header of the archive, but its version may be a lower one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it, and the other one counts, see "Archives that keep versions".
+header of the archive, but its version may be a lower one, or on a page with the count 0 a higher one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it, and the other one counts, see "Archives that keep versions".
 What none of this prevents: whoever has a copy of an earlier state of an archive can put that back as a whole, and the same goes for a copy that somebody else has gone on with. Nothing in the file tells.
 
 **Archives that unpack themselves** (`archive/program.rs`, usually called "name.furl.exe") are a program with an archive behind it:
@@ -211,10 +211,10 @@ they are.
   From version 5 on, the byte with the level has 128 more, and the number of the Furl that has made this version follows it: 65536 for each 1 in the first part, 256 in the second, 1 in the third, so 67072 is Furl 1.6.0. 64 more say that this version vouches for the contents of its files. Up to
   1.5.6 a file could get those of another one, if several inputs had something of the same name, size and date. A version vouches if it is the first one, if the one before does, or if all files with names that several inputs have were read for it, as far as they can be read, or come from a version that vouches. If it does
   not, such files are read again as soon as none of these inputs is out of reach. If files are added to a version or taken out, the new one vouches if the old one did.
-- *Lists:* how many entries of the other version's list have gone, which (as gaps between them), then the new ones like the second half of an index. A list is in the order of the
-  stream; folders and empty files come before that, by name.
+- *Lists:* how many entries of the other version's list have gone, for each how many stay between it and the one before, then the new ones like the second half of an index. A list is in the order of the
+  stream; before that come all folders, then all empty files, both by name.
 - *Groups:* like the first half of an index, without what stands there in front of the groups. The first group of a sheet counts its place in memory from 0.
-- *Fingerprints:* how many, the gaps between them, their sizes, and of each the first 24 bytes of SHA-256. A fingerprint stands for a piece of a group, 64 KB on average, that is the
+- *Fingerprints:* how many, the gaps between them (in the memory of all groups, see "Contents behind files"), their sizes, and of each the first 24 bytes of SHA-256. A fingerprint stands for a piece of a group, 64 KB on average, that is the
   group's own from the first byte to the last, so that a later group can copy it. Pieces are cut at places that depend on the content alone, and at every multiple of
   4 MB in a file (`cut_by()` in `earlier.rs`). Files below 64 KB have none. The contents of packed files count as files here.
 
