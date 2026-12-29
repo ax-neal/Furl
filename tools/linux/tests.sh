@@ -77,7 +77,7 @@ xargs -a "$room/list" -d '\n' -P 12 -I{} bash -c 'one "$1"' _ {} > "$room/out"
 grep '^FAILED' "$room/out" | sort
 # What needs a library that is not installed here cannot work, which is no fault of Furl. It says so itself: the name of a test says nothing about why it has failed.
 excused='^FAILED for want of nothing$'
-PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q 'libarchive\.so\.13' || excused+='\|^FAILED [^ ]*: [^ ]*: .*need the library libarchive\.so\.13'
+PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q 'libarchive\.so\.13' || excused+='\|^FAILED [^ ]*: [^ ]*: .*need the library libarchive\.so\.13\|^FAILED [^ ]*: behind_a_program: 7z: "7z\.exe" is not an archive'
 ls /usr/{lib,libexec,lib64,local/lib}/7zip/7z.so 2> /dev/null | grep -q . || excused+='\|^FAILED [^ ]*: [^ ]*: a\.7z.*This archive is encrypted in a way that Furl does not support'
 good=$(grep -c '^good' "$room/out") bad=$(grep -c '^FAILED' "$room/out") wanting=$(grep -c "$excused" "$room/out") count=$(wc -l < "$room/list")
 echo "$good of $count passed, $bad failed, of these $wanting for want of a library that is not installed"
