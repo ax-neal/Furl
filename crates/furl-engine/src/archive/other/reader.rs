@@ -206,7 +206,7 @@ impl Unpacker for Gunzip {
     }
 }
 
-/// Windows' library unpacks XZ and BZIP2 with a single thread, that of 7-Zip with many. It hands over what it has, while the
+/// Windows' library unpacks XZ and BZIP2 with a single thread, if at all, that of 7-Zip with many. It hands over what it has, while the
 /// reader wants to fetch it. So it works on a thread of its own, some way ahead.
 struct Fetched {
     ahead: Arc<Ahead>,
@@ -423,8 +423,9 @@ impl Reader {
         let begins = |with: &[u8]| head[..there].starts_with(with);
         let mut source = Box::new(Source { input: input(), unpacker: None, fault: None });
         let mut filter = NONE;
-        let theirs = [(&b"\xfd7zXZ\0"[..], XZ), (b"BZh", BZIP2)];
-        let known = theirs.iter().find(|(x, _)| begins(x));
+        let theirs = [(&b"\xfd7zXZ\0"[..], XZ), (b"BZh", BZIP2), (b"\x28\xb5\x2f\xfd", ZSTD)];
+        // ZSTD only if nobody else can
+        let known = theirs.iter().find(|(x, f)| begins(x) && (*f != ZSTD || lib.read_support_filter_zstd.is_none()));
         if begins(b"\x1f\x8b\x08") {
             let own = Input { at: source.input.at.clone(), ..input() };
             source.unpacker = Some(Box::new(Gunzip::new(own)));

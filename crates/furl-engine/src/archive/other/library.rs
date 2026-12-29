@@ -1,6 +1,7 @@
 //! libarchive, the library for archives of other kinds: Windows has had it since 2018, and hardly any Linux is without it. Nothing of it is
 //! linked: it is loaded when somebody needs it.
 use core::ffi::{CStr, c_char, c_int, c_long, c_ulong, c_void};
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use crate::base::system::{self, Mode, Wide, from_wide};
@@ -62,6 +63,7 @@ libarchive! {
     read_support_format_raw read_support_format_tar read_support_format_warc read_support_format_xar
     read_support_format_zip read_support_format_7zip
     write_add_filter_gzip write_add_filter_bzip2 write_add_filter_xz write_add_filter_zstd;
+    version_number() -> c_int;
     read_new() -> A;
     read_free(A) -> c_int;
     read_set_options(A, *const c_char) -> c_int;
@@ -118,15 +120,22 @@ libarchive! {
     entry_set_fflags(E, c_ulong, c_ulong);
 }
 
+static OLD: AtomicBool = AtomicBool::new(false);
+/// For tests, before anything else: the library can do no more than that of Windows 10, which unpacks and packs nothing but GZIP.
+pub fn pretend_old() {
+    OLD.store(true, Ordering::Relaxed);
+}
+
 impl Library {
     /// Every build has a function for every filter. Those that were made without one of them say so when it is called, or start a program
     /// of that name, "xz" or "bzip2", wherever Windows finds one, in the current folder as well. Neither is of any use here.
     unsafe fn leave_out_what_it_cannot(&mut self) {
+        let old = OLD.load(Ordering::Relaxed);
         let packing =
             [&mut self.write_add_filter_bzip2, &mut self.write_add_filter_xz, &mut self.write_add_filter_zstd];
         for filter in packing {
             let a = (self.write_new)();
-            *filter = filter.filter(|add| !a.is_null() && add(a) == OK);
+            *filter = filter.filter(|add| !old && !a.is_null() && add(a) == OK);
             (self.write_free)(a);
         }
         let unpacking = [
@@ -139,7 +148,7 @@ impl Library {
         ];
         for filter in unpacking {
             let a = (self.read_new)();
-            *filter = filter.filter(|add| !a.is_null() && add(a) == OK);
+            *filter = filter.filter(|add| !old && !a.is_null() && add(a) == OK);
             (self.read_free)(a);
         }
     }

@@ -29,6 +29,16 @@ use windows_sys::core::{BOOL, s, w};
 /// Whether programs can keep others from writing to a file.
 pub const LOCKS_FILES: bool = true;
 
+/// Whether the system's library for archives can only pack and unpack GZIP. That of Windows 11 learned the rest with an update in its third year.
+pub fn has_old_library() -> bool {
+    let mut version = [0u32; 71];
+    version[0] = size_of_val(&version) as u32;
+    unsafe {
+        let tell = GetProcAddress(GetModuleHandleW(w!("ntdll.dll")), s!("RtlGetVersion")).unwrap();
+        core::mem::transmute::<_, unsafe extern "system" fn(*mut u32) -> i32>(tell)(version.as_mut_ptr());
+    }
+    version[3] < 22000 // the build
+}
 /// Read-only and hidden.
 pub fn attributes_of(m: &Metadata) -> u32 {
     m.file_attributes() & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN)

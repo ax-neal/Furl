@@ -49,15 +49,19 @@ fn no_other_program_is_started() {
             std::fs::hard_link(&this, &to).or_else(|_| std::fs::copy(&this, &to).map(|_| ())).unwrap();
         }
     }
+    let usual = std::env::var_os("PATH").unwrap_or_default();
     let furl = own.join(format!("furl{ending}"));
-    std::fs::copy(env!("CARGO_BIN_EXE_furl"), &furl).unwrap();
+    let built = Path::new(env!("CARGO_BIN_EXE_furl")).to_path_buf();
+    // tools/linux/tests.sh has it in a folder of PATH, under that very name
+    let mut places = std::env::split_paths(&usual).map(|folder| folder.join(&built));
+    let built = if built.exists() { built } else { places.find(|p| p.exists()).expect("there is no furl") };
+    std::fs::copy(built, &furl).unwrap();
     // libraries that lie beside it are its own, but not those of the folder somebody is in
     for name in ["7z.dll", "archiveint.dll", "7z.so", "libarchive.so.13"] {
         std::fs::hard_link(&this, work.join(name))
             .or_else(|_| std::fs::copy(&this, work.join(name)).map(|_| ()))
             .unwrap();
     }
-    let usual = std::env::var_os("PATH").unwrap_or_default();
     let all = [&path].into_iter().cloned().chain(std::env::split_paths(&usual));
     let all = std::env::join_paths(all).unwrap();
     // what has been started by it
@@ -457,7 +461,7 @@ fn the_last_one_goes() {
     let run = |args: &[&str]| furl(s.path(), args);
     for name in ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz", "a.tar.zst"] {
         let kind = name.rsplit('.').next().unwrap();
-        if kind == "7z" && !furl_tests::with_7zip() || kind != "furl" && !furl_tests::with_library() {
+        if kind != "furl" && (!furl_tests::with_library() || !furl_tests::can_be_made(name)) {
             continue;
         }
         let is = |want: &[(&str, &str)], what: &str| {

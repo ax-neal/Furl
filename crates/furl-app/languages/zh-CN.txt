@@ -433,6 +433,12 @@ Format: {}
 TAR does not compress
 TAR 不压缩
 
+Only on Windows 11
+仅限 Windows 11
+
+Only with 7z.dll, which is missing
+需要 7z.dll，但该文件缺失
+
 Not with {}, only with Furl
 {} 不支持，仅 Furl 格式支持
 
@@ -1515,6 +1521,12 @@ Furl 出现错误：{}
 
 This version of Windows has no support for archives of this kind.
 此版本的 Windows 不支持此类压缩包。
+
+This version of Windows cannot make TAR.ZST archives. That takes Windows 11.
+此版本的 Windows 无法创建 TAR.ZST 压缩包，需要 Windows 11。
+
+This version of Windows cannot make archives of this kind by itself. Furl needs its own file 7z.dll for that, and it is missing.
+此版本的 Windows 自身无法创建此类压缩包。Furl 需要自带的 7z.dll 文件，但该文件缺失。
 
 # ---- kinds of files
 

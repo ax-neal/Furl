@@ -22,7 +22,8 @@ use furl_engine::*;
 use furl_tests::handmade::{Member, entry, gzip, member, program, seven_zip, tar, zip};
 use furl_tests::system::write_at;
 use furl_tests::{
-    Content, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, change, hard_content, input, make, open_with,
+    Content, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, can_be_made, change, hard_content, input,
+    make, open_with,
 };
 
 use crate::damage::{below, odd_number};
@@ -1343,7 +1344,10 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
     attempt("create with much text", 100, &|| pack("made.furl", Level::Balanced));
     choose_way(0);
     attempt("create, thorough", 100, &|| pack("made.furl", Level::Maximum));
-    for name in ["made.zip", "made.7z", "made.tar.gz", "made.tar.xz", "made.tar.zst"] {
+    for name in ["made.zip", "made.7z", "made.tar.gz", "made.tar.xz", "made.tar.bz2", "made.tar.zst"] {
+        if !can_be_made(name) {
+            continue;
+        }
         attempt(name, 100, &|| pack(name, Level::Fast));
     }
     // groups that copy from each other, with what they need kept and restored again
@@ -1604,6 +1608,9 @@ fn many_files(desk: &Desk, _: &mut Rng) {
     ] {
         begin_story(&format!("{before}; {ending}, {level:?}"));
         let file = desk.more.join(format!("many.{ending}"));
+        if !can_be_made(&format!("many.{ending}")) {
+            continue;
+        }
         note("create");
         let r = make(&file, &[input(folder.as_path(), "in")], &CreateOptions { level, ..Default::default() });
         if check(r.is_ok(), format!("create fails: {}", full(&r))) {

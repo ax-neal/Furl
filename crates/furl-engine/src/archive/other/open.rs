@@ -103,8 +103,17 @@ fn open_what_is_there(path: &Path, password: &str, stop: &StopToken) -> Res<Cont
     let mut no_directory = true;
     if let Some(directory) = ZipDirectory::read(&file) {
         no_directory = false;
-        // Windows itself packs large files in a way that its own library cannot unpack
-        let known = |method: u16| matches!(method, 0 | 8 | 9 | 12 | 14 | 93 | 95 | 99);
+        // Windows itself packs large files in a way that its own library cannot unpack, and what unpacks other methods in there is what unpacks
+        // files that are packed like that
+        let known = |method: u16| match method {
+            0 | 8 | 9 | 99 => true,
+            12 | 14 | 93 | 95 => library::Library::get().is_ok_and(|lib| match method {
+                12 => lib.read_support_filter_bzip2.is_some(),
+                93 => lib.read_support_filter_zstd.is_some(),
+                _ => lib.read_support_filter_xz.is_some(),
+            }),
+            _ => false,
+        };
         rare = directory.entries.iter().any(|e| !known(directory.record(e).method()));
         if !rare || seven().is_none() {
             return Ok(other(zip_archive::open(path, file, directory, password, stop)?, Other::Zip));

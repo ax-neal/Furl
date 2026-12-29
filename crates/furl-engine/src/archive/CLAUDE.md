@@ -109,7 +109,12 @@ They are a program with an archive behind it; `Container::start` says where that
 libarchive has functions for filters that it was built without. These start a program of that name, from the current folder as well, and Furl up to 1.5.6 let that happen. `Library` tries each filter once and leaves out all that do not work by themselves
 (`leave_out_what_it_cannot`): whoever needs another filter adds it there. `no_other_program_is_started` in `crates/furl-cli/tests/cli.rs` watches over it.
 
-`write.rs` creates and changes them. `ParallelPacker` (`pack.rs`) lets the library's single-threaded coders work on parts side by side and joins the results.
+`write.rs` creates and changes them. `ParallelPacker` (`pack.rs`) lets the library's single-threaded coders work on parts side by side and joins the results. What the library of the system does not
+have (`can_make`), as on Windows 10, the coders of 7z.dll pack in the same parts (`pack_with_7zip`); only ZSTD has nobody else.
+
+`tar_writer.rs` writes the headers of TAR archives as libarchive 3.8 does, to the byte: older ones refuse names or shorten them in another way. `the_headers_of_libarchive` compares both. That library only writes encrypted ZIP files now.
+
+Tests that go through all kinds ask `is_makeable()`, which knows what each system has to be able to do. A new kind, or one that Windows 10 lacks, goes in there.
 
 What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old_code_pages()`), for the libraries of 7-Zip and Windows as well. So the programs' manifest
 (`crates/furl.manifest`) must not switch the character set of the process to UTF-8. Tests have no manifest: what depends on one belongs in

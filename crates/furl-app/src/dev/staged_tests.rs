@@ -1146,6 +1146,31 @@ fn formats(r: &Report) {
     r.check(s.find("password").is_some(), "and asks for it");
     s.key(key::ESCAPE);
 
+    // What Windows 10 cannot make
+    #[cfg(feature = "mock")]
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        s.app.show_home();
+        begin();
+        crate::dev::mock_engine::OLD_WINDOWS.store(true, Relaxed);
+        s.focus("format");
+        s.key(key::SPACE);
+        let zstd = named(&s, "TAR.ZST, Only on Windows 11");
+        r.check(
+            zstd.is_some_and(|i| !i.enabled) && item_enabled(&s, "TAR.XZ, For Linux, smaller but slower"),
+            "a kind that cannot be made here is switched off and says why",
+        );
+        escape(&s);
+        retype("quick clean.tar.zst");
+        let before = s.app.last_work.borrow().archive.clone();
+        create_view(&s).create();
+        r.check(
+            !s.app.working() && s.app.last_work.borrow().archive == before && has_focus(&s, "name"),
+            "and whoever types its extension hears it before anything begins",
+        );
+        crate::dev::mock_engine::OLD_WINDOWS.store(false, Relaxed);
+    }
+
     // Without compression
     s.app.show_home();
     begin();

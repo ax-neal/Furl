@@ -105,6 +105,10 @@ const KINDS: [Made; 7] = [
     made(Format::TarXz, "a.tar.xz", false),
     made(Format::TarZst, "a.tar.zst", false),
 ];
+/// Those that this system has what it takes for.
+fn kinds() -> impl Iterator<Item = &'static Made> {
+    KINDS.iter().filter(|k| is_makeable(k.format))
+}
 /// Leaves out what this kind cannot keep.
 fn as_kept(mut t: Tree, k: &Made) -> Tree {
     for x in t.values_mut() {
@@ -135,7 +139,7 @@ fn archives_we_make() {
     // too long for old TAR
     save(folder.join("n".repeat(150) + ".txt"), content.make(Kind::Text, 100));
     let tree = look(&folder);
-    for k in &KINDS {
+    for k in kinds() {
         let mut last = u64::MAX;
         for level in Level::ALL {
             if quick() && matches!(level, Level::Fast | Level::Maximum) {
@@ -179,7 +183,7 @@ fn archives_we_make() {
     }
     // nothing at all
     fs::create_dir_all(s.join("none")).unwrap();
-    for k in &KINDS {
+    for k in kinds() {
         let archive = s.join(format!("empty {}", k.name));
         good(make(&archive, &[input(s.join("none"), "none")], &CreateOptions::default()), k.name);
         let a = good(open_with(&archive, ""), k.name);
@@ -195,8 +199,8 @@ fn peculiar_files() {
         return println!("there is nothing of that kind here");
     }
     let tree = look(&all);
-    let own = made(Format::Furl, "a.furl", true);
-    for k in KINDS.iter().chain([&own]) {
+    const OWN: Made = made(Format::Furl, "a.furl", true);
+    for k in kinds().chain([&OWN]) {
         let kept = |t: Tree| as_kept(t, &Made { attributes: true, ..*k });
         let archive = s.join(k.name);
         good(make(&archive, &[folder.clone().into()], &CreateOptions::default()), k.name);
@@ -244,7 +248,7 @@ fn peculiar_sources() {
     let more_docs = named("docs/a.txt", "8").parent().unwrap().to_path_buf();
     let all = CreateOptions::default();
     let list = |paths: &[&Path]| -> Vec<Input> { paths.iter().map(|p| p.to_path_buf().into()).collect() };
-    for name in ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.zst"] {
+    for name in ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.zst"].into_iter().filter(|name| can_be_made(name)) {
         let what = format!("{name} from files of the same name");
         let archive = s.join(name);
         // different files, and one of them twice
@@ -313,7 +317,7 @@ fn file_of_unknown_size(s: &Scratch, other: &Path) {
 fn updates() {
     let s = Scratch::new("updates");
     let mut content = Content::new("updates");
-    for k in &KINDS {
+    for k in kinds() {
         let (folder, file) = (s.join(k.name).join("in"), s.join(format!("x{}", k.name)));
         some_files(&folder, &mut content, 12, 60_000);
         good(pack(&file, &folder, &CreateOptions::default()), k.name);
@@ -499,7 +503,7 @@ fn passwords() {
             }
         }
     }
-    for k in KINDS.iter().filter(|k| !find_format(k.format).unwrap().passwords) {
+    for k in kinds().filter(|k| !find_format(k.format).unwrap().passwords) {
         let options = CreateOptions { password: "secret".into(), ..Default::default() };
         fails(pack(s.join(k.name), &folder, &options), Errc::InvalidArgument, k.name);
         assert!(!s.join(k.name).exists(), "{} with a password left something behind", k.name);
@@ -899,7 +903,8 @@ fn tar_archives() {
 fn damage_behind_the_end_of_tar_archives() {
     let s = Scratch::new("far");
     let random = Content::new("far").make(Kind::Random, 200_000);
-    for name in ["far.tar.zst", "far.tar.xz", "far.tar.bz2", "far.tar.gz"] {
+    for name in ["far.tar.zst", "far.tar.xz", "far.tar.bz2", "far.tar.gz"].into_iter().filter(|name| can_be_made(name))
+    {
         for size in [128 * 1024 - 1536 - 512, 128 * 1024 - 1536, 128 * 1024 - 1024, 50_000] {
             save(s.join("far.bin"), &random[..size]);
             good(make(s.join(name), &[s.join("far.bin").into()], &CreateOptions::default()), name);
@@ -1017,7 +1022,7 @@ fn archives_in_parts() {
     let folder = s.join("in");
     some_files(&folder, &mut Content::new("parts"), 10, 100_000);
     let want = files_in(&folder);
-    for k in &KINDS {
+    for k in kinds() {
         good(pack(s.join(k.name), &folder, &CreateOptions::default()), k.name);
         let b = load(s.join(k.name));
         let part_name = |n: usize| s.join("cut").join(format!("{}.00{n}", k.name));
@@ -1223,7 +1228,7 @@ fn damage() {
     some_files(&folder, &mut content, 6, 3000);
     let want = files_in(&folder);
     let r = &mut content.rng;
-    for k in &KINDS {
+    for k in kinds() {
         for level in [Level::Balanced, Level::Store] {
             good(pack(s.join(k.name), &folder, &at_level(level)), k.name);
             let sound = load(s.join(k.name));
@@ -1302,7 +1307,7 @@ fn several_threads_with_one_archive() {
     let folder = s.join("in");
     some_files(&folder, &mut Content::new("together"), 20, 100_000);
     let want = files_in(&folder);
-    for k in &KINDS {
+    for k in kinds() {
         good(pack(s.join(k.name), &folder, &CreateOptions::default()), k.name);
         let a = good(open_with(s.join(k.name), ""), k.name);
         let over = AtomicBool::new(false);
@@ -1339,7 +1344,7 @@ fn cancelling() {
     save(folder.join("large"), content.make(Kind::Text, or_long(1_000_000, 6_000_000)));
     let work = s.join("work");
     fs::create_dir_all(&work).unwrap();
-    for k in &KINDS {
+    for k in kinds() {
         let archive = work.join(k.name);
         good(pack(&archive, &folder, &CreateOptions::default()), k.name);
         for _ in 0..or_long(2, 6) {
@@ -1386,7 +1391,7 @@ fn pausing() {
     some_files(&folder, &mut content, 30, or_long(60_000, 400_000));
     save(folder.join("large"), content.make(Kind::Text, or_long(1_000_000, 6_000_000)));
     let all = files_in(&folder);
-    for k in &KINDS {
+    for k in kinds() {
         let archive = s.join(k.name);
         for password in if k.format == Format::Zip || k.format == Format::SevenZip { &["", "x"][..] } else { &[""] } {
             let options = CreateOptions { password: password.to_string(), ..Default::default() };

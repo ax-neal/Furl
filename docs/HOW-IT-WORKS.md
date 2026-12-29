@@ -385,7 +385,7 @@ Where others are better:
 **Is it another program under a new name?** No. The format, the engine and its methods were written for Furl, first in C++ and since version 1.2 in Rust. The
 ideas are not new; many are decades old, and the parts above name them. For `.furl` archives the engine uses nobody else's packer: the
 [few packages](../crates/furl-engine/Cargo.toml) that it is built with lead to the system and the graphics card, or encrypt on Linux. 7-Zip's `7z.dll` comes
-along unchanged, but like the archive library of the system it is only there for other kinds of archives, such as 7z and RAR.
+along unchanged, but like the archive library of the system it is only there for other kinds of archives, such as 7z and RAR. On Windows 10 it also packs 7z, TAR.XZ and TAR.BZ2, which the library of that system cannot.
 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) lists everything that comes from others.
 
 **What if Furl disappears one day?** What you have goes on working: `furl.exe` needs no installation and no internet, so keep a copy beside your archives. The

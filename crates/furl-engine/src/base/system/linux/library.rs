@@ -51,6 +51,10 @@ pub fn libarchive() -> Option<Library> {
     Library::of_system("libarchive.so.13")
 }
 pub const NO_LIBARCHIVE: &str = "Archives of this kind need the library libarchive.so.13, which is not installed.";
+// What to say about kinds that it can only open.
+pub const NEEDS_7ZIP: &str =
+    "The library libarchive.so.13 of this system cannot make archives of this kind, and 7z.so is not there.";
+pub const NEEDS_ZSTD: &str = "The library libarchive.so.13 of this system cannot make TAR.ZST archives.";
 /// The library of 7-Zip, where distributions put it. Up to version 22 its objects have two functions more than those for Windows (destructors), and
 /// it does not say so: these versions are left alone.
 pub fn library_of_7zip() -> Option<Library> {

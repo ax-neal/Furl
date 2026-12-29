@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::Receiver;
 use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, may_lack, name_without_ending, share_out};
+use super::pack::can_make;
 use super::reader::{Manner, Reader, tidy_name};
 use super::volumes::Volumes;
 use crate::archive::contents::{Contents, Kind, Listing, Request};
@@ -190,8 +191,8 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
     info.has_checksums = r.has_checksums();
     // TAR archives are copied as they are. Of 7z only files and folders are. A ZIP file that comes here has peculiarities,
     // see `ZipDirectory::read()`.
-    info.can_change =
-        is_tar(info.format) || (info.format == Format::SevenZip && a.links.is_empty() && a.twins.is_empty());
+    info.can_change = is_tar(info.format) && can_make(info.format).is_ok()
+        || (info.format == Format::SevenZip && a.links.is_empty() && a.twins.is_empty());
     if no_directory && info.format == Format::Zip && !r.is_packed() && a.damage.is_none() {
         a.damage = corrupt();
     }

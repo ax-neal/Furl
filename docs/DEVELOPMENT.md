@@ -45,7 +45,7 @@ little more for every pull request.
 
 Unit tests stand beside what they test. `crates/furl-tests/tests` looks at the engine from outside: `archives` (whole archives through the public interface), `versions` (archives that keep them), `images` (of drives; Windows and Linux
 as witnesses), `codecs` (each by itself), `formats` (archives of other kinds: made here, by hand, old, hostile and damaged) and `inside` (pool, memory, mapped files). `FURL_TESTS=long` makes them thorough, `FURL_SEED=5` gives them
-other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\sizes\furl.exe` and says so when it is
+other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows, and with `FURL_OLD_LIBRARY=1` that one can do no more than the one of Windows 10. `windows10` runs all of `formats` like that, every time. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\sizes\furl.exe` and says so when it is
 not there.
 
 ### What a test has to show

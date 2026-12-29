@@ -170,14 +170,15 @@ The name of a new archive decides on its format; the app has a list to choose fr
 | self-extracting archives of 7-Zip and WinRAR | yes | | open |
 | ZIP | yes | yes | yes (AES-256; older ones can be opened) |
 | 7z | yes | yes | yes, the names are encrypted as well |
-| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | yes | yes | |
+| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | yes | yes; TAR.ZST not on Windows 10 | |
 | RAR, ISO, CAB, LZH, WIM, XAR, CPIO, RPM, AR and DEB, ARJ, DMG, VHD, MSI, CHM, UDF, SquashFS, WARC | yes | | open |
-| single files packed with gzip, bzip2, xz, zstd, lzip, lzma, compress; lz4 on Linux | yes | | |
+| single files packed with gzip, bzip2, xz, zstd, compress; lzip and lzma, but not on Windows 10; lz4 on Linux | yes | | |
 
 All of them are packed with all cores, which makes TAR.GZ, TAR.BZ2 and large ZIP files several times faster than with the usual
 tools. ZIP and GZIP are read by Furl itself. For the rest it uses the library behind the `tar` command that is a part of Windows, and
 [7-Zip's](https://www.7-zip.org) `7z.dll`, which comes with Furl. Without that file next to the program most archives still
-open, but not encrypted 7z and RAR, archives in several RAR parts, and the rarer kinds. Self-extracting archives need `Furl.sfx`, which has to lie
+open, but not encrypted 7z and RAR, archives in several RAR parts, and the rarer kinds. The library of Windows 10 can do less, so there `7z.dll` is
+also needed for 7z, XZ, BZIP2 and ZSTD, and to make 7z, TAR.XZ and TAR.BZ2. Self-extracting archives need `Furl.sfx`, which has to lie
 there as well.
 
 RAR archives can only be made by WinRAR; its licence does not allow anyone else to do that. TAR, ISO, CPIO and AR archives have no
@@ -205,7 +206,7 @@ This is the short version; [How Furl works](docs/HOW-IT-WORKS.md) explains all o
 
 ## Requirements
 
-Windows 10 or 11 on an x86-64 processor with AVX2 and BMI2 (Intel since 2013, AMD since 2015).
+Windows 10 or 11 on an x86-64 processor with AVX2 and BMI2 (Intel since 2013, AMD since 2015). A few [other formats](#other-formats) take Windows 11.
 
 **Linux.** The command line tool runs on the same processors with glibc 2.17 or newer, which nearly every distribution has had since 2014, but not Alpine. `.furl` needs nothing else, and `.zip` can be opened;
 to make `.zip`, and for other kinds, it uses `libarchive.so.13` and `7z.so` if the system has them. Archives are the same as on Windows. The rights of files, symbolic links and names that Windows does not take are kept; owners, access lists and

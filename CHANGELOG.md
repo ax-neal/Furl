@@ -20,6 +20,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Better
 
+- Windows 10: Furl makes `.7z`, `.tar.xz` and `.tar.bz2` archives there, and TAR archives of every kind with names in all languages. Until now that failed with "The library of this system does not do what was expected" or "Can't record entry in tar file
+  without pathname", because the library of Windows 10 cannot do it. `.tar.zst` and ZIP files with rare methods can be opened there now. To make `.tar.zst` takes Windows 11; Furl says so, and the app does not offer it.
 - A damaged `.furl` archive: Furl extracts every file that the damage has not reached, and names the others. Until now it stopped at the first bad place. `furl t` and "Test archive" name all damaged files, also for ZIP and 7z.
 - Furl speaks Simplified Chinese (简体中文). It takes the language of Windows, and the globe in the settings changes it at once. The command line and the right-click menu stay English for now.
 - Windows 11: "Furl" is in the menu that opens with a right click, and no longer only under "Show more options". It has the same commands there, for any number of files and folders. The installer and this update bring it for everybody

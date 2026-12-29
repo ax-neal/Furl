@@ -19,6 +19,7 @@ pub use api::*;
 pub use archive::create::{create, update};
 pub use archive::forget::forget;
 pub use archive::io::{pattern_for, shown_path, wildcard_match as matches};
+pub use archive::other::can_make;
 pub use archive::versions::snapshot;
 pub use archive::{open, open_version};
 pub use base::system::{load_nothing_from_current_folder, run_in_background, stay_awake};

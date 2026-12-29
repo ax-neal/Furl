@@ -2,6 +2,8 @@
 //! archives than the one of Windows, and what that one cannot do with 7z and RAR: passwords, several volumes, rare
 //! methods.
 //!
+//! It also packs, for systems whose own library knows nothing but DEFLATE.
+//!
 //! Its interfaces look like COM but need none of it: a pointer to a table of functions comes first in every object.
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -14,7 +16,7 @@ use super::library::{KIND_MASK, LINK, wide_at};
 use super::volumes::Volumes;
 use crate::archive::attributes::{A_FILE, A_FOLDER, A_LINK, HAS_MODE, REPARSE_POINT, is_device};
 use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
-use crate::base::heap;
+use crate::base::heap::{self, Roomy};
 use crate::base::pool::{attempt, lock};
 use crate::base::system::{self, OwnedTexts, Wide};
 use crate::base::{Fault, Res};
@@ -49,9 +51,15 @@ const fn interface_id(group: u8, number: u8) -> Guid {
 const fn format_id(number: u8) -> Guid {
     id([0x10, 0, 0, 1, 0x10, number, 0, 0])
 }
+/// The coder that packs with one of the methods that 7z archives know, by its number there.
+const fn packs_with(method: u64) -> Guid {
+    Guid { data1: 0x2317_0f69, data2: 0x40c1, data3: 0x2791, data4: method.to_le_bytes() }
+}
 const SEQUENTIAL_IN: Guid = interface_id(3, 1);
 const SEQUENTIAL_OUT: Guid = interface_id(3, 2);
 const IN: Guid = interface_id(3, 3);
+const CODER: Guid = interface_id(4, 5);
+const SET_PROPERTIES: Guid = interface_id(4, 0x20);
 const ASK_PASSWORD: Guid = interface_id(5, 0x10);
 const OPEN_CALLBACK: Guid = interface_id(6, 0x10);
 const EXTRACT_CALLBACK: Guid = interface_id(6, 0x20);
@@ -72,6 +80,21 @@ struct InTable {
     unknown: Unknown,
     read: unsafe extern "system" fn(This, *mut u8, u32, *mut u32) -> Status,
     seek: unsafe extern "system" fn(This, i64, u32, *mut u64) -> Status,
+}
+#[repr(C)]
+struct SequentialInTable {
+    unknown: Unknown,
+    read: unsafe extern "system" fn(This, *mut u8, u32, *mut u32) -> Status,
+}
+#[repr(C)]
+struct CoderTable {
+    unknown: Unknown,
+    code: unsafe extern "system" fn(This, This, This, *const u64, *const u64, This) -> Status,
+}
+#[repr(C)]
+struct PropertiesTable {
+    unknown: Unknown,
+    set: unsafe extern "system" fn(This, *const u32, *const Value, u32) -> Status,
 }
 #[repr(C)]
 struct OutTable {
@@ -123,6 +146,7 @@ const PACKED: u32 = 8;
 const ATTRIBUTES: u32 = 9;
 const MODIFIED: u32 = 12;
 const ENCRYPTED: u32 = 15;
+const CHECKSUM: u32 = 19;
 const REMOVES: u32 = 21;
 const COMMENT: u32 = 28;
 const UNIX_MODE: u32 = 53;
@@ -145,6 +169,14 @@ impl Ref {
     }
     unsafe fn table<T>(&self) -> &T {
         &**self.0.cast::<*const T>()
+    }
+}
+impl Ref {
+    /// The same object as something else that it can be.
+    unsafe fn also(&self, id: &Guid) -> Option<Self> {
+        let mut other = null_mut();
+        let r = (self.table::<Unknown>().query)(self.0, id, &mut other);
+        (r == S_OK && !other.is_null()).then_some(Self(other))
     }
 }
 impl Drop for Ref {
@@ -205,6 +237,9 @@ const TEXT: u16 = 8;
 impl Value {
     const fn new() -> Self {
         Self { kind: 0, reserved: [0; 3], data: [0; system::WORDS_OF_VALUE] }
+    }
+    fn of(number: u32) -> Self {
+        Self { kind: 19, data: core::array::from_fn(|i| if i == 0 { number.into() } else { 0 }), ..Self::new() }
     }
     fn text(&self) -> String {
         let p = self.data[0] as Text;
@@ -317,6 +352,44 @@ impl FileStream {
             *position = o.at;
         }
         S_OK
+    }
+}
+
+/// What is going to be packed.
+#[repr(C)]
+struct Given {
+    table: *const SequentialInTable,
+    count: AtomicU32,
+    /// Lives until the call that uses this returns.
+    data: *const [u8],
+    trouble: Arc<Trouble>,
+}
+impl Object for Given {
+    const IDS: &'static [(Guid, usize)] = &[(SEQUENTIAL_IN, 0)];
+    fn count(&self) -> &AtomicU32 {
+        &self.count
+    }
+}
+impl Given {
+    const TABLE: &'static SequentialInTable = &SequentialInTable { unknown: unknown::<Self, 0>(), read: Self::read };
+    unsafe extern "system" fn read(this: This, to: *mut u8, size: u32, done: *mut u32) -> Status {
+        /// As much at a time as leaves room to stop soon.
+        const STEP: usize = 1 << 20;
+        let o = object::<Self, 0>(this);
+        if !done.is_null() {
+            *done = 0;
+        }
+        let trouble = o.trouble.clone();
+        trouble.guard(|| {
+            let data = &*o.data;
+            let (now, rest) = data.split_at(data.len().min(size as usize).min(STEP));
+            core::ptr::copy_nonoverlapping(now.as_ptr(), to, now.len());
+            o.data = rest;
+            if !done.is_null() {
+                *done = now.len() as u32;
+            }
+            Ok(S_OK)
+        })
     }
 }
 
@@ -602,6 +675,8 @@ pub struct Item {
     /// Unless nobody knows.
     pub size: Option<u64>,
     pub packed: u64,
+    /// Zero as well if it has none.
+    pub checksum: u32,
     pub modified: u64,
     /// See `Originals`.
     pub attributes: u32,
@@ -665,6 +740,23 @@ impl Opened {
     }
 }
 
+/// How something is packed.
+pub enum Coder {
+    /// What comes out ends with the mark for the end.
+    Lzma2 {
+        /// Bytes that it looks back.
+        dictionary: u32,
+        /// Whether it takes the time to weigh what follows from each choice.
+        thorough: bool,
+        /// Repeats of that length are good enough to end the search.
+        good: u32,
+        /// How many places are looked at for each.
+        tries: u32,
+    },
+    /// A whole .bz2 file, in blocks of that size.
+    Bzip2 { block: u32 },
+}
+
 pub struct SevenZip {
     create: CreateObject,
 }
@@ -687,6 +779,75 @@ impl SevenZip {
         let texts = OwnedTexts::get()?;
         TEXTS.get_or_init(|| texts);
         Some(Self { create: unsafe { library.find(c"CreateObject") }? })
+    }
+
+    /// Packs all of it, with the calling thread alone.
+    pub fn pack(&self, coder: &Coder, data: &[u8], stop: &StopToken) -> Res<Vec<u8>> {
+        // the numbers of properties
+        const DICTIONARY: u32 = 1;
+        const GOOD: u32 = 8;
+        const TRIES: u32 = 10;
+        const PASSES: u32 = 11;
+        const THOROUGH: u32 = 12;
+        const THREADS: u32 = 13;
+        let (method, properties) = match *coder {
+            Coder::Lzma2 { dictionary, thorough, good, tries } => {
+                (0x21, vec![(DICTIONARY, dictionary), (THOROUGH, thorough.into()), (GOOD, good), (TRIES, tries)])
+            }
+            Coder::Bzip2 { block } => (0x04_0202, vec![(DICTIONARY, block), (PASSES, 1)]),
+        };
+        let (ids, values): (Vec<u32>, Vec<Value>) =
+            properties.into_iter().chain([(THREADS, 1)]).map(|(id, number)| (id, Value::of(number))).unzip();
+        let cannot = || Error::new(Errc::Unsupported, "The 7z.dll that is used here cannot pack like this.", "");
+        let check = |r: Status| match r {
+            S_OK => Ok(()),
+            E_OUTOFMEMORY => Err(Fault::NoMemory),
+            _ => Err(cannot().into()),
+        };
+
+        struct Collect(Vec<u8>);
+        impl Receiver for Collect {
+            fn begin(&mut self, _: u32) -> Res {
+                Ok(())
+            }
+            fn data(&mut self, _: u32, _: u64, data: &[u8]) -> Res {
+                self.0.add_all(data);
+                Ok(())
+            }
+            fn end(&mut self, _: u32, _: Option<&Error>) -> Res {
+                Ok(())
+            }
+        }
+        let mut packed = Collect(heap::list(data.len() / 3 + 100));
+        let trouble = Arc::new(Trouble { stop: Mutex::new(stop.clone()), ..Default::default() });
+        // the lifetime goes; nobody has the objects when this returns
+        let receiver: *mut dyn Receiver = &mut packed;
+        let from = Ref::new(Given { table: Given::TABLE, count: AtomicU32::new(1), data, trouble: trouble.clone() });
+        let to = Ref::new(Sink {
+            table: Sink::TABLE,
+            count: AtomicU32::new(1),
+            receiver,
+            trouble: trouble.clone(),
+            item: 0,
+            at: 0,
+        });
+        unsafe {
+            let mut made = null_mut();
+            let r = (self.create)(&packs_with(method), &CODER, &mut made);
+            if made.is_null() {
+                return Err(if r == E_OUTOFMEMORY { Fault::NoMemory } else { cannot().into() });
+            }
+            let coder = Ref(made);
+            let settings = coder.also(&SET_PROPERTIES).ok_or_else(cannot)?;
+            let set = settings.table::<PropertiesTable>().set;
+            check(set(settings.0, ids.as_ptr(), values.as_ptr(), ids.len() as u32))?;
+            let code = coder.table::<CoderTable>().code;
+            let r = code(coder.0, from.0, to.0, core::ptr::null(), core::ptr::null(), null_mut());
+            trouble.check()?;
+            check(r)?;
+        }
+        drop((from, to));
+        Ok(packed.0)
     }
 
     pub fn open(&self, path: &Path, password: &str, stop: &StopToken) -> Res<Opened> {
@@ -779,6 +940,7 @@ impl SevenZip {
                 encrypted: property(i, ENCRYPTED).yes(),
                 size,
                 packed: property(i, PACKED).number().unwrap_or(0),
+                checksum: property(i, CHECKSUM).number().unwrap_or(0) as u32,
                 modified: property(i, MODIFIED).number().unwrap_or(0),
                 // some only tell the mode
                 attributes: if HAS_MODES && mode != 0 {

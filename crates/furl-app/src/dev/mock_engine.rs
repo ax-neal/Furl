@@ -27,7 +27,7 @@
 //! What `create()` made in this process opens again as the kind it was asked for, with its password.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,14 @@ use furl_engine::archive::ledger::Lost;
 use furl_engine::archive::program::Settings;
 use furl_engine::*;
 
+/// As if this were Windows 10, whose library cannot make TAR.ZST archives.
+pub static OLD_WINDOWS: AtomicBool = AtomicBool::new(false);
+pub fn can_make(format: Format) -> Result<()> {
+    if OLD_WINDOWS.load(Relaxed) && format == Format::TarZst {
+        return Err(Error::new(Errc::Unsupported, base::system::NEEDS_ZSTD, ""));
+    }
+    Ok(())
+}
 /// What the last job that extracts or tests was told about threads.
 pub static THREADS: AtomicU32 = AtomicU32::new(0);
 const DAY: u64 = 864_000_000_000;
