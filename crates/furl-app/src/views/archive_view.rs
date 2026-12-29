@@ -276,7 +276,7 @@ impl ArchiveView {
 
         WidgetExt::add(self, self.up.clone()).set_tag("up");
         self.up.set_label(t!("Up one folder"));
-        self.up.set_tooltip(&words::with_keys("Up one folder", "Backspace"));
+        self.up.set_tooltip(words::with_keys("Up one folder", "Backspace"));
         self.up.on_click(when(me, Self::go_up));
         WidgetExt::add(self, self.crumbs.clone());
         self.crumbs.on_go.set_with(when_told(me, |view: &Self, folder: &str| {

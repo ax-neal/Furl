@@ -140,7 +140,7 @@ impl TitleBar {
     pub fn speak(&self) {
         for (button, label, keys) in [(&self.back, t!("Back"), "Esc"), (&self.settings, t!("Settings"), "Ctrl+,")] {
             button.set_label(label);
-            button.set_tooltip(&format!("{label}  ({keys})"));
+            button.set_tooltip(format!("{label}  ({keys})"));
         }
         self.update.set_text(t!("Update"));
     }
