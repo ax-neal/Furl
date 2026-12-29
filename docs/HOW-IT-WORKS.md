@@ -293,7 +293,7 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
 - If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
   in the app.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
-  complete and has been checked.
+  complete and has been checked. If you add to an archive or delete from it, the old one only goes when the new one is on the disk for sure, so a power failure costs neither.
 - Tests pack made-up files of every kind at all levels, unpack them and compare every byte. They change archives, cancel jobs at any moment, and break off
   writing as if the power had failed. They also open archives that released versions have made, from 1.0.0 on.
 - A program called fuzzer makes archives that are wrong on purpose, but have the right checksums. With these, Furl must neither crash nor use up all memory,

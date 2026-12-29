@@ -228,7 +228,8 @@ new archive gets a number; the result says which.
 
 From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, "What
 could be read is in Harbour, but something may be missing", and `Show in folder`. Files dragged out come as far as they
-could be read, with a short message about the rest. A single damaged file is not opened; a message says why.
+could be read, with a short message about the rest. A single damaged file is not opened; a message says why. If the newest version of an archive is
+damaged, the one before comes out, and the result names the archive among what was left out: "There is a newer version than number 3, but it is damaged."
 
 A test ends with **No problems found**. TAR, ISO and a few others have no checksums; for them it is **Everything could be
 read**, and "This archive has no checksums, so damage inside a file would not show." A test that fails says **This archive
@@ -280,6 +281,7 @@ it lies in, where anybody may have put something.
 Theme (System, Light, Dark) and beside it `Compact UI`, default level, where new archives go (next to the files, or a folder), processor use
 (slider up to all cores), Explorer: open `.furl` with Furl, right-click menu, both also for archives of other
 kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
+The others stay as they are in windows that are open already, but no window undoes what was changed in another one.
 
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
 folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing but what to do about links that lead outside: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
