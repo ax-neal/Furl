@@ -54,7 +54,7 @@ Done on `experimental`, with what `dev` has. [Against 1.5.6](RESEARCH.md#the-bra
 
 **Open before a release:**
 
-- [ ] **The owner decides whether Ultra is released.** It can be left out in one place, see [Decisions](#decisions).
+- [x] **Ultra is released with it,** as an opt-in, see [Decisions](#decisions).
 - [ ] **Compiled programs take longer than with 1.5.6,** for hardly any gain: `bigfolder` +15, +10 and +35 % to pack at `-1`, `-2` and `-3`, see [the numbers](RESEARCH.md#the-branch-against-156-29-december). The new methods have to be given up earlier there.
 - [ ] **Published numbers** for all levels, `bigfolder` included, in the README, `BENCHMARKS.md` and `HOW-IT-WORKS.md`. Those there are of 1.5.6.
 - [ ] **The package for ARM64** is not part of `release.ps1`; whether it is to be is up to the owner. Nothing has ever run on several cores of such a processor, and the tests have not run on one.
@@ -111,7 +111,7 @@ What tests and reviews have shown, and what is not closed yet:
   save time, 17 % smaller than with 7-Zip and still quicker than zstd in both directions.
 - **`py.tar` stays as it is.** Everything that makes it smaller costs two to three times the processor time, and there is none left: zstd needs 0.15 s for it. `RESEARCH.md` says what it would take.
 - **Text is mixed at Ultra alone** (`-4`), and at `-3` it goes through LZ or the block sort: whoever unpacks has to do all that the packer has done, which takes a small PC several times as long as with 7-Zip. At `-4` text goes there if that saves 3 to 5 %, the more text there is the more.
-- **Ultra stays on `experimental`,** and whether it is released is up to the owner (29 December). So it can be left out in one place: `OFFERS_ULTRA` in `api.rs`. Archives made with it can be read all the same.
+- **Ultra comes with 1.6, as an opt-in the way it is now** (the owner on 29 December): a switch in the settings brings it into the app, on the command line it is `-4`, and it is never the default. People are told that it takes longer to extract as well. `OFFERS_ULTRA` in `api.rs` can still leave it out.
 - **`photos2` may be 0.053 % larger at `-2`** than with 1.5.6, although 0.05 % was the limit (29 December): the setting that is to blame is right for all sets for choosing.
 - **Forgetting versions stops at a damaged list of files** (29 December). Before, versions were deleted and the group that the list is wrong about silently stayed as it was.
 - **No speed limit** (the owner on 26 December): it is not in scope for this project. The pause and the background mode are what came of [issue 11](https://github.com/rockenrooster/Furl/issues/11).
