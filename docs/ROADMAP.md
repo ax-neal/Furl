@@ -205,7 +205,7 @@ Many people who read about Furl do not believe the numbers: they suspect that it
 - [ ] **Processor time and energy,** not only time and memory. One thread, few threads, and little memory.
 - [ ] **What each part of Furl brings:** the same data with one part switched off at a time (repeats, methods for text, programs, sound and photographs, packed files).
 - [ ] **From 1 KB to 100 GB, and up to a million files.**
-- [ ] **A page about safety:** what a hostile archive can try, what stops it, and what has been tested. `HOW-IT-WORKS.md` has the short form.
+- [x] **A page about safety:** [SAFETY.md](SAFETY.md) says what a hostile archive can try, what stops it, what has been tested, and what Furl does not do.
 - [ ] **Results of others,** with their names and conditions, good and bad ones.
 
 ## Tasks

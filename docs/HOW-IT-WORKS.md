@@ -274,6 +274,8 @@ No. Every file comes out byte for byte as it went in, sound and photographs incl
 - **A trial while packing.** Photographs and files that were packed already have to be made again. Furl does that once while it packs, and compares. If
   anything differs, it stores the original bytes.
 
+What an archive from somebody else could try, and what stops it, stands in [SAFETY.md](SAFETY.md).
+
 Two things are left to you. Furl does not unpack a new archive by itself to see whether all of it is right: *Test* in the app and `furl t photos.furl` do
 that, without writing files. And damage that comes later, from a failing disk for example, is noticed but cannot be repaired. So keep a second copy of
 everything that matters.
