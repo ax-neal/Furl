@@ -15,8 +15,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - If you use `--keep`: in rare cases the last backup of a file could be deleted while the file itself could not be read. That happened with links to folders, with a drive that went away while Furl was at work, and with two folders of the same
   name in one backup. Now it stays, and so do the earlier versions.
 - If you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that you make puts it right.
-- If two folders or files with the same name go into one backup: if both had a file with the same name, size and date but other contents, and one of these went away, the new version could have its contents for the other one. Furl reads such files now, and
-  the next version is right.
+- If two folders or files with the same name go into one backup: if both had a file with the same name, size and date but other contents, and one of these went away, the new version could have its contents for the other one. Furl reads such files now.
+  If you have such a backup, make the next version once with `furl s ... --read-all`: then it is right.
 - On Linux, if several people change the same archive: what one of them had added could be lost if another one was at work at the same moment. Now the second one hears that the archive is open.
 
 ### Better
