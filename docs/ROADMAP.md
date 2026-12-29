@@ -17,7 +17,7 @@ new ones. Pushing and releasing is left to the owner.
 - **Published:** 1.5.6, on 28 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
 - **Three branches** (the owner on 26 December): `main` is what has been released, `dev` is the next release and could go out at any time, `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version
   of the format begins on `experimental`, which takes over what `dev` has.
-- **The next release, 1.5.7,** goes out on 29 December. It closes holes through which a download could start a program, and has corrections above all: last backups that `--keep` could delete, and other findings of an audit of 1.5.6 and of three reviews. It also has the owner's wishes below.
+- **The next release, 1.5.7,** goes out on 29 December. It closes holes through which a download could start a program, and has corrections above all: last backups that `--keep` could delete, archives inside of archives, and other findings of two audits and three reviews. It also has the owner's wishes below.
 - **After that, 1.6** with version 5 of the format, from `experimental`.
 - **On GitHub:** #13 and #14 are on `dev`. #18 and #19 come from the pull requests #15 to #17. A pull request stays open until its issue is fixed.
 
@@ -32,7 +32,8 @@ Done in 1.5.7, from the owner on 28 December:
 
 Open:
 
-- [ ] **The app is to get quicker still** (the owner on 29 December). Done: from a double click to the contents of an archive it takes 47 ms instead of 129 ([how](RESEARCH.md#the-pace-of-the-app)), and "Furl here" begins at once. Still to be looked at: archives with a million files, what the window costs a running job, and what the app needs while it does nothing.
+- [ ] **The app is to get quicker still** (the owner on 29 December). Done: from a double click to the contents of an archive it takes 47 ms instead of 129 ([how](RESEARCH.md#the-pace-of-the-app)), and "Furl here" begins at once. Still to be looked at: archives with a million files, what the window costs a running job, and what the app needs while it does nothing. From the audit of 29 December: sorting with as many threads as the process may use
+  (four instead of sixteen on four processors: a search in 30,000 files took 1.0 ms instead of 2.2), the first rows of a very large folder in the very first picture, and less to copy when an archive changes.
 - [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
 - [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). In 1.5.7: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
@@ -93,6 +94,10 @@ What tests and reviews have shown, and what is not closed yet:
   earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.
 - **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before, and 100 if each of them has a folder of its own, because every folder is opened for that. Not measured on a cold disk, a network drive or a pool.
 - **Sectors that a disk cannot read.** From an archive with damaged bytes Furl gets all that is left. If the disk refuses to read a place, Furl ends there, for all kinds of archives: it cannot tell a bad sector from a drive that has gone.
+
+- **The second version of an archive.** If damage wipes out just the 4 KB that say where it is, Furl takes it for one that was never finished: it shows the first version and says nothing. With three versions or more it notices.
+- **The menu of Windows 11** has been tried in virtual machines only. Furl knows its package by the name; that it comes from Furl's own folder is all that is checked.
+- **Two tests with a graphics card** fail on the test machine with Windows 10, with 1.5.6 as well (`with_a_graphics_card`, `a_card_with_work_left`). Why is not known; that machine has no real card.
 
 ## Research list
 
