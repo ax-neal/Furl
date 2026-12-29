@@ -18,7 +18,7 @@ use windows::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::Common::{COMDLG_FILTERSPEC, ITEMIDLIST};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -110,17 +110,40 @@ pub fn pick_archive(owner: HWND) -> Option<PathBuf> {
 fn open(owner: HWND, what: &HSTRING) {
     unsafe { ShellExecuteW(Some(owner), w!("open"), what, None, None, SW_SHOWNORMAL) };
 }
-pub fn reveal_in_explorer(owner: HWND, path: &Path) {
-    let name = HSTRING::from(path);
-    if path.is_dir() {
-        return open(owner, &name);
+/// If a name has no ending, Windows first looks for a program of that name beside it, with `.com` or `.exe`, also if there is a folder or a file that is called just
+/// that. Whoever got `Harbour.zip` and `Harbour.exe` in one download, extracted the archive and wanted to see the folder started the program. With a
+/// backslash at its end only a folder can be meant.
+fn as_folder(path: &Path) -> HSTRING {
+    let mut name = path.as_os_str().to_os_string();
+    if !name.as_encoded_bytes().ends_with(b"\\") {
+        name.push("\\");
     }
-    unsafe {
+    name.into()
+}
+/// Whether Windows could take another file for this one, see `as_folder`.
+fn is_ambiguous(file: &Path) -> bool {
+    file.file_name().is_none_or(|name| !name.to_string_lossy().trim_end_matches(['.', ' ']).contains('.'))
+}
+/// The thing itself for Explorer, and no name that somebody looks up.
+struct ShellItem(*mut ITEMIDLIST);
+impl ShellItem {
+    fn of(path: &Path) -> Option<Self> {
         let mut item = std::ptr::null_mut();
-        if SHParseDisplayName(&name, None, &mut item, 0, None).is_ok() {
-            _ = SHOpenFolderAndSelectItems(item, None, 0);
-            CoTaskMemFree(Some(item.cast()));
-        }
+        unsafe { SHParseDisplayName(&HSTRING::from(path), None, &mut item, 0, None) }.ok()?;
+        Some(Self(item))
+    }
+}
+impl Drop for ShellItem {
+    fn drop(&mut self) {
+        unsafe { CoTaskMemFree(Some(self.0.cast())) };
+    }
+}
+pub fn reveal_in_explorer(owner: HWND, path: &Path) {
+    if path.is_dir() {
+        return open(owner, &as_folder(path));
+    }
+    if let Some(item) = ShellItem::of(path) {
+        _ = unsafe { SHOpenFolderAndSelectItems(item.0, None, 0) };
     }
 }
 pub fn open_with_windows(owner: HWND, file: &Path) -> bool {
@@ -137,6 +160,13 @@ pub fn open_with_windows(owner: HWND, file: &Path) -> bool {
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()
         };
+        let item = if is_ambiguous(file) { ShellItem::of(file) } else { None };
+        if let Some(item) = &item {
+            (info.lpFile, info.lpIDList) = (PCWSTR::null(), item.0.cast());
+            info.fMask |= SEE_MASK_IDLIST;
+        } else if is_ambiguous(file) {
+            return false;
+        }
         if ShellExecuteExW(&mut info).is_ok() || GetLastError() == ERROR_CANCELLED {
             return true;
         }
@@ -331,6 +361,17 @@ mod tests {
         assert!(after.memory >= before.memory + (48 << 20), "{before:?} {after:?}");
         assert!(after.worked > before.worked + 0.05 && after.processors >= 1, "{before:?} {after:?}");
         assert!(after.memory < after.memory_total);
+    }
+
+    #[test]
+    fn nothing_else_of_that_name() {
+        let folder = |path: &str| as_folder(Path::new(path)).to_string_lossy();
+        assert_eq!(folder("C:\\x\\Harbour"), "C:\\x\\Harbour\\");
+        assert_eq!(folder("C:\\x\\Harbour\\"), "C:\\x\\Harbour\\");
+        assert_eq!(folder("C:\\"), "C:\\");
+        let ambiguous = |path: &str| is_ambiguous(Path::new(path));
+        assert!(ambiguous("C:\\x.y\\readme") && ambiguous("C:\\x\\readme.") && ambiguous("C:\\x\\readme. "));
+        assert!(!ambiguous("C:\\x\\readme.txt") && !ambiguous("C:\\x\\.profile"));
     }
 
     #[test]
