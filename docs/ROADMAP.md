@@ -17,13 +17,13 @@ new ones. Pushing and releasing is left to the owner.
 - **Published:** 1.5.6, on 28 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
 - **Three branches** (the owner on 26 December): `main` is what has been released, `dev` is the next release and could go out at any time, `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version
   of the format begins on `experimental`, which takes over what `dev` has.
-- **The next release, 1.5.7,** has corrections above all: last backups that `--keep` could delete, and other findings of an audit of 1.5.6 and of a review of everything that can go wrong. It also has the owner's wishes below. It waits for the owner's word.
+- **The next release, 1.5.7,** goes out on 29 December. It closes holes through which a download could start a program, and has corrections above all: last backups that `--keep` could delete, and other findings of an audit of 1.5.6 and of three reviews. It also has the owner's wishes below.
 - **After that, 1.6** with version 5 of the format, from `experimental`.
 - **On GitHub:** #13 and #14 are on `dev`. #18 and #19 come from the pull requests #15 to #17. A pull request stays open until its issue is fixed.
 
 ## Wishes
 
-Done on `dev`, from the owner on 28 December:
+Done in 1.5.7, from the owner on 28 December:
 
 - [x] **The app reacts more quickly.** What people do all the time took about 1 ms already; the start was slow and is a quarter quicker ([numbers](RESEARCH.md#the-pace-of-the-app)).
 - [x] **A better animation for furling and unfurling.** Even, tied to the real speed, without a jump at the end.
@@ -34,9 +34,9 @@ Open:
 
 - [ ] **The app is to get quicker still** (the owner on 29 December). Done: from a double click to the contents of an archive it takes 47 ms instead of 129 ([how](RESEARCH.md#the-pace-of-the-app)), and "Furl here" begins at once. Still to be looked at: archives with a million files, what the window costs a running job, and what the app needs while it does nothing.
 - [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
-- [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). On `dev`: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
+- [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). In 1.5.7: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
-- [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). On `dev`: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
+- [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). In 1.5.7: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
   It takes no certificate, but a way that Microsoft calls one for trying things out, see [below](#decisions). Tried in virtual machines ([what and where](RESEARCH.md#the-right-click-menu-of-windows-11-29-december)); nobody has used it on a real PC yet.
 - [ ] [#18 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/issues/18): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The owner decided on 29 December: Furl runs there as well, **with the same download,
   and falls back by itself.** It comes with 1.6, on the layer `base/simd` of `experimental`: the program looks at the processor first, as it does now, and instead of giving up loads a second build of itself as a library, in the same process. It comes from the pull requests #15 and #16, whose author has such a processor and offers to run the tests there before the release. #16 stays open until then.

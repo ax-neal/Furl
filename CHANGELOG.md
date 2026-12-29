@@ -6,66 +6,57 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Important
 
-- Security: a file that is packed with LZ4 (`.lz4`, `.tar.lz4`) could make Furl start a program. If a program called `lz4.exe` lay in the same folder, for example because both came in one download, opening the file was enough: the library of Windows that
-  Furl uses for such files starts a program for what it cannot unpack itself. On Windows 10 the same went for `.zst`, `.lz` and `.lzma` files with programs called `zstd.exe`, `lzip.exe` and `lzma.exe`. All versions of Furl since 1.0 have this mistake, the app
-  as well as the command line; this update closes it. Self-extracting archives never had it.
-- Security: drivers of graphics cards and what other programs have added to Explorer load libraries of their own into Furl. If Windows does not have one of them, it also looked in the folder in which the archive lies. Furl forbids that now.
-- Security, in the app: "Show folder" after extracting could start a program. If `Harbour.exe` lay beside the folder `Harbour`, for example because both came from one download, Windows took the name for the program. The same went for opening a file whose name has no ending, such as `readme`, with a
-  `readme.exe` beside it. Now Furl opens exactly the folder or the file that was meant.
-- Important if you use `--keep`: the last backup of a file could be deleted while the file itself could not be read. That happened in rare cases with links to folders, with a drive that went away while Furl was at work, and with
-  two folders of the same name in one backup. Now this backup stays, and so do the earlier versions.
-- Important if you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that
-  you make puts it right.
-- Important on Linux if several people change the same archive: what one copy of Furl had added could be lost if another one was at work at the same moment, although both said that it was done. That happened with archives that belong to somebody else, and in rare cases when both began at the same moment. Now the second one says that the archive is open.
+- Security: opening an `.lz4` file could start a program. If a program called `lz4.exe` lay in the same folder, for example from the same download, the library of Windows that Furl uses for such files ran it. On Windows 10 the same went for
+  `.zst`, `.lz` and `.lzma` files with programs called `zstd.exe`, `lzip.exe` and `lzma.exe`. All versions since 1.0 have this mistake, the app as well as the command line. This one closes it. Self-extracting archives never had it.
+- Security: "Show folder" in the app could start a program as well, if `Harbour.exe` lay beside the folder `Harbour` that had just been extracted. The same went for opening a file without an ending, such as `readme`, with `readme.exe` beside it. Now Furl opens exactly what was meant.
+- Security: drivers of graphics cards, and what other programs have added to Explorer, load libraries into Furl. If Windows did not have one of them it also looked in the folder of the archive. Furl forbids that now.
+- If you use `--keep`: in rare cases the last backup of a file could be deleted while the file itself could not be read. That happened with links to folders, with a drive that went away while Furl was at work, and with two folders of the same
+  name in one backup. Now it stays, and so do the earlier versions.
+- If you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that you make puts it right.
+- On Linux, if several people change the same archive: what one of them had added could be lost if another one was at work at the same moment. Now the second one hears that the archive is open.
 
 ### Better
 
-- Windows 10: Furl makes `.7z`, `.tar.xz` and `.tar.bz2` archives there, and TAR archives of every kind with names in all languages. Until now that failed with "The library of this system does not do what was expected" or "Can't record entry in tar file
-  without pathname", because the library of Windows 10 cannot do it. `.tar.zst` and ZIP files with rare methods can be opened there now. To make `.tar.zst` takes Windows 11; Furl says so, and the app does not offer it.
-- A damaged `.furl` archive: Furl extracts every file that the damage has not reached, and names the others. Until now it stopped at the first bad place. `furl t` and "Test archive" name all damaged files, also for ZIP and 7z.
-- Furl speaks Simplified Chinese (简体中文). It takes the language of Windows, and the globe in the settings changes it at once. The command line and the right-click menu stay English for now.
-- Windows 11: "Furl" is in the menu that opens with a right click, and no longer only under "Show more options". It has the same commands there, for any number of files and folders. The installer and this update bring it for everybody
-  who uses the PC, and the switch for it is the one that you know from the settings. The newest updates of Windows put the entries of all apps under "App extensions"; "Customize menu", the last line of the menu, brings Furl up from there.
-  A copy that you have only unpacked stays in the old menu, because Windows wants an administrator for that.
-- "Furl here" begins at once. Until now it waited for 0.4 seconds, and for a second if several files were selected, because Windows hands them over one by one. Now Furl asks Explorer how many there are. If the PC is so busy that some of them come late, it waits for these, and no longer makes an archive of its own for them.
-- While Furl packs, extracts or tests, the PC does not go to sleep, in the command line as well. The screen may go dark, and during a pause it may sleep.
-- The app starts about three times as quick: on a fast PC the contents of an archive can be seen 50 ms after a double click. Making the window larger or smaller takes less work as well. If the driver of the graphics card crashes, the window is no longer empty for a moment.
-- A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.
-- Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.
-- "Replace" while extracting counts for the file that you were asked about. If another one has taken its place by the time Furl gets there, it asks again. "Do the same for the rest" and `-y` replace everything, as before.
-- Two folders of the same name in one backup, such as `A\jobs` and `B\jobs`: if a file in one of them cannot be read, its last backup stays beside the file of the other one, with a number in its name.
+- Damaged `.furl` archives: Furl extracts every file that the damage has not reached and names the others, instead of stopping at the first bad place. `furl t` and "Test archive" name all damaged files, also in ZIP and 7z archives.
+- Windows 11: "Furl" is in the menu that opens with a right click, no longer only under "Show more options". In the newest Windows all apps are under "App extensions" there; "Customize menu", the last line, brings Furl up from there. A copy that
+  you have only unpacked stays in the old menu, because Windows wants an administrator for that.
+- Windows 10: Furl makes `.7z`, `.tar.xz` and `.tar.bz2` archives there, and TAR archives with names in all languages. Until now that failed, because the library of Windows 10 cannot do it. `.tar.zst` and ZIP files with rare methods can be opened there now; to make `.tar.zst` takes Windows 11.
+- Simplified Chinese (简体中文): the app takes the language of Windows, and the globe in the settings changes it at once. The command line and the right-click menu are still English.
+- The app starts about three times as quick: on a fast PC the contents of an archive can be seen 50 ms after a double click.
+- "Furl here" begins at once. It used to wait up to a second for more files; now it asks Explorer how many are selected.
+- The PC does not go to sleep while Furl packs, extracts or tests. The screen may, and so may the PC during a pause.
+- Better animations: the roll turns evenly, a finished one is pulled tight, and an unfurled ribbon opens without a jump.
+- Compact UI is easier to read: text is as large as in the normal look, and as much fits into a window as before.
+- "Replace" while extracting only counts for the file that you were asked about. If another one is there by then, Furl asks again.
 
 ### Fixed
 
-- Windows 10: when `furl` asked for the password of an archive, it took no more than 254 letters and then said that a longer one is not correct. Now it takes all of them. Passwords after `-p` and in the app were never affected, and no archive has another password than the one that it was made with.
-- An archive with versions whose newest state cannot be read, because the power went off while it was written or because the file is damaged: Furl used the state before that. `furl x` and "Extract here" did so without a word, and sometimes even `furl t` said that everything is in order.
-  Now Furl says so everywhere, and the command line ends with 1. The next snapshot puts it right, gets a number of its own, and `--keep` deletes nothing that time. The same goes for a single folder out of a damaged TAR, ZIP or 7z file, and `furl l` tells that an archive is damaged.
-- To add a folder to an archive that has a file of the same name no longer removes that file. Both are in there now, and one of them gets a number when they are extracted, as it always was the other way round.
-- `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
-- Adding to an archive or deleting from it is safe if the power fails right afterwards: the old archive only goes when the new one is on the disk for sure. Archives with versions always did that.
+- An archive with versions whose newest state cannot be read, after a power failure for example: Furl went back to the state before that, and mostly did not say so. Now it does everywhere, and the command line ends with 1. The next snapshot puts it right.
+- A folder that you add no longer removes a file of the same name from the archive. Both stay, and one gets a number when they are extracted.
+- `furl f 4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
+- Adding to an archive or deleting from it is safe if the power fails right afterwards. With versions it always was.
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
-- A file that looked empty when Furl listed it, and whose drive went away before it was read, went into the archive as an empty one. Now Furl names it, and its last backup stays.
-- While Furl asks about links, a file or folder can become a link to another place. Nothing from there gets into the archive any more without a question of its own.
+- A file that seemed empty, and whose drive went away before it was read, went into the archive as an empty one. Now Furl names it.
+- While Furl asks about links, a file or folder can become a link itself. Nothing gets into the archive that way any more.
 - "Skip" while extracting: Furl wrote its file all the same if the one in the way was gone by the time you answered.
 - The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
-- ZIP files in parts (`.zip.001`): if only the last part is missing, Furl notices that now. It said that everything is in order when all files happened to lie in the others.
-- 7z and ZIP files from Linux: devices and pipes in there no longer come out as empty files without a word. Furl names them and leaves them out, as it always did for TAR.
-- Linux: files in `/proc`, `/sys` and the like went into archives as empty files. They have no size and lie on no disk, so Furl names them and leaves them out. A snapshot with `--keep` goes on as before.
-- Linux: when Furl changed a 7z archive from Windows, files with rarer attributes, such as those that OneDrive always keeps on the PC, got rights of Linux that nobody had given them. They stay as they are now.
-- If the PC is shut down while the app is at work, it clears up first and leaves no unfinished file behind.
-- `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
-- Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
-- When Windows had no memory left, Furl could end without a word and leave an unfinished file behind. Now it always says that there is not enough memory, and clears up. The command line also says what helps: fewer threads (`-t 4`).
-- Ctrl+C while Furl asks for a password always ends it. If it came just as the question appeared, Furl went on waiting.
-- The app: what you change in the settings of one window stays. Until now another window that had been open before brought the old settings back when it was closed, also "Look for updates", and the list of recent archives lost what had been added meanwhile.
-- The app: files whose names Windows does not take, such as `aux.txt` or `notes.` from an archive that was made elsewhere, can be opened with a double click and dragged out. Until now nothing happened, or they were missing.
-- The app: should Furl come upon a mistake of its own during a job, while it opens an archive or while it looks for updates, it says so now. Its window would have waited for ever.
-- A `.furl` file whose beginning has been overwritten with zeros passed for an empty archive in which everything is in order. Furl says now that this is no archive.
+- A damaged TAR, ZIP or 7z file from which you take a single folder: Furl says that something may be missing, and `furl l` that the archive is damaged.
+- ZIP files in parts (`.zip.001`): Furl always notices if the last part is missing.
+- A `.furl` file whose beginning is full of zeros no longer passes for an empty archive that is in order.
+- 7z and ZIP files from Linux: devices and pipes no longer come out as empty files. Furl names them and leaves them out.
+- Linux: files in `/proc`, `/sys` and the like no longer go into archives as empty files; Furl names them. In 7z archives from Windows that are changed on Linux, files keep their attributes.
+- Names and comments in an archive can no longer pass for something that Furl itself says, and names with hidden marks that turn text around show these marks.
+- When Windows had no memory left, Furl could end without a word and leave an unfinished file behind. Now it says so and clears up; fewer threads (`-t 4`) take less.
+- Ctrl+C while Furl asks for a password always ends it.
+- Windows 10: at its question for the password of an archive, `furl` takes more than 254 letters. It called a longer password wrong.
 - A name that is too long for the disk is called that. Furl said that it "was not found".
-- The app: if the disk is full in the middle of extracting, Furl says where that is which there was room for. An update whose download breaks off says so, instead of that the file is not what it should be, and so does a second window that wants to update at the same time.
-- The totals after a job count what was really packed or extracted, so without the files that you skip.
-- "Test archive" in the app uses no more processor threads than the settings allow.
-- Windows 11: if more than 15 files were selected, the menu could have an entry "Furl" on top that opened nothing. With the updates of Windows it is gone; only a copy that nobody has installed still has it with archives.
+- The app: what you change in the settings stays, also if several windows are open.
+- The app: files whose names Windows does not take, such as `aux.txt`, can be opened with a double click and dragged out.
+- The app: if Furl comes upon a mistake of its own during a job, it says so. Its window would have waited for ever.
+- The app: if the PC is shut down during a job, Furl clears up first. If the disk is full in the middle of extracting, it says where that is which there was room for.
+- The app: an update whose download breaks off says so, and so does a second window that wants to update at the same time.
+- The app: "Test archive" uses no more processor threads than the settings allow, and the totals after a job count only what was really packed or extracted.
+- Windows 11: with more than 15 files selected the menu could have an empty entry "Furl" on top. With the updates of Windows it is gone.
 
 ## 1.5.6
 
