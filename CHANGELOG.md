@@ -4,7 +4,12 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ## 1.5.7
 
-### Improved
+### Important
+
+- Important if you use `--keep`: the last backup of a file could be deleted while the file itself could not be read. That happened in rare cases with links to folders, and with a drive that went away while Furl was at work. Now this
+  backup stays, and so do the earlier versions.
+
+### Better
 
 - The app starts quicker: its window is there after 90 ms instead of 120 on a fast PC. Making the window larger or smaller takes less work as well.
 - A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.

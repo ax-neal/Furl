@@ -1055,7 +1055,7 @@ fn left_out_of_a_missing_folder() {
 #[test]
 fn another_way_to_what_nobody_can_read() {
     let _alone = alone();
-    for (broken, copy) in [(false, false), (true, false), (false, true)] {
+    for (broken, copy) in [(false, false), (true, false), (false, true), (true, true)] {
         let s = Scratch::new("other-way");
         ["in/own", "shared/a", "shared/file", "shared/more/deep"].iter().for_each(|name| save(s.join(name), name));
         ["first", "second"].iter().for_each(|name| fs::create_dir(s.join(name)).unwrap());
@@ -1076,7 +1076,7 @@ fn another_way_to_what_nobody_can_read() {
         assert_eq!(shot("one way", false).1.len(), 4);
         assert!(link_to(&s.join("second"), &s.join("in/a")));
         if copy {
-            save(s.join("in/copy"), "shared/file"); // this gets the place of the old one
+            save(s.join("in/copy"), "shared/file"); // this must not get the place of the old one: it is gone the next time
         }
         let lock = if broken { None } else { keep_away_from(&s.join("shared/file")) };
         for round in 0..2 {
@@ -1086,12 +1086,13 @@ fn another_way_to_what_nobody_can_read() {
             for name in ["in/own", "shared/a", "shared/file", "shared/more/deep"] {
                 assert!(all.contains(name.as_bytes()), "{what}: the last copy of {name} is gone, stale: {stale}");
             }
-            // after that nothing is lost with the version before: its contents are there as a copy
-            assert!(stale || (copy && round == 1), "{what}: versions could go now");
+            assert!(stale, "{what}: versions could go now");
+            assert_eq!(there.get("in/m/x/file").map(|x| &x[..]), Some(&b"shared/file"[..]), "{what}");
+            assert_eq!(there.contains_key("in/copy"), copy && round == 0, "{what}");
+            let _ = fs::remove_file(s.join("in/copy"));
         }
         drop(lock);
-        let (stale, mut there) = shot("all of it can be read", false);
-        assert_eq!(there.remove("in/copy").is_some(), copy);
+        let (stale, there) = shot("all of it can be read", false);
         assert!(
             !stale && there.keys().eq(["in/a/x/a", "in/a/x/file", "in/a/x/more/deep", "in/own"]),
             "{:?}",

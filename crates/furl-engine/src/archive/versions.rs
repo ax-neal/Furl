@@ -105,8 +105,7 @@ impl Unread {
             !unread.is_empty() && real(path).is_some_and(|path| path.ancestors().any(|x| unread.contains(x)))
         };
         let mut lost = None;
-        let (mut links, mut reached) = (Family::default(), HashSet::new());
-        self.elsewhere.keys().for_each(|name| links.add(name));
+        let (links, mut reached) = (self.other_ways(), HashSet::new());
         for x in previous {
             let key = io::key_of(&x.path);
             if !links.has(&key) || self.below(&key) {
@@ -137,8 +136,8 @@ impl Unread {
                             reached.insert(name.to_string());
                             continue;
                         }
-                        // a link that is there, but leads nowhere
-                        if std::fs::symlink_metadata(&path).is_ok() {
+                        // a link that is there, but leads nowhere, or a drive that has gone since then
+                        if !is_deleted(path) {
                             let path = path.clone();
                             self.missed(name, &path);
                         }
@@ -148,6 +147,12 @@ impl Unread {
             }
         }
         lost
+    }
+    /// What lies below links to folders that are packed under another name.
+    fn other_ways(&self) -> Family {
+        let mut links = Family::default();
+        self.elsewhere.keys().for_each(|name| links.add(name));
+        links
     }
     fn unreadable(&mut self, name: String, path: &Path) {
         let key = io::key_of(&name);
@@ -415,6 +420,15 @@ impl Work<'_> {
         staying.iter().for_each(|x| older.takes(x));
         if unread.drive || !unread.folders.is_empty() {
             previous.iter().filter(|x| unread.below(&io::key_of(&x.path))).for_each(|x| older.takes(x));
+        }
+        // What the version before has under a name where nobody looks this time may turn out to be out of reach only when it is read. If a copy had its place by then it could not stay, and as soon as
+        // that copy is deleted nothing would be left of it.
+        if options.skip_unreadable && !unread.elsewhere.is_empty() {
+            let links = unread.other_ways();
+            previous
+                .iter()
+                .filter(|x| x.size != 0 && links.has(&io::key_of(&x.path)))
+                .for_each(|x| older.reserve(x.start));
         }
         let mut sorted = self.sort_out(found, there.as_ref(), &mut older)?;
         let changed = core::mem::take(&mut sorted.changed);
