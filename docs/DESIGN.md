@@ -227,7 +227,7 @@ A new archive only replaces a file when somebody has said so. If another one wit
 new archive gets a number; the result says which.
 
 From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, "What
-could be read is in Harbour, but something may be missing", and `Show in folder`. Files dragged out come as far as they
+could be read is in Harbour, but something may be missing", and `Show in folder`. If the disk is full, it is "What there was room for is in Harbour, but the rest is missing". Files dragged out come as far as they
 could be read, with a short message about the rest. A single damaged file is not opened; a message says why. If the newest version of an archive is
 damaged, or the page with the newest state cannot be read, the state before comes out: the headline is **An older state was unfurled**, with a warning, the summary says why, and the small window stays. The page
 of the archive says "Its newest state cannot be read", the list of versions why, and a test ends with **The newest state cannot be read**.

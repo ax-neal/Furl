@@ -332,11 +332,14 @@ fn downloads() {
     s.breaks.lock().unwrap().clear();
     let mut another = installer();
     another[100] = b'y';
-    for wrong in [another, [installer(), b"more".to_vec()].concat(), installer()[1..].to_vec()] {
+    let (long, short) = ([installer(), b"more".to_vec()].concat(), installer()[..30_000].to_vec());
+    for (wrong, said) in
+        [(another, "is not what it should be"), (long, "is not what it should be"), (short, "broke off")]
+    {
         s.put(SETUP, wrong);
         updates.download();
         assert!(until(&updates, Stage::Failed) && !there.exists() && !partial.exists());
-        assert_eq!(updates.status().message, "The download is not what it should be.");
+        assert!(updates.status().message.contains(said), "{}", updates.status().message);
     }
     s.put(SETUP, installer());
     s.slow.store(true, SeqCst);
@@ -346,6 +349,15 @@ fn downloads() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(updates.status().stage, Stage::Downloading);
+    // another window wants to do the same
+    let other = make(changes.clone());
+    other.check();
+    assert!(until(&other, Stage::Available));
+    other.download();
+    assert!(until(&other, Stage::Failed));
+    assert_eq!(other.status().message, "Another window of Furl is updating already.");
+    drop(other);
+    assert_eq!(updates.status().stage, Stage::Downloading, "which does not disturb the first one");
     // every window that opens clears up what earlier updates have left
     drop(make(changes.clone()));
     assert!(partial.exists(), "but not what another one is downloading");
@@ -404,6 +416,41 @@ fn downloads() {
     assert!(until(&last, Stage::Available), "a download that hangs can be cancelled");
     s.hangs.store(false, SeqCst);
     assert!(!is_installed_copy(), "this program was not installed");
+}
+
+/// The disk takes no more in the middle of a download. Nothing of it stays, and when there is room again it works.
+#[test]
+fn a_disk_that_is_full() {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::LockFile;
+    let folder = Folder(std::env::temp_dir().join(format!("furl-update-full-{}", std::process::id())));
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let (there, partial) = (folder.0.join("Furl-Setup.exe"), folder.0.join("Furl-Setup.exe.download"));
+    let signer = Signer::new();
+    let s = publish(&signer, "v1.1.0", |_| {});
+    let web = Box::new(PretendWeb::new(&s));
+    let updates = RealUpdates::with(web, &signer.public, now(), folder.0.clone(), Box::new(|| {}));
+    updates.check();
+    assert!(until(&updates, Stage::Available));
+    s.slow.store(true, SeqCst);
+    updates.download();
+    // nobody can write to what somebody else has locked, which for the program is the same as no room
+    let start = Instant::now();
+    let held = loop {
+        assert!(start.elapsed() < Duration::from_secs(5), "nothing is downloaded");
+        if let Ok(file) = std::fs::File::open(&partial) {
+            break file;
+        }
+    };
+    unsafe { LockFile(HANDLE(held.as_raw_handle()), 45_000, 0, 1000, 0) }.unwrap();
+    assert!(until(&updates, Stage::Failed), "it goes on at {:?}", updates.status().stage);
+    assert_eq!(updates.status().message, "The download could not be written to the disk.");
+    drop(held);
+    assert!(!there.exists() && !partial.exists(), "something stays behind");
+    s.slow.store(false, SeqCst);
+    updates.download();
+    assert!(until(&updates, Stage::Ready) && std::fs::read(&there).unwrap() == installer());
 }
 
 /// Nobody waits for ever because of a mistake in here, and the next try can go well.

@@ -658,8 +658,35 @@ fn lost_state(r: &Report) {
     );
 }
 
+/// The disk is full in the middle of a job. What has been extracted by then stays, and somebody has to know that this is not all.
+fn full_disk(r: &Report) {
+    r.section("A full disk");
+    for small in [false, true] {
+        let path = "D:\\Backups\\quick clean full.furl";
+        let s = if small {
+            command(&["--extract-here", path])
+        } else {
+            let s = stage();
+            open(&s, path);
+            s.app.extract_into(Vec::new(), String::new(), "D:\\Nowhere".into(), "all".into());
+            s
+        };
+        let (headline, summary) = (finished(&s), job_view(&s).unwrap().summary());
+        r.check(
+            headline == "Not everything was extracted"
+                && summary.starts_with("There is not enough space on the disk.")
+                && summary.contains("What there was room for is in ")
+                && shows(&s, "show"),
+            format!("extracting says where the rest is: {}", summary.replace('\n', " / ")),
+        );
+        s.advance(5.0);
+        r.check(!s.host.closed.get() && !s.app.working(), "and the window stays");
+    }
+}
+
 /// Whatever goes wrong inside of Furl, nobody waits for ever.
 fn mistakes(r: &Report) {
+    full_disk(r);
     r.section("Mistakes in Furl itself");
     let s = stage();
     let failed = |s: &Stage| {

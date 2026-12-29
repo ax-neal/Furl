@@ -568,9 +568,13 @@ impl JobView {
             JobKind::Create | JobKind::Snapshot => "Change and try again",
             _ => "Back",
         };
-        if self.kind == JobKind::Extract && e.code == Errc::Corrupt {
-            // The engine has written all that it could read before it gave up on the rest.
-            summary += &format!("\nWhat could be read is in {}, but something may be missing.", self.folder());
+        if self.kind == JobKind::Extract && matches!(e.code, Errc::Corrupt | Errc::DiskFull) {
+            // The engine has written all that it could read, or that there was room for, before it gave up on the rest.
+            let (what, not) = match e.code {
+                Errc::Corrupt => ("could be read", "something may be missing"),
+                _ => ("there was room for", "the rest is missing"),
+            };
+            summary += &format!("\nWhat {what} is in {}, but {not}.", self.folder());
             self.add_result_button("Show in folder", "show", Self::reveal);
         }
         if self.app().unpacks_itself() {

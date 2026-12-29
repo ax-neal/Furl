@@ -826,6 +826,9 @@ impl Archive for MockArchive {
         if !finished {
             return cancelled();
         }
+        if says(&self.path, "full") {
+            return failed(Errc::DiskFull, "", destination, 112);
+        }
         if says(&self.path, "torn") && total >= self.info.files {
             return failed(Errc::Corrupt, "", &self.path, 0);
         }

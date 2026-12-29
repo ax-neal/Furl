@@ -96,10 +96,14 @@ impl Shared {
     fn load(&self, wanted: &Release) -> Result<(), String> {
         const DISK: &str = "The download could not be written to the disk.";
         const WRONG: &str = "The download is not what it should be.";
+        const CUT: &str = "The download broke off before all of it was there. Try again.";
+        const IN_USE: &str = "Another window of Furl is updating already.";
+        // of Windows: access denied, in use by somebody else
+        let why = |e: std::io::Error| if matches!(e.raw_os_error(), Some(5 | 32)) { IN_USE } else { DISK };
         // nobody may take it away, least of all another window that clears up when it opens
         let mut how = fs::File::options();
         how.write(true).create(true).truncate(true).share_mode(FILE_SHARE_READ.0);
-        let mut file = how.open(self.partial()).map_err(|_| "There is no room for the download.")?;
+        let mut file = how.open(self.partial()).map_err(why)?;
         let (mut sha, mut got, mut shown) = (Sha256::new(), 0, 0);
         let (mut too_much, mut written) = (false, true);
         let answer = self.web.fetch(&wanted.url, &mut |data| {
@@ -125,14 +129,17 @@ impl Shared {
         if let Some(trouble) = answer.trouble().filter(|_| !too_much) {
             return Err(trouble);
         }
-        if too_much || got != wanted.size || sha.finish() != wanted.sha256 {
+        if got < wanted.size && !too_much {
+            return Err(CUT.into()); // some servers just stop, and that is no error for Windows
+        }
+        if too_much || sha.finish() != wanted.sha256 {
             return Err(WRONG.into());
         }
         // only what has been checked gets the real name
         if self.stop.load(Relaxed) {
             Ok(())
         } else {
-            fs::rename(self.partial(), self.installer()).map_err(|_| DISK.into())
+            fs::rename(self.partial(), self.installer()).map_err(|e| why(e).into())
         }
     }
 }
