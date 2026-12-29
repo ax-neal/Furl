@@ -1072,7 +1072,10 @@ fn groups_that_others_need() {
 fn packed_and_plain(s: &Scratch, c: &mut Content) -> (u64, usize) {
     let (plain, folder) = (s.join("plain"), s.join("in"));
     let kinds = [Kind::Code, Kind::Text, Kind::Table, Kind::Program, Kind::Foreign, Kind::Picture];
-    let contents: Vec<Vec<u8>> = kinds.iter().map(|k| c.make(*k, 300_000)).collect();
+    // Parts of this program are others with every build, and in one of ten so much repeats that nobody has the patience to open what a packer makes of it. That is right, but no use here.
+    let opens = |b: &Vec<u8>| (0..Wrap::ALL.len()).all(|i| Packer::usual(i).try_to_pack(b, &mut Rng::from(1)).1);
+    let mut one = |k: &Kind| (0..50).map(|_| c.make(*k, 300_000)).find(opens).expect("contents that can be opened");
+    let contents: Vec<Vec<u8>> = kinds.iter().map(&mut one).collect();
     for (i, b) in contents.iter().enumerate() {
         save(plain.join(format!("{i}.dat")), b);
         save(folder.join(format!("plain/{i}.dat")), b);
