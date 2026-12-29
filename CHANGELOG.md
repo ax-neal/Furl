@@ -6,8 +6,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Important
 
-- Security: opening an `.lz4` file could start a program. If a program called `lz4.exe` lay in the same folder, for example from the same download, the library of Windows that Furl uses for such files ran it. On Windows 10 the same went for
-  `.zst`, `.lz` and `.lzma` files with programs called `zstd.exe`, `lzip.exe` and `lzma.exe`. All versions since 1.0 have this mistake, the app as well as the command line. This one closes it. Self-extracting archives never had it.
+- Security: opening an `.lz4` file with `furl` could start a program. If a program called `lz4.exe` lay in the same folder, for example from the same download, the library of Windows that Furl uses for such files ran it. On Windows 10 the same went for
+  `.zst`, `.lz` and `.lzma` files with programs called `zstd.exe`, `lzip.exe` and `lzma.exe`. All versions of the command line tool since 1.0 have this mistake. The app started nothing when it was opened from Explorer. This one closes it for both. Self-extracting archives never had it.
 - Security: "Show folder" in the app could start a program as well, if `Harbour.exe` lay beside the folder `Harbour` that had just been extracted. The same went for opening a file without an ending, such as `readme`, with `readme.exe` beside it. Now Furl opens exactly what was meant.
 - Security: drivers of graphics cards, and what other programs have added to Explorer, load libraries into Furl. If Windows did not have one of them it also looked in the folder of the archive. Furl forbids that now.
 - If you use `--keep`: in rare cases the last backup of a file could be deleted while the file itself could not be read. That happened with links to folders, with a drive that went away while Furl was at work, and with two folders of the same
