@@ -17,7 +17,7 @@ PC, which takes administrator rights, and it can update itself afterwards. The Z
 </picture>
 
 14 public collections, 3.7 GB in 17,179 files: text, source code, documents, programs, pictures, sound, tables, logs and more. They were chosen by kind, after Furl's methods had been released and before anything was measured, and none was taken out afterwards.
-With the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores.
+With the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.6.0 on a PC with 12 cores.
 
 - **Balanced** (default) makes archives 6 % smaller than 7-Zip at its strongest, packs 43 times as quick and unpacks nearly 5 times as quick. zstd at its default packs in 70 % of the time, but its archives are 48 % larger.
 - **Maximum** makes them 15 % smaller than 7-Zip at its strongest and packs 15 times as quick. For archives that are kept or sent.

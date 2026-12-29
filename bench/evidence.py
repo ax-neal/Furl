@@ -120,8 +120,11 @@ def public_page(results, sets):
     time = lambda v: f"{v:,.0f}" if v >= 99.5 else f"{v:.1f}" if v >= 9.95 else f"{v:.2f}"
     against = lambda s, program: tool(results, s, program)["size"] / tool(results, s, REFERENCE)["size"]
     some = next(iter(results.values()))
+    with open(os.path.join(ROOT, "bench", "programs.json"), encoding="utf-8") as f:
+        programs = json.load(f)
+    versions = ", ".join(f"{name} {programs[key]['version']}" for key, name in (("zstd", "zstd"), ("lz4", "LZ4"), ("xz", "xz"), ("brotli", "Brotli"), ("zpaq", "ZPAQ")))
     lines = ["# Benchmarks: data that everybody can fetch", "",
-             f"{len(results)} public collections, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files, measured with {some['furl'].replace('furl', 'Furl')} on a PC with {some['threads'] // 2} cores. `bench/evidence.py` writes this page from "
+             f"{len(results)} public collections, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files, measured with {some['furl'].replace('furl', 'Furl')} on a PC with {some['threads'] // 2} cores, beside 7-Zip 26.06, {versions}. `bench/evidence.py` writes this page from "
              "`docs/benchmarks-public.json`.", "",
              "**How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list with all checksums was written down before anything of it had been measured, and nothing was taken out afterwards. The methods of Furl 1.5.6 had been "
              "released three days before. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md). The Canterbury Corpus would have been on the list, but its server did not answer.", "",

@@ -1,6 +1,6 @@
 # Benchmarks: data that everybody can fetch
 
-14 public collections, 3.7 GB in 17,179 files, measured with Furl 1.5.6 on a PC with 12 cores. `bench/evidence.py` writes this page from `docs/benchmarks-public.json`.
+14 public collections, 3.7 GB in 17,179 files, measured with Furl 1.5.6 on a PC with 12 cores, beside 7-Zip 26.06, zstd 1.6.0, LZ4 1.12.0, xz 5.8.5, Brotli 1.2.1, ZPAQ 7.15. `bench/evidence.py` writes this page from `docs/benchmarks-public.json`.
 
 **How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list with all checksums was written down before anything of it had been measured, and nothing was taken out afterwards. The methods of Furl 1.5.6 had been released three days before. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md). The Canterbury Corpus would have been on the list, but its server did not answer.
 
