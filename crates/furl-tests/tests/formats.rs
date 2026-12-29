@@ -1622,8 +1622,14 @@ fn archives_with_additional_codecs() {
     }
     let all = [("in/squares.txt", squares.into_bytes()), ("in/calls.dll", calls), ("in/empty.txt", Vec::new())];
     let all: Files = all.map(|(name, x)| (name.to_string(), x)).into();
-    // the library of Linux knows this method by itself if it is new enough, but no passwords for 7z archives
-    let is_known = with_7zip() || open_with(others("zstandard.7z"), "").and_then(|a| a.check()).is_ok();
+    // The library of 7-Zip knows this method since 24.01, and the one that comes with Furl is newer. That of Linux knows it by itself if it is new enough, but no passwords for 7z archives.
+    let is_known = open_with(others("zstandard.7z"), "").and_then(|a| a.check()).is_ok();
+    assert!(is_known || !cfg!(windows) || !with_7zip(), "the library that comes with Furl does not know Zstandard");
+    if !is_known && with_7zip() {
+        let r =
+            good(good(open_with(others("zstandard.7z"), ""), "an old one").test(NO_PROGRESS, &never()), "an old one");
+        assert!(!r.skipped.is_empty() && r.skipped.iter().all(|x| x.reason.is_unknown_method()), "{:?}", r.skipped);
+    }
     for (name, password) in [("zstandard.7z", ""), ("zstandard-secret.7z", "secret")] {
         if is_known && (password.is_empty() || with_7zip()) {
             expect(&s, &others(name), Expected { password, ..of(&all, Format::SevenZip) }, name);
