@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::names::{order_in_folder, wildcard_match};
-use super::{File, HAS_LINKS, MadeUp, archive_name, error_of, facts_of, list_folder, usual_path};
+use super::{File, Fresh, HAS_LINKS, MadeUp, archive_name, error_of, facts_of, list_folder, usual_path};
 use crate::archive::attributes::{HIDDEN, SYSTEM, is_link};
 use crate::base::agenda::Agenda;
 use crate::base::heap::{self, Roomy};
@@ -41,12 +41,14 @@ pub struct Found {
     pub older: Option<(u64, u64)>,
     /// There is no such file: this is what is read instead.
     pub made: Option<Arc<dyn MadeUp>>,
+    /// Its folder says what it is like, and it could not be asked itself. Whoever wants to know has to read it.
+    pub unsure: bool,
 }
 
 impl Found {
     fn new(source: PathBuf, name: String, facts: &Facts) -> Self {
         let Facts { size, modified, attributes, folder, .. } = *facts;
-        Self { source, name, size, modified, attributes, folder, older: None, made: None }
+        Self { source, name, size, modified, attributes, folder, older: None, made: None, unsure: false }
     }
     /// The file, or where the link leads.
     pub fn open(&self) -> Result<File> {
@@ -73,13 +75,18 @@ pub fn of_a_link(e: Error) -> Error {
     }
 }
 
-/// Asks for the size of the file itself instead of what its folder says about it.
-pub fn refresh_size(file: &mut Found) {
-    if !is_link(file.attributes)
-        && file.made.is_none()
-        && let Ok(facts) = facts_of(&file.source)
-    {
-        file.size = facts.size;
+/// Asks for size and date of the files themselves instead of what their folders say about them. It is quickest if those of the same folder come one after the other.
+pub fn refresh<'a>(files: impl Iterator<Item = &'a mut Found>) {
+    let mut last: Option<(PathBuf, Fresh)> = None;
+    for file in files.filter(|f| !f.folder && f.made.is_none() && !is_link(f.attributes)) {
+        let folder = file.source.parent().unwrap_or(Path::new(""));
+        if last.as_ref().is_none_or(|(at, _)| at != folder) {
+            last = Some((folder.into(), Fresh::new(folder)));
+        }
+        match last.as_ref().unwrap().1.ask(&file.source) {
+            Ok(now) => (file.size, file.modified) = now,
+            Err(_) => file.unsure = true,
+        }
     }
 }
 

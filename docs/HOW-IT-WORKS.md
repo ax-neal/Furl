@@ -316,6 +316,8 @@ PC goes off in the middle, all earlier versions are still there.
 
 - Such an archive grows at its end. Two small pages at its beginning take turns to say what counts. Furl writes everything new first, makes sure that the disk
   has it, and only then writes the page that is not in use. Whatever happens before that, the other page still describes the state before.
+- Size and date come from the files themselves, not from their folders. Those of Windows can be behind: a file that was written through another of its names (a hard link), or that a program still
+  has open, looks there as it was before.
 - Changed files are compared with their older selves. Pieces of about 64 KB are also known by a fingerprint (SHA-256), so contents are found again if a file
   has moved or has another name.
 - From the second version on, new files are read back and checked before the version counts, if they have no more than 2 GB together.

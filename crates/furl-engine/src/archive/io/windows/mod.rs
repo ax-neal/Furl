@@ -1,4 +1,5 @@
 //! Files and folders through the Win32 API: positional reads and writes from many threads, long paths, times.
+mod fresh;
 mod mapping;
 mod names;
 
@@ -20,6 +21,7 @@ use windows_sys::Win32::System::Ioctl::{
 use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, ReleaseMutex, Sleep, WaitForSingleObject};
 
+pub use fresh::Fresh;
 pub use mapping::{Mapping, View, load_soon};
 pub use names::{
     CASE_MATTERS, Name, archive_name, disk_name, key_of, key_of_path, name_for, name_for_others, name_from_outside,
@@ -42,6 +44,8 @@ pub const NO_SUCH_FOLDER: u32 = ERROR_PATH_NOT_FOUND;
 pub const NOT_A_NAME: &str = "Windows does not take this name for a file.";
 /// Whether links can be made of what archives say about them. Here only administrators may do that.
 pub const HAS_LINKS: bool = false;
+/// Folders have sizes and dates of their own for the files in them. They only follow when a file is closed, and only under the name by which it was open: not under its other names (hard links).
+pub const LISTINGS_LAG: bool = true;
 /// Whether files have the modes that TAR archives and others tell.
 pub const HAS_MODES: bool = false;
 

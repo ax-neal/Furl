@@ -39,6 +39,8 @@ pub const NO_SUCH_FOLDER: u32 = ENOENT as u32;
 pub const NOT_A_NAME: &str = "The disk does not take this name for a file.";
 /// Whether links can be made of what archives say about them.
 pub const HAS_LINKS: bool = true;
+/// What folders say about their files can be older than the files.
+pub const LISTINGS_LAG: bool = false;
 /// Whether files have the modes that TAR archives and others tell.
 pub const HAS_MODES: bool = true;
 
@@ -479,6 +481,16 @@ pub fn facts_of(path: &Path) -> Result<Facts> {
 /// What a new file would replace, with its size and time.
 pub fn in_the_way(path: &Path) -> Option<(u64, u64)> {
     fs::symlink_metadata(path).ok().map(|m| (m.len(), ticks(m.mtime(), m.mtime_nsec())))
+}
+/// Asks files that lie in the same folder what they are now, see the one for Windows.
+pub struct Fresh;
+impl Fresh {
+    pub fn new(_folder: &Path) -> Self {
+        Self
+    }
+    pub fn ask(&self, path: &Path) -> Result<(u64, u64)> {
+        facts_of(path).map(|facts| (facts.size, facts.modified))
+    }
 }
 /// Calls f for all that is in a folder, until it returns false; also for what is there but cannot go into an archive, with the reason. An error if the folder cannot
 /// be listed, or only in part.

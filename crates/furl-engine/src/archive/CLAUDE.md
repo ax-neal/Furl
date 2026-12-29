@@ -179,6 +179,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   "no" to one link took the last copy of what lies behind another. People take their time, so all links are looked at once more after an answer (`links_are_as_before`), before a list from before the question is used. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
 - The archive leaves itself out (`leave_out_itself`) by what it is, not by its name. With versions it is changed where it lies, and all its names lead to it; a new one takes the place of the old one, whose
   other names (hard links) are ordinary files from then on.
+- What a folder says about its files on Windows can be older than they are: it only follows when a file is closed, and only under the name by which it was open. Whoever takes a file for unchanged asks the file
+  itself (`look_again`, `Fresh`), and one that cannot answer is read (`Found::unsure`).
 - Files that are not mapped are written from front to back (`io::FrontToBack`): a write behind a gap makes NTFS fill it with zeros first.
 - Map files only through `File`, `View` and `Mapping` in `io`. They ask which driver runs the disk and leave everything that is not NTFS, ReFS, exFAT or FAT by Microsoft
   unmapped. Never make sections of one file from several threads at once: StableBit DrivePool says it is NTFS, loses a lock then, and hangs the whole PC. The test

@@ -8,6 +8,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 - Important if you use `--keep`: the last backup of a file could be deleted while the file itself could not be read. That happened in rare cases with links to folders, and with a drive that went away while Furl was at work. Now this
   backup stays, and so do the earlier versions.
+- Important if you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that
+  you make puts it right.
 
 ### Better
 

@@ -9,7 +9,9 @@ use std::time::Duration;
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{self, HAS_LINKS, IN_USE, never_map};
 use furl_engine::*;
-use furl_tests::system::{BrokenListing, add_peculiar_files, junction_to, keep_away_from, link_to};
+use furl_tests::system::{
+    BrokenListing, add_peculiar_files, junction_to, keep_away_from, link_to, open_to_write, write_at,
+};
 use furl_tests::*;
 
 /// One test at a time: some change how the engine goes about its work.
@@ -377,6 +379,41 @@ fn beside_files_that_stay() {
         assert!(added < 100_000, "{what}: {added} bytes, so nothing was left out");
         for (n, tree) in trees.iter().enumerate() {
             is_as_it_was(&s, &archive, n as u32 + 1, "", tree, &what);
+        }
+    }
+}
+/// What a folder says about its files can be older than they are: a file was written through another of its names, or by a program that still has it open. It has changed all the same.
+#[test]
+fn files_that_look_as_before() {
+    let _alone = alone();
+    for old in ["", "old", "the same size"] {
+        for still_open in [false, true] {
+            let what = format!("{old:?}, still open: {still_open}");
+            let s = Scratch::new("look-as-before");
+            let (one, other, archive) = (s.join("in/one"), s.join("other"), s.join("v.furl"));
+            save(&one, old);
+            save(s.join("in/stays"), "stays");
+            for name in ["in/one", "in/stays"] {
+                io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
+            }
+            fs::hard_link(&one, &other).unwrap();
+            let shot = |read| {
+                // the folder is what is named: a file that is named itself has always been asked
+                let r = snapshot(&archive, &[s.join("in").into()], &at_level(Level::Fast), NO_PROGRESS, &never());
+                let r = good(r, &what);
+                assert_eq!((r.version.unwrap().read, r.skipped.len()), (read, 0), "{what}: bytes read");
+                let to = s.fresh();
+                good(good(open_with(&archive, ""), &what).extract_all(&to), &what);
+                files_in(&to)
+            };
+            shot(old.len() as u64 + 5);
+            shot(0);
+            let new = if old.len() > 3 { "another text!" } else { "written through another name" };
+            let file = open_to_write(if still_open { &one } else { &other }, false, false).unwrap();
+            write_at(&file, 0, new.as_bytes());
+            let file = Some(file).filter(|_| still_open);
+            same_files(&shot(new.len() as u64), &files([("in/one", new), ("in/stays", "stays")]), &what);
+            drop(file);
         }
     }
 }

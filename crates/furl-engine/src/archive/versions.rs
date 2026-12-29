@@ -16,8 +16,8 @@ use super::ledger::{
 use super::older::{Older, Prints, write_prints};
 use super::progress::{Status, reporting};
 use super::writer::{Place, Writer, Written};
-use crate::base::heap::{Roomy, RoomyTable};
-use crate::base::pool::{Pool, attempt};
+use crate::base::heap::{self, Roomy, RoomyTable};
+use crate::base::pool::{Pool, Priority, attempt};
 use crate::base::{Fault, Res, trace};
 use crate::*;
 
@@ -287,6 +287,19 @@ impl Work<'_> {
         Ok(found)
     }
 
+    /// Whoever goes by size and date has to know what they are now: a file that was written through another of its names, or that somebody still has open to write, looks in its folder as it was before.
+    fn look_again(&self, found: &mut [Found], pool: &Pool) -> Res {
+        let _span = trace::span("(look again)");
+        let bytes = |all: &[Found]| all.iter().map(|f| f.size).fold(0, u64::wrapping_add);
+        let mut parts: Vec<&mut [Found]> = heap::gather(found.chunks_mut(128));
+        pool.each_of(&mut parts, Priority::Normal, |_, part| {
+            self.check()?;
+            let before = bytes(part);
+            io::refresh(part.iter_mut());
+            self.status.bytes_total.fetch_add(bytes(part).wrapping_sub(before), Ordering::Relaxed);
+            Ok(())
+        })
+    }
     /// Finds out which files are as some version has them. Those with the same size and date are, unless they have changed while that
     /// version was being made: then the date does not tell.
     fn sort_out(&self, found: Vec<Found>, c: Option<&Container>, older: &mut Older) -> Res<Sorted> {
@@ -334,7 +347,7 @@ impl Work<'_> {
                     continue;
                 }
                 hits += 1;
-                let as_before = (x.size, x.modified) == (f.size, f.modified);
+                let as_before = !f.unsure && (x.size, x.modified) == (f.size, f.modified);
                 if as_before && !self.options.read_all && x.modified.saturating_add(TWO_SECONDS) < created {
                     self.status.bytes_done.fetch_add(x.size, Ordering::Relaxed);
                     self.status.files_done.fetch_add(1, Ordering::Relaxed);
@@ -382,7 +395,7 @@ impl Work<'_> {
             }
         }
         let mut unread = Unread::default();
-        let found = self.scan(inputs, &pool, &taken, &mut stats, &mut unread)?;
+        let mut found = self.scan(inputs, &pool, &taken, &mut stats, &mut unread)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());
@@ -429,6 +442,9 @@ impl Work<'_> {
                 .iter()
                 .filter(|x| x.size != 0 && links.has(&io::key_of(&x.path)))
                 .for_each(|x| older.reserve(x.start));
+        }
+        if io::LISTINGS_LAG && book.is_some() && !options.read_all && !matches!(self.what, What::Made(_)) {
+            self.look_again(&mut found, &pool)?;
         }
         let mut sorted = self.sort_out(found, there.as_ref(), &mut older)?;
         let changed = core::mem::take(&mut sorted.changed);
