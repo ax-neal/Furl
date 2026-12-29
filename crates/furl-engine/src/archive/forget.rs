@@ -10,13 +10,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::classify::Survey;
-use super::container::{Container, cipher_context, stored_size};
+use super::container::{Container, block_context, stored_size};
 use super::contents::thread_count;
 use super::crypto::Cipher;
 use super::decode::{Ends, Ranges, Stretch, decode_group, needed};
 use super::encode::encode_group;
 use super::group::{FilePart, Job, Owner, PATIENCE, RawBytes, RawGroup};
-use super::index::{Group, Item, LiveMap, Remake, Repeat, group_at};
+use super::index::{Group, Item, LiveMap, Remake, Repeat, Vintage, group_at};
 use super::io::{File, FrontToBack};
 use super::ledger::{Book, Edition, FIRST_DATA, Ledger, PayloadPiece, Scribe, Undo, VERSIONS, mistake, pieces_of};
 use super::older::{Prints, note, write_prints};
@@ -440,7 +440,7 @@ impl Work<'_> {
             let (mut at, mut data) = (position + at, payload);
             if let Some(cipher) = &c.cipher {
                 sealed.resize(payload.len() + Cipher::OVERHEAD);
-                cipher.seal(payload, cipher_context(old.start, block), &mut sealed)?;
+                cipher.seal(payload, &block_context(Vintage::Latest, old.start, block), &mut sealed)?;
                 (at, data) = (at + (block * Cipher::OVERHEAD) as u64, &sealed);
             }
             Ok(unsafe { order.write(&c.file, at, data, false) }?)

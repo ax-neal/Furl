@@ -392,8 +392,8 @@ An archive has one password for all that is in it, or none. So Furl refuses to a
 <details>
 <summary><b>In more detail</b></summary>
 
-Every block and the table of contents are sealed on their own with AES-256-GCM, the blocks together with their place in the archive, so nobody can change or
-swap them unnoticed. The key comes from the password through PBKDF2 with HMAC-SHA-512, 210,000 rounds and random salt. That makes every guess slow, but a short password
+Every block and the table of contents are sealed on their own with AES-256-GCM, the blocks together with their place in the archive, and the table of contents together with the
+beginning of the file, which says where it lies. So nobody can change or swap them unnoticed. (The beginning counts from version 5 of the format on. In older archives somebody could change it, but nothing would have come of that than an archive that does not open.) The key comes from the password through PBKDF2 with HMAC-SHA-512, 210,000 rounds and random salt. That makes every guess slow, but a short password
 can be guessed all the same. The ciphers are not Furl's own: on Windows they are those of the system, on Linux those of the RustCrypto project. Everybody can
 still see that it is an archive by Furl, and how large it is.
 

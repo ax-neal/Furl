@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use furl_engine::archive::container::{Container, HEADER_SIZE, Header, INDEX_CONTEXT, cipher_context, stored_size};
+use furl_engine::archive::container::{Container, HEADER_SIZE, Header, block_context, index_context, stored_size};
 use furl_engine::archive::crypto::Cipher;
 use furl_engine::archive::decode::unpack_small;
 use furl_engine::archive::group::{IN_PARTS, pack_small};
@@ -13,7 +13,7 @@ use furl_engine::base::bytes::{ByteReader, ByteWriter};
 use furl_engine::base::hash::{hash_bytes, hash_leaf};
 use furl_engine::base::{Buffer, SLACK};
 use furl_engine::codec::lz::Sequence;
-use furl_engine::codec::{Vintage, bwt, foretell, lz, quick, runs, weighed};
+use furl_engine::codec::{Vintage, bwt, foretell, lz, mix, quick, runs, weighed};
 use furl_engine::{CreateOptions, Input, Level, StopToken};
 use furl_tests::{Rng, make};
 
@@ -238,16 +238,16 @@ pub fn write(m: &mut Model, lie: &mut dyn FnMut(Part)) -> Bytes {
     let mut h = Header { version, encrypted: !m.password.is_empty(), rounds: 3, ..Default::default() };
     let cipher = h.encrypted.then(|| Cipher::new(&m.password, &h.salt, h.rounds).unwrap());
     let mut file = vec![0; HEADER_SIZE];
-    let put = |file: &mut Bytes, b: &[u8], context: u64| {
+    let put = |file: &mut Bytes, b: &[u8], context: &[u64]| {
         let Some(cipher) = &cipher else { return file.extend_from_slice(b) };
         let at = file.len();
         file.resize(at + b.len() + Cipher::OVERHEAD, 0);
         cipher.seal(b, context, &mut file[at..]).unwrap();
     };
     for (g, payloads) in m.payloads.iter().enumerate() {
-        let start = m.index.groups.get(g).map_or(0, |g| g.start);
+        let (vintage, start) = m.index.groups.get(g).map_or_else(Default::default, |g| (g.vintage, g.start));
         for (b, payload) in payloads.iter().enumerate() {
-            put(&mut file, payload, cipher_context(start, b));
+            put(&mut file, payload, &block_context(vintage, start, b));
         }
     }
     let mut groups = m.groups_as_bytes();
@@ -283,8 +283,8 @@ pub fn write(m: &mut Model, lie: &mut dyn FnMut(Part)) -> Bytes {
     packed.extend_from_slice(&second);
     lie(Part::Packed(&mut packed));
     h.index_at = file.len() as u64;
-    put(&mut file, &packed, INDEX_CONTEXT);
-    h.index_size = file.len() as u64 - h.index_at;
+    h.index_size = (packed.len() + if h.encrypted { Cipher::OVERHEAD } else { 0 }) as u64;
+    put(&mut file, &packed, &index_context(&h));
     h.index_check = hash_leaf(&file[h.index_at as usize..], 0);
     lie(Part::Header(&mut h));
     file[..HEADER_SIZE].copy_from_slice(&h.pack());
@@ -378,7 +378,19 @@ fn inside(k: &Block, payload: &[u8], stream: &mut Bytes) -> Bytes {
     let n = k.content() as usize;
     match k.codec {
         Codec::Stored => payload.to_vec(),
-        Codec::Samples | Codec::Photos | Codec::Mixed | Codec::Columns => Bytes::new(),
+        Codec::Samples | Codec::Photos | Codec::Columns => Bytes::new(),
+        Codec::Mixed => {
+            let z = Matched::parse(payload, n);
+            if z.packed == 0 {
+                return z.body;
+            }
+            let (body, mut out) = (with_slack(&z.body), Buffer::<u8>::with_size(n));
+            let space = &mut mix::Workspace::default();
+            if !unsafe { mix::decode(body.ptr(), z.packed, out.mut_ptr(), n, n, space, &mut |_| ()) } {
+                die("a good block of mixed text cannot be read", 1);
+            }
+            out[..n].to_vec()
+        }
         Codec::Sorted | Codec::Weighed => unsort_block(payload, k.codec),
         Codec::Dictionary => unpack_small(payload).unwrap_or_else(|| die("a good dictionary cannot be read", 1)),
         Codec::Quick => {

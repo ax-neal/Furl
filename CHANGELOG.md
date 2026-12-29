@@ -22,6 +22,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at the higher levels. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - Folders with thousands of small files are unpacked up to 12 % quicker.
 - Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened. An archive that keeps versions gets version 5 as soon as you add something to it.
+- Archives with a password: Furl notices if somebody has changed the beginning of the file, which says where everything lies, and refuses the archive. Contents and names were safe before as well. That goes for archives that this version makes or changes.
 - Archives that keep versions stand more damage: they have copies of their beginning, without which nobody could open them. So they can still be opened if just that gets damaged.
 
 ## 1.5.7

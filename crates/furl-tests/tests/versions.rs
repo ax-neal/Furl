@@ -1109,6 +1109,69 @@ fn a_new_version_of_what_is_damaged() {
     assert!(load(&archive)[..] == bad[..], "the archive is not what it was");
 }
 
+/// A page that is encrypted knows the header of its archive. Whoever does not have the password cannot give it another one, or have it pass for a page of an older version, which knows none.
+/// A page that Furl 1.5 has written goes on counting until the next one is there.
+#[test]
+fn pages_know_their_header() {
+    const HEADER: usize = 64;
+    const PAGE: usize = 4096;
+    let _alone = alone();
+    let s = Scratch::new("pages");
+    let archive = s.join("a.furl");
+    let options = CreateOptions { password: "secret".into(), level: Level::Fast, ..Default::default() };
+    let before = load("tests/released/1.5.0-3-versions-secret.furl");
+    save(&archive, &before);
+    let request = UpdateRequest { add: vec![input("Cargo.toml", "one more")], ..Default::default() };
+    good(update(&archive, &request, &options, NO_PROGRESS, &never()), "change");
+    let after = load(&archive);
+    let new = [PAGE, 2 * PAGE].into_iter().find(|&at| after[at..at + PAGE] != before[at..at + PAGE]).unwrap();
+    let old = 3 * PAGE - new;
+    let seal = |b: &mut [u8], from: usize, to: usize, at: usize| {
+        let check = hash_leaf(&b[from..to], 0);
+        b[at..at + 8].copy_from_slice(&check.to_le_bytes());
+    };
+    let versions = |what: &str, change: &dyn Fn(&mut Vec<u8>)| {
+        let mut bytes = after.clone();
+        change(&mut bytes);
+        seal(&mut bytes, 0, 56, 56);
+        seal(&mut bytes, new + 8, new + PAGE, new);
+        save(&archive, bytes);
+        open_with(&archive, "secret")
+            .map(|a| (a.info().versions.len(), a.info().damaged))
+            .map_err(|e| (e.code, what.to_string()))
+    };
+    let count = versions("as it was", &|_| ()).unwrap().0;
+    let copy = new + PAGE - HEADER;
+    // without the older page nothing else can count
+    for (what, alone) in [("both pages", false), ("one page", true)] {
+        let changed = |name: &str, change: &dyn Fn(&mut Vec<u8>)| {
+            let r = versions(&format!("{what}, {name}"), &|b| {
+                change(b);
+                if alone {
+                    b[old..old + PAGE].fill(0);
+                }
+            });
+            // the page before still counts, as it was made by a Furl whose pages know nothing of a header, but Furl says that something is wrong
+            assert!(
+                if alone { r.is_err() } else { r.as_ref().is_ok_and(|x| x.0 < count && x.1) },
+                "{what}, {name}: {r:?}"
+            );
+        };
+        changed("no copy", &|b| b[copy..copy + HEADER].fill(0));
+        changed("another copy", &|b| {
+            b[copy + 7] = 4;
+            seal(b, copy, copy + 56, copy + 56);
+        });
+        changed("an older header", &|b| b[7] = 4);
+    }
+    // Power that fails is no damage: the page of this version is not complete, the older one is there, and the header is the newer one already.
+    let mut half = after.clone();
+    half[new..new + PAGE - HEADER].fill(0);
+    save(&archive, half);
+    let a = good(open_with(&archive, "secret"), "the older page");
+    assert!(a.info().versions.len() == count - 1 && !a.info().damaged);
+}
+
 /// The same contents can have one name in one version and another one in the next, and then both of them. In the archive they lie at one place, and only one file of a version can have that.
 #[test]
 fn names_that_come_back() {

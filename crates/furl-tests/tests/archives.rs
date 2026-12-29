@@ -15,6 +15,7 @@ use furl_engine::archive::io::{
 };
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
+use furl_engine::base::hash::hash_leaf;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::*;
 use furl_tests::system::{
@@ -200,6 +201,50 @@ fn passwords() {
     let a = good(open_with(&archive, word), "open after update");
     assert_eq!(a.entries().len(), 2);
     good(a.check(), "test after update");
+}
+
+/// Whoever does not know the password can make all checksums right. From version 5 of the format on the index has been encrypted along with the header, so nobody can lead to another place either.
+/// Before that, a copy of the index somewhere else was as good as the index.
+#[test]
+fn a_header_that_somebody_has_changed() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("changed-header"), Content::new("changed-header"));
+    save(s.join("in/letter.txt"), c.make(Kind::Text, 50_000));
+    let options = CreateOptions { password: "secret".into(), ..Fast.options() };
+    let archive = good(pack(s.join("a.furl"), &s.join("in"), &options), "create").archive;
+    let old = load("tests/released/1.4.1-3-source-secret.furl");
+    for (name, sound) in [("new", load(&archive)), ("old", old)] {
+        let number = |at: usize| u64::from_le_bytes(sound[at..at + 8].try_into().unwrap()) as usize;
+        let (at, size) = (number(16), number(24));
+        let with = |what: &str, change: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = sound.clone();
+            change(&mut bytes);
+            let check = hash_leaf(&bytes[..56], 0);
+            bytes[56..64].copy_from_slice(&check.to_le_bytes());
+            let path = s.join(format!("{name}, {what}.furl"));
+            save(&path, bytes);
+            open_with(&path, "secret").and_then(|a| a.check())
+        };
+        good(with("as it was", &|_| ()), name);
+        let elsewhere = with("another place", &|b| {
+            b.extend_from_slice(&sound[at..at + size]);
+            b[16..24].copy_from_slice(&(sound.len() as u64).to_le_bytes());
+        });
+        if name == "new" {
+            fails(elsewhere, Errc::WrongPassword, "the index lies elsewhere");
+            assert_eq!(sound[7], 5);
+            for version in 1..5 {
+                fails(
+                    with(&format!("version {version}"), &|b| b[7] = version),
+                    Errc::WrongPassword,
+                    "an older version",
+                );
+            }
+        } else {
+            good(elsewhere, "nobody can tell in old archives");
+            fails(with("version 5", &|b| b[7] = 5), Errc::WrongPassword, "a newer version");
+        }
+    }
 }
 
 /// Up to 1.5.5 a password for something new in an archive that has none was taken, and everything stored openly.

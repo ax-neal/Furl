@@ -8,13 +8,13 @@ use std::thread::JoinHandle;
 
 use super::classify::{Survey, count_words};
 use super::container::{
-    Container, HEADER_SIZE, Header, INDEX_CONTEXT, cipher_context, corrupt, read_index, stored_size,
+    Container, HEADER_SIZE, Header, block_context, corrupt, index_context, read_index, stored_size,
 };
 use super::crypto::{Cipher, random};
 use super::earlier::{Earlier, Knife, Piece};
 use super::encode::encode_group;
 use super::group::{FilePart, GROUP_SIZES, Job, Owner, PATIENCE, RawBytes, RawGroup, pack_in_parts};
-use super::index::{Group, Index, Item, LATEST_VERSION, MOST_RAW, Remake, Repeat};
+use super::index::{Group, Index, Item, LATEST_VERSION, MOST_RAW, Remake, Repeat, Vintage};
 use super::io::{self, File, Found, FrontToBack, Mapping, NewFile, There, View};
 use super::ledger::FIRST_DATA;
 use super::older::{Compared, Hands as Comparing, NewPart, NewPrint, Older, Print, SHORTEST};
@@ -773,13 +773,14 @@ impl<'a> Writer<'a> {
             packed.add_all(&groups);
             packed.add_all(&items);
         }
-        if let Some(cipher) = &cipher {
-            let mut sealed = heap::filled(0, packed.len() + Cipher::OVERHEAD);
-            cipher.seal(&packed, INDEX_CONTEXT, &mut sealed)?;
-            packed = sealed;
-        }
         header.index_at = position - out.start;
         header.index_size = packed.len() as u64;
+        if let Some(cipher) = &cipher {
+            header.index_size += Cipher::OVERHEAD as u64;
+            let mut sealed = heap::filled(0, packed.len() + Cipher::OVERHEAD);
+            cipher.seal(&packed, &index_context(&header), &mut sealed)?;
+            packed = sealed;
+        }
         header.index_check = hash_leaf(&packed, 0);
         out.put_early(position, &packed)?;
         out.put_early(out.start, &header.pack())?;
@@ -1929,7 +1930,7 @@ impl Works<'_> {
         let mut sealed = None;
         if let Some(cipher) = &self.cipher {
             let mut out = Buffer::<u8>::with_size(payload.len() + Cipher::OVERHEAD);
-            cipher.seal(payload, cipher_context(f.start, block), &mut out)?;
+            cipher.seal(payload, &block_context(Vintage::Latest, f.start, block), &mut out)?;
             sealed = Some(out);
             at += (block * Cipher::OVERHEAD) as u64;
         }

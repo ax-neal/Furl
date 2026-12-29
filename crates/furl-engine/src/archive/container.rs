@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::crypto::Cipher;
 use super::decode::{unpack_parts, unpack_small};
-use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION, WITH_VINTAGES};
+use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION, Vintage, WITH_FORETELLING, WITH_VINTAGES};
 use super::io::{File, IN_USE, error_of};
 use super::ledger::{Book, VERSIONS, copy_of_header, is_book, pieces_of};
 use super::program::archive_behind;
@@ -113,6 +113,10 @@ impl Header {
             return Err(corrupt(path));
         }
         Ok(header)
+    }
+    /// What of it is authenticated along with something that is encrypted, from version 5 on: all but the checksums.
+    pub fn context(h: &[u8; HEADER_SIZE]) -> [u64; 6] {
+        [0, 1, 2, 3, 5, 6].map(|i| u64::from_le_bytes(h[8 * i..8 * i + 8].try_into().unwrap()))
     }
     /// Whether these bytes are as somebody has written them, whatever version that was.
     pub fn is_whole(h: &[u8; HEADER_SIZE]) -> bool {
@@ -227,7 +231,7 @@ impl Container {
         }
         if let Some(cipher) = &self.cipher {
             let mut plain = Buffer::<u8>::with_size(plain_size);
-            if !cipher.open(&stored, cipher_context(group.start, block), &mut plain) {
+            if !cipher.open(&stored, &block_context(group.vintage, group.start, block), &mut plain) {
                 return Err(corrupt(self.file.path()));
             }
             stored = plain;
@@ -271,7 +275,7 @@ pub fn read_index(
     if let Some(cipher) = cipher {
         let Some(plain_size) = n.checked_sub(Cipher::OVERHEAD) else { return Err(corrupt(path)) };
         let mut plain = Buffer::<u8>::with_size(plain_size);
-        if !cipher.open(&packed, INDEX_CONTEXT, &mut plain) {
+        if !cipher.open(&packed, &index_context(header), &mut plain) {
             return Err(error(Errc::WrongPassword, path));
         }
         packed = plain;
@@ -300,8 +304,59 @@ pub fn stored_size(g: &Group, encrypted: bool) -> u64 {
 pub fn stored_from(g: &Group, block: usize, encrypted: bool) -> u64 {
     g.blocks[block].at + overhead(block, encrypted)
 }
-/// Ties encrypted data to its place in the stream, so blocks cannot be swapped.
-pub const fn cipher_context(group_start: u64, block: usize) -> u64 {
-    group_start.wrapping_mul(65537).wrapping_add(block as u64)
+
+// What is authenticated along with something that is encrypted. The first number says what it is, so that nothing can be used for something else. Up to
+// version 4 blocks and the index had a single number, which none of these is as long as.
+pub const FOR_PAGES: u64 = 1;
+pub const FOR_SHEETS: u64 = 2;
+const FOR_BLOCKS: u64 = 3;
+const FOR_INDEX: u64 = 4;
+/// Ties a block to its place in the stream, so blocks cannot be swapped. An update keeps old groups as they are, so their vintage says how that was done.
+pub fn block_context(vintage: Vintage, group_start: u64, block: usize) -> Vec<u64> {
+    match vintage {
+        Vintage::First | Vintage::Second => vec![group_start.wrapping_mul(65537).wrapping_add(block as u64)],
+        Vintage::Latest => vec![FOR_BLOCKS, group_start, block as u64],
+    }
 }
-pub const INDEX_CONTEXT: u64 = !0;
+/// Ties the index to the header, which nobody can change without the password then. The checksum of the index is not in there: it is only made when that is encrypted.
+pub fn index_context(header: &Header) -> Vec<u64> {
+    if header.version < WITH_FORETELLING {
+        return vec![!0];
+    }
+    [&[FOR_INDEX][..], &Header::context(&header.pack())].concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With a single number, block 65,537 of one group had the same context as the first one of a group that begins a byte later.
+    #[test]
+    fn every_block_has_a_context_of_its_own() {
+        let of = |vintage, at: (u64, usize)| block_context(vintage, at.0, at.1);
+        let (a, b) = ((0, 65537), (1, 0));
+        assert_eq!(of(Vintage::Second, a), of(Vintage::Second, b));
+        assert_ne!(of(Vintage::Latest, a), of(Vintage::Latest, b));
+        assert_eq!(of(Vintage::First, (7, 3)), [7 * 65537 + 3]);
+    }
+
+    /// All that stands in the header counts, but for the checksums.
+    #[test]
+    fn the_index_knows_its_header() {
+        let header =
+            Header { encrypted: true, index_at: 1000, index_size: 500, salt: [7; Cipher::SALT], ..Default::default() };
+        let own = index_context(&header);
+        let others = [
+            Header { version: 4, ..header.clone() },
+            Header { encrypted: false, ..header.clone() },
+            Header { keeps_versions: true, ..header.clone() },
+            Header { rounds: 1, ..header.clone() },
+            Header { index_at: 1001, ..header.clone() },
+            Header { index_size: 501, ..header.clone() },
+            Header { salt: [8; Cipher::SALT], ..header.clone() },
+        ];
+        assert!(others.iter().all(|h| index_context(h) != own));
+        assert_eq!(index_context(&Header { index_check: 5, ..header.clone() }), own);
+        assert_eq!(index_context(&others[0]), [!0]);
+    }
+}

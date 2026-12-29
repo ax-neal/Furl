@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use super::container::{Container, HEADER_SIZE, Header, Versions, corrupt, stored_size};
+use super::container::{Container, FOR_PAGES, FOR_SHEETS, HEADER_SIZE, Header, Versions, corrupt, stored_size};
 use super::crypto::Cipher;
 use super::decode::unpack_parts;
 use super::group::pack_in_parts;
@@ -94,9 +94,13 @@ pub struct Ledger {
     pub groups: Vec<Sheet>,
     pub prints: Vec<Sheet>,
 }
-/// So that nothing that was encrypted for one purpose can be used for another.
-const FOR_PAGES: u64 = 1;
-const FOR_SHEETS: u64 = 2;
+/// What is authenticated along with a page that is encrypted. `header`: the copy on it. Pages of version 4 have none and say so with a zero.
+fn page_context(count: u64, header: Option<&[u8; HEADER_SIZE]>) -> Vec<u64> {
+    match header {
+        Some(h) => [&[FOR_PAGES, count][..], &Header::context(h)].concat(),
+        None => vec![FOR_PAGES, count, 0],
+    }
+}
 impl Ledger {
     pub fn new() -> Self {
         Self { next_version: 1, end: FIRST_DATA, ..Default::default() }
@@ -119,7 +123,7 @@ impl Ledger {
         let mut data = w.into_data();
         if let Some(cipher) = cipher {
             let mut sealed = heap::filled(0, data.len() + Cipher::OVERHEAD);
-            cipher.seal_in(&data, &[FOR_PAGES, self.count, 0], &mut sealed)?;
+            cipher.seal(&data, &page_context(self.count, Some(header)), &mut sealed)?;
             data = sealed;
         }
         let mut page = [0; PAGE];
@@ -142,8 +146,8 @@ impl Ledger {
             number(0) == hash_leaf(&page[8..], 0) && number(8) > count
         })
     }
-    /// None if this page was never written, or not completely.
-    fn unpack(page: &[u8], cipher: Option<&Cipher>, path: &Path) -> Res<Option<Self>> {
+    /// None if this page was never written, or not completely. `header`: that of the archive.
+    fn unpack(page: &[u8], header: &Header, cipher: Option<&Cipher>, path: &Path) -> Res<Option<Self>> {
         let number = |i: usize| u64::from_le_bytes(page[i..i + 8].try_into().unwrap());
         let size = number(16) as u32 as usize;
         if page.len() != PAGE || number(0) != hash_leaf(&page[8..], 0) || size > PAGE - 20 {
@@ -153,8 +157,17 @@ impl Ledger {
         let count = number(8);
         if let Some(cipher) = cipher {
             let mut plain = heap::filled(0, size.saturating_sub(Cipher::OVERHEAD));
-            if !cipher.open_in(&data, &[FOR_PAGES, count, 0], &mut plain) {
+            let copy = page.last_chunk().filter(|h| Header::is_whole(h));
+            if !cipher.open(&data, &page_context(count, copy), &mut plain) {
                 return Err(Error { code: Errc::WrongPassword, path: path.to_path_buf(), ..Default::default() }.into());
+            }
+            // The page knows its copy of the header, so that has to be the header, but for the version: a later one may have been written since.
+            if let Some(copy) = copy {
+                let own = Header::unpack(copy, path)?;
+                let same = Header { version: own.version, ..header.clone() }.pack() == *copy;
+                if !same || own.version > header.version {
+                    return Err(corrupt(path));
+                }
             }
             data = plain;
         }
@@ -169,19 +182,21 @@ impl Ledger {
         }
         Ok((r.ok() && r.at_end()).then_some(x))
     }
-    /// What stands on the pages, the newer one first.
-    fn read(file: &File, start: u64, cipher: Option<&Cipher>) -> Res<Vec<Self>> {
+    /// What stands on the pages, the newer one first, and whether there is a still newer one that is complete but cannot be opened: somebody has changed it.
+    fn read(file: &File, start: u64, header: &Header, cipher: Option<&Cipher>) -> Res<(Vec<Self>, bool)> {
         let mut pages = [0; 2 * PAGE];
         file.read_at(start + PAGE as u64, &mut pages)?;
         let (mut all, mut fault) = (Vec::new(), None);
         for page in pages.chunks(PAGE) {
-            match Self::unpack(page, cipher, file.path()) {
+            match Self::unpack(page, header, cipher, file.path()) {
                 Ok(x) => all.extend(x),
-                Err(e) => fault = Some(e),
+                Err(e) => fault = Some((e, u64::from_le_bytes(page[8..16].try_into().unwrap()))),
             }
         }
         all.sort_by_key(|x| core::cmp::Reverse(x.count));
-        if all.is_empty() { Err(fault.unwrap_or_else(|| corrupt(file.path()))) } else { Ok(all) }
+        let Some(newest) = all.first() else { return Err(fault.map_or_else(|| corrupt(file.path()), |x| x.0)) };
+        let lost = fault.is_some_and(|x| x.1 > newest.count);
+        Ok((all, lost))
     }
 }
 /// Cuts an archive to the size that it had if nothing has come of what was written behind it. That can end in many ways, also in the middle
@@ -260,7 +275,7 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
 fn is_damaged(file: &Arc<File>, cipher: &Option<Arc<Cipher>>, fresh: &Fresh) -> bool {
     // a new archive has nothing that could have been damaged before
     let Ok(header) = Header::read(file, 0) else { return false };
-    if Ledger::read(file, 0, cipher.as_deref()).is_err() {
+    if Ledger::read(file, 0, &header, cipher.as_deref()).is_err() {
         return false;
     }
     let look = || {
@@ -363,7 +378,7 @@ fn read_sheet(file: &File, start: u64, s: &Sheet, cipher: Option<&Cipher>) -> Re
     refuse(n == stored.len() && hash_leaf(&stored, 0) == s.check)?;
     if let Some(cipher) = cipher {
         let mut plain = Buffer::<u8>::with_size(n.checked_sub(Cipher::OVERHEAD).ok_or(Fault::Damaged)?);
-        refuse(cipher.open_in(&stored, &[FOR_SHEETS, s.serial], &mut plain))?;
+        refuse(cipher.open(&stored, &[FOR_SHEETS, s.serial], &mut plain))?;
         stored = plain;
     }
     unpack_parts(&stored).ok_or(Fault::Damaged)
@@ -537,13 +552,14 @@ impl Container {
         let (cipher, path) = (self.cipher.as_deref(), self.file.path());
         let damaged = |e: Fault| if matches!(e, Fault::Damaged) { corrupt(path) } else { e };
         let mut open = Err(corrupt(path));
-        for (i, ledger) in Ledger::read(&self.file, self.start, cipher)?.into_iter().enumerate() {
+        let (ledgers, lost) = Ledger::read(&self.file, self.start, &self.header, cipher)?;
+        for (i, ledger) in ledgers.into_iter().enumerate() {
             let mut index = Index::default();
             open = Book::open(ledger, &self.file, self.start, self.file_size, cipher, &mut index)
                 .map(|book| (book, index));
             match &mut open {
                 Err(Fault::Damaged) => continue,
-                Ok((book, _)) => book.lost_the_newest = i != 0,
+                Ok((book, _)) => book.lost_the_newest = lost || i != 0,
                 _ => {}
             }
             break;
@@ -643,7 +659,7 @@ impl Scribe<'_> {
         let mut stored = pack_in_parts(plain, self.pool)?;
         if let Some(cipher) = self.cipher {
             let mut sealed = heap::filled(0, stored.len() + Cipher::OVERHEAD);
-            cipher.seal_in(&stored, &[FOR_SHEETS, self.serial], &mut sealed)?;
+            cipher.seal(&stored, &[FOR_SHEETS, self.serial], &mut sealed)?;
             stored = sealed;
         }
         let size = stored.len() as u64;

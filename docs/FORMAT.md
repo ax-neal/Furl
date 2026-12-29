@@ -59,7 +59,7 @@ archives that keep versions. Groups of an older archive stay as they are when it
 both can stand next to each other.
 
 Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), another coder behind the block sort (codec 10), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
-vintage, see "Streams that are made again", as well as pictures of GIF files and letters that stand for bytes. Codecs 7 to 10 can stand in groups of any vintage.
+vintage, see "Streams that are made again", as well as pictures of GIF files and letters that stand for bytes, and more that is authenticated along with what is encrypted. Codecs 7 to 10 can stand in groups of any vintage.
 
 Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
 stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
@@ -67,8 +67,21 @@ every megabyte, combined.
 
 **Encryption** (optional) covers contents, names, sizes and all other metadata. Every block and the index are sealed on
 their own with AES-256-GCM: 12 random bytes of nonce, ciphertext, 16 bytes of tag. The key comes from the password (UTF-8)
-through PBKDF2-HMAC-SHA512 with the salt and the number of rounds from the header, 210,000 by default. The position of a
-block in the archive is authenticated as well, so blocks cannot be swapped.
+through PBKDF2-HMAC-SHA512 with the salt and the number of rounds from the header, 210,000 by default.
+
+What something is and where it belongs is authenticated along with it, so nothing can be used in another place. That is a list of numbers of 8 bytes each, of which the first one says what it is:
+
+| | from version 5 on | before |
+|---|---|---|
+| block | 3, the start of its group in the stream, its number in the group | start x 65537 + number, a single one |
+| index | 4, the header | 2^64 - 1, a single one |
+| page, see "Archives that keep versions" | 1, its count, the copy of the header that stands on it | 1, its count, 0 |
+| sheet | 2, its number | the same |
+
+"The header" is its first 56 bytes without the checksum of the index, so six numbers. Nobody can change it without the password then, or say that the index lies elsewhere. An update keeps old groups as they are, so for
+blocks it is the vintage of their group that counts, 2 or an older one. A page of version 4 has zeros where later ones have the copy, and can still be the one that counts when the header says 5 already. The copy on an encrypted page has to be the
+header of the archive, but its version may be a lower one. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it: the older page counts, and the archive is damaged. What none of this prevents:
+whoever has a copy of an earlier state of an archive can put that back as a whole.
 
 **Archives that unpack themselves** (`archive/program.rs`, usually called "name.furl.exe") are a program with an archive behind it:
 
@@ -185,7 +198,7 @@ say from which byte of its payload on, as it is stored, it goes on at which posi
 **When versions go**, groups go that no other one needs. One that is needed in part only can be packed once more: it keeps its place in the stream, and what nobody needs is a
 hole. Far copies from there that nobody needs any more become holes as well. What lies at the end of the file then moves to where others have gone.
 
-Encryption seals payloads as always, sheets with their number and pages with their count as authenticated context.
+Encryption seals payloads as always. What is authenticated along with sheets and pages stands under "File".
 
 **Images of drives** are nothing special for the format: files called "C.vhdx", which happen to be virtual disks as Windows has them (`image/vhdx.rs`). Blocks of 1 MB in which there is nothing are not in them, and what else is free on
 the drive is zeros.

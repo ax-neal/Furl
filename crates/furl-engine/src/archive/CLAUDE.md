@@ -144,6 +144,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Before an archive takes its place, `can_be_opened()` reads what stands in the file with the strict rules, and archives that keep versions do so in `turn_page`. Never make that lenient, or mistakes of
   the packer show nowhere.
 
+- What is encrypted has a context (`block_context`, `index_context`, `page_context`), and that depends on the vintage of the group or the version of the archive. Whatever is new gets a kind of its own (`FOR_...`), so that nothing can be used for something else.
+
 **Copies**
 - A copy of something else spoils a file, and nothing but its checksum tells, when it is unpacked. Whoever turns anything into copies that `RepeatFinder::find` has not taken
   itself compares it first (`RawBytes::check`).
