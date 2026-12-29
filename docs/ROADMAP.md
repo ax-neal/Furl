@@ -14,12 +14,12 @@ new ones. Pushing and releasing is left to the owner.
 
 ## Where things are (29 December 2026)
 
-- **Published:** 1.5.6, on 28 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
+- **Published:** 1.5.7, on 29 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
 - **Three branches** (the owner on 26 December): `main` is what has been released, `dev` is the next release and could go out at any time, `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version
   of the format begins on `experimental`, which takes over what `dev` has.
-- **The next release, 1.5.7,** goes out on 29 December. It closes holes through which a download could start a program, and has corrections above all: last backups that `--keep` could delete, archives inside of archives, and other findings of two audits and three reviews. It also has the owner's wishes below.
-- **After that, 1.6** with version 5 of the format, from `experimental`.
-- **On GitHub:** #13 and #14 are on `dev`. #18 and #19 come from the pull requests #15 to #17. A pull request stays open until its issue is fixed.
+- **Next: 1.6 with version 5 of the format and Ultra,** from `experimental`. The owner on 29 December: today, if it is stable enough. What it takes stands [below](#version-5-of-the-format). Version 5 is final from then on; new methods come with a version 6.
+- **On GitHub:** #13 is out and waits for somebody who reads Chinese. #18 is open together with the pull request #16, which it comes from. A pull request stays open until its issue is fixed.
+- **Research goes on all the time, for all kinds of files** (the owner on 29 December). First where 7-Zip or zstd is better than Furl: the [dream sheet](DREAM-SHEET.md) begins with that list, made out of the measured numbers, and has Ultra as a level of its own. What is tried next follows from it.
 
 ## Wishes
 
@@ -102,7 +102,6 @@ What tests and reviews have shown, and what is not closed yet:
 - **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before, and 100 if each of them has a folder of its own, because every folder is opened for that. Not measured on a cold disk, a network drive or a pool.
 - **Sectors that a disk cannot read.** From an archive with damaged bytes Furl gets all that is left. If the disk refuses to read a place, Furl ends there, for all kinds of archives: it cannot tell a bad sector from a drive that has gone.
 
-- **The second version of an archive.** If damage wipes out just the 4 KB that say where it is, Furl takes it for one that was never finished: it shows the first version and says nothing. With three versions or more it notices.
 - **The menu of Windows 11** has been tried in virtual machines only. Furl knows its package by the name; that it comes from Furl's own folder is all that is checked.
 - **Two tests with a graphics card** fail on the test machine with Windows 10, with 1.5.6 as well (`with_a_graphics_card`, `a_card_with_work_left`). Why is not known; that machine has no real card.
 
