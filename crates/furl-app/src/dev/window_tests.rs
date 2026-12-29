@@ -13,10 +13,11 @@ use windows::Win32::System::Ole::*;
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    GetCurrentProcess, GetCurrentThread, GetPriorityClass, GetProcessTimes, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
     PROCESS_CREATION_FLAGS, SetPriorityClass,
 };
 use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -70,6 +71,7 @@ fn together<'a>() -> Vec<(&'static str, fn(&Test<'a>))> {
         ("scales", Test::scales),
         ("accessibility", Test::accessibility),
         ("million", Test::million),
+        ("pace", Test::pace),
         ("idling", Test::idling),
         ("closing", Test::closing),
     ];
@@ -1181,6 +1183,71 @@ impl<'a> Test<'a> {
         r.check(window.frames() == caret, "nor with a text cursor, once it has stopped blinking");
         app.show_home();
         self.pause(0.3);
+    }
+
+    /// What the thread of the window has to do for one step of what people do all the time, in milliseconds of the processor:
+    /// input, layout and drawing together. Waiting for the monitor does not count, nor do other programs.
+    fn cost(&self, steps: u32, step: impl Fn(u32)) -> f64 {
+        let cycles = || {
+            let mut n = 0;
+            _ = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n) };
+            n as f64
+        };
+        // How many cycles there are in a millisecond: the most of several tries, as others may interrupt.
+        let speed = (0..40).map(|_| {
+            let (before, start) = (cycles(), Instant::now());
+            while start.elapsed() < Duration::from_micros(500) {}
+            (cycles() - before) / start.elapsed().as_secs_f64() / 1000.0
+        });
+        let speed = speed.fold(1.0, f64::max);
+        let before = cycles();
+        for i in 0..steps {
+            let drawn = self.window().frames();
+            step(i);
+            self.until(0.2, || self.window().frames() > drawn);
+        }
+        (cycles() - before) / speed / f64::from(steps)
+    }
+    fn pace(&self) {
+        let (r, app) = (self.r, self.app());
+        r.section("Pace");
+        // Half of what a monitor with 144 Hz leaves for each frame, but this has to hold on a busy PC as well.
+        let report = |what: &str, ms: f64| r.check(ms < 7.0, format!("{what}: {ms:.2} ms"));
+        let start = Instant::now();
+        app.show_home();
+        self.pause(0.5);
+        let mouse = |x: f32, y: f32| _ = self.send(WM_MOUSEMOVE, 0, self.pixels(point(x, y)));
+        report(
+            "the mouse over the start page",
+            self.cost(60, |i| mouse(100.0 + 10.0 * i as f32, 420.0 + (i % 40) as f32)),
+        );
+        self.open_within("D:\\Backups\\huge.furl", 60.0);
+        let archive = self.archive();
+        archive.browse("frames", true);
+        self.until(5.0, || archive.list().count() > 100_000);
+        self.pause(0.5);
+        let list = archive.list();
+        report("the mouse over a list", self.cost(60, |i| mouse(300.0, 250.0 + (i * 7 % 400) as f32)));
+        report("the wheel in a list", self.cost(60, |_| list.scroll_to(list.scroll_offset() + 40.0, true)));
+        report("a page further in a list", self.cost(60, |_| list.scroll_to(list.scroll_offset() + 4000.0, true)));
+        report("the arrow keys in a list", self.cost(60, |_| self.key(VK_DOWN.0)));
+        self.open("D:\\Backups\\Harbour.furl");
+        self.archive().browse("", true);
+        self.pause(0.5);
+        let word = ["l", "la", "lan", "lant", "lante", "lanter", "lantern", ""];
+        report("a letter in the search", self.cost(40, |i| self.archive().search(word[i as usize % word.len()])));
+        self.send(WM_ENTERSIZEMOVE, 0, LPARAM(0));
+        report("a new size of the window", self.cost(60, |i| self.set_size(900 + 4 * i as i32, 640 + 2 * i as i32)));
+        self.send(WM_EXITSIZEMOVE, 0, LPARAM(0));
+        self.set_size(1096, 728);
+        self.extract("D:\\Nowhere", "Harbour.furl");
+        self.pause(0.4);
+        report("a frame of a running job", self.cost(60, |_| ()));
+        app.cancel_job();
+        self.until(5.0, || !self.working());
+        app.show_home();
+        self.pause(0.3);
+        r.note(format!("all of that took {:.1} s", start.elapsed().as_secs_f64()));
     }
 
     fn million(&self) {

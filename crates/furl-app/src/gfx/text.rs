@@ -125,8 +125,20 @@ pub struct Shaped {
     pub width: f32,
     pub height: f32,
     pub baseline: f32,
+    /// Without the spaces at the end, if the layout is as wide as the text and knows nothing about the room there is.
+    natural: Option<f32>,
     text: String,
     used: Cell<u64>,
+}
+impl Shaped {
+    /// How much of this width is left beside a text that does not stand at its beginning.
+    pub fn spare(&self, width: f32) -> f32 {
+        self.natural.map_or(0.0, |w| (rounded(width) - w).max(0.0))
+    }
+}
+/// Widths that hardly differ share a layout.
+fn rounded(width: f32) -> f32 {
+    ((width * 4.0).round() / 4.0).clamp(0.0, UNLIMITED)
 }
 
 /// One icon glyph in an em box.
@@ -238,8 +250,18 @@ impl TextEngine {
     }
 
     pub fn shape(&self, text: &str, style: impl Into<TextStyle>, max_width: f32) -> Rc<Shaped> {
-        let style = style.into();
-        let max_width = ((max_width * 4.0).round() / 4.0).clamp(0.0, UNLIMITED);
+        let (style, max_width) = (style.into(), rounded(max_width));
+        // Most texts fit. Then it does not matter how much room there is, and nothing is shaped anew when a window or a column
+        // gets another width.
+        if !style.wrap && !style.clip && max_width < UNLIMITED {
+            let natural = self.shape_for(text, TextStyle { align: Align::Start, clip: true, ..style }, UNLIMITED);
+            if natural.layout.is_some() && natural.width <= max_width {
+                return natural;
+            }
+        }
+        self.shape_for(text, style, max_width)
+    }
+    fn shape_for(&self, text: &str, style: TextStyle, max_width: f32) -> Rc<Shaped> {
         let mut key = DefaultHasher::new();
         (text, style, max_width.to_bits()).hash(&mut key);
         let key = key.finish();
@@ -253,6 +275,7 @@ impl TextEngine {
             width: 0.0,
             height: 0.0,
             baseline: 0.0,
+            natural: None,
             text: text.into(),
             used: Cell::new(0),
         });
@@ -301,6 +324,7 @@ impl TextEngine {
                 width: m.widthIncludingTrailingWhitespace,
                 height: m.height,
                 baseline: line[0].baseline,
+                natural: (max_width >= UNLIMITED).then_some(m.width),
                 text: text.into(),
                 used: Cell::new(0),
             })

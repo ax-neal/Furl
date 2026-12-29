@@ -2,6 +2,7 @@
 //! show behind transparent pixels) and an offscreen bitmap.
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -46,7 +47,12 @@ pub struct Gfx {
     generation: Cell<u32>,
     lasting: Lasting,
     device: RefCell<Option<Rc<Device>>>,
+    /// The first one takes longer than all else when the app starts, so another thread makes it meanwhile.
+    ahead: Cell<Option<JoinHandle<Handed>>>,
 }
+/// Made by one thread and used by another from then on, never by both.
+struct Handed(Result<ID3D11Device>);
+unsafe impl Send for Handed {}
 impl Gfx {
     pub fn new(software: bool) -> Result<Self> {
         let factory: ID2D1Factory1 = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }?;
@@ -66,7 +72,8 @@ impl Gfx {
         };
         let strokes = [stroke(false, false)?, stroke(true, false)?, stroke(false, true)?, stroke(true, true)?];
         let lasting = Lasting { factory, strokes };
-        Ok(Self { software, generation: Cell::new(0), lasting, device: RefCell::new(None) })
+        let ahead = std::thread::Builder::new().spawn(move || Handed(create_d3d(software))).ok();
+        Ok(Self { software, generation: Cell::new(0), lasting, device: RefCell::new(None), ahead: Cell::new(ahead) })
     }
 
     /// Creates whatever is missing. Cheap when the device is alive; called at the start of every frame.
@@ -75,7 +82,10 @@ impl Gfx {
             return Ok(device.clone());
         }
         // No usable graphics driver (or a remote session without one): WARP draws the same pixels on the CPU.
-        let d3d = create_d3d(self.software).or_else(|e| if self.software { Err(e) } else { create_d3d(true) })?;
+        let ahead = self.ahead.take().and_then(|thread| thread.join().ok()).and_then(|made| made.0.ok());
+        let d3d = ahead
+            .map_or_else(|| create_d3d(self.software), Ok)
+            .or_else(|e| if self.software { Err(e) } else { create_d3d(true) })?;
         let device = unsafe {
             let device = self.lasting.factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let dc = device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;

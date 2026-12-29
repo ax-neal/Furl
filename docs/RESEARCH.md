@@ -483,6 +483,16 @@ folder again and again:
 - **Windows has a mode of its own for that** (`PROCESS_MODE_BACKGROUND_BEGIN`). It leaves a process 32 MB of memory at a time: to write to one gigabyte five times took 2.1 s instead of 0.26, with a
   million page faults. Useless for Furl.
 
+## The pace of the app (28 December)
+
+What the window's thread does for one step, in ms of the processor, on a quiet PC (the part `pace` of the self-test; the best of four runs): the mouse over a list 0.9, the wheel 1.1, a whole page
+further 2.2, a letter in the search 1.4, a new size of the window 2.0, a frame of a running job 0.7. A monitor with 144 Hz leaves 6.9. With other programs at work it is two to three times as much.
+
+- **The start** was the slow part: 119 ms from the start of the program to its window. 64 of them went into creating the graphics device, which another thread does now, and 30 into the helper for drag and
+  drop, which loads libraries of Explorer and now waits until somebody drags something. 88 ms are left, and the device still decides about them.
+- **Keeping the glyphs of a text** instead of drawing its layout anew: pictures the same to the pixel, 0.1 ms less for a frame, and 127 lines. Left out.
+- **Texts that fit are shaped without regard to the room there is.** Otherwise each new width of the window or a column shapes them all again.
+
 ## The graphics card
 
 At `-3` more than half of the time that it takes to unpack text goes into undoing block sorts of 16 MB, and that is waiting for memory. A graphics card waits for thousands of places at a time. All of this with a Radeon RX 9070 XT beside a

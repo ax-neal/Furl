@@ -41,6 +41,8 @@ takes the settings of whoever uses this PC.
   is there for words by `room()`, and keep nothing that you have measured from one layout to the next. The self-test `labels` finds words that are cut off; `--shot all OUT --compact --cut`
   makes the pictures and names such words.
 - No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.
+- The window has to be there as soon as possible. The graphics device takes longest and is made by another thread meanwhile (`gfx/device.rs`). What loads libraries of Explorer, such as
+  the helper for drag and drop, waits until somebody needs it. The part `pace` of the self-test says what a frame of everyday things costs.
 - Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
 - Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a
   pretended registry; only `installer/test.ps1` uses the real one, in a part of its own (`--below`), and cleans up.
