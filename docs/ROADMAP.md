@@ -58,7 +58,7 @@ Many people who read about Furl do not believe the numbers: they suspect that it
 
 - [x] **Data that Furl was not made with.** 339 folders with one kind of files each, collected after the methods had been released; [the README](../README.md#how-it-compares) and [BENCHMARKS.md](BENCHMARKS.md) show all of them, also where Furl loses.
 - [ ] **Data that others have chosen,** picked after a release. `bench/public.json` has 14 public sets with sources and checksums; being measured on 29 December.
-- [x] **Trade-offs instead of single bars:** size against time, and the memory that it takes.
+- [x] **Not only size:** size, time to pack and time to unpack stand side by side, and the memory that it takes in the tables.
 - [ ] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
 - [ ] **Everybody can repeat it:** `python bench/public.py measure FOLDER` fetches, checks, measures and compares. It has to run once on a PC that has nothing of this.
 - [ ] **Processor time,** not only time and memory. One thread and four, in the same run. With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.

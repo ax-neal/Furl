@@ -146,7 +146,7 @@ def all_kinds(kinds):
              "**Nobody could have made Furl for these.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files. The methods of 1.5.6 are those of 1.5.0, which had been released on 25 December. Whoever has both versions can see it: 1.5.0 makes the same "
              "archives out of them, but for 11 bytes in 222 MB.", "",
              "The folders are small, most of them with a megabyte or two, because each is to show what Furl makes of one kind of files and nothing else. In a large folder there is more that repeats, and that is where Furl gains most. What the files are cannot be published: they belong to "
-             "others. So these numbers show what to expect, but nobody can repeat them. [BENCHMARKS-PUBLIC.md](BENCHMARKS-PUBLIC.md) has data that everybody can fetch.", "",
+             "others. So these numbers show what to expect, but nobody can repeat them. For that there is public data: `python bench/public.py list`.", "",
              "Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Furl is smaller. The list begins with those where Balanced does worst.", "",
              "| Kind | Files | Bytes | 7-Zip Ultra | zstd | Fast | Balanced | Maximum |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
     signed = lambda v: f"{v:+.1%}".replace("%", " %").replace("-", "\u2212")
@@ -161,20 +161,26 @@ def main():
     results, kinds = load("benchmarks.json")["inputs"], load("benchmarks-kinds.json")
     with open(os.path.join(ROOT, "bench", "public.json"), encoding="utf-8") as f:
         listed = json.load(f)
-    public = load("benchmarks-public.json")["inputs"]
-    public = {name: public[name] for name in listed}  # all of them, or it is no fair list
+    # all of them, or it is no fair list
+    public = load("benchmarks-public.json")["inputs"] if os.path.exists(os.path.join(DOCS, "benchmarks-public.json")) else {}
+    public = {name: public[name] for name in listed} if public else {}
     sets = [s for s in MADE_WITH + CONFIRMED + LATER if s in results and tool(results, s, REFERENCE)]
 
     def put(path, content):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
 
-    overview, what = everyday_words(public, list(public)), f"Average of {len(public)} public collections that Furl's methods were not chosen with. Each counts the same."
+    if public:
+        overview, what = everyday_words(public, list(public)), f"Average of {len(public)} public collections that Furl's methods were not chosen with. Each counts the same."
+    else:
+        fair = [s for s in sets if s not in MADE_WITH]
+        overview, what = everyday_words(results, fair), f"Average of {len(fair)} sets of data that Furl's methods were not chosen with. Each counts the same."
     for theme in chart.THEMES:
         put(os.path.join(DOCS, "images", f"overview-{theme}.svg"), chart.draw(overview, theme, [("mean", "What becomes of 1 GB", what)]))
         put(os.path.join(DOCS, "images", f"unseen-{theme}.svg"), unseen(kinds, theme))
     put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), all_kinds(kinds))
-    put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
+    if public:
+        put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
     written = tables(results, kinds)
     for path in (os.path.join(ROOT, "README.md"), os.path.join(DOCS, "BENCHMARKS.md")):
         with open(path, encoding="utf-8") as f:

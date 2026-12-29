@@ -4,7 +4,7 @@
 
 **Nobody could have made Furl for these.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files. The methods of 1.5.6 are those of 1.5.0, which had been released on 25 December. Whoever has both versions can see it: 1.5.0 makes the same archives out of them, but for 11 bytes in 222 MB.
 
-The folders are small, most of them with a megabyte or two, because each is to show what Furl makes of one kind of files and nothing else. In a large folder there is more that repeats, and that is where Furl gains most. What the files are cannot be published: they belong to others. So these numbers show what to expect, but nobody can repeat them. A part that everybody can fetch is [on the roadmap](ROADMAP.md#evidence-for-people-who-doubt).
+The folders are small, most of them with a megabyte or two, because each is to show what Furl makes of one kind of files and nothing else. In a large folder there is more that repeats, and that is where Furl gains most. What the files are cannot be published: they belong to others. So these numbers show what to expect, but nobody can repeat them. For that there is public data: `python bench/public.py list`.
 
 Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Furl is smaller. The list begins with those where Balanced does worst.
 
