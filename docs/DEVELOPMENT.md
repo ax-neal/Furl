@@ -36,6 +36,7 @@ cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|fo
 .\tools\image-test.ps1           images of a drive that is in use, for real: makes a virtual disk as drive X:, and Windows mounts what comes out; administrator rights
 .\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry for itself, also over a copy of 1.1.1 (old.iss);
                                  administrator rights and what build.ps1 has made. Only needed if the installer, the updater or the entries in Explorer have changed
+python tools/sanitize.py         codecs, archives and damaged files under AddressSanitizer, four minutes; after changes to code that is `unsafe`, and before a release
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one
 ```
 

@@ -2592,6 +2592,16 @@ fn without_mappings() {
     round_trip(&s, &folder, &options, "with a password and without mappings");
 }
 
+/// Letters of no alphabet that depend on the two before: nothing but the block sort makes much of them.
+fn for_the_card(c: &mut Content, size: usize) -> Vec<u8> {
+    let mut chain = vec![0x81u8, 0x92];
+    while chain.len() < size {
+        let (a, b, r) = (chain[chain.len() - 1], chain[chain.len() - 2], c.rng.number());
+        let next = if r % 50 == 0 { r >> 8 } else { u64::from(a) * 5 + u64::from(b >> 4) * 3 + (r >> 8 & 1) };
+        chain.push(0x81 + 0x11 * (next % 7) as u8);
+    }
+    chain
+}
 /// Whatever the graphics card does, the files are right.
 #[test]
 fn with_a_graphics_card() {
@@ -2599,14 +2609,7 @@ fn with_a_graphics_card() {
     let (s, mut c) = (Scratch::new("card"), Content::new("card"));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
     save(folder.join("a book.txt"), c.make(Kind::Text, 20 << 20));
-    // Letters of no alphabet that depend on the two before: nothing but the block sort makes much of them.
-    let mut chain = vec![0x81u8, 0x92];
-    while chain.len() < 24 << 20 {
-        let (a, b, r) = (chain[chain.len() - 1], chain[chain.len() - 2], c.rng.number());
-        let next = if r % 50 == 0 { r >> 8 } else { u64::from(a) * 5 + u64::from(b >> 4) * 3 + (r >> 8 & 1) };
-        chain.push(0x81 + 0x11 * (next % 7) as u8);
-    }
-    save(folder.join("chain.abc"), chain);
+    save(folder.join("chain.abc"), for_the_card(&mut c, 24 << 20));
     some_files(&folder, &mut c, 25, 200_000);
     good(pack(&archive, &folder, &Maximum.options()), "create");
     let (all, a) = (look(&folder), good(open_with(&archive, ""), "open"));
@@ -2633,7 +2636,7 @@ fn with_a_graphics_card() {
             good(a.check(), &what);
         }
         assert!(how != Some(None) || Pretended::blocks() > 5, "the card has not been asked");
-        let fails = matches!(how, Some(NotThere | Begin | Finish | End | Letter));
+        let fails = matches!(how, Some(NotThere | Begin | Finish | End | Letter | Hangs));
         assert!(how.is_none() || has_failed() == fails, "{what}: whether it has failed");
         for most in [1, 5000, 60_000] {
             let stop = stop_later(&mut c, most);
@@ -2661,6 +2664,81 @@ fn with_a_graphics_card() {
     bytes[at] ^= 1;
     save(s.join("bad.furl"), bytes);
     fails(good(open_with(s.join("bad.furl"), ""), "open").check(), Errc::Corrupt, "a damaged one");
+}
+
+/// A card with room for one block is slow or hangs while the processor does all the others. Then the job ends well and without waiting for ever, or at once if somebody cancels it; the card is given back, and the next job works.
+#[test]
+fn a_card_with_work_left() {
+    use Mistake::*;
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("card-work"), Content::new("card-work"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    save(folder.join("chain.abc"), for_the_card(&mut c, 48 << 20));
+    good(pack(&archive, &folder, &Maximum.options()), "create");
+    let (all, a) = (files_in(&folder), good(open_with(&archive, ""), "open"));
+    let extract = |stop: &StopToken| {
+        let to = s.fresh();
+        // with more of them nothing would be left for the card
+        let two = ExtractOptions { threads: 2, ..Default::default() };
+        let r = a.extract(&[], &to, &two, NO_PROGRESS, stop);
+        let there = files_in(&to);
+        remove_all(&to).unwrap();
+        (r, there)
+    };
+    let closed = |what: &str| assert_eq!(Pretended::still_open(), 0, "{what}: the card is still open");
+    for how in [Slow, Hangs] {
+        // the card may come too late now and then, so until it has been seen at work
+        let (mut worked, mut cancelled) = (0, 0);
+        for round in 0..60 {
+            if worked > 1 && cancelled > 1 {
+                break;
+            }
+            let what = format!("{how:?}, round {round}");
+            let _card = Pretended::card(Some(how), 1 << 20, Program::GoesOn { note: Option::None });
+            let (stop, over, seen) = (StopToken::new(), AtomicBool::new(false), AtomicBool::new(false));
+            let cancels = round % 2 != 0;
+            let (r, there) = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !over.load(Relaxed) {
+                        if Pretended::is_at_work() {
+                            seen.store(true, Relaxed);
+                            if cancels {
+                                return stop.stop();
+                            }
+                        }
+                        std::thread::yield_now();
+                    }
+                });
+                let begin = Instant::now();
+                let r = extract(&stop);
+                over.store(true, Relaxed);
+                assert!(begin.elapsed() < Duration::from_secs(60), "{what}: it took {:?}", begin.elapsed());
+                r
+            });
+            closed(&what);
+            let seen = seen.into_inner();
+            match r {
+                Ok(_) => {
+                    same_files(&there, &all, &what);
+                    worked += u32::from(seen);
+                }
+                Err(e) => {
+                    assert!(e.code == Errc::Cancelled && seen && cancels, "{what}: {e}");
+                    // nothing, or the whole of it
+                    assert!(there.iter().all(|(name, data)| all[name] == *data), "{what}: half a file");
+                    cancelled += 1;
+                }
+            }
+            assert!(!seen || cancels || has_failed() == (how == Hangs), "{what}: whether it has failed");
+            // and the next one, in the same program
+            has_failed();
+            let (r, there) = extract(&never());
+            good(r, &what);
+            same_files(&there, &all, &format!("{what}, the next job"));
+            closed(&what);
+        }
+        assert!(worked > 1 && cancelled > 1, "{how:?}: {worked} and {cancelled} times the card had something to do");
+    }
 }
 
 /// Archives behind a program that unpacks them. This one only looks like a program.

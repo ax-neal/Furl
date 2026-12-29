@@ -21,7 +21,7 @@ pub use super::system::{available, left_to_ask_for};
 use super::{Sent, heap, system, trace};
 
 /// Smaller requests go to the normal heap.
-pub const BIG: usize = 64 << 10;
+pub const BIG: usize = if cfg!(furl_sanitized) { usize::MAX } else { 64 << 10 }; // `tools/sanitize.py`: only the ordinary heap is watched
 /// In front of what the caller sees; holds the true size.
 const HEAD: usize = 64;
 /// The system takes an allocation apart in a single thread, so big blocks consist of several.

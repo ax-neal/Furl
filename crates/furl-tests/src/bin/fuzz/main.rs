@@ -282,7 +282,7 @@ fn read_options() -> Options {
 
 /// Makes one of the mistakes that the guard is there for, and does not come back if it finds out.
 fn stumble(way: u32) -> ! {
-    watch::behave();
+    system::watch_for_crashes();
     let small = vec![1u8; 100];
     let large = Buffer::<u8>::with_size(1 << 20);
     let (at, far) = (small.as_ptr().cast_mut(), large.ptr().cast_mut());
@@ -314,7 +314,9 @@ fn try_guard() {
     for way in 0..6 {
         let mut same = Command::new(&program);
         let r = same.args(["--guard", "--stumble", &way.to_string()]).stderr(Stdio::null()).status();
-        watch::check(r.is_ok_and(|r| !r.success()), format!("the guard does not notice mistake number {way}"));
+        // It ends like that because of the mistake, and not before it for another reason: for some days it did, and all was said to be well.
+        let noticed = r.is_ok_and(|r| r.code() == Some(2));
+        watch::check(noticed, format!("the guard does not notice mistake number {way}"));
     }
 }
 

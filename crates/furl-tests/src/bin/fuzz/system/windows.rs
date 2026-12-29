@@ -23,6 +23,9 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     AddVectoredExceptionHandler, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SEM_FAILCRITICALERRORS,
     SEM_NOGPFAULTERRORBOX, SetErrorMode, SetUnhandledExceptionFilter,
 };
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
 use windows_sys::Win32::System::IO::OVERLAPPED;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -38,8 +41,8 @@ use windows_sys::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows_sys::Win32::System::Threading::{
-    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass, GetProcessAffinityMask, IDLE_PRIORITY_CLASS,
-    SetPriorityClass, SetProcessAffinityMask,
+    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, GetProcessAffinityMask,
+    GetProcessHandleCount, IDLE_PRIORITY_CLASS, SetPriorityClass, SetProcessAffinityMask,
 };
 use windows_sys::core::BOOL;
 
@@ -273,6 +276,29 @@ pub fn usage() -> (usize, usize) {
         let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
         GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast::<PROCESS_MEMORY_COUNTERS>(), size);
         (m.PrivateUsage, m.PeakPagefileUsage)
+    }
+}
+/// How many things of the system this process has open, and how many threads.
+pub fn handles_and_threads() -> (usize, usize) {
+    unsafe {
+        let (me, mut handles) = (GetCurrentProcess(), 0);
+        GetProcessHandleCount(me, &mut handles);
+        let (id, all) = (GetCurrentProcessId(), CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+        let mut t = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let (mut threads, mut more) = (0, Thread32First(all, &mut t));
+        while more != 0 {
+            threads += usize::from(t.th32OwnerProcessID == id);
+            more = Thread32Next(all, &mut t);
+        }
+        CloseHandle(all);
+        (handles as usize, threads)
+    }
+}
+/// There is no such limit here.
+pub struct FewFiles;
+impl FewFiles {
+    pub fn at_most(_files: u64) -> Option<Self> {
+        None
     }
 }
 /// Whatever goes wrong here must not drag the computer down, so the system limits the memory of this process.

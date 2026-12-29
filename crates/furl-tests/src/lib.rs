@@ -12,6 +12,7 @@ pub mod photos;
 pub mod pretended;
 pub mod relatives;
 pub mod system;
+pub mod terminal;
 
 pub use content::*;
 pub use folders::*;

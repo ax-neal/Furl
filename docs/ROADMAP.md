@@ -173,17 +173,36 @@ for it, and wait for something that can be observed instead of for a time when s
   **Was right.** `tools/readers.py` does it, as a part of `check.py`.
 
 ### Exercise the CLI and long-running jobs
-- [ ] **Interrupt the real CLI at a prompt and during work.** Use a test terminal. Submit a long Unicode password that spans several input reads. In separate runs, send Ctrl+C at the password prompt and repeated interrupts or Linux `SIGTERM` during extraction. Check exit 130 on cancellation, restored echo, no password in captured output, accurate progress and intact prior files.
+- [x] **Interrupt the real CLI at a prompt and during work.** Use a test terminal. Submit a long Unicode password that spans several input reads. In separate runs, send Ctrl+C at the password prompt and repeated interrupts or Linux `SIGTERM` during extraction. Check exit 130 on cancellation, restored echo, no password in captured output, accurate progress and intact prior files.
   *Where:* `cli.rs`, `console::answer` and `on_cancel`
+  **Was right.** Test: `at_a_terminal` in `cli.rs`, in a terminal that nobody sees (`furl_tests::terminal`), on both systems.
 - [x] **Check terminal output and early pipe closure.** Put control characters in names and comments. Check `l`, `i`, `v` and diagnostics for unescaped terminal commands or extra listing rows created by a name. Close the reader during a long listing. The CLI should exit promptly with an error.
   *Where:* `plain`, `put` and `exit_codes`
   **Was a mistake, corrected on `dev`:** on Linux a line break in a name looked like another file, a comment could pass for something that Furl says, and marks that turn text around were shown as they are. Tests: `nobody_puts_words_into_furls_mouth` and `nobody_listens_any_more` in `cli.rs`.
-- [ ] **Check resource cleanup across repeated failures.** In one warmed-up process, alternate successful, cancelled and failed jobs, including worker failure. Track live allocations, file handles, threads and temporary files after each batch. In a child with a low open-file limit, exhaust it, release the handles and retry. Require bounded counts and a correct final extraction.
+- [x] **Check resource cleanup across repeated failures.** In one warmed-up process, alternate successful, cancelled and failed jobs, including worker failure. Track live allocations, file handles, threads and temporary files after each batch. In a child with a low open-file limit, exhaust it, release the handles and retry. Require bounded counts and a correct final extraction.
   *Where:* `failing_system`, `faults_come_back` and `watch.rs`
-- [ ] **Exercise GPU fallback with work outstanding.** Limit the fake card to one slot, refuse further allocations and delay one result while the CPU finishes other blocks. Separately simulate a timeout and cancel with a block in flight. Verify byte-exact fallback, bounded shutdown, release of the helper and a successful next job in the same process.
+  **Was right.** The fuzzer has "one job after the other, many of which fail" now, on Linux with too few open files as well.
+- [x] **Exercise GPU fallback with work outstanding.** Limit the fake card to one slot, refuse further allocations and delay one result while the CPU finishes other blocks. Separately simulate a timeout and cancel with a block in flight. Verify byte-exact fallback, bounded shutdown, release of the helper and a successful next job in the same process.
   *Where:* `Pretended`, `with_a_graphics_card` and `Program::GoesOn`
-- [ ] **Run unsafe decoder paths under AddressSanitizer.** Add an opt-in Linux run of the codec tests and reproducible decoder fuzz cases under AddressSanitizer. Exercise cleanup after errors as well as valid decoding. Keep the existing guard-page checks and turn any reproducible finding into a regression test.
+  **Was right.** Test: `a_card_with_work_left`.
+- [x] **Run unsafe decoder paths under AddressSanitizer.** Add an opt-in Linux run of the codec tests and reproducible decoder fuzz cases under AddressSanitizer. Exercise cleanup after errors as well as valid decoding. Keep the existing guard-page checks and turn any reproducible finding into a regression test.
   *Where:* `tests/codecs` and `fuzz/codecs.rs`
+  **Nothing was found.** `tools/sanitize.py` does it on both systems. It makes six mistakes on purpose first: at first three of them went unnoticed, because Furl looks after its large pieces of memory itself. The same six are there for the guard of the fuzzer, whose own check had proved nothing since 25 December: the program had ended before it made any of them. The guard was right all the time.
+
+## Evidence for people who doubt
+
+Many people who read about Furl do not believe the numbers: they suspect that it was made to fit the data of its benchmarks. The owner passed on a review of these comments on 28 December 2026. What it asks for, in its order, and how far that is:
+
+- [x] **Data that Furl was not made with.** 339 folders with one kind of files each, collected after the methods had been released; [the README](../README.md#how-it-compares) and [BENCHMARKS.md](BENCHMARKS.md) show all of them, also where Furl loses.
+- [ ] **Data that others have chosen,** picked after a release: public collections with their sources and checksums, so that everybody can repeat it. That takes downloads, for which the owner has to say yes.
+- [x] **Trade-offs instead of single bars:** size against time, and the memory that it takes.
+- [ ] **More programs to compare with:** 7-Zip with PPMd, xz, Brotli, LZ4, bzip2, and slow ones such as ZPAQ on a small part. So far 7-Zip with LZMA2, and zstd.
+- [ ] **Everybody can repeat it:** one command that fetches the public part, measures and compares every file by SHA-256. `bench/compare.py` measures what somebody has.
+- [ ] **Processor time and energy,** not only time and memory. One thread, few threads, and little memory.
+- [ ] **What each part of Furl brings:** the same data with one part switched off at a time (repeats, methods for text, programs, sound and photographs, packed files).
+- [ ] **From 1 KB to 100 GB, and up to a million files.**
+- [ ] **A page about safety:** what a hostile archive can try, what stops it, and what has been tested. `HOW-IT-WORKS.md` has the short form.
+- [ ] **Results of others,** with their names and conditions, good and bad ones.
 
 ## Tasks
 
@@ -249,7 +268,7 @@ What the goals for the other levels leave to do, after the tasks above:
 ## For the owner
 
 - **Is Furl to go on when a `.furl` archive is damaged?** To extract everything ends at the first damaged part, and then even files that are in order do not come out, unless somebody names them one by one. From ZIP and 7z files Furl gets all that can be had and says what is missing. The README and
-  `HOW-IT-WORKS.md` name this limit. To do the same for `.furl` would be a task of a few days in the unpacker.
+  `HOW-IT-WORKS.md` name this limit. To do the same for `.furl` would be a task of its own, in the unpacker.
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
   longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.

@@ -7,11 +7,11 @@ use std::path::Path;
 use std::time::Instant;
 
 use furl_engine::*;
-use furl_tests::{Content, Kind, Rng, change, files_in, input, make, open_with, with_7zip, with_library};
+use furl_tests::{Content, Kind, Rng, files_in, input, make, open_with, with_7zip, with_library};
 
 use crate::desk::{Desk, Unmapped, plain};
 use crate::faults::{self, Fault};
-use crate::system::READ;
+use crate::system::{READ, handles_and_threads, usage};
 use crate::watch::{begin_case, begin_story, check, clear, count, end_case, enough, full, note, print_tally, story};
 use crate::watch::{options, save_file};
 
@@ -53,15 +53,19 @@ impl Table<'_> {
         }
     }
     fn run(&self, job: Job, new_archive: &Path) -> Result<Stats> {
+        self.run_until(job, new_archive, &StopToken::new())
+    }
+    fn run_until(&self, job: Job, new_archive: &Path, stop: &StopToken) -> Result<Stats> {
         let inputs = [input(self.desk.more.join("new/in"), "in")];
         match job {
-            Job::Create => make(&self.archive, &inputs, &self.options()),
+            Job::Create => create(&self.archive, &inputs, &self.options(), NO_PROGRESS, stop),
             Job::Add => {
-                change(&self.archive, &UpdateRequest { add: inputs.into(), ..Default::default() }, &self.options())
+                let add = UpdateRequest { add: inputs.into(), ..Default::default() };
+                update(&self.archive, &add, &self.options(), NO_PROGRESS, stop)
             }
             Job::Extract => {
                 let x = ExtractOptions { threads: options().threads, ..Default::default() };
-                open_with(new_archive, self.password)?.extract(&[], &self.desk.out, &x, NO_PROGRESS, &StopToken::new())
+                open_with(new_archive, self.password)?.extract(&[], &self.desk.out, &x, NO_PROGRESS, stop)
             }
         }
     }
@@ -71,7 +75,8 @@ impl Table<'_> {
         let told = |name: &str| {
             let from = if job == Job::Extract { self.desk.out.clone() } else { self.desk.more.join("new") };
             let place = plain(&from.join(name));
-            done.is_some_and(|s| s.skipped.iter().any(|x| Path::new(&place).starts_with(plain(&x.path))))
+            let is_in = |folder: &str| place.strip_prefix(folder).is_some_and(|x| x.is_empty() || x.starts_with('\\'));
+            done.is_some_and(|s| s.skipped.iter().any(|x| is_in(&plain(&x.path))))
         };
         let there = if job == Job::Extract {
             files_in(&self.desk.out)
@@ -265,4 +270,98 @@ pub fn by_halves(desk: &Desk, rng: &mut Rng) {
         clear(&desk.more);
     }
     print_tally();
+}
+
+/// A program that goes on for days, like the app: jobs that work, that somebody cancels and that fail, one after the other. Nothing may be left of any of them, neither memory nor open files, threads or files for the time being.
+pub fn again_and_again(desk: &Desk, rng: &mut Rng) {
+    for archive in ["made.furl", "made.zip"] {
+        let Some((t, new_archive)) = set(desk, rng, archive, "") else { continue };
+        let before = story();
+        let run_all = |rng: &mut Rng| {
+            for job in [Job::Create, Job::Add, Job::Extract] {
+                for how in 0..4 {
+                    t.begin(job);
+                    begin_case();
+                    let stop = StopToken::new();
+                    match how {
+                        0 => {}
+                        // at any moment, that of a new thread included
+                        1 | 2 => faults::begin(READ, Fault::Call(rng.below(60) as i64)),
+                        _ => {
+                            let (stop, after) = (stop.clone(), rng.below(4000) as u64);
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_micros(after));
+                                stop.stop();
+                            });
+                        }
+                    }
+                    let r = catch_unwind(AssertUnwindSafe(|| t.run_until(job, &new_archive, &stop)));
+                    faults::end();
+                    end_case();
+                    if let Ok(r) = check_no_panic(r) {
+                        t.look(job, r.as_ref().ok(), "one of many");
+                        count(format!(
+                            "{}: {}",
+                            ["as usual", "fails", "fails", "cancelled"][how],
+                            if r.is_ok() { "works" } else { "ends" }
+                        ));
+                    }
+                    t.nothing_left("one of many");
+                }
+            }
+        };
+        // what is only made once is there after that
+        (0..3).for_each(|_| run_all(rng));
+        let rest = || {
+            // threads that have been told to end take a moment
+            let begin = Instant::now();
+            let mut least = handles_and_threads();
+            while begin.elapsed().as_millis() < 300 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                let now = handles_and_threads();
+                least = (least.0.min(now.0), least.1.min(now.1));
+            }
+            (least, usage().0)
+        };
+        let ((handles, threads), bytes) = rest();
+        let rounds = if options().quick { 12 } else { 100 };
+        begin_story(&format!("{before}; {archive}, {rounds} rounds"));
+        (0..rounds).for_each(|_| run_all(rng));
+        let ((handles_now, threads_now), bytes_now) = rest();
+        begin_story(&format!("{before}; {archive}, after {rounds} rounds"));
+        check(handles_now <= handles + 4, format!("{handles} open files and the like have become {handles_now}"));
+        check(threads_now <= threads + 1, format!("{threads} threads have become {threads_now}"));
+        check(bytes_now < bytes + (24 << 20), format!("{} MB have become {} MB", bytes >> 20, bytes_now >> 20));
+        few_files_at_once(&t, &new_archive);
+        t.begin(Job::Extract);
+        let r = t.run(Job::Extract, &new_archive);
+        if check(r.is_ok(), format!("does not work in the end: {}", full(&r))) {
+            t.look(Job::Extract, r.as_ref().ok(), "in the end");
+            check(files_in(&desk.out) == t.new, "in the end something is missing");
+        }
+        clear(&desk.more);
+    }
+    print_tally();
+}
+fn check_no_panic<T>(r: std::thread::Result<T>) -> std::result::Result<T, ()> {
+    check(r.is_ok(), "a panic gets out");
+    r.map_err(|_| ())
+}
+/// Linux lets a program have only so many open files. Whoever has too many fails, and works again as soon as others are closed.
+fn few_files_at_once(t: &Table, new_archive: &Path) {
+    let open = handles_and_threads().0 as u64;
+    for more in [0, 1, 2, 3, 5, 8] {
+        for job in [Job::Create, Job::Add, Job::Extract] {
+            t.begin(job);
+            let r = {
+                let Some(_limit) = crate::system::FewFiles::at_most(open + more) else { return };
+                catch_unwind(AssertUnwindSafe(|| t.run(job, new_archive)))
+            };
+            if let Ok(r) = check_no_panic(r) {
+                t.look(job, r.as_ref().ok(), "with few files");
+                t.nothing_left("with few files");
+                count(format!("{more} more files: {}", if r.is_ok() { "works" } else { "ends" }));
+            }
+        }
+    }
 }

@@ -203,6 +203,30 @@ pub fn usage() -> (usize, usize) {
     let now = of("RssAnon:").unwrap_or(0);
     (now, MOST.fetch_max(now, Relaxed).max(now))
 }
+/// How many files this process has open, and how many threads.
+pub fn handles_and_threads() -> (usize, usize) {
+    let count = |folder: &str| fs::read_dir(folder).map_or(0, |all| all.count());
+    (count("/proc/self/fd") - 1, count("/proc/self/task"))
+}
+/// For as long as it lives, this process cannot have more open files.
+pub struct FewFiles(libc::rlimit);
+impl FewFiles {
+    pub fn at_most(files: u64) -> Option<Self> {
+        let mut before = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        unsafe {
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut before) != 0 {
+                return None;
+            }
+            let few = libc::rlimit { rlim_cur: files, ..before };
+            (libc::setrlimit(libc::RLIMIT_NOFILE, &few) == 0).then_some(Self(before))
+        }
+    }
+}
+impl Drop for FewFiles {
+    fn drop(&mut self) {
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &self.0) };
+    }
+}
 /// Whatever goes wrong here must not drag the computer down, so the system limits the memory of this process.
 pub fn limit_memory(bytes: usize) {
     let limit = libc::rlimit { rlim_cur: bytes as u64, rlim_max: bytes as u64 };

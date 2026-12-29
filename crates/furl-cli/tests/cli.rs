@@ -304,6 +304,107 @@ fn what_linux_makes() {
     }
 }
 
+/// Somebody sits at a terminal, and types a password or presses Ctrl+C.
+#[test]
+fn at_a_terminal() {
+    use furl_tests::terminal::Terminal;
+    let s = Scratch::new("cli-terminal");
+    let exe = Path::new(env!("CARGO_BIN_EXE_furl"));
+    let run = |args: &[&str]| furl(s.path(), args);
+    // longer than what is read at once, and with letters of one to four bytes
+    let password = "Käfer 🐞 und 漢字 ".repeat(25);
+    let password = password.trim_end();
+    save(s.join("in/letter.txt"), "a letter");
+    assert_eq!(run(&["a", "locked.furl", "in", "-p", password]).0, 0);
+    let ask = |args: &[&str]| {
+        let t = Terminal::start(exe, args, s.path());
+        assert!(t.wait_for("Password:"), "nobody was asked: {}", t.screen());
+        t
+    };
+    let hidden = |screen: &str| {
+        // not even a part of it
+        let shows = screen.contains("Käfer") || screen.contains("漢字") || screen.contains("🐞");
+        assert!(!shows, "the password can be seen: {screen:?}");
+    };
+    let mut t = ask(&["x", "locked.furl", "-o", "typed"]);
+    t.press(&format!("{password}\r"));
+    let (code, screen) = t.end();
+    assert_eq!(code, 0, "{screen:?}");
+    hidden(&screen);
+    assert_eq!(load(s.join("typed/in/letter.txt")), b"a letter");
+    let mut t = ask(&["t", "locked.furl"]);
+    t.press("Käfer 🐞\r");
+    let (code, screen) = t.end();
+    assert!(code == 1 && screen.contains("password is not correct"), "{code}: {screen:?}");
+    hidden(&screen);
+    // somebody thinks better of it, with a part of it typed already or not
+    for typed in ["", "Käfer"] {
+        let mut t = ask(&["x", "locked.furl", "-o", "never"]);
+        t.press(typed);
+        #[cfg(target_os = "linux")]
+        assert!(!t.shows_keys(), "what somebody types can be seen");
+        t.interrupt();
+        #[cfg(target_os = "linux")]
+        {
+            t.wait_for("no such text, so this waits for the end");
+            assert!(t.shows_keys(), "the terminal does not show any more what somebody types");
+        }
+        let (code, screen) = t.end();
+        assert_eq!(code, 130, "{screen:?}");
+        hidden(&screen);
+        assert!(!s.join("never").exists());
+    }
+    // in the middle of the work, and more than once, as impatient people do
+    let mut content = Content::new("terminal");
+    let new: Vec<(String, Vec<u8>)> =
+        (0..12).map(|i| (format!("{i}.bin"), content.make(Kind::Code, 30_000_000))).collect();
+    new.iter().for_each(|(name, data)| save(s.join("big").join(name), data));
+    assert_eq!(run(&["a", "big.furl", "big", "-1"]).0, 0);
+    let ways = if cfg!(target_os = "linux") { 2 } else { 1 };
+    for way in 0..ways {
+        let mut cancelled = 0;
+        for _ in 0..30 {
+            if cancelled > 1 {
+                break;
+            }
+            let to = s.fresh();
+            new.iter().for_each(|(name, _)| save(to.join("big").join(name), "old"));
+            let out = to.to_str().unwrap().replace('\\', "/");
+            let mut t = Terminal::start(exe, &["x", "big.furl", "-y", "-t", "1", "-o", &out], s.path());
+            // as soon as there is something of the new ones
+            while std::fs::read_dir(to.join("big")).unwrap().count() == new.len() && t.is_running() {}
+            for _ in 0..3 {
+                #[cfg(target_os = "linux")]
+                if way == 1 {
+                    t.terminate();
+                    continue;
+                }
+                t.interrupt();
+            }
+            let (code, screen) = t.end();
+            assert!(code == 130 || code == 0, "way {way}: {code}, {screen:?}");
+            // How far it is only grows. The terminal of Windows only passes on what has changed, so nobody can tell there.
+            #[cfg(target_os = "linux")]
+            {
+                let share = |x: &str| x.split_once('%')?.0.trim().parse::<f64>().ok();
+                let told: Vec<f64> = screen.split('\r').filter_map(share).collect();
+                let right = told.is_sorted() && told.iter().all(|x| (0.0..=100.0).contains(x));
+                assert!(right && !told.is_empty(), "way {way}: {told:?}");
+            }
+            let there = files_in(&to);
+            assert_eq!(there.len(), new.len(), "way {way}: something is left behind, or gone: {:?}", there.keys());
+            for (name, data) in &new {
+                let is = &there[&format!("big/{name}")];
+                assert!(is == b"old" || is == data, "way {way}: {name} is neither the old one nor the new one");
+                assert!(code == 130 || is == data, "way {way}: {name} is not there, but all went well");
+            }
+            cancelled += u32::from(code == 130);
+            furl_tests::remove_all(&to).unwrap();
+        }
+        assert!(cancelled > 1, "way {way}: it was always too quick");
+    }
+}
+
 /// As behind `furl l a.furl | head`: whoever has seen enough goes away, and Furl does not go on for nobody.
 #[test]
 fn nobody_listens_any_more() {
