@@ -19,7 +19,7 @@ new ones. Pushing and releasing is left to the owner.
   of the format begins on `experimental`, which takes over what `dev` has.
 - **The next release, 1.5.7,** has corrections above all: last backups that `--keep` could delete, and other findings of an audit of 1.5.6 and of a review of everything that can go wrong. It also has the owner's wishes below. It waits for the owner's word.
 - **After that, 1.6** with version 5 of the format, from `experimental`.
-- **On GitHub:** #13 and #14 are on `dev`. Pull request #15 is answered and closed.
+- **On GitHub:** #13 and #14 are on `dev`. Pull requests #15 to #17 are answered and closed; what they are about is under "Wishes".
 
 ## Wishes
 
@@ -38,8 +38,9 @@ Open:
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
 - [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). On `dev`: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
   It takes no certificate, but a way that Microsoft calls one for trying things out, see [below](#for-the-owner). Tried in virtual machines ([what and where](RESEARCH.md#the-right-click-menu-of-windows-11-29-december)); nobody has used it on a real PC yet.
-- [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The pull request is answered and closed since 29 December: it was good work, but `base/simd` on `experimental` does the same for ARM64 already, its
-  `furl.exe` starts another program beside it without a look at what that is, and nobody here can test such a processor. After version 5 a build out of `base/simd` with the 16-byte instructions of x86-64 would be a small step, as a download of its own. Whether Furl is to support them is up to the owner.
+- [ ] **Processors that have AVX but no AVX2** ([#15](https://github.com/rockenrooster/Furl/pull/15), [#16](https://github.com/rockenrooster/Furl/pull/16)): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The owner decided on 29 December: Furl runs there as well, **with the same download,
+  and falls back by itself.** It comes with 1.6, on the layer `base/simd` of `experimental`: the program looks at the processor first, as it does now, and instead of giving up loads a second build of itself as a library, in the same process. Both pull requests are answered and closed. Their author has such a processor and offers to run the tests there before the release.
+- [ ] **Windows 10 makes 7z, TAR.XZ and TAR.BZ2, and TAR archives with names in any language** ([#17](https://github.com/rockenrooster/Furl/pull/17)). The library of Windows 10 is too old for that, which nobody here had noticed. The coders in `7z.dll`, which comes with Furl anyway, take its place, and no new library does. For 1.5.7. The pull request is answered and closed.
 
 Proposed by Claude on 29 December, after the owner had asked for ideas that fit. Whatever the owner does not want is struck out:
 
