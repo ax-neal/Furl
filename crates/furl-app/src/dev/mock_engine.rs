@@ -837,7 +837,9 @@ impl Archive for MockArchive {
             let why = "harbour.exe is running. Close it and extract it again.";
             skipped.push(Skipped { reason: error(Errc::AccessDenied, why, &target, 32), path: target });
         }
-        if which.is_empty() && !self.info.flaw.is_empty() {
+        // as the real one: also for a folder, but not for single files
+        let whole = which.is_empty() || which.iter().any(|&i| self.entries[i as usize].is_folder());
+        if whole && !self.info.flaw.is_empty() {
             let reason = error(Errc::NotFound, &self.info.flaw, &self.path, 0);
             skipped.push(Skipped { path: self.path.clone(), reason });
         }

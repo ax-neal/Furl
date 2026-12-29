@@ -652,6 +652,14 @@ fn lost_state(r: &Report) {
         headline == "An older state was unfurled" && view.summary().contains(WHY) && view.skipped().is_empty(),
         "and so does the result when everything is extracted",
     );
+    // dragged out: a folder comes as it was, and nobody is told that a file is missing
+    let s = stage();
+    s.host.picks.set(true);
+    open(&s, "D:\\Backups\\quick clean lost versions.furl");
+    let said = listen(&s);
+    let model = s.app.model().unwrap();
+    s.app.drag_out(vec![model.find_folder("docs")]);
+    r.check(said.borrow().starts_with(WHY), format!("a folder that is dragged out: {}", said.borrow()));
     let s = command(&["--extract-here", "D:\\Backups\\quick clean lost versions.furl"]);
     finished(&s);
     s.advance(5.0);

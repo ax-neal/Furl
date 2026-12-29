@@ -1235,14 +1235,20 @@ impl App {
             let app = me.upgrade().filter(|app| !app.working())?;
             let folder = app.temporary_folder()?;
             let done: Rc<Cell<Option<bool>>> = Rc::default();
-            let (tell, me) = (done.clone(), me.clone());
+            let (tell, me, from) = (done.clone(), me.clone(), archive.clone());
             let then = move |result: &Result<Stats>| {
                 // Of a damaged archive there is what could be read.
                 tell.set(Some(result.as_ref().map_or_else(|e| e.code == Errc::Corrupt, |_| true)));
-                let skipped = result.as_ref().map_or(0, |s| s.skipped.len() as u64);
-                if let Some(app) = me.upgrade().filter(|_| skipped != 0) {
-                    let files = format::plural(skipped, "file", "files");
-                    app.ui.toast(t!("{} could not be extracted", files), Icon::Warning);
+                // what is said about the archive itself is about no file
+                let all = result.as_ref().map_or(&[][..], |s| &s.skipped);
+                let (about, files): (Vec<_>, Vec<_>) = all.iter().partition(|s| s.path == from);
+                let text = match (files.len() as u64, about.first()) {
+                    (0, None) => return,
+                    (0, Some(s)) => words::of_any(&s.reason.detail),
+                    (n, _) => t!("{} could not be extracted", format::plural(n, "file", "files")),
+                };
+                if let Some(app) = me.upgrade() {
+                    app.ui.toast(text, Icon::Warning);
                 }
             };
             app.start(JobPlan {
