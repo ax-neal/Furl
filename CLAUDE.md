@@ -39,6 +39,7 @@ Before you change something, read every `CLAUDE.md` on the way down to it. Some 
 | `crates/furl-engine/src/archive` | packing, unpacking, the index, versions, other kinds of archives, files on disk | [CLAUDE.md](crates/furl-engine/src/archive/CLAUDE.md) |
 | `crates/furl-engine/src/codec` | the methods of compression | [CLAUDE.md](crates/furl-engine/src/codec/CLAUDE.md) |
 | `crates/furl-app` | the app, the updater, what self-extracting archives begin with | [CLAUDE.md](crates/furl-app/CLAUDE.md) |
+| `crates/furl-menu` | Furl in the right-click menu of Windows 11: a library that Explorer asks | [CLAUDE.md](crates/furl-menu/CLAUDE.md) |
 | `crates/furl-cli` | the command line tool; `tests/cli.rs` runs the real program | |
 | `crates/furl-tests` | tests that look at the engine from outside, the fuzzer, made-up contents | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | `tools`, `bench`, `installer`, `*.ps1` | checks, measuring, benchmarks, releases | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
@@ -51,7 +52,7 @@ and their results, including what did not help. Look there before you try an ide
 ```
 python tools/check.py                         the round before every commit: format, all lints, all tests; says only what is wrong. Two minutes
 python tools/check.py --fuzz                  the same and the fuzzer, after changes to anything that reads archives
-python tools/suite.py --only NAME,...         some tests: unit, codecs, formats, inside, archives, versions, images, cli, app, or a part of a test's name
+python tools/suite.py --only NAME,...         some tests: unit, codecs, formats, inside, archives, versions, images, cli, app, menu, or a part of a test's name
 cargo sizes -p furl-cli                       target\sizes\furl.exe, seconds after a change. For everything but timing
 cargo build --profile quick -p furl-cli       target\quick\furl.exe, for timing
 .\build.ps1 -ProgramsOnly                     the programs as people get them, in target\release; takes minutes

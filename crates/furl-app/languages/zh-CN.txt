@@ -442,6 +442,12 @@ Format: {}
 TAR does not compress
 TAR 不压缩
 
+Only on Windows 11
+仅限 Windows 11
+
+Only with 7z.dll, which is missing
+需要 7z.dll，但该文件缺失
+
 Not with {}, only with Furl
 {} 不支持，仅 Furl 格式支持
 
@@ -778,6 +784,9 @@ unpacked
 packed
 已压缩
 
+file
+文件
+
 files
 文件
 
@@ -810,6 +819,9 @@ Not everything was extracted
 
 This archive is damaged
 此压缩包已损坏
+
+{} in order
+{}完好
 
 The newest state cannot be read
 无法读取最新状态
@@ -1248,8 +1260,17 @@ Files that are already extracted stay where they are.
 The archive stays as it was.
 压缩包保持原样。
 
-Stop {} {}?
-停止{} {}？
+Stop creating {}?
+停止创建 {}？
+
+Stop extracting {}?
+停止解压 {}？
+
+Stop testing {}?
+停止测试 {}？
+
+Stop changing {}?
+停止更改 {}？
 
 Keep going
 继续执行
@@ -1259,9 +1280,6 @@ The archive is still being read.
 
 The archive is not open.
 压缩包未打开。
-
-Archive
-压缩包
 
 # ---- the windows of Windows, and its right-click menu
 
@@ -1393,6 +1411,9 @@ This link leads nowhere.
 A checksum does not agree.
 校验和不匹配。
 
+The archive is damaged in a place that this file needs.
+此文件所需的压缩包部分已损坏。
+
 This name cannot be used in an archive.
 此名称不能用于压缩包。
 
@@ -1515,6 +1536,12 @@ Furl 出现错误：{}
 
 This version of Windows has no support for archives of this kind.
 此版本的 Windows 不支持此类压缩包。
+
+This version of Windows cannot make TAR.ZST archives. That takes Windows 11.
+此版本的 Windows 无法创建 TAR.ZST 压缩包，需要 Windows 11。
+
+This version of Windows cannot make archives of this kind by itself. Furl needs its own file 7z.dll for that, and it is missing.
+此版本的 Windows 自身无法创建此类压缩包。Furl 需要自带的 7z.dll 文件，但该文件缺失。
 
 # ---- kinds of files
 
@@ -1934,6 +1961,9 @@ CPU {}，最高 {}。
 {} files were skipped
 已跳过 {} 个文件
 
+{} files are damaged
+{} 个文件已损坏
+
 {} matches
 {} 个匹配项
 
@@ -1972,6 +2002,9 @@ Executable
 
 Other methods
 其他方法
+
+The newest state in there could not be read. The new version takes its place, and all others stay.
+无法读取其中的最新状态。新版本将取代它，其他版本全部保留。
 
 There is a newer version than number {}, but it is damaged.
 存在比版本 {} 更新的版本，但已损坏。

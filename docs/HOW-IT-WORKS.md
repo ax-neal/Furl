@@ -348,8 +348,9 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
   not keep owners, access lists or the date when a file was made.
 - On Windows, a link counts as what it leads to. Some lead out of the folder that you pack, and then the archive has more in it than that folder. The app shows
   you these and asks; `furl` says so, and leaves them out with `--links-outside skip`. On Linux links go into archives as links.
-- If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
-  in the app.
+- If a part of an archive gets damaged later, every file that does not need that part still comes out, and Furl names the others. Several files can need the same part: those that were packed together, copies of each other,
+  and files that have pieces in common. What cannot get any smaller, such as photos and videos at Balanced, is stored as it is, and there a bad place only costs the file that it lies in, unless the archive has a password. A lost file never takes the place of an older one on the disk. `furl t` names all that are lost, without extracting anything. A bad sector that the disk cannot read at all is another matter:
+  Furl ends there and says so.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
   complete and has been checked. If you add to an archive or delete from it, the old one only goes when the new one is on the disk for sure, so a power failure costs neither.
 - Tests pack made-up files of every kind at all levels, unpack them and compare every byte. They change archives, cancel jobs at any moment, and break off
@@ -424,6 +425,8 @@ chosen with), and packs in about the time of zstd at its default: from two fifth
 What you pay:
 
 - **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 2.3 and 3.0 GB, Maximum 3.8 and 2.6 GB. zstd needed about 0.1 GB.
+  Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "Processor use" in the settings) and 330 with one; at Fast 560, 340 and 280.
+  If there is not enough, Furl says so and leaves nothing half done.
 - **A busy PC.** Furl keeps all cores busy; `-t 4` limits it to four threads. The fewer cores there are, the less there is of its lead in time: with 8 of
   them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#the-number-of-cores)).
 - **A young format.** Version 1.0 came out in December 2026; ZIP and 7z have been in use for decades. Do not expect other programs to open `.furl` files.
@@ -442,7 +445,7 @@ Where others are better:
 **Is it another program under a new name?** No. The format, the engine and its methods were written for Furl, first in C++ and since version 1.2 in Rust. The
 ideas are not new; many are decades old, and the parts above name them. For `.furl` archives the engine uses nobody else's packer: the
 [few packages](../crates/furl-engine/Cargo.toml) that it is built with lead to the system and the graphics card, or encrypt on Linux. 7-Zip's `7z.dll` comes
-along unchanged, but like the archive library of the system it is only there for other kinds of archives, such as 7z and RAR.
+along unchanged, but like the archive library of the system it is only there for other kinds of archives, such as 7z and RAR. On Windows 10 it also packs 7z, TAR.XZ and TAR.BZ2, which the library of that system cannot.
 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) lists everything that comes from others.
 
 **What if Furl disappears one day?** What you have goes on working: `furl.exe` needs no installation and no internet, so keep a copy beside your archives. The

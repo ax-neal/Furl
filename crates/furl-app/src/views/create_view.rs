@@ -471,6 +471,11 @@ pub struct CreateForm {
     strength: Rc<StrengthBar>,
     labels: Cell<Labels>,
 }
+/// Why this kind cannot be made on this PC, in a few words. Only on Windows 10, and if a file of Furl is gone.
+fn what_is_missing(format: Format) -> Option<&'static str> {
+    engine::can_make(format).err()?;
+    Some(if format == Format::TarZst { t!("Only on Windows 11") } else { t!("Only with 7z.dll, which is missing") })
+}
 /// "Furl, ZIP and 7z"
 fn formats_with_passwords() -> String {
     let names: Vec<&str> = CREATABLE_FORMATS
@@ -625,7 +630,11 @@ impl CreateForm {
         let now = self.draft.borrow().kind().format;
         let entries = CREATABLE_FORMATS.iter().map(|f| {
             let (icon, chosen) = (if f.format == now { Icon::Check } else { Icon::None }, f.format);
-            MenuItem::new(f.name, icon, when(&self.me, move |form: &Self| form.choose(chosen))).note(words::of(f.about))
+            let item = MenuItem::new(f.name, icon, when(&self.me, move |form: &Self| form.choose(chosen)));
+            match what_is_missing(f.format) {
+                Some(missing) => item.note(missing).enabled(false),
+                None => item.note(words::of(f.about)),
+            }
         });
         let start = CREATABLE_FORMATS.iter().position(|f| f.format == now).unwrap_or(0);
         // Under the field, in line with its right end.
@@ -719,6 +728,10 @@ impl CreateForm {
         }
         if d.next_of.is_some() {
             return true; // nobody can have typed anything
+        }
+        // typed at the end of the name, or remembered from another PC
+        if let Err(why) = engine::can_make(d.kind().format) {
+            return point_at(&self.name, &words::of_error(&why));
         }
         if d.encrypted() && d.password.is_empty() {
             return point_at(&self.password, t!("Type a password, or turn protection off."));

@@ -95,6 +95,10 @@ finished parts are let go of while others are still in work (`Needed`). Otherwis
 (`base/agenda.rs`): the longest tasks first, but whatever a finished one leads to before the next long one, and block sorts as soon as an L3 cache has room for their
 tables; threads with nothing else to do join them. There are no phases with a wait at their end.
 
+All of that takes it for granted that the archive is in order, and ends at the first mistake. If the target keeps a list (`Target::keeps_a_list`: extracting and testing), `salvage.rs` goes on then: `lost_blocks` finds what is wrong in the group where it
+happened, the index tells how far that reaches, the files that it reaches are refused, and all that are still to come go the same way once more. So nothing about damage belongs into the usual way. Whoever checks what Furl itself has just made
+(`read_back`), or compares with old contents (`older.rs`), keeps no list, and hears of the first mistake: that must stay so.
+
 ## Versions (`ledger.rs`, `versions.rs`, `older.rs`, `forget.rs`)
 
 An archive that keeps versions grows in place.
@@ -125,7 +129,19 @@ its version and that of the format (`program::MARK`), because no other one is ce
 - `borrowed.rs` goes through 7z.dll (`seven_zip.rs`), which comes first for 7z and RAR: the one beside the program, as that is the one it was tested with, or else that
   of an installed 7-Zip.
 
-`write.rs` creates and changes them. `ParallelPacker` (`pack.rs`) lets the library's single-threaded coders work on parts side by side and joins the results.
+libarchive has functions for filters that it was built without. These start a program of that name, from the current folder as well, and Furl up to 1.5.6 let that happen. `Library` tries each filter once and leaves out all that do not work by themselves
+(`leave_out_what_it_cannot`): whoever needs another filter adds it there. `no_other_program_is_started` in `crates/furl-cli/tests/cli.rs` watches over it.
+
+**Which archive is it?** ZIP files are found from their end, and an archive can have others in it as they are. So an end record only counts if its positions fit the file, or if what stands in front is a program or nothing that is an
+archive itself (`ZipDirectory::look_for`, `Without::Another`). All parts of a file (`Volumes`) are joined before anybody looks. libarchive looks for the end as well and does not mind: if there is a foreign one it gets the ZIP file from
+front to back (`Manner::no_directory`). `archives_with_archives_in_them` cuts archives at every place.
+
+`write.rs` creates and changes them. `ParallelPacker` (`pack.rs`) lets the library's single-threaded coders work on parts side by side and joins the results. What the library of the system does not
+have (`can_make`), as on Windows 10, the coders of 7z.dll pack in the same parts (`pack_with_7zip`); only ZSTD has nobody else.
+
+`tar_writer.rs` writes the headers of TAR archives as libarchive 3.8 does, to the byte: older ones refuse names or shorten them in another way. `the_headers_of_libarchive` compares both. That library only writes encrypted ZIP files now.
+
+Tests that go through all kinds ask `is_makeable()`, which knows what each system has to be able to do. A new kind, or one that Windows 10 lacks, goes in there.
 
 What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old_code_pages()`), for the libraries of 7-Zip and Windows as well. So the programs' manifest
 (`crates/furl.manifest`) must not switch the character set of the process to UTF-8. Tests have no manifest: what depends on one belongs in
@@ -193,10 +209,12 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Several inputs can have the same name, and their files come together under it: which name a file gets there ("a", "a (2)") depends on what the others have at that moment. So no name says whose file the version
   before has. `Shared` knows such names. What may be the last copy of something out of reach stays beside the files that have the names now. That can also be an older state of a file that is there,
   and there would be one more every time, so no more than twice as many stay as there are inputs (`add_beside`). Whatever is not among them is in an earlier version, and these stay (`Stats::stale`) for as long as anything is out of reach.
+  If the inputs are files themselves, the second one is called "a (2)", and that lies below the name of no input: `wanted_by_several` says whose name it is. By size and date alone such a file can pass for that of another input, so `is_certain` says when it has to be read.
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.
-- What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one.
+- What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one. A file with the name of the folder does not belong to it: "notes/" in `UpdateRequest::remove` is the
+  folder, "notes" the file if there is one.
 
 **Files**
 - A file that has lost a part must never pass for complete. `Source::is_complete` compares what has been read of it with what should have been, at every part and in the end,
@@ -238,5 +256,6 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   `held()`, which is what `forget` looks for.
 - A lock takes the right to write to the file, is gone as soon as the file is closed, and some disks have none. But who may only change the folder can replace the file all the same, and `give_way` closes it at the moment that matters. So
   whoever changes or replaces an archive has a `Claim` as well (`io/linux/claim.rs`): a name that the kernel keeps for a program, which takes no rights and no file, and ends with the program. Furl up to 1.5.6 only knows the lock, so both stay.
+  Between opening a file and claiming it another Furl can have replaced it and be done: whoever has claimed one looks whether its name still leads to it (`for_us_alone`).
 - What Linux takes from archives must stay in the folder that somebody has named: links are made when all else is done, nothing goes through one that is there already
   (`Ways` in `contents.rs`), and `disk_name` turns nothing back into a byte that is a letter, a dot or a `/`.

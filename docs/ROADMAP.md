@@ -17,27 +17,40 @@ new ones. Pushing and releasing is left to the owner.
 - **Published:** 1.5.6, on 28 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
 - **Three branches** (the owner on 26 December): `main` is what has been released, `dev` is the next release and could go out at any time, `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version
   of the format begins on `experimental`, which takes over what `dev` has.
-- **The next release, 1.5.7,** has corrections above all: last backups that `--keep` could delete, and other findings of an audit of 1.5.6 and of a review of everything that can go wrong. It also has the owner's wishes below. It waits for the owner's word.
-- **After that, 1.6** with [version 5 of the format](#version-5-of-the-format), from `experimental`, which this roadmap belongs to. It has all of `dev` up to 29 December.
-- **On GitHub:** #13 and #14 are planned. Pull request #15 is answered and closed.
+- **The next release, 1.5.7,** goes out on 29 December. It closes holes through which a download could start a program, and has corrections above all: last backups that `--keep` could delete, archives inside of archives, and other findings of two audits and three reviews. It also has the owner's wishes below.
+- **After that, 1.6** with [version 5 of the format](#version-5-of-the-format), from `experimental`, which this roadmap belongs to. It has all of 1.5.7.
+- **On GitHub:** #13 and #14 are on `dev`. #18 and #19 come from the pull requests #15 to #17. A pull request stays open until its issue is fixed.
 
 ## Wishes
 
-Done on `dev`, all from the owner on 28 December:
+Done in 1.5.7, from the owner on 28 December:
 
-- [x] **The app reacts more quickly.** What people do all the time took about 1 ms already; the start was slow and is a quarter quicker ([numbers](RESEARCH.md#the-pace-of-the-app-28-december)).
+- [x] **The app reacts more quickly.** What people do all the time took about 1 ms already; the start was slow and is a quarter quicker ([numbers](RESEARCH.md#the-pace-of-the-app)).
 - [x] **A better animation for furling and unfurling.** Even, tied to the real speed, without a jump at the end.
 - [x] **Text in the compact look is easy to read.** It has its normal size there; the layout alone saves the space.
 - [x] **Charts in the README that anybody can read.** Plain bars from zero with a number on each. No points and lines: "this type of graph isn't good".
 
 Open:
 
-- [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). On `dev`: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
+- [ ] **The app is to get quicker still** (the owner on 29 December). Done: from a double click to the contents of an archive it takes 47 ms instead of 129 ([how](RESEARCH.md#the-pace-of-the-app)), and "Furl here" begins at once. Still to be looked at: archives with a million files, what the window costs a running job, and what the app needs while it does nothing. From the audit of 29 December: sorting with as many threads as the process may use
+  (four instead of sixteen on four processors: a search in 30,000 files took 1.0 ms instead of 2.2), the first rows of a very large folder in the very first picture, and less to copy when an archive changes.
+- [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
+- [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). In 1.5.7: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
-- [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
-  Verify that users can start compression from a selection of files or folders without opening “Show more options”.
-- [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The pull request is answered and closed since 29 December: it was good work, but `base/simd` on `experimental` does the same for ARM64 already, its
-  `furl.exe` starts another program beside it without a look at what that is, and nobody here can test such a processor. After version 5 a build out of `base/simd` with the 16-byte instructions of x86-64 would be a small step, as a download of its own. Whether Furl is to support them is up to the owner.
+- [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). In 1.5.7: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
+  It takes no certificate, but a way that Microsoft calls one for trying things out, see [below](#decisions). Tried in virtual machines ([what and where](RESEARCH.md#the-right-click-menu-of-windows-11-29-december)); nobody has used it on a real PC yet.
+- [ ] [#18 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/issues/18): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The owner decided on 29 December: Furl runs there as well, **with the same download,
+  and falls back by itself.** It comes with 1.6, on the layer `base/simd` of `experimental`: the program looks at the processor first, as it does now, and instead of giving up loads a second build of itself as a library, in the same process. It comes from the pull requests #15 and #16, whose author has such a processor and offers to run the tests there before the release. #16 stays open until then.
+- [x] [#19 — Windows 10 cannot make 7z and TAR.XZ, and TAR archives only with Latin names](https://github.com/rockenrooster/Furl/issues/19). The library of Windows 10 packs nothing but GZIP and refuses names beyond Latin-1, which nobody here had noticed. Now `7z.dll` packs 7z, TAR.XZ and TAR.BZ2 there, and Furl writes the headers of
+  TAR archives itself, everywhere and byte for byte as before. TAR.ZST still takes Windows 11. Pull request #17 wanted to bring a newer libarchive along: 1.8 MB, and six projects whose security fixes somebody would have to follow.
+
+Proposed by Claude on 29 December, after the owner had asked for ideas that fit. Whatever the owner does not want is struck out:
+
+- [x] **"Furl here" begins at once.** It waited 0.4 seconds for more files, and a second if there were several, because Explorer starts Furl once for each of them. But Explorer says how many are selected if it is asked.
+- [x] **The PC stays awake while Furl works.** A long backup stopped when nobody touched the PC, and went on when somebody woke it up.
+- [ ] **Damage can be repaired.** Whoever wants it adds some percent to an archive, from which Furl makes damaged places good again. If the format has to know of it, it comes with version 5. A design is being made on `experimental`.
+- [ ] **To go back to an earlier version** of a folder only writes the files that are different now, instead of all of them.
+- [ ] **What has changed between two versions:** which files are new, others or gone, in the app and with `furl v`.
 
 ## Version 5 of the format
 
@@ -68,11 +81,12 @@ What could still make archives smaller stands in the [dream sheet](DREAM-SHEET.m
 Many people who read about Furl do not believe the numbers: they suspect that it was made to fit the data of its benchmarks. The owner passed on a review of these comments on 28 December 2026. What it asks for, in its order, and how far that is:
 
 - [x] **Data that Furl was not made with.** 339 folders with one kind of files each, collected after the methods had been released; [the README](../README.md#how-it-compares) and [BENCHMARKS.md](BENCHMARKS.md) show all of them, also where Furl loses.
-- [ ] **Data that others have chosen,** picked after a release. `bench/public.json` has 14 public sets with sources and checksums; being measured on 29 December.
-- [x] **Trade-offs instead of single bars:** size against time, and the memory that it takes.
-- [ ] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
+- [x] **Data that others have chosen,** picked after a release: 14 public sets with sources and checksums, [all results](BENCHMARKS-PUBLIC.md) with 1.5.6. Balanced is 6 % smaller than 7-Zip at its strongest on average, but larger for 6 of the 14; Maximum is smaller for 13.
+  What that shows for the next methods: programs with many libraries (VLC) and source code in one file.
+- [x] **Not only size:** size, time to pack and time to unpack stand side by side, and the memory that it takes in the tables.
+- [x] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
 - [ ] **Everybody can repeat it:** `python bench/public.py measure FOLDER` fetches, checks, measures and compares. It has to run once on a PC that has nothing of this.
-- [ ] **Processor time,** not only time and memory. One thread and four, in the same run. Energy and little memory are still open.
+- [x] **Processor time,** not only time and memory: on that page now, and [one thread and four](BENCHMARKS.md#one-thread-and-four). With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.
 - [ ] **What each part of Furl brings:** the same data with one part switched off at a time (repeats, methods for text, programs, sound and photographs, packed files).
 - [ ] **From 1 KB to 100 GB, and up to a million files.** `bench/scale.py` is there and comes after that run.
 - [x] **A page about safety:** [SAFETY.md](SAFETY.md) says what a hostile archive can try, what stops it, what has been tested, and what Furl does not do.
@@ -90,8 +104,13 @@ What tests and reviews have shown, and what is not closed yet:
 - **Extracting:** a moment is left between the last look at a file that may be replaced and the replacement.
 - **Two inputs of the same name,** one out of reach while files of that name in the other one change again and again: so that there is not one more every time, no more than twice as many old copies stay in the newest version as there are inputs. If the other input goes away later, its last copy may only be in an
   earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.
-- **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before. Not measured on a cold disk, a network drive or a pool.
-- **Every job starts as many threads as there are processors,** however little it has to do. To start them only when there is something for them to do would be better for people and for the tests. That is a change of `base/pool.rs` that nobody has tried.
+- **Two inputs of the same name, and only one of them has a certain file.** If that one goes, or is out of reach, and at the same time the other input gets a file with the same name, size and date but other contents, the new version takes it for the one that it knows. The same goes for any file that somebody replaces by such a one; `--read-all` reads them all.
+- **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before, and 100 if each of them has a folder of its own, because every folder is opened for that. Not measured on a cold disk, a network drive or a pool.
+- **Sectors that a disk cannot read.** From an archive with damaged bytes Furl gets all that is left. If the disk refuses to read a place, Furl ends there, for all kinds of archives: it cannot tell a bad sector from a drive that has gone.
+
+- **The second version of an archive.** If damage wipes out just the 4 KB that say where it is, Furl takes it for one that was never finished: it shows the first version and says nothing. With three versions or more it notices.
+- **The menu of Windows 11** has been tried in virtual machines only. Furl knows its package by the name; that it comes from Furl's own folder is all that is checked.
+- **Two tests with a graphics card** fail on the test machine with Windows 10, with 1.5.6 as well (`with_a_graphics_card`, `a_card_with_work_left`). Why is not known; that machine has no real card.
 
 ## Research list
 
@@ -101,6 +120,8 @@ What tests and reviews have shown, and what is not closed yet:
 
 ## Decisions
 
+- **The menu of Windows 11 comes with a package that nobody has signed** (the owner on 29 December). Windows takes that from an administrator, although Microsoft [means it](https://learn.microsoft.com/windows/msix/package/unsigned-package) for trying things out. If a later Windows refuses it, the entry is only in the old menu, as in 1.5.6, and nothing
+  else is lost. Without it fewer and fewer people would find Furl there at all: since October 2026 updates of Windows take "Show more options" away, step by step. With a signature only its publisher would change: SignPath Foundation signs open source for nothing, if they take so young a project and builds come from GitHub; Certum takes from 69 euros a year.
 - **New archives are always of the latest version** of the format. Every group says of which *vintage* the codecs were that made it (`Vintage` in `index.rs`): an update keeps old groups as they are, so both kinds stand next to each other in one archive.
 - **Self-extracting archives of older versions** get the program of this version when they are changed. The old one in front could not read what they become.
 - **Linux: the command line tool and the engine first.** The app is made of Direct2D, DirectComposition and Explorer, none of which is there.
@@ -133,8 +154,6 @@ Pull requests #1 to #8, #10 and #12 and issue #9 were checked point by point, by
 
 ## For the owner
 
-- **Is Furl to go on when a `.furl` archive is damaged?** To extract everything ends at the first damaged part, and then even files that are in order do not come out, unless somebody names them one by one. From ZIP and 7z files Furl gets all that can be had and says what is missing. The README and
-  `HOW-IT-WORKS.md` name this limit. To do the same for `.furl` would be a task of its own, in the unpacker.
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
   longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.

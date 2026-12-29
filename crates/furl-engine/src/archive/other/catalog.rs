@@ -261,9 +261,15 @@ impl<'a> Outcome<'a> {
     }
     /// Nothing is wrong with a link: it just cannot be extracted.
     pub fn link(&self, item: u32, why: Error) -> Res {
-        self.target.refuse(item, why)?;
+        if !self.target.is_a_test() {
+            self.target.refuse(item, why)?;
+        }
         self.done();
         Ok(())
+    }
+    /// Whether nothing is wrong with any of them so far.
+    pub fn is_good(&self) -> bool {
+        lock(&self.first).is_none()
     }
     pub fn result(self) -> Res {
         let first = self.first.into_inner().unwrap_or_else(|e| e.into_inner());

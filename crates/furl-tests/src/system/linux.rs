@@ -16,6 +16,9 @@ use crate::folders::each_in;
 pub const LOCKS_FILES: bool = false;
 
 /// Its mode.
+pub fn has_old_library() -> bool {
+    false
+}
 pub fn attributes_of(m: &Metadata) -> u32 {
     m.mode()
 }

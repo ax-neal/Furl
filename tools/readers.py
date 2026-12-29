@@ -106,6 +106,34 @@ def made_by_python(path, files):
                 t.addfile(i, io.BytesIO(data or b""))
 
 
+def before_1970(run, at):
+    """TAR has whole seconds then, and a file must not get another one. Half a second before 1970 is a part of the second -1."""
+    times = {"old/" + str(i) + " ж": t for i, t in enumerate([-1_500_000_000, -1_000_000_000, -999_999_900, -500_000_000, -100, 0, 100, 500_000_000, 1_500_000_000])}
+    for name, t in times.items():
+        path = os.path.join(at, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b"x")
+        os.utime(path, ns=(t, t))
+    def furl(*args):
+        code, said = run(*args)
+        if code:
+            wrong.append(f"furl {' '.join(args)}: ends with {code}: {said[-300:]}")
+
+    furl("a", "old.tar", "old")
+    with tarfile.open(os.path.join(at, "old.tar")) as t:
+        for i in t:
+            if i.isfile() and not 0 <= times[i.name] - round(float(i.mtime) * 1e9) < 1_000_000_000:
+                wrong.append(f"old.tar: {i.name} from {times[i.name]} ns has the time {i.mtime}")
+    for kind in ("tar", "zip", "7z"):
+        furl("a", f"old.{kind}", "old")
+        furl("x", f"old.{kind}", "-o", f"out-old-{kind}")
+        for name, t in times.items():
+            now = os.stat(os.path.join(at, f"out-old-{kind}", name)).st_mtime_ns
+            if not 0 <= t - now < 1_000_000_000:
+                wrong.append(f"old.{kind}, read by Furl: {name} from {t} ns has the time {now} ns")
+
+
 def attempt(run, at, seven_zip):
     """`run`: starts Furl in this folder and returns how it ends and what it says."""
     rng = random.Random(1)
@@ -174,6 +202,7 @@ def main(args):
             p = subprocess.run([program, *words, "-1"], cwd=at, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
             return p.returncode, (p.stdout + p.stderr).strip()
         attempt(run, at, seven_zip)
+        before_1970(run, at)
     print("\n".join("WRONG: " + x for x in wrong) or f"others read what Furl makes, and the other way round{'' if seven_zip else ', but there is no 7-Zip to try'}, {time.perf_counter() - start:.0f} s")
     return bool(wrong)
 

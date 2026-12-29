@@ -18,6 +18,112 @@ fn furl(folder: &Path, args: &[impl AsRef<OsStr>]) -> (i32, String, String) {
     (done.status.code().unwrap(), text(done.stdout), text(done.stderr))
 }
 
+/// Writes down in the file `FURL_MARK` that it has been started, if it has the name of another program. That comes before anything else that a
+/// test program does, whatever it is told. So copies of this one can stand for programs that nobody may start.
+extern "C" fn say_that_it_runs() {
+    let Some(mark) = std::env::var_os("FURL_MARK") else { return };
+    let own = std::env::current_exe().unwrap_or_default();
+    let name = own.file_stem().unwrap_or_default();
+    if !name.to_string_lossy().starts_with("cli") {
+        _ = std::fs::write(mark, name.as_encoded_bytes());
+        std::process::exit(0);
+    }
+}
+#[used]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+static FIRST: extern "C" fn() = say_that_it_runs;
+
+/// libarchive can be told to start programs for what it cannot do itself, and does so without being told if it was built without a filter: any program
+/// of that name, from the current folder as well. Whoever opens a file that came with such a program must not start it.
+#[test]
+fn no_other_program_is_started() {
+    let s = Scratch::new("cli-others");
+    let (work, own, path) = (s.join("work"), s.join("own"), s.join("path"));
+    let ending = std::env::consts::EXE_SUFFIX;
+    let names = "lz4 lzop lrzip grzip zstd zstdcat unzstd pzstd xz unxz xzdec lzma unlzma lzip plzip lunzip bzip2 bunzip2 pbzip2 gzip gunzip zcat pigz compress \
+                 uncompress uudecode 7z 7za 7zr 7zz tar bsdtar zip unzip rar unrar cabextract cpio rpm2cpio sh cmd";
+    let this = std::env::current_exe().unwrap();
+    for folder in [&work, &own, &path] {
+        std::fs::create_dir_all(folder).unwrap();
+        for name in names.split_whitespace() {
+            let to = folder.join(format!("{name}{ending}"));
+            std::fs::hard_link(&this, &to).or_else(|_| std::fs::copy(&this, &to).map(|_| ())).unwrap();
+        }
+    }
+    let usual = std::env::var_os("PATH").unwrap_or_default();
+    let furl = own.join(format!("furl{ending}"));
+    let built = Path::new(env!("CARGO_BIN_EXE_furl")).to_path_buf();
+    // tools/linux/tests.sh has it in a folder of PATH, under that very name
+    let mut places = std::env::split_paths(&usual).map(|folder| folder.join(&built));
+    let built = if built.exists() { built } else { places.find(|p| p.exists()).expect("there is no furl") };
+    std::fs::copy(built, &furl).unwrap();
+    // libraries that lie beside it are its own, but not those of the folder somebody is in
+    for name in ["7z.dll", "archiveint.dll", "7z.so", "libarchive.so.13"] {
+        std::fs::hard_link(&this, work.join(name))
+            .or_else(|_| std::fs::copy(&this, work.join(name)).map(|_| ()))
+            .unwrap();
+    }
+    let all = [&path].into_iter().cloned().chain(std::env::split_paths(&usual));
+    let all = std::env::join_paths(all).unwrap();
+    // what has been started by it
+    let started_by = |program: &Path, args: &[&str], mark: &str| {
+        let mark = s.join(mark);
+        let mut c = Command::new(program);
+        c.args(args).current_dir(&work).env("PATH", &all).env("FURL_MARK", &mark).stdin(std::process::Stdio::null());
+        c.output().unwrap();
+        std::fs::read(&mark).ok().map(|name| String::from_utf8(name).unwrap())
+    };
+    // they would tell
+    for (i, folder) in [&work, &own, &path].into_iter().enumerate() {
+        let said = started_by(&folder.join(format!("lz4{ending}")), &["-d", "-q"], &format!("known {i}"));
+        assert_eq!(said.as_deref(), Some("lz4"), "a program that is started does not say so");
+    }
+
+    let text = b"hello, hello, hello";
+    let begins: [(&str, &[u8]); 15] = [
+        ("lz4", b"\x04\x22\x4d\x18\x60\x40\x82\x05\0\0\x80hello\0\0\0\0"),
+        ("old.lz4", b"\x02\x21\x4c\x18\x06\0\0\0\x50hello"),
+        ("zst", b"\x28\xb5\x2f\xfd\x20\x05\x29\0\0hello"),
+        ("lz", b"LZIP\x01\x0c"),
+        ("lzma", b"\x5d\0\0\x80\0\xff\xff\xff\xff\xff\xff\xff\xff\0"),
+        ("xz", b"\xfd7zXZ\0\0\x04\xe6\xd6\xb4\x46"),
+        ("bz2", b"BZh91AY&SY"),
+        ("gz", b"\x1f\x8b\x08\0\0\0\0\0\0\x03"),
+        ("Z", b"\x1f\x9d\x90"),
+        ("lzo", b"\x89LZO\0\x0d\x0a\x1a\x0a"),
+        ("lrz", b"LRZI\0\x06"),
+        ("grz", b"GRZipII\0\x02\x04:)"),
+        ("uu", b"begin 644 a.txt\n"),
+        ("rpm", b"\xed\xab\xee\xdb\x03\0\0\0"),
+        ("cab", b"MSCF\0\0\0\0"),
+    ];
+    save(work.join("in/a.txt"), text);
+    let mut names = Vec::new();
+    for (kind, begin) in begins {
+        for name in [format!("a.txt.{kind}"), format!("a.tar.{kind}")] {
+            save(work.join(&name), [begin, &text.repeat(100)].concat());
+            names.push(name);
+        }
+    }
+    let new = "furl zip 7z tar tar.gz tar.bz2 tar.xz tar.zst tar.lz4 tar.lz tar.lzma tar.Z rar iso cab cpio";
+    names.extend(new.split_whitespace().map(|kind| format!("new.{kind}")));
+    std::thread::scope(|scope| {
+        for some in names.chunks(names.len().div_ceil(8)) {
+            let (furl, started_by) = (&furl, &started_by);
+            scope.spawn(move || {
+                for name in some {
+                    for args in [&["a", name, "in"][..], &["t", name], &["x", name, "-y", "-o", "out"]] {
+                        let started = started_by(furl, args, &format!("mark {name}"));
+                        assert_eq!(started, None, "furl {args:?} starts a program");
+                    }
+                }
+            });
+        }
+    });
+    assert!(work.join("new.zip").exists() || !furl_tests::with_library(), "nothing has been tried");
+}
+
 #[test]
 fn everyday_use() {
     let s = Scratch::new("cli");
@@ -147,6 +253,54 @@ fn what_damage_leaves_out() {
     assert_eq!(load(s.join("5/in/a.txt")), b"one");
 }
 
+/// From a damaged archive everything comes out that the damage has not reached. The rest is named, with the reason, and the exit code says that something is missing. What was there before stays.
+#[test]
+fn what_is_left_of_a_damaged_archive() {
+    let (s, mut c) = (Scratch::new("cli-leftover"), Content::new("cli-leftover"));
+    let names = ["1 first", "2 lost", "3 its copy", "4 last"];
+    let lost = c.make(Kind::Random, 700_000);
+    for password in [&[][..], &["-p", "secret"]] {
+        let run = |args: &[&str]| furl(s.path(), &[args, password].concat());
+        // An encrypted block is good or not, with all that is in there. So the others get one of their own: text is not stored as it is.
+        let others = if password.is_empty() { Kind::Random } else { Kind::Text };
+        let (first, last) = (c.make(others, 300_000), c.make(others, 200_000));
+        let data = [&first, &lost, &lost, &last];
+        names.iter().zip(data).for_each(|(name, data)| save(s.join("in").join(name), data));
+        let why = if password.is_empty() {
+            "A checksum does not agree."
+        } else {
+            "is damaged in a place that this file needs."
+        };
+        assert_eq!(run(&["a", "a.furl", "in", "-1"]).0, 0);
+        let mut bad = load(s.join("a.furl"));
+        // most of the archive is what cannot be packed, and that is in the middle
+        let middle = bad.len() / 2;
+        bad[middle] ^= 1;
+        save(s.join("a.furl"), &bad);
+        save(s.join("out/in/2 lost"), "mine");
+        let (code, said, complaint) = run(&["x", "a.furl", "-o", "out", "-y"]);
+        let there = files_in(&s.join("out/in"));
+        assert_eq!((code, there.len()), (1, 3), "{complaint}");
+        assert!(there[names[0]] == *data[0] && there[names[1]] == b"mine" && there[names[3]] == *data[3]);
+        let lines: Vec<&str> = complaint.lines().collect();
+        let named = |line: &str, name| line.starts_with("skipped: ") && line.contains(name) && line.contains(why);
+        assert!(lines.len() == 2 && named(lines[0], names[1]) && named(lines[1], names[2]), "{complaint}");
+        assert!(said.starts_with("2 files, 500.0 KB"), "{said}");
+        let (code, said, complaint) = run(&["t", "a.furl"]);
+        let lines: Vec<&str> = complaint.lines().collect();
+        assert!(code == 1 && said.is_empty() && lines.len() == 3, "{code}: {said}{complaint}");
+        assert!(lines[0].starts_with("damaged: in") && lines[0].contains(names[1]) && lines[1].contains(names[2]));
+        assert!(lines[2].contains("2 files are in order"), "{complaint}");
+        std::fs::remove_dir_all(s.join("out")).unwrap();
+        // somebody who does not know the password gets nothing, and no list
+        if !password.is_empty() {
+            let (code, said, complaint) = furl(s.path(), &["x", "a.furl", "-o", "out", "-p", "wrong"]);
+            assert!(code != 0 && said.is_empty() && complaint.contains("password"), "{code}: {said}{complaint}");
+            assert!(!s.join("out").exists());
+        }
+        std::fs::remove_file(s.join("a.furl")).unwrap();
+    }
+}
 /// The page with the newest state of an archive with versions cannot be read. Whether the power went off or something is damaged, everybody hears of it, and nothing goes that
 /// somebody may want.
 #[test]
@@ -173,16 +327,29 @@ fn a_page_that_nobody_can_read() {
         bytes[newer + from..newer + to].iter_mut().for_each(|b| *b = !*b);
         save(s.join("v.furl"), &bytes);
         let out = format!("out {what}");
-        for args in [&["t", "v.furl"][..], &["l", "v.furl"], &["v", "v.furl"], &["x", "v.furl", "-o", &out]] {
+        for args in [
+            &["t", "v.furl"][..],
+            &["l", "v.furl"],
+            &["v", "v.furl"],
+            &["x", "v.furl", "-o", &out],
+            &["x", "v.furl", "in/a.txt", "-o", "one"], // this file has been another one since
+            &["x", "v.furl", "*.txt", "-o", "some"],
+        ] {
             let (code, said, complaint) = run(args);
             assert_eq!(code, 1, "{what}, {args:?}: {said}");
             assert!(
                 complaint.contains("The newest state of this archive cannot be read"),
                 "{what}, {args:?}: {complaint}"
             );
+            assert_eq!(complaint.matches("The newest state").count(), 1, "{what}, {args:?}: {complaint}");
             assert!(!said.contains("in order"), "{what}, {args:?}: {said}");
         }
-        assert!(run(&["i", "v.furl"]).1.contains("The newest state"), "{what}");
+        let (code, said, _) = run(&["i", "v.furl"]);
+        assert!(code == 1 && said.contains("The newest state"), "{what}: {code}, {said}");
+        // whoever takes something out of it makes another state as well
+        save(s.join("d.furl"), &bytes);
+        let (code, _, complaint) = run(&["d", "d.furl", "in/a.txt"]);
+        assert!(code == 1 && complaint.contains("The newest state in there could not be read"), "{what}: {complaint}");
         assert_eq!(load(s.join(&out).join("in/a.txt")), b"two and more", "{what}");
         assert_eq!(
             run(&["x", "v.furl", "-v", "2", "-o", "asked", "-y"]).0,
@@ -296,7 +463,7 @@ fn the_last_one_goes() {
     let run = |args: &[&str]| furl(s.path(), args);
     for name in ["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz", "a.tar.zst"] {
         let kind = name.rsplit('.').next().unwrap();
-        if kind == "7z" && !furl_tests::with_7zip() || kind != "furl" && !furl_tests::with_library() {
+        if kind != "furl" && (!furl_tests::with_library() || !furl_tests::can_be_made(name)) {
             continue;
         }
         let is = |want: &[(&str, &str)], what: &str| {
@@ -527,6 +694,15 @@ fn at_a_terminal() {
             });
         }
     });
+    // Before that, while it still begins. Until it has said how it wants to hear of Ctrl+C the system ends it.
+    #[cfg(target_os = "linux")]
+    for i in 0..60 {
+        let mut t = Terminal::start(exe, &["x", "locked.furl", "-o", "never"], s.path());
+        std::thread::sleep(std::time::Duration::from_micros(100 * i));
+        t.interrupt();
+        let (code, screen) = t.end();
+        assert!(code == 130 || code == -libc::SIGINT, "{code}, {screen:?}");
+    }
     // in the middle of the work, and more than once, as impatient people do
     let mut content = Content::new("terminal");
     let new: Vec<(String, Vec<u8>)> =

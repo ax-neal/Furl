@@ -1,8 +1,8 @@
-"""Whether the tools for tests and benchmarks notice what is wrong: each gets a mistake of a kind that it once took for success. Two seconds; part of tools/check.py.
+"""Whether the tools for tests and benchmarks notice what is wrong: each gets a mistake of a kind that it once took for success. Some seconds; part of tools/check.py.
 
     python tools/selftest.py
 """
-import contextlib, importlib.util, io, json, os, pathlib, stat, subprocess, sys, tempfile, zipfile
+import contextlib, importlib.util, io, json, os, pathlib, re, shutil, stat, subprocess, sys, tarfile, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wrong = []
@@ -71,6 +71,55 @@ def suite(work):
         r = ends(tool.run_all, {"unit": (path, folder)}, [], [])
         check(f"suite.py, a test that fails and then {what}: {r}", r == right and os.path.exists(ran))
         os.remove(ran)
+    # That only counts if all others have come to an end the first time. A program that crashes behind the first test that fails knows nothing about the second one.
+    fails, result = "test a ... FAILED", "test result: FAILED. {}"
+    for what, first, right in [
+        ("the other one is good", [fails, "test b ... ok", result.format("1 passed; 1 failed; 0 ignored")], 0),
+        ("the other one is ignored", [fails, "test b ... ignored", result.format("0 passed; 1 failed; 1 ignored")], 0),
+        ("the other one has never run", [fails], 1),
+        ("the other one has never run, and it looks as if", ["test result: ok. 1 passed; 0 failed; 0 ignored", fails], 1),
+        ("nobody says which one has failed", [result.format("1 passed; 1 failed; 0 ignored")], 1),
+    ]:
+        for seeds in [], [7]:
+            path, folder = program("ends", both)
+            with open(os.path.join(work, "ends.py"), "w") as f:
+                f.write(f"import os, sys\nassert '--list' in sys.argv or os.environ.get('FURL_SEED') == {'7' if seeds else None!r}\n"
+                        f"print({both!r} if '--list' in sys.argv else 'test result: ok. 1 passed; 0 failed; 0 ignored' if '--exact' in sys.argv else {chr(10).join(first)!r})\n"
+                        "sys.exit(0 if len(sys.argv) > 1 else 101)\n")
+            r = ends(tool.run_all, {"unit": (path, folder)}, [], seeds)
+            check(f"suite.py, a test fails and is good alone, {what}, seeds {seeds}: {r}", r == right)
+
+
+def fuzz(work):
+    """A stage that does not exist, or a program that ends too early, has no failures either."""
+    tool = load("tools/fuzz.py")
+    real = tool.subprocess.run
+    try:
+        for what, code, said, right in [
+            ("good", 0, "codecs 9 cases, 1.0 s\nall 12 checks passed, 1.0 s", 0),
+            ("a failure", 1, "  FAILED: something\n1 of 12 checks FAILED, 1.0 s", 1),
+            ("a name that no stage has", 0, "seed 1\nall 0 checks passed, 0.0 s", 1),
+            ("it ends in the middle", 0, "seed 1\ncodecs 9 cases, 1.0 s", 1),
+            ("it says nothing", 0, "", 1),
+        ]:
+            tool.subprocess.run = lambda command, **_: tool.subprocess.CompletedProcess(command, code, said, "")
+            r = ends(tool.run_all, ["one"], "1", "1", [])
+            check(f"fuzz.py, {what}: {r}", r == right)
+    finally:
+        tool.subprocess.run = real
+
+
+def linux(work):
+    """The programs are listed by hand there: one that is missing would never run, and nobody would hear of it."""
+    with open(os.path.join(ROOT, "tools", "linux", "tests.sh"), encoding="utf-8") as f:
+        listed = re.search(r"^all=\((.*)\)$", f.read(), re.M)[1].split()
+    there = {"furl_engine"}
+    for crate in "furl-cli", "furl-tests":
+        folder = os.path.join(ROOT, "crates", crate, "tests")
+        there |= {x.name.removesuffix(".rs") for x in os.scandir(folder) if x.name.endswith(".rs") or os.path.exists(os.path.join(x.path, "main.rs"))}
+    if any("#[test]" in x.read_text(encoding="utf-8") for x in pathlib.Path(ROOT, "crates", "furl-cli", "src").rglob("*.rs")):
+        there.add("furl")
+    check(f"tests.sh runs {sorted(listed)}, and there are {sorted(there)}", set(listed) == there and len(listed) == len(there))
 
 
 def check_all(work):
@@ -86,6 +135,23 @@ def check_all(work):
         finally:
             subprocess.run, sys.argv = real, words
         check(f"check.py, {what}: {code}, {out.getvalue()!r}", not code and "all good" in out.getvalue() and ("a went well alone" in out.getvalue()) == right)
+    # the lints run in a thread of their own, and what goes wrong with that must not pass for lints that are good
+    real, words, code, out = subprocess.run, sys.argv, None, io.StringIO()
+
+    def no_clippy(command, **_):
+        if "clippy" in command:
+            raise FileNotFoundError("cargo")
+        return subprocess.CompletedProcess([], 0, "good\n", "")
+
+    subprocess.run, sys.argv = no_clippy, ["check.py", "--only", "unit"]
+    try:
+        with contextlib.redirect_stdout(out):
+            load("tools/check.py")
+    except SystemExit as e:
+        code = e.code
+    finally:
+        subprocess.run, sys.argv = real, words
+    check(f"check.py, lints that cannot be started: {code}, {out.getvalue()!r}", code and "WRONG: lints" in out.getvalue())
 
 
 def app_test(work):
@@ -100,6 +166,12 @@ def app_test(work):
             tool.subprocess.run = lambda command, **_: said(code, "one\n") if "--names" in command else said(0, "1 passed, 0 failed")
             r = ends(tool.run_all, [])
             check(f"app-test.py, {what}: {r}", r == right)
+        answers = [said(1, "  FAIL  the reason\n0 passed, 1 failed"), said(0, "1 passed, 0 failed")]
+        tool.subprocess.run = lambda command, **_: said(0, "one\n") if "--names" in command else answers.pop(0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            r = tool.run_all([])
+        check(f"app-test.py, a part that went well alone: {r}, {out.getvalue()!r}", r == 0 and "the reason" in out.getvalue())
     finally:
         tool.subprocess.run = real
 
@@ -164,6 +236,23 @@ def readers(work):
         tool.attempt(run(at), at, None)
         what = "Python cannot read it" if name == "nothing" else "zip, made by Furl: missing"
         check(f"readers.py, {name}: {tool.wrong}", any(what in x for x in tool.wrong))
+    # an archive in which half a second before 1970 is one and a half, as Furl up to 1.5.6 made it, and what comes out has the time of now
+    at = os.path.join(work, "old times")
+    os.makedirs(at)
+
+    def late(*words):
+        if words[0] == "a" and words[1].endswith(".tar"):
+            with tarfile.open(os.path.join(at, words[1]), "w", format=tarfile.PAX_FORMAT) as t:
+                def moved(i):
+                    i.mtime -= i.mtime < 0
+                    return i
+                t.add(os.path.join(at, "old"), "old", filter=moved)
+        elif words[0] == "x":
+            shutil.copytree(os.path.join(at, "old"), os.path.join(at, words[3], "old"), copy_function=shutil.copyfile)
+        return 0, ""
+    tool.wrong.clear()
+    tool.before_1970(late, at)
+    check(f"readers.py, times: {tool.wrong}", all(any(x.startswith(what) for x in tool.wrong) for what in ("old.tar: old/3", "old.tar, read", "old.zip, read", "old.7z, read")))
 
 
 def public(work):
@@ -230,6 +319,18 @@ def compare(work):
         tool.write_down(path, "x", 100, 1, tool.stored(path, "x", 100, 1), options)
     with open(path) as f:
         check("compare.py, stored numbers", f.read() == first and json.loads(first)["inputs"]["x"]["tools"]["7-Zip"]["pack"] == [1.0, 3.0])
+    # those that were measured in another way are none
+    path, one = os.path.join(work, "limits.json"), lambda **more: dict(pack=[1.0], unpack=[1.0], size=10, memory=5e6, memory_x=6e6, **more)
+    options.threads = 2
+    tool.write_down(path, "x", 100, 1, {"7-Zip -mx9": one(mmt=8), "zstd": one()}, options)
+    for what, words, want in [
+        ("the same", dict(limit=2, mmt=8), ["7-Zip -mx9", "zstd"]), ("no limit", dict(mmt=8), []), ("another limit", dict(limit=1, mmt=8), []),
+        ("another one for 7-Zip", dict(limit=2), ["zstd"]), ("the scanner is on", dict(limit=2, mmt=8, scan="on"), []),
+    ]:
+        known = tool.stored(path, "x", 100, 1, **words)
+        check(f"compare.py, stored numbers, {what}: {list(known)}", list(known) == want)
+    check("compare.py, whose numbers may be replaced", [tool.is_limited_otherwise(path, name, n) for name, n in (("x", 2), ("x", 0), ("y", 0))] == [False, True, False])
+    options.threads = 0
     # numbers of one version never pass for those of another
     path, says = os.path.join(work, "numbers.json"), [""]
     real, one = tool.subprocess.run, dict(pack=[1.0], unpack=[1.0], size=10, memory=5e6, memory_x=6e6)
@@ -253,10 +354,11 @@ def compare(work):
     with open(source, "w") as f:
         f.write("good")
     for what, first, second in ("good", ["data"], ["data"]), ("other contents", ["data"], ["data", "?"]), ("one more file", ["data"], ["data", "more"]):
-        turns = []
+        turns, told = [], []
 
         def program(commands):
             command = commands[0]
+            told.append(command[command.index("-t"):][:2] if "-t" in command else command)
             if command[1] == "a":
                 open(command[-2], "w").close()
             else:
@@ -267,11 +369,59 @@ def compare(work):
             return 1.0, 1.0, 1.0
 
         tool.run, tool.benchlock.normal_io_priority = program, lambda: None
-        words = ["compare.py", source, "-n", "2", "--tools", "Furl", "--levels", "1", "--others", os.path.join(work, "none.json"), "--work", work]
+        words = ["compare.py", source, "-n", "2", "--tools", "Furl", "--levels", "1", "--threads", "3", "--others", os.path.join(work, "none.json"), "--work", work]
         before, sys.argv = sys.argv, words
         r = ends(tool.main)
         sys.argv = before
         check(f"compare.py, {what}: {r}", len(turns) == 2 and (r is None if what == "good" else "in run 2" in str(r)))
+        check(f"compare.py, how Furl hears of --threads: {told}", told == [["-t", "3"]] * 4)
+
+
+def scale(work):
+    """It only deletes what it has made, and looks at what comes out each time."""
+    tool = load("bench/scale.py")
+    tool.scanner, tool.processors, tool.benchlock.normal_io_priority = lambda: "off", lambda: 4, lambda: None
+    tool.SETS, tool.one_file = [("tiny", 4, 0)], lambda _, path, size: pathlib.Path(path).write_text("good")
+    mine, numbers = os.path.join(work, "scale", "mine.txt"), os.path.join(work, "scale.json")
+    os.mkdir(os.path.dirname(mine))
+    pathlib.Path(mine).write_text("mine")
+    here = set(os.listdir(work)) | {"scale.json"}
+    for what, second in ("good", {"in": "good"}), ("other contents", {"in": "bad!"}), ("one more file", {"in": "good", "more": "good"}):
+        turns = []
+
+        def program(commands):
+            command = commands[0]
+            if command[1] == "a":
+                pathlib.Path(next(x for x in command if "archive." in x)).write_text("packed")
+            elif "-d" not in command and "x" not in command:
+                pathlib.Path(command[-1]).write_text("packed")
+            else:
+                turns.append(0)
+                folder = os.path.join(os.path.dirname(next(x for x in command if "archive." in x)), "out")
+                for name, text in (second if len(turns) > 3 else {"in": "good"}).items():
+                    pathlib.Path(folder, name).write_text(text)
+            return 1.0, 1.0, 1e6
+
+        tool.run = program
+        if os.path.exists(numbers):
+            os.remove(numbers)
+        before, sys.argv = sys.argv, ["scale.py", work, work, "-n", "2", "--furl", sys.executable, "--json", numbers]
+        r = ends(tool.main)
+        sys.argv = before
+        good = r is None and len(turns) == 6 if what == "good" else "in run 2" in str(r) and len(turns) == 4
+        check(f"scale.py, {what}: {r}, {len(turns)} turns", good and os.path.exists(numbers) == (what == "good"))
+        check(f"scale.py, {what}, what was there before: {os.listdir(work)}", os.path.exists(mine) and set(os.listdir(work)) <= here)
+
+
+def benchlock(work):
+    """What takes the lock and is started below somebody who has it goes on at once. With names of its own, as others may hold the real ones."""
+    lock = os.path.join(ROOT, "tools", "benchlock.py")
+    names = [f"Local\\FurlSelfTest{os.getpid()}.{half}" for half in ("upper", "lower")]
+    inner = f"import sys; sys.path.insert(0, {os.path.dirname(lock)!r}); import benchlock as b; b.locks = lambda measures: {names!r} if measures else {names[:1]!r}; b.normal_io_priority = lambda: None; "
+    run = lambda first, second: subprocess.run([sys.executable, "-c", inner + f"import sys; sys.exit(b.run_alone([sys.executable, '-c', {inner + f'sys.exit(b.run_alone([sys.executable, {chr(34)}-c{chr(34)}, {chr(34)}print(7){chr(34)}], 20, 1, {second}))'!r}], 30, 1, {first}))"], capture_output=True, text=True, timeout=60)
+    for first, second, good in [(True, True, True), (True, False, True), (False, False, True), (False, True, False)]:
+        r = run(first, second)
+        check(f"benchlock.py, {second} below {first}: {r.returncode}, {r.stdout!r}, {r.stderr[-300:]}", (r.returncode == 0 and "7" in r.stdout) == good and ("one half" in r.stderr) != good)
 
 
 def trial(work):
@@ -286,7 +436,7 @@ def trial(work):
 
 
 def main():
-    for tool in [suite, check_all, app_test, corpora, disks, readers, public, *([compare, trial] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, fuzz, linux, check_all, app_test, corpora, disks, readers, public, *([compare, trial, scale, benchlock] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

@@ -7,7 +7,7 @@ Building, testing, measuring and releasing. How the source is organised, and the
 What it takes stands in the [README](../README.md#building). The flags of all builds are in `.cargo/config.toml` (static C runtime, AVX2).
 
 ```
-.\build.ps1 -ProgramsOnly        target\release\FurlApp.exe, furl.exe and Furl.sfx; takes minutes, because all code is optimised as one
+.\build.ps1 -ProgramsOnly        target\release\FurlApp.exe, furl.exe, Furl.sfx and FurlMenu.dll; takes minutes, because all code is optimised as one
 .\build.ps1                      what people get, in dist\: folder, ZIP file, installer (Inno Setup 6), and the package for Linux
 ./build-linux.sh [--arm64]       the tool for Linux alone, in dist\: furl-<version>-linux-x64.tar.gz or -arm64; in Git Bash or on any Linux, with nothing but Rust
 cargo sizes -p furl-cli          target\sizes\furl.exe, 8 seconds after a change: for everything but timing. Tests and fuzzer are built like that, too
@@ -31,11 +31,11 @@ python tools/disks.py FOLDER...  changes and extracts archives with the real pro
                                  changes to how files are opened, locked, made or replaced, and before a release
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow
 python tools/fuzz.py             the stages of the fuzzer side by side, 40 seconds each; with --guard every block of memory ends at a page that nobody may touch
-cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|folders|versions|images|formats] [--guard]
+cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|leftovers|folders|versions|images|formats] [--guard]
                                  one after the other; a failure prints the command that repeats it
 .\tools\image-test.ps1           images of a drive that is in use, for real: makes a virtual disk as drive X:, and Windows mounts what comes out; administrator rights
 .\tools\boot-test.ps1            the same for a whole disk with a small Windows on it (EFI and BIOS): virtual PCs start from every version that comes out; administrator rights, Hyper-V
-.\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry for itself, also over a copy of 1.1.1 (old.iss);
+.\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry and a package of its own, also over a copy of 1.1.1 (old.iss);
                                  administrator rights and what build.ps1 has made. Only needed if the installer, the updater or the entries in Explorer have changed
 python tools/sanitize.py         codecs, archives and damaged files under AddressSanitizer, four minutes; after changes to code that is `unsafe`, and before a release
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one
@@ -46,7 +46,7 @@ little more for every pull request.
 
 Unit tests stand beside what they test. `crates/furl-tests/tests` looks at the engine from outside: `archives` (whole archives through the public interface), `versions` (archives that keep them), `images` (of drives; Windows and Linux
 as witnesses), `codecs` (each by itself), `formats` (archives of other kinds: made here, by hand, old, hostile and damaged) and `inside` (pool, memory, mapped files). `FURL_TESTS=long` makes them thorough, `FURL_SEED=5` gives them
-other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\sizes\furl.exe` and says so when it is
+other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows, and with `FURL_OLD_LIBRARY=1` that one can do no more than the one of Windows 10. `windows10` runs all of `formats` like that, every time. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\sizes\furl.exe` and says so when it is
 not there.
 
 ### What a test has to show
@@ -65,7 +65,7 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **On other disks as well.** What NTFS can do is not what every disk can do. For some hours before 1.5.6 was done Furl could change no archive on a pool of disks, because it had the old one open itself while it replaced it; nearly 350 tests on an
   ordinary disk had been good. `never_map` and `pretend` make tests on an ordinary disk go the ways of others, and `tools/disks.py` tries real ones.
 - **"Went well alone" is a finding, not a success.** `suite.py` runs once more what has failed, because a busy PC makes some tests wait too long. But the two that said so before 1.5.6 were real: a change to an archive that got lost in one of thirty runs, and only under load.
-  Look for the reason, with many copies of the test at once.
+  Look for the reason, with many copies of the test at once. And it only counts if every test of the program had come to an end the first time: one that crashes in the middle has said nothing about the others.
 - **What works by itself has to work together.** A declined link, a drive that is away and `--keep` were each tested, and together they lost the last copy of a file. Whatever has to do with which files get into an archive
   that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, hard links, copies, drives that come and go (also between the listing and the reading), two inputs of one name, ordinary archives that begin to keep versions, names that are left out, open files, listings that break off and cancelled jobs at random, and compares every version with
   what a simple walk through the folders finds. After changes there: `python tools/suite.py --only together --seeds 2-60`.
@@ -149,4 +149,5 @@ The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG
 - Programs for others come from `build.ps1`. It builds `-p furl-app -p furl-cli` and nothing else: cargo joins the features of all it builds at a time, and the engine's `testing`, with which memory can be refused, is for the fuzzer alone. It also takes
   the paths of this PC, with the name of its user, out of them.
 - The installer works for everybody who uses the PC. All it wants to have done in Explorer or to an old copy it leaves to the app, see `docs/DESIGN.md`.
+- `Furl.msix`, `FurlMenu.dll` and `Furl.png` bring Furl into the right-click menu of Windows 11. They are in the installer only: a copy that somebody has unpacked could not use them.
 - A new version of the format, or codecs that make something new, need examples in `crates/furl-tests/tests/released`, made with the released program (`make.py` there).

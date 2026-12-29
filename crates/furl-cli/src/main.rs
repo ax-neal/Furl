@@ -157,12 +157,21 @@ fn stop() -> &'static StopToken {
 type Code = i32;
 fn fail(e: Error) -> Code {
     complain!("furl: {}", plain(&e.to_string()));
+    if e.code == Errc::OutOfMemory {
+        complain!("furl: with fewer threads it takes less, for example -t 4, and -1 takes the least");
+    }
     if e.code == Errc::Cancelled { 130 } else { 1 }
 }
 
 impl Options {
-    /// Runs something that takes a while, and shows how far it is.
+    /// Runs something that takes a while, and shows how far it is. The PC does not go to sleep meanwhile: whoever comes back finds it done.
     fn watch<R>(&self, run: impl FnOnce(Option<ProgressFn>) -> R) -> R {
+        stay_awake(true);
+        let r = self.show(run);
+        stay_awake(false);
+        r
+    }
+    fn show<R>(&self, run: impl FnOnce(Option<ProgressFn>) -> R) -> R {
         if self.quiet || !self.terminal {
             return run(None);
         }
@@ -226,7 +235,10 @@ impl Options {
 }
 fn report_skipped(skipped: &[Skipped]) {
     for s in skipped {
-        complain!("skipped: {}: {}", path_of(&s.path), plain(&s.reason.to_string()));
+        // of damage the text only names the file once more
+        let is_damage = s.reason.code == Errc::Corrupt && !s.reason.detail.is_empty();
+        let why = if is_damage { s.reason.detail.clone() } else { s.reason.to_string() };
+        complain!("skipped: {}: {}", path_of(&s.path), plain(&why));
     }
 }
 
@@ -616,11 +628,16 @@ fn extract(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
-    // of a folder the engine knows that something may be missing, but it never hears of a pattern
     let i = a.info();
+    // whoever names a single file gets it as it was before the newest state, too
+    let is_older = !i.flaw.is_empty() && o.version.is_none();
+    if is_older && r.skipped.iter().all(|s| s.reason.detail != i.flaw) {
+        complain!("furl: {}", i.flaw);
+    }
+    // of a folder the engine knows that something may be missing, but it never hears of a pattern
     let by_pattern =
-        o.names[1..].iter().any(|n| n.to_string_lossy().contains(['*', '?'])) || !lists_names(&*a, &o.names[1..]);
-    let lacks = i.damaged && i.flaw.is_empty() && r.skipped.is_empty() && by_pattern;
+        || o.names[1..].iter().any(|n| n.to_string_lossy().contains(['*', '?'])) || !lists_names(&*a, &o.names[1..]);
+    let lacks = i.damaged && i.flaw.is_empty() && r.skipped.is_empty() && by_pattern();
     if lacks {
         complain!("furl: this archive is damaged, and something may be missing");
     }
@@ -631,7 +648,7 @@ fn extract(o: &Options) -> Code {
     if !o.quiet {
         say!("{} files, {}, {}", r.files, bytes(r.bytes_in), speed(&r));
     }
-    Code::from(!r.skipped.is_empty() || missing || lacks || left != 0)
+    Code::from(!r.skipped.is_empty() || missing || is_older || lacks || left != 0)
 }
 
 fn list(o: &Options) -> Code {
@@ -671,6 +688,13 @@ fn test(o: &Options) -> Code {
         }
         Err(e) => return fail(e),
     };
+    if !r.skipped.is_empty() {
+        for x in &r.skipped {
+            complain!("damaged: {}: {}", path_of(&x.path), plain(&x.reason.detail));
+        }
+        complain!("furl: this archive is damaged. {} files are in order, those named here are not", r.files);
+        return 1;
+    }
     if !o.quiet {
         let verdict = if a.info().has_checksums {
             "Everything is in order."
@@ -728,16 +752,15 @@ fn info(o: &Options) -> Code {
         say!("Comment    {}", comment_of(&i.comment, 11));
     }
     if !own && i.methods.len() == 1 {
-        return 0; // it only repeats what stands above
+        return Code::from(i.damaged); // it only repeats what stands above
     }
     let wide = i.methods.iter().map(|m| m.name.chars().count()).max().unwrap_or(0);
     for m in &i.methods {
         let (name, before, after) = (plain(&m.name), bytes(m.bytes_in), bytes(m.bytes_packed));
         say!("  {name:wide$}  {before:>9} -> {after:>9} ({})", gain(m.bytes_in, m.bytes_packed));
     }
-    0
+    Code::from(i.damaged)
 }
-
 fn delete(o: &Options) -> Code {
     if o.names.len() < 2 {
         complain!("furl: name what to delete");
@@ -750,16 +773,19 @@ fn delete(o: &Options) -> Code {
             if missing {
                 return 1;
             }
-            request.remove = which.iter().map(|&i| a.entries()[i as usize].path.clone()).collect();
+            let end = |e: &Entry| if e.is_folder() { "/" } else { "" };
+            request.remove =
+                which.iter().map(|&i| &a.entries()[i as usize]).map(|e| format!("{}{}", e.path, end(e))).collect();
         }
         Err(e) => return fail(e),
     }
     match o.watch(|progress| update(o.archive(), &request, &o.changes(), progress, stop())) {
         Ok(r) => {
+            report_skipped(&r.skipped);
             if !o.quiet {
                 say!("{} files left, {}", r.files, bytes(r.bytes_packed));
             }
-            0
+            Code::from(!r.skipped.is_empty())
         }
         Err(e) => fail(e),
     }
@@ -890,6 +916,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
 }
 
 fn main() {
+    load_nothing_from_current_folder();
     let span = trace::span("(main)");
     let mut o = Options { terminal: console::is_terminal(), ..Default::default() };
     stop(); // is there before anybody can want it

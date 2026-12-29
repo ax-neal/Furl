@@ -28,6 +28,8 @@ pub struct BorrowedArchive {
     entry_of: Vec<u32>,
     /// Links and devices.
     links: Vec<bool>,
+    /// They are said to be empty but have the checksum of something, in ZIP files. The library passes over them without a word.
+    not_empty: Vec<bool>,
 }
 
 pub fn open(
@@ -72,6 +74,7 @@ pub fn open(
             return Err(error(Errc::Corrupt));
         }
     }
+    let is_zip = opened.format_name == "ZIP";
     let mut list = Listing::new(path.to_path_buf(), core::mem::take(&mut catalog.items), info);
     share_out(&mut list)?;
     let kind = BorrowedArchive {
@@ -82,6 +85,10 @@ pub fn open(
         password: password.into(),
         position: opened.position.clone(),
         opened: Mutex::new(opened),
+        not_empty: heap::gather(entry_of.iter().map(|&k| {
+            let x = &all[k as usize];
+            is_zip && !x.folder && !x.link && x.size == Some(0) && x.checksum != 0
+        })),
         links: heap::gather(entry_of.iter().map(|&k| all[k as usize].link || all[k as usize].device)),
         entry_of,
     };
@@ -266,7 +273,7 @@ impl Kind for BorrowedArchive {
         false
     }
     fn has_content(&self, list: &Listing, item: u32) -> bool {
-        list.item(item).size != 0 || self.links[item as usize]
+        list.item(item).size != 0 || self.links[item as usize] || self.not_empty[item as usize]
     }
     fn more_files(&self) -> Vec<PathBuf> {
         lock(&self.opened).volumes()
@@ -280,6 +287,8 @@ impl Kind for BorrowedArchive {
             }
             if self.links[i as usize] {
                 outcome.link(i, Error::new(Errc::Unsupported, "Links and devices are not extracted.", ""))?;
+            } else if self.not_empty[i as usize] {
+                outcome.close(i, false)?;
             } else {
                 entries.add(self.entry_of[i as usize]);
             }

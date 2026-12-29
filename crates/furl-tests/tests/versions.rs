@@ -1702,6 +1702,235 @@ fn several_inputs_of_one_name() {
         }
     }
 }
+/// The same with single files: the second one is called "item (2).txt" in the archive, and that lies below the name of no input. One of them is locked, or its folder is away, whichever stands first, and whatever else has that name.
+#[test]
+fn several_files_of_one_name() {
+    let _alone = alone();
+    let cases: [(&str, &[&str], &str); 9] = [
+        ("the second one", &["A/item.txt", "B/item.txt"], "B/item.txt"),
+        ("the first one", &["A/item.txt", "B/item.txt"], "A/item.txt"),
+        ("the other way round", &["B/item.txt", "A/item.txt"], "A/item.txt"),
+        ("the second of three", &["A/item.txt", "B/item.txt", "C/item.txt"], "B/item.txt"),
+        ("the last of three", &["A/item.txt", "B/item.txt", "C/item.txt"], "C/item.txt"),
+        ("one is really called like that", &["A/item.txt", "B/item.txt", "C/item (2).txt"], "B/item.txt"),
+        ("and that is it", &["A/item.txt", "B/item.txt", "C/item (2).txt"], "C/item (2).txt"),
+        ("a folder has the name as well", &["A/item.txt", "D/item.txt"], "A/item.txt"),
+        ("without an ending", &["A/item", "B/item"], "B/item"),
+    ];
+    for (what, all, out) in cases {
+        for (is_away, changes, read_all) in [
+            (false, true, false),
+            (false, false, false),
+            (true, true, false),
+            (true, false, false),
+            (false, false, true),
+        ] {
+            let what = format!("{what}, away: {is_away}, others change: {changes}, read all: {read_all}");
+            let (s, options) = (Scratch::new("files"), CreateOptions { read_all, ..at_level(Level::Fast) });
+            let path = |x: &str| s.join(if x.starts_with('D') { format!("{x}/inside") } else { x.into() });
+            let mut there: BTreeMap<&str, String> = all.iter().map(|&x| (x, format!("{x}: old"))).collect();
+            there.iter().for_each(|(x, text)| save(path(x), text));
+            let (archive, inputs) = (s.join("a.furl"), all.iter().map(|x| Input::from(s.join(x))).collect::<Vec<_>>());
+            let shot = || {
+                let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), &what);
+                let to = s.fresh();
+                good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), &what);
+                (r.stale, files_in(&to).into_values().map(|x| String::from_utf8(x).unwrap()).collect::<Vec<_>>())
+            };
+            assert_eq!(shot().0, None, "{what}");
+            let (folder, away) = (s.join(&out[..1]), s.join("away"));
+            let lock = if is_away { None } else { keep_away_from(&path(out)) };
+            if is_away {
+                fs::rename(&folder, &away).unwrap();
+            } else if lock.is_none() {
+                return println!("Nobody can be kept away from files here");
+            }
+            for round in 0..4 {
+                if changes || round == 2 {
+                    for (x, text) in there.iter_mut().filter(|(x, _)| **x != out) {
+                        *text = format!("{x}: {round}");
+                        save(path(x), text);
+                    }
+                }
+                let (stale, now) = shot();
+                assert_eq!(stale, Some(s.join(out)), "{what}, round {round}: versions could go now");
+                for text in there.values() {
+                    assert!(now.contains(text), "{what}, round {round}: \"{text}\" is missing in {now:?}");
+                }
+                assert!(now.len() <= 4 * all.len(), "{what}: it becomes more each time: {now:?}");
+            }
+            drop(lock);
+            if is_away {
+                fs::rename(&away, &folder).unwrap();
+            }
+            let (stale, mut now) = shot();
+            now.sort();
+            let mut want: Vec<String> = there.into_values().collect();
+            want.sort();
+            assert_eq!((stale, now), (None, want), "{what}: all of it is back");
+        }
+    }
+}
+/// The same with inputs in another order, and with one that could not be read while the names were given.
+#[test]
+fn the_same_size_and_date_among_others() {
+    let _alone = alone();
+    let s = Scratch::new("dates-among");
+    let write = |name: &str, text: &str, date: u64| {
+        save(s.join(name), text);
+        let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(date);
+        fs::File::options().write(true).open(s.join(name)).unwrap().set_modified(date).unwrap();
+    };
+    let shot = |archive: &str, inputs: [&str; 2]| {
+        let inputs = inputs.map(|x| Input::from(s.join(x)));
+        good(snapshot(&s.join(archive), &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "a version");
+        let to = s.fresh();
+        good(open_with(s.join(archive), "").and_then(|a| a.extract_all(&to)), "extract");
+        files_in(&to).into_values().map(|x| String::from_utf8(x).unwrap()).collect::<BTreeSet<_>>()
+    };
+    let these = |all: &[&str]| all.iter().map(|x| x.to_string()).collect::<BTreeSet<_>>();
+    // Both names are there as before, but now two files look like the first one.
+    write("A/item", "alpha", 1_600_000_000);
+    write("B/item", "bravo and more", 1_500_000_000);
+    assert_eq!(shot("1.furl", ["A/item", "B/item"]), these(&["alpha", "bravo and more"]));
+    write("B/item", "bravo", 1_600_000_000);
+    assert_eq!(shot("1.furl", ["B/item", "A/item"]), these(&["alpha", "bravo"]));
+
+    // One comes that looks like the one that was there. That one has changed, and is the second one now.
+    fs::create_dir_all(s.join("E/jobs")).unwrap();
+    write("F/jobs/item", "foxtr", 1_600_000_000);
+    assert_eq!(shot("3.furl", ["E/jobs", "F/jobs"]), these(&["foxtr"]));
+    write("E/jobs/item", "echo!", 1_600_000_000);
+    write("F/jobs/item", "foxtrot and more", 1_500_000_000);
+    assert_eq!(shot("3.furl", ["E/jobs", "F/jobs"]), these(&["echo!", "foxtrot and more"]));
+
+    // The one between them goes, so the last one gets another number, and looks like the one that had it.
+    for (x, text, date) in [("G/jobs/n", "golf 1", 1), ("G/jobs/n (2)", "golf 2", 2), ("H/jobs/n", "hotel, long", 3)] {
+        write(x, text, 1_500_000_000 + date);
+    }
+    assert_eq!(shot("4.furl", ["G/jobs", "H/jobs"]), these(&["golf 1", "golf 2", "hotel, long"]));
+    fs::remove_file(s.join("G/jobs/n (2)")).unwrap();
+    write("H/jobs/n", "hotel!", 1_500_000_002);
+    assert_eq!(shot("4.furl", ["G/jobs", "H/jobs"]), these(&["golf 1", "hotel!"]));
+
+    // One is locked that has never been in the archive, and gets the name that another one had. So the copy of that one stays under this name, as it may be its own.
+    write("C/jobs/a", "alpha", 1_600_000_000);
+    write("D/jobs/a", "delta and more", 1_500_000_000);
+    assert_eq!(shot("2.furl", ["D/jobs", "C/jobs"]), these(&["alpha", "delta and more"]));
+    write("D/jobs/a (2)", "delta", 1_600_000_000);
+    let Some(lock) = keep_away_from(&s.join("D/jobs/a (2)")) else {
+        return println!("Nobody can be kept away from files here");
+    };
+    assert!(shot("2.furl", ["D/jobs", "C/jobs"]).is_superset(&these(&["alpha", "delta and more"])));
+    drop(lock);
+    assert_eq!(shot("2.furl", ["D/jobs", "C/jobs"]), these(&["alpha", "delta", "delta and more"]));
+}
+/// What becomes of the last copy of a file that is an input itself and shares its name with others, if these come and go meanwhile.
+#[test]
+fn the_last_copy_among_others() {
+    let _alone = alone();
+    let s = Scratch::new("among");
+    let shot = |archive: &str, inputs: &[&str]| {
+        let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(s.join(x))).collect();
+        let archive = s.join(archive);
+        let r = good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "a version");
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+        let mut now: Vec<_> = files_in(&to).into_values().map(|x| String::from_utf8(x).unwrap()).collect();
+        now.sort();
+        (r.stale.is_some(), now)
+    };
+    let write = |x: &str, text: &str| save(s.join(x), text);
+    ["A", "B", "C", "D"].iter().for_each(|x| write(&format!("{x}/item.txt"), x));
+    write("E/item (2).txt", "E");
+    let (a, b, d, e) = ("A/item.txt", "B/item.txt", "D/item.txt", "E/item (2).txt");
+
+    // the other one gets its name, and is not there twice
+    assert_eq!(shot("1.furl", &[a, b]), (false, vec!["A".into(), "B".into()]));
+    fs::rename(s.join("A"), s.join("away")).unwrap();
+    for _ in 0..3 {
+        assert_eq!(shot("1.furl", &[a, b]), (true, vec!["A".into(), "B".into()]));
+    }
+    fs::rename(s.join("away"), s.join("A")).unwrap();
+
+    // its copy has got a number, and then another file comes that gets this one
+    assert_eq!(shot("2.furl", &[a, b, e]).1, ["A", "B", "E"]);
+    fs::rename(s.join("E"), s.join("away")).unwrap();
+    assert_eq!(shot("2.furl", &[a, b, e]), (true, vec!["A".into(), "B".into(), "E".into()]));
+    for _ in 0..2 {
+        assert_eq!(shot("2.furl", &[a, b, d, e]), (true, ["A", "B", "D", "E"].map(String::from).into()));
+    }
+    fs::rename(s.join("away"), s.join("E")).unwrap();
+    assert_eq!(shot("2.furl", &[a, b, d, e]), (false, ["A", "B", "D", "E"].map(String::from).into()));
+
+    // The version before has nothing of it, but the one before that does. So no version may go.
+    assert_eq!(shot("3.furl", &[a, b]), (false, vec!["A".into(), "B".into()]));
+    assert_eq!(shot("3.furl", &[a]), (false, vec!["A".into()]));
+    let Some(lock) = keep_away_from(&s.join(b)) else { return println!("Nobody can be kept away from files here") };
+    assert_eq!(shot("3.furl", &[a, b]), (true, vec!["A".into()]));
+    // but one that has never been in there is no reason to keep them
+    assert_eq!(shot("4.furl", &[a]), (false, vec!["A".into()]));
+    assert_eq!(shot("4.furl", &[a, b]), (false, vec!["A".into()]));
+    drop(lock);
+}
+/// Two files of the same name that are equally large and have the same date: which name each of them has in the archive depends on what the other inputs have, so by size and date alone one could pass for the other.
+#[test]
+fn the_same_name_size_and_date() {
+    let _alone = alone();
+    for (names, inputs) in [
+        (["A/jobs/item.txt", "B/jobs/item.txt"], ["A/jobs", "B/jobs"]),
+        (["A/item.txt", "B/item.txt"], ["A/item.txt", "B/item.txt"]),
+    ] {
+        let s = Scratch::new("dates");
+        let write = |name: &str, text: &str| {
+            save(s.join(name), text);
+            let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+            fs::File::options().write(true).open(s.join(name)).unwrap().set_modified(old).unwrap();
+        };
+        let inputs = inputs.map(|x| Input::from(s.join(x)));
+        let shot = |archive: &str, what: &str| {
+            let r = good(snapshot(&s.join(archive), &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), what);
+            let to = s.fresh();
+            good(open_with(s.join(archive), "").and_then(|a| a.extract_all(&to)), what);
+            let mut now: Vec<_> = files_in(&to).into_values().map(|x| String::from_utf8(x).unwrap()).collect();
+            now.sort();
+            (r.version.unwrap().read, now)
+        };
+        let [a, b] = names;
+        write(a, "alpha");
+        write(b, "bravo");
+        assert_eq!(shot("1.furl", "both"), (10, vec!["alpha".into(), "bravo".into()]));
+        fs::remove_file(s.join(a)).unwrap();
+        let (_, now) = shot("1.furl", "the first one is gone");
+        assert!(now.contains(&"bravo".to_string()), "{inputs:?}: the archive has {now:?}, and the disk has \"bravo\"");
+        // a second one comes that looks like the first, and takes its name
+        assert_eq!(shot("2.furl", "one").1, ["bravo"]);
+        write(a, "alpha");
+        assert_eq!(shot("2.furl", "another one").1, ["alpha", "bravo"]);
+        // one that is really called like the second of two others
+        let third = b.replace("item", "item (2)");
+        let mut three = inputs.to_vec();
+        if b == "B/item.txt" {
+            three.push(Input::from(s.join(&third)));
+        }
+        let all = |what: &str| {
+            good(snapshot(&s.join("4.furl"), &three, &at_level(Level::Fast), NO_PROGRESS, &never()), what);
+            let to = s.fresh();
+            good(open_with(s.join("4.furl"), "").and_then(|a| a.extract_all(&to)), what);
+            files_in(&to).into_values().map(|x| String::from_utf8(x).unwrap()).collect::<BTreeSet<_>>()
+        };
+        write(&third, "other");
+        fs::remove_file(s.join(&third)).unwrap();
+        assert!(all("without the third one").is_superset(&["alpha", "bravo"].map(String::from).into()));
+        write(&third, "other");
+        assert_eq!(all("with it"), ["alpha", "bravo", "other"].map(String::from).into(), "{inputs:?}");
+        fs::remove_file(s.join(&third)).unwrap();
+        // the same contents in both: whichever it is, it is right, and nobody reads them again
+        write(b, "alpha");
+        assert_eq!(shot("3.furl", "the same twice").1, ["alpha", "alpha"]);
+        assert_eq!(shot("3.furl", "once more"), (0, vec!["alpha".into(), "alpha".into()]));
+    }
+}
 /// One of two folders of the same name is away while the files of the other one change again and again, and then that one is away. Only so many old states stay beside the files that have the name now. If the last one
 /// of what is out of reach is not among them it is in an earlier version, so all of those stay.
 #[test]
@@ -2030,6 +2259,33 @@ fn links_and_a_drive_that_goes_meanwhile() {
     }
 }
 
+/// A file that seems to be empty is not read. If its drive goes away after the listing, nobody knows whether it is: folders can be behind.
+#[test]
+fn an_empty_file_on_a_drive_that_goes_meanwhile() {
+    let _alone = alone();
+    let s = Scratch::new("empty-gone");
+    save(s.join("far/log"), "all that was in there");
+    save(s.join("last/bell"), "bell");
+    let (archive, inputs) = (s.join("a.furl"), ["far", "last"].map(|x| Input::from(s.join(x))));
+    let shot = || good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "a snapshot");
+    shot();
+    save(s.join("far/log"), "");
+    let (far, away) = (s.join("far"), s.join("away"));
+    when_listed("bell", move || fs::rename(&far, &away).unwrap());
+    let r = shot();
+    assert!(r.stale.is_some() && r.skipped.len() == 1, "{:?}, {:?}", r.stale, r.skipped);
+    let to = s.fresh();
+    good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
+    assert_eq!(load(to.join("far/log")), b"all that was in there");
+    // and when it is there again it is empty indeed
+    fs::rename(s.join("away"), s.join("far")).unwrap();
+    let r = shot();
+    assert!(r.stale.is_none() && r.skipped.is_empty(), "{:?}, {:?}", r.stale, r.skipped);
+    let to = s.fresh();
+    good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
+    assert_eq!(load(to.join("far/log")), b"");
+}
+
 /// The same behind a link in another place, which nobody follows this time as another one leads to the same place: what the version before has under its name is out of reach, and not deleted.
 #[test]
 fn two_links_and_a_drive_that_goes_meanwhile() {
@@ -2064,6 +2320,37 @@ fn two_links_and_a_drive_that_goes_meanwhile() {
     }
     fs::rename(s.join("away"), s.join("drive")).unwrap();
     assert_eq!(shot("it is back"), (false, below("a")));
+}
+
+/// If a version has been taken out there can be contents that nobody needs any more. When these are damaged every file comes out, but whoever tests the archive hears of it.
+#[test]
+fn damage_that_nobody_needs() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("nobody"), Content::new("nobody"));
+    let (folder, archive, bad_file) = (s.join("in"), s.join("a.furl"), s.join("bad.furl"));
+    (0..12).for_each(|i| save(folder.join(format!("stays {i}")), c.make(Kind::Random, 90_000)));
+    save(folder.join("goes"), c.make(Kind::Random, 50_000));
+    let shot =
+        || good(snapshot(&archive, &inputs_in(&folder), &at_level(Level::Fast), NO_PROGRESS, &never()), "a version");
+    shot();
+    save(folder.join("goes"), "it is gone");
+    shot();
+    good(drop_versions(&archive, &[1], &at_level(Level::Fast)), "without the first one");
+    let (all, sound) = (files_in(&folder), load(&archive));
+    let mut quiet = 0;
+    for i in 0..60 {
+        let (mut bad, at) = (sound.clone(), sound.len() * i / 60);
+        bad[at] ^= 1;
+        save(&bad_file, &bad);
+        let Ok(a) = open_with(&bad_file, "") else { continue };
+        if a.info().flaw.is_empty() {
+            let to = s.fresh();
+            let lost = all_that_is_left(&*a, &all, &to, true).unwrap_or_else(|e| panic!("byte {at}: {e}"));
+            remove_all(&to).unwrap();
+            quiet += usize::from(lost.is_empty() && a.check().is_err());
+        }
+    }
+    assert!(quiet > 0, "every bad place was needed by somebody, so this says nothing");
 }
 
 // ---- all of it together

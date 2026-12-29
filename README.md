@@ -13,20 +13,22 @@ PC, which takes administrator rights, and it can update itself afterwards. The Z
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img alt="What becomes of 1 GB, on average: Furl Balanced 384 MB in 2.72 s, zstd 506 MB in 2.64 s, 7-Zip Ultra 403 MB in 95.2 s" src="docs/images/overview-light.svg">
+  <img alt="What becomes of 1 GB, on average: Furl Balanced 221 MB in 3.36 s, zstd 326 MB in 2.36 s, 7-Zip Ultra 235 MB in 145 s" src="docs/images/overview-light.svg">
 </picture>
 
-Seven sets of data that Furl's methods were **not** chosen with, 4.6 GB in 24,516 files, with the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores.
+14 public collections, 3.7 GB in 17,179 files: text, source code, documents, programs, pictures, sound, tables, logs and more. They were chosen by kind, after Furl's methods had been released and before anything was measured, and none was taken out afterwards.
+With the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.6.0 on a PC with 12 cores.
 
-- **Balanced** (default) makes archives about as small as 7-Zip at its strongest, 4.8 % smaller on average, and packs 35 times as quick. zstd at its default takes as long to pack and twice as long to unpack, for archives that are 32 % larger.
-- **Maximum** makes them 16 % smaller than 7-Zip at its strongest and packs 10 times as quick. For archives that are kept or sent.
-- **Fast** is more than twice as quick as zstd in both directions, for archives that are 15 % smaller than those of zstd.
+- **Balanced** (default) makes archives 6 % smaller than 7-Zip at its strongest, packs 43 times as quick and unpacks nearly 5 times as quick. zstd at its default packs in 70 % of the time, but its archives are 48 % larger.
+- **Maximum** makes them 15 % smaller than 7-Zip at its strongest and packs 15 times as quick. For archives that are kept or sent.
+- **Fast** packs in 60 % of the time that zstd takes and unpacks in half of it, for archives that are 21 % smaller.
 
-These are averages. What you get depends on your files, so here are all of the single results, good and bad.
+**These are averages. What you get depends on your files.** Against 7-Zip at its strongest, Balanced was smaller for 8 of the 14 and larger for 6: by 18 % for the programs of VLC, 13 % for the source code of Linux, 5 % for text from Wikipedia. Maximum was smaller for 13.
+[All results](docs/BENCHMARKS-PUBLIC.md), good and bad, stand beside those of LZ4, xz, Brotli, BZip2, PPMd and ZPAQ, and that page says how you can measure it yourself.
 
 ### Was Furl made to fit its benchmarks?
 
-Whoever chooses methods with some data does well on that data. So this table keeps apart what Furl's methods were chosen with, and what they were not. Below zero Furl is smaller; below 1 it is quicker.
+Whoever chooses methods with some data does well on that data. So this table keeps apart what Furl's methods were chosen with, and seven more sets of our own that they were not chosen with (4.6 GB in 24,516 files). Below zero Furl is smaller; below 1 it is quicker.
 
 <!-- evidence: sets -->
 | | Balanced: size against 7-Zip Ultra | Maximum: size against 7-Zip Ultra | Balanced: time to pack, zstd = 1 | Balanced: time to unpack, zstd = 1 |
@@ -50,7 +52,7 @@ Whoever chooses methods with some data does well on that data. So this table kee
 <!-- end -->
 
 **Furl does better with the data that its methods were chosen with than with other data of the same kind.** On that alone it would look clearly smaller than 7-Zip at its strongest. With source code and compiled projects that it was not chosen with both levels are only about as small, and Balanced is that for packages and
-photographs, too. Maximum stays far ahead for packages, photographs and sound. What holds everywhere is the time: in every single set Balanced packs 20 times as quick as 7-Zip at its strongest, or more.
+photographs, too. Maximum stays far ahead for packages, photographs and sound. What holds everywhere is the time: in every single set Balanced packs at least 19 times as quick as 7-Zip at its strongest.
 
 The last two sets are 339 folders with 175 kinds of files. They were collected **after** the methods had been released, so nobody could have made Furl for them. This is how many of them come out how much smaller or larger, each folder by itself:
 
@@ -63,11 +65,11 @@ The last two sets are 339 folders with 175 kinds of files. They were collected *
 
 ### Where Furl does worse
 
-- **Some kinds of files.** Balanced makes uncompressed video up to 70 % larger than 7-Zip does, programs for ARM and RISC-V up to 45 %, WebAssembly, LLVM bitcode and compiled translations 18 to 44 %. With Maximum nearly all of these come close to 7-Zip or get smaller; the worst case is old Word documents, 24 % larger. [The whole list](docs/BENCHMARKS-KINDS.md) begins with the worst.
-- **Source code in one `tar` file** comes out 10 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
+- **Some kinds of files.** Balanced makes uncompressed video up to 70 % larger than 7-Zip does, programs for ARM and RISC-V up to 45 %, WebAssembly, LLVM bitcode and compiled translations 18 to 44 %, a player with all of its libraries (VLC) 18 %. With Maximum nearly all of these come close to 7-Zip or get smaller; the worst case is old Word documents, 24 % larger. [The whole list](docs/BENCHMARKS-KINDS.md) begins with the worst.
+- **Source code in one `tar` file** comes out 10 to 13 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
 - **Memory.** Balanced took 620 MB to pack and 430 MB to unpack on average, and up to 3 GB for a folder of 5.9 GB; Maximum up to 3.8 GB. zstd takes 100 MB, and 7-Zip at its strongest took up to 16 GB.
-- **Few cores.** Furl uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
-- **A damaged archive.** To extract everything ends at the damage. What is not touched by it comes out if you name it. From ZIP and 7z files Furl gets all that is left.
+- **Few cores.** Furl is quick because it uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere, and with a single one Balanced takes 4 to 10 times as long as zstd ([numbers](docs/BENCHMARKS.md#the-number-of-cores)). It still packs 8 to 37 times as quick as 7-Zip at its strongest then.
+- **A damaged archive.** Files share what they have in common, and are packed together. So one bad place can cost several files, where a ZIP file loses only one. Furl extracts all others and names what is lost.
 - **A young format.** Version 1.0 is from December 2026, and only Furl opens `.furl`. Keep the originals of what you cannot lose.
 
 ### What is built in
@@ -75,8 +77,8 @@ The last two sets are 339 folders with 175 kinds of files. They were collected *
 No dictionary, no list of words, and nothing out of the test files. One table was trained beforehand: 106 KB of typical statistics of compiled programs, with which Furl begins when it packs code for Intel and AMD processors. Which programs these were was not written down, so some may be in the benchmark of Windows programs.
 On programs that were collected later it holds: those for 64 bits get 9 to 17 % smaller with Maximum than with 7-Zip at its strongest. `7z.dll` in the package is the library of 7-Zip for RAR and other archives; `.furl` files do not need it.
 
-[BENCHMARKS.md](docs/BENCHMARKS.md) has every number, the conditions and how to measure it yourself. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#is-anything-lost) says what makes sure that everything comes back as it was. What is still missing, such as data that everybody can fetch and
-more programs to compare with, is [on the roadmap](docs/ROADMAP.md#evidence-for-people-who-doubt). Found a case where Furl does badly? [Tell us](https://github.com/rockenrooster/Furl/issues), such cases help most.
+[BENCHMARKS.md](docs/BENCHMARKS.md) has every number, the conditions and how to measure it yourself. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#is-anything-lost) says what makes sure that everything comes back as it was. What is still missing, such as results of
+others, is [on the roadmap](docs/ROADMAP.md#evidence-for-people-who-doubt). Found a case where Furl does badly? [Tell us](https://github.com/rockenrooster/Furl/issues), such cases help most.
 
 ## How it works
 
@@ -103,7 +105,8 @@ the PC gets the processor and the disk first, so that nothing stutters. At the e
 
 **Right-click menu.** One entry, "Furl", opens to all commands. "Furl here" packs files and folders at once, and "Furl into an archive..." asks for
 name and kind first. Archives of all kinds also have "Unfurl here" and "Unfurl to...". A job from there has a small window, which closes by itself a second after all
-went well. Windows 11 shows the entry under "Show more options".
+went well. On Windows 11 the entry is in the menu that opens first; only for a copy that nobody has installed it is under "Show more options". The newest updates of Windows put the entries of all apps under "App extensions": "Customize menu", the last line of the menu,
+brings Furl up from there.
 
 **Links.** A link in a folder can lead to something outside of it that you do not want to pass on. Before any of that gets into an archive, Furl shows you these links and what they lead
 to, and asks.
@@ -170,14 +173,15 @@ The name of a new archive decides on its format; the app has a list to choose fr
 | self-extracting archives of 7-Zip and WinRAR | yes | | open |
 | ZIP | yes | yes | yes (AES-256; older ones can be opened) |
 | 7z | yes | yes | yes, the names are encrypted as well |
-| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | yes | yes | |
+| TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | yes | yes; TAR.ZST not on Windows 10 | |
 | RAR, ISO, CAB, LZH, WIM, XAR, CPIO, RPM, AR and DEB, ARJ, DMG, VHD, MSI, CHM, UDF, SquashFS, WARC | yes | | open |
-| single files packed with gzip, bzip2, xz, zstd, lz4, lzip, lzma, compress | yes | | |
+| single files packed with gzip, bzip2, xz, zstd, compress; lzip and lzma, but not on Windows 10; lz4 on Linux | yes | | |
 
 All of them are packed with all cores, which makes TAR.GZ, TAR.BZ2 and large ZIP files several times faster than with the usual
 tools. ZIP and GZIP are read by Furl itself. For the rest it uses the library behind the `tar` command that is a part of Windows, and
 [7-Zip's](https://www.7-zip.org) `7z.dll`, which comes with Furl. Without that file next to the program most archives still
-open, but not encrypted 7z and RAR, archives in several RAR parts, and the rarer kinds. Self-extracting archives need `Furl.sfx`, which has to lie
+open, but not encrypted 7z and RAR, archives in several RAR parts, and the rarer kinds. The library of Windows 10 can do less, so there `7z.dll` is
+also needed for 7z, XZ, BZIP2 and ZSTD, and to make 7z, TAR.XZ and TAR.BZ2. Self-extracting archives need `Furl.sfx`, which has to lie
 there as well.
 
 RAR archives can only be made by WinRAR; its licence does not allow anyone else to do that. TAR, ISO, CPIO and AR archives have no
@@ -205,7 +209,7 @@ This is the short version; [How Furl works](docs/HOW-IT-WORKS.md) explains all o
 
 ## Requirements
 
-Windows 10 or 11 on an x86-64 processor with AVX2 and BMI2 (Intel since 2013, AMD since 2015).
+Windows 10 or 11 on an x86-64 processor with AVX2 and BMI2 (Intel since 2013, AMD since 2015). A few [other formats](#other-formats) take Windows 11.
 
 **Linux.** The command line tool runs on the same processors, and on ARM64 as well if you build it with `./build-linux.sh --arm64`, with glibc 2.17 or newer, which nearly every distribution has had since 2014, but not Alpine. `.furl` needs nothing else, and `.zip` can
 be opened; to make `.zip`, and for other kinds, it uses `libarchive.so.13` and `7z.so` if the system has them. Archives are the same as on Windows. The rights of files, symbolic links and names that Windows does not take are kept; owners, access lists and
@@ -227,16 +231,16 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 - On Windows, links are followed: what they lead to goes into the archive. If that lies outside of what you have chosen, the app asks first, and on the command line `--links-outside skip` leaves such links out. Those that lead to nothing, to a whole drive or back to a folder that they lie in are left out, and Furl names them, unless
   what they lead to is packed anyway. Behind a link to a folder, each place that others lead to comes once. Other names of the same file (hard links) become files of their own, which take next to
   no space in the archive.
-- If a part of an archive is damaged, to extract all of it stops there. Files that do not depend on that part still come out if you name them, or choose them
-  in the app. There is no recovery record.
+- If a part of an archive is damaged, every file that does not need that part still comes out, and Furl names the others. There is no recovery record, and if the list of the files itself
+  is damaged, the archive cannot be opened.
 
 ## Building
 
 Needs [Rust](https://rustup.rs) (rustup takes the version from `rust-toolchain.toml`), the C++ build tools of Visual Studio with a Windows SDK (for
-the linker, the C runtime and the resource compiler) and PowerShell 7. The installer also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+the linker, the C runtime, the resource compiler and MakeAppx) and PowerShell 7. The installer also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```
-.\build.ps1 -ProgramsOnly       target\release\FurlApp.exe, furl.exe and Furl.sfx
+.\build.ps1 -ProgramsOnly       target\release\FurlApp.exe, furl.exe, Furl.sfx and FurlMenu.dll
 .\build.ps1                     also what people get, in dist\: a folder, the same as a ZIP file, and the installer
 cargo test --profile sizes      the tests, a few minutes
 ```

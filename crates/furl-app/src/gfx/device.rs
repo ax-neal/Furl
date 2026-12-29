@@ -47,14 +47,23 @@ pub struct Gfx {
     generation: Cell<u32>,
     lasting: Lasting,
     device: RefCell<Option<Rc<Device>>>,
-    /// The first one takes longer than all else when the app starts, so another thread makes it meanwhile.
+    /// Another thread makes the first one, while there is enough else to do.
     ahead: Cell<Option<JoinHandle<Handed>>>,
 }
 /// Made by one thread and used by another from then on, never by both.
-struct Handed(Result<ID3D11Device>);
+pub struct Handed(Result<ID3D11Device>);
 unsafe impl Send for Handed {}
 impl Gfx {
+    /// `software`: the graphics card is not to be used.
     pub fn new(software: bool) -> Result<Self> {
+        Self::beginning(software, software)
+    }
+    /// For a window that somebody waits for. The driver of a graphics card takes longer to load than all else at the start together, so the processor draws the first pictures (WARP), the same to the
+    /// eye. `fetch_card()` is to follow as soon as there is something to see: animations would take too much of a processor that has other work.
+    pub fn quick(software: bool) -> Result<Self> {
+        Self::beginning(software, true)
+    }
+    fn beginning(software: bool, on_processor: bool) -> Result<Self> {
         let factory: ID2D1Factory1 = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }?;
         let cap = |round| if round { D2D1_CAP_STYLE_ROUND } else { D2D1_CAP_STYLE_FLAT };
         let stroke = |start, end| {
@@ -72,7 +81,7 @@ impl Gfx {
         };
         let strokes = [stroke(false, false)?, stroke(true, false)?, stroke(false, true)?, stroke(true, true)?];
         let lasting = Lasting { factory, strokes };
-        let ahead = std::thread::Builder::new().spawn(move || Handed(create_d3d(software))).ok();
+        let ahead = std::thread::Builder::new().spawn(move || Handed(create_d3d(on_processor))).ok();
         Ok(Self { software, generation: Cell::new(0), lasting, device: RefCell::new(None), ahead: Cell::new(ahead) })
     }
 
@@ -86,6 +95,9 @@ impl Gfx {
         let d3d = ahead
             .map_or_else(|| create_d3d(self.software), Ok)
             .or_else(|e| if self.software { Err(e) } else { create_d3d(true) })?;
+        self.draw_with(d3d)
+    }
+    fn draw_with(&self, d3d: ID3D11Device) -> Result<Rc<Device>> {
         let device = unsafe {
             let device = self.lasting.factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let dc = device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
@@ -98,6 +110,18 @@ impl Gfx {
         self.generation.set(self.generation.get() + 1);
         *self.device.borrow_mut() = Some(device.clone());
         Ok(device)
+    }
+    /// Has another thread load the driver of the graphics card. What it says is for `use_card()`, in the thread of the window.
+    pub fn fetch_card(&self, say: impl FnOnce(Handed) + Send + 'static) {
+        if !self.software {
+            _ = std::thread::Builder::new().spawn(move || say(Handed(create_d3d(false))));
+        }
+    }
+    /// The next picture is the first one from the card. Without a usable one everything stays as it is.
+    pub fn use_card(&self, made: Handed) {
+        if let Ok(d3d) = made.0 {
+            _ = self.draw_with(d3d);
+        }
     }
     /// Forgets the device after it was lost. The next `ensure()` builds a new one with a new generation.
     pub fn drop_device(&self) {
@@ -130,15 +154,38 @@ fn create_d3d(software: bool) -> Result<ID3D11Device> {
 
 // ---- windows
 
+/// What Windows shows in the window. It does not depend on what draws: another device only gives it something else to show.
+struct Shown {
+    composition: IDCompositionDevice,
+    visual: IDCompositionVisual,
+    // the window shows it as long as this lives
+    _target: IDCompositionTarget,
+}
+impl Shown {
+    fn new(window: HWND) -> Result<Self> {
+        unsafe {
+            let composition: IDCompositionDevice = DCompositionCreateDevice(None)?;
+            let (target, visual) = (composition.CreateTargetForHwnd(window, true)?, composition.CreateVisual()?);
+            target.SetRoot(&visual)?;
+            Ok(Self { composition, visual, _target: target })
+        }
+    }
+    fn show(&self, swap: &IDXGISwapChain2) -> Result<()> {
+        unsafe {
+            self.visual.SetContent(swap)?;
+            self.composition.Commit()
+        }
+    }
+}
 struct Surface {
     swap: IDXGISwapChain2,
     /// Signalled when the compositor has taken the last frame.
     taken: HANDLE,
-    // the window shows it as long as these live
-    _composition: (IDCompositionDevice, IDCompositionTarget, IDCompositionVisual),
     size: (u32, u32),
     generation: u32,
     target: Option<ID2D1Bitmap1>,
+    /// Nothing of it has been shown yet.
+    is_new: bool,
 }
 impl Drop for Surface {
     fn drop(&mut self) {
@@ -146,18 +193,23 @@ impl Drop for Surface {
     }
 }
 #[derive(Default)]
-pub struct WindowSurface(Option<Surface>);
+pub struct WindowSurface {
+    shown: Option<Shown>,
+    surface: Option<Surface>,
+}
 impl WindowSurface {
     /// Makes the surface match the window size and device, and returns what to draw to.
     pub fn prepare(&mut self, gfx: &Gfx, window: HWND, width: u32, height: u32) -> Result<ID2D1Bitmap1> {
         let size = (width.max(1), height.max(1));
         let device = gfx.ensure()?;
-        if self.0.as_ref().is_some_and(|s| s.generation != gfx.generation.get()) {
-            self.0 = None;
+        if self.shown.is_none() {
+            self.shown = Some(Shown::new(window)?);
         }
-        let s = match &mut self.0 {
+        // Of another device: its last picture can be seen until there is a new one.
+        self.surface.take_if(|s| s.generation != gfx.generation.get());
+        let s = match &mut self.surface {
             Some(s) => s,
-            none => none.insert(Surface::new(&device, window, size, gfx.generation.get())?),
+            none => none.insert(Surface::new(&device, size, gfx.generation.get())?),
         };
         if let Some(target) = s.target.as_ref().filter(|_| s.size == size) {
             return Ok(target.clone());
@@ -177,22 +229,29 @@ impl WindowSurface {
     }
     /// Blocks until the last frame was taken by the compositor, so input is sampled as late as possible.
     pub fn wait(&self) {
-        if let Some(s) = &self.0 {
+        if let Some(s) = &self.surface {
             unsafe { WaitForSingleObjectEx(s.taken, 100, false) };
         }
     }
     /// `interval`: in monitor refreshes; 0 shows it at once.
-    pub fn present(&self, gfx: &Gfx, interval: u32) -> Result<()> {
+    pub fn present(&mut self, gfx: &Gfx, interval: u32) -> Result<()> {
         unsafe { gfx.ensure()?.dc.SetTarget(None) };
-        self.0.as_ref().map_or(Ok(()), |s| unsafe { s.swap.Present(interval, DXGI_PRESENT(0)) }.ok())
+        let (Some(shown), Some(s)) = (&self.shown, &mut self.surface) else { return Ok(()) };
+        unsafe { s.swap.Present(interval, DXGI_PRESENT(0)) }.ok()?;
+        if core::mem::take(&mut s.is_new) { shown.show(&s.swap) } else { Ok(()) }
     }
-    pub fn reset(&mut self) {
-        self.0 = None;
+    /// The device is gone.
+    pub fn forget(&mut self) {
+        self.surface = None;
+    }
+    /// The window is.
+    pub fn close(&mut self) {
+        *self = Self::default();
     }
 }
 const SWAP_CHAIN_FLAGS: DXGI_SWAP_CHAIN_FLAG = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 impl Surface {
-    fn new(device: &Device, window: HWND, size: (u32, u32), generation: u32) -> Result<Self> {
+    fn new(device: &Device, size: (u32, u32), generation: u32) -> Result<Self> {
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: size.0,
             Height: size.1,
@@ -211,14 +270,8 @@ impl Surface {
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
             let swap: IDXGISwapChain2 = factory.CreateSwapChainForComposition(&device.d3d, &desc, None)?.cast()?;
             swap.SetMaximumFrameLatency(1)?;
-            let composition: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
-            let target = composition.CreateTargetForHwnd(window, true)?;
-            let visual = composition.CreateVisual()?;
-            visual.SetContent(&swap)?;
-            target.SetRoot(&visual)?;
-            composition.Commit()?;
             let taken = swap.GetFrameLatencyWaitableObject();
-            Ok(Self { swap, taken, _composition: (composition, target, visual), size, generation, target: None })
+            Ok(Self { swap, taken, size, generation, target: None, is_new: true })
         }
     }
 }

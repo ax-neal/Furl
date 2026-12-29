@@ -3,7 +3,7 @@
 //! or report success when something is missing or wrong.
 //!
 //! ```text
-//! cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|folders|versions|images|formats] [--case N] [--from N]
+//! cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|leftovers|folders|versions|images|formats] [--case N] [--from N]
 //!            [--threads N] [--processors N] [--patience SECONDS] [--memory MB] [--folder PATH] [--keep] [--stay] [--guard]
 //!
 //! --processors  stay on so many       --patience, --memory  what a case may take      --folder  where to work
@@ -13,10 +13,11 @@
 //! attacks   archives made by hand, one for every trick that came to mind, and a system that fails
 //! codecs    spoiled input for each decoder on its own, between pages that nobody may touch
 //! archives  random damage to the blocks, index, header and names of whole archives
+//! leftovers  archives that were damaged on their way: all that can still be had comes out at once
 //! folders   nothing is spoiled: folders with the same files in several places have to come out of the archive as they were
 //! versions  the same for archives that keep versions, and the power fails while one is added or taken out
 //! images    disks and volumes with nonsense in their tables, of which somebody wants to have an image
-//! formats   ZIP, TAR, GZIP and 7z files put together from random parts; FURL_WITHOUT_7ZIP=1 as for the tests
+//! formats   ZIP, TAR, GZIP and 7z files put together from random parts; FURL_WITHOUT_7ZIP=1 and FURL_OLD_LIBRARY=1 as for the tests
 //! ```
 //!
 //! A failure prints the command that repeats it. When the process dies, "now.txt" in its folder says what it was doing.
@@ -28,6 +29,7 @@ mod faults;
 mod folders;
 mod formats;
 mod images;
+mod leftovers;
 mod model;
 mod older;
 mod system;
@@ -360,6 +362,7 @@ fn main() {
     watch::limit_memory((o.memory + 5000) << 20);
     watch::start_watching();
     println!("seed {}", o.seed);
+    furl_tests::start(); // FURL_WITHOUT_7ZIP, FURL_OLD_LIBRARY
     if guard::is_on() {
         try_guard();
     }
@@ -374,7 +377,8 @@ fn main() {
     };
     stage("attacks", 0.0, &|_| attacks::run());
     stage("codecs", 0.2, &codecs::run);
-    stage("archives", 0.3, &archives);
+    stage("archives", 0.25, &archives);
+    stage("leftovers", 0.05, &leftovers::run);
     stage("folders", 0.1, &folders::run);
     stage("versions", 0.15, &versions::run);
     stage("images", 0.05, &images::run);

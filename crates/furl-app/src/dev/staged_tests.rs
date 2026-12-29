@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use furl_engine::{CREATABLE_FORMATS, Format, Level, OFFERS_ULTRA};
 
@@ -16,10 +16,12 @@ use crate::base::geom::*;
 use crate::base::words::{self, Language};
 use crate::core::app::Wishes;
 use crate::core::job::JobKind;
+use crate::core::names::folder_name;
 use crate::core::settings::Settings;
 use crate::gfx::density;
 use crate::shell::explorer::pretend::Pretend;
 use crate::shell::explorer::{self, RegistryStore, RegistryValue};
+use crate::shell::selection::Selection;
 use crate::ui::controls::Button;
 use crate::ui::host::TaskbarState;
 use crate::ui::list::List;
@@ -36,7 +38,7 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 16] = [
+pub const ALL: [(&str, fn(&Report)); 18] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
@@ -46,6 +48,8 @@ pub const ALL: [(&str, fn(&Report)); 16] = [
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
+    ("alike", alike),
+    ("late-rows", late_rows),
     ("links", links),
     ("versions", versions),
     ("explorer", explorer_switches),
@@ -123,6 +127,13 @@ fn menu_items(s: &Stage) -> Vec<Item> {
 }
 fn named(s: &Stage, name: &str) -> Option<Item> {
     menu_items(s).into_iter().find(|i| i.name == name)
+}
+/// Does what the entry of the open menu does.
+fn choose(s: &Stage, name: &str) {
+    if let Some(menu) = top(s) {
+        let found = menu.items().find(|&i| menu.item(i).name == name);
+        found.into_iter().for_each(|i| menu.invoke_item(i));
+    }
 }
 fn item_enabled(s: &Stage, name: &str) -> bool {
     named(s, name).is_some_and(|i| i.enabled)
@@ -417,6 +428,40 @@ fn small_window(r: &Report) {
         _ = std::fs::remove_file(folder.join("quick clean.furl"));
         _ = std::fs::remove_dir(&folder);
     }
+    {
+        // If Explorer says what is selected nobody has to guess whether more of it comes.
+        let path = |name: &str| PathBuf::from(format!("D:\\x\\quick clean {name}.txt"));
+        let begin = |selected: &[&str]| {
+            let s = stage();
+            *s.host.selected.borrow_mut() = Some(Selection(selected.iter().map(|name| path(name)).collect()));
+            s.app.run_command_line(&["--create-here".into(), path("a").into()]);
+            // the answer comes from another thread
+            let end = Instant::now() + Duration::from_secs(10);
+            while !s.host.run_posted() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            s
+        };
+        let packed = |s: &Stage| s.app.last_work.borrow().inputs.len();
+        let s = begin(&["a"]);
+        s.advance(0.05);
+        r.check(s.app.working() && packed(&s) == 1, "a file that is selected alone is packed at once");
+        let s = begin(&["c", "a", "b"]);
+        s.app.add_paths_late(vec![path("b")]);
+        s.advance(3.0);
+        r.check(!s.app.working(), "if others are selected as well it waits for them, also on a slow PC");
+        s.app.add_paths_late(vec![path("c")]);
+        s.advance(0.05);
+        r.check(s.app.working() && packed(&s) == 3, "and begins as soon as the last one is there");
+        let s = begin(&["a", "b"]);
+        s.advance(6.0);
+        r.check(s.app.working() && packed(&s) == 1, "but not for ever");
+        let s = begin(&["d"]);
+        s.advance(0.2);
+        let waited = !s.app.working();
+        s.advance(0.4);
+        r.check(waited && s.app.working(), "what is selected elsewhere tells nothing");
+    }
 }
 
 /// For long enough that something would have happened.
@@ -651,6 +696,14 @@ fn lost_state(r: &Report) {
         headline == "An older state was unfurled" && view.summary().contains(WHY) && view.skipped().is_empty(),
         "and so does the result when everything is extracted",
     );
+    // dragged out: a folder comes as it was, and nobody is told that a file is missing
+    let s = stage();
+    s.host.picks.set(true);
+    open(&s, "D:\\Backups\\quick clean lost versions.furl");
+    let said = listen(&s);
+    let model = s.app.model().unwrap();
+    s.app.drag_out(vec![model.find_folder("docs")]);
+    r.check(said.borrow().starts_with(WHY), format!("a folder that is dragged out: {}", said.borrow()));
     let s = command(&["--extract-here", "D:\\Backups\\quick clean lost versions.furl"]);
     finished(&s);
     s.advance(5.0);
@@ -1101,6 +1154,31 @@ fn formats(r: &Report) {
     s.wait_for(|| s.app.ui.modal());
     r.check(s.find("password").is_some(), "and asks for it");
     s.key(key::ESCAPE);
+
+    // What Windows 10 cannot make
+    #[cfg(feature = "mock")]
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        s.app.show_home();
+        begin();
+        crate::dev::mock_engine::OLD_WINDOWS.store(true, Relaxed);
+        s.focus("format");
+        s.key(key::SPACE);
+        let zstd = named(&s, "TAR.ZST, Only on Windows 11");
+        r.check(
+            zstd.is_some_and(|i| !i.enabled) && item_enabled(&s, "TAR.XZ, For Linux, smaller but slower"),
+            "a kind that cannot be made here is switched off and says why",
+        );
+        escape(&s);
+        retype("quick clean.tar.zst");
+        let before = s.app.last_work.borrow().archive.clone();
+        create_view(&s).create();
+        r.check(
+            !s.app.working() && s.app.last_work.borrow().archive == before && has_focus(&s, "name"),
+            "and whoever types its extension hears it before anything begins",
+        );
+        crate::dev::mock_engine::OLD_WINDOWS.store(false, Relaxed);
+    }
 
     // Without compression
     s.app.show_home();
@@ -1750,6 +1828,24 @@ fn other_archives(r: &Report) {
     s.app.delete_from_archive(vec!["docs".into()]);
     let attached = || s.app.model().is_some_and(|m| m.archive().is_some());
     r.check(!s.app.working() && attached(), "and nothing gets in or out by another way");
+    // What is there already is only replaced by something of the same sort, and only then somebody has to say so.
+    let real = std::env::temp_dir().join(format!("furl-replaces-{}", std::process::id()));
+    std::fs::create_dir_all(real.join("docs")).unwrap();
+    for (path, sort, asks) in
+        [(real.join("docs"), "folder", true), (real.join("no folder").join("docs"), "file", false)]
+    {
+        let s = stage();
+        open(&s, "D:\\Backups\\Harbour.furl");
+        s.app.add_to_archive(vec![path], None);
+        let question = top(&s).map_or(String::new(), |w| w.label());
+        r.check(
+            question.starts_with("Replace \"docs\"") == asks,
+            format!("a {sort} called like a folder in there: \"{question}\""),
+        );
+        s.app.cancel_job();
+        s.wait_for(|| !s.app.working());
+    }
+    std::fs::remove_dir_all(&real).unwrap();
     // After a change, until the file has been read again
     open(&s, "D:\\Backups\\Harbour.tar.gz");
     let old = s.app.model().unwrap().detached();
@@ -1806,8 +1902,9 @@ fn other_archives(r: &Report) {
         "one without is read, and that is what it says",
     );
     r.check(
-        verdict("D:\\Backups\\quick damaged.zip").starts_with("This archive is damaged. "),
-        "a damaged one is called that",
+        verdict("D:\\Backups\\quick damaged.zip")
+            == "This archive is damaged. 2,614 files in order. 1 file is damaged.",
+        "a damaged one is called that, with what is left and what is not",
     );
 
     // Extracting from a damaged one: there is something, but it may not be everything.
@@ -1832,6 +1929,16 @@ fn other_archives(r: &Report) {
     s.click("done");
     s.advance(0.3);
     r.check(s.app.view_as::<ArchiveView>().is_some() && !enabled(&s, "add"), "and leads back to it");
+    let damaged = unfurl("D:\\Backups\\quick clean damaged.furl");
+    r.check(
+        damaged.headline() == "Not everything was extracted"
+            && damaged.outcome().ends_with(", extracted to Harbour. 1 file was skipped.")
+            && damaged.skipped().starts_with("04 Fog signal.flac")
+            && s.find("show").is_some(),
+        "and if it is known which files are lost, they are named",
+    );
+    s.click("done");
+    s.advance(0.3);
     let sound = unfurl("D:\\Backups\\quick clean.zip");
     r.check(
         sound.headline().starts_with("Unfurled in ")
@@ -1916,6 +2023,159 @@ fn other_archives(r: &Report) {
 }
 
 /// The switch in the settings, and what it does to a window that is open.
+/// Names that Windows takes for the same, and a file with the name of a folder.
+fn alike(r: &Report) {
+    r.section("Names that are nearly the same");
+    let s = stage();
+    let list = || archive(&s);
+    let there = || {
+        let model = s.app.model().unwrap();
+        let row = |id| (model.name(id).to_string(), model.node(id).folder, model.node(id).files);
+        list().list().rows().into_iter().map(row).collect::<Vec<_>>()
+    };
+    let is = |rows: &[(&str, bool, u32)]| {
+        let there = there();
+        let same = there.iter().map(|(name, folder, files)| (&name[..], *folder, *files)).eq(rows.iter().copied());
+        if !same {
+            r.note(format!("{there:?}"));
+        }
+        same
+    };
+    open(&s, "D:\\Backups\\alike.zip");
+    r.check(
+        is(&[("Docs", true, 2), ("notes", true, 1), ("notes", false, 0), ("Report.txt", false, 0)]),
+        "\"Docs\" and \"docs\" are one folder, as they will be on the disk",
+    );
+    list().browse("docs", true);
+    r.check(is(&[("a.txt", false, 0), ("b.txt", false, 0)]), "both spellings lead into it");
+    list().browse("", true);
+
+    // what is asked, and what the engine is told
+    let delete = |row: usize| {
+        s.focus("files");
+        list().list().select_only(row);
+        s.key(key::DELETE);
+        let text = top(&s).map_or(String::new(), |w| w.value());
+        *s.app.last_work.borrow_mut() = Default::default();
+        s.click("yes");
+        let asked = s.app.last_work.borrow().remove.clone();
+        s.wait_for(|| !s.app.working() && s.app.model().is_some_and(|m| m.archive().is_some()));
+        s.advance(0.3);
+        (text, asked)
+    };
+    let (text, asked) = delete(0);
+    r.check(
+        text.contains("That is 2 files") && asked == ["Docs/"],
+        format!("who deletes that folder is told about all of its files: \"{text}\", {asked:?}"),
+    );
+    let (text, asked) = delete(0);
+    r.check(
+        asked == ["notes/"] && is(&[("notes", false, 0), ("Report.txt", false, 0)]),
+        format!("of a folder and a file with the same name the folder goes and the file stays: \"{text}\", {asked:?}"),
+    );
+    open(&s, "D:\\Other\\alike.zip");
+    let (text, asked) = delete(2);
+    r.check(
+        asked == ["notes"] && is(&[("Docs", true, 2), ("notes", true, 1), ("Report.txt", false, 0)]),
+        format!("or the other way round: \"{text}\", {asked:?}"),
+    );
+
+    // "REPORT.TXT" takes the place of "Report.txt"
+    for (name, asks) in [("Report.txt", true), ("REPORT.TXT", true), ("Reports.txt", false)] {
+        let s = stage();
+        open(&s, "D:\\Backups\\alike quick.zip");
+        open(&s, "D:\\Third\\alike.zip");
+        s.app.add_to_archive(vec![PathBuf::from("D:\\x").join(name)], None);
+        let question = top(&s).map_or(String::new(), |w| w.label());
+        r.check(
+            question.starts_with(&format!("Replace \"{name}\"")) == asks && s.app.working() != asks,
+            format!("adding {name}: \"{question}\""),
+        );
+        s.app.cancel_job();
+        s.wait_for(|| !s.app.working());
+    }
+}
+
+/// Lists that take longer than a frame: whatever is done before they are there belongs to them, or to nothing.
+fn late_rows(r: &Report) {
+    r.section("Rows that come late");
+    let s = stage();
+    let view = || archive(&s);
+    let ready = || s.wait_for(|| !view().working());
+    let names = || {
+        let (view, model) = (view(), s.app.model().unwrap());
+        view.list().selection().into_iter().map(|id| model.name(id).to_string()).collect::<Vec<_>>()
+    };
+    let all = 40_000;
+    let look_for = |text: &str| {
+        s.focus("search");
+        s.key_with(key::of('A'), Mods::CTRL);
+        s.type_in(text);
+    };
+    let begin = || {
+        s.app.show_home();
+        open(&s, "D:\\Backups\\many.zip");
+        ready();
+        s.app.ui.layout_now();
+    };
+    begin();
+    r.check(view().list().count() == all, "all of them are listed");
+
+    look_for("item 3999");
+    let old = view().list().count() == all && view().working();
+    s.key(key::DOWN);
+    r.check(old && names().is_empty() && has_focus(&s, "search"), "the arrow key chooses nothing of the old rows");
+    ready();
+    r.check(
+        names() == ["item 03999.txt"] && has_focus(&s, "files"),
+        format!("but the first result, once it is there: {:?}", names()),
+    );
+    look_for("item 0000");
+    s.key(key::DOWN);
+    s.type_in("1");
+    ready();
+    r.check(names().is_empty() && has_focus(&s, "search"), "unless somebody has gone on typing");
+
+    // a click on a row that is about to go
+    let row = |n: usize| {
+        s.app.ui.layout_now();
+        let r = view().list().row_rect(n);
+        point(r.x + 60.0, r.centre().y)
+    };
+    begin();
+    look_for("item 3999");
+    s.click_at(row(2));
+    let clicked = names();
+    ready();
+    r.check(
+        clicked == ["item 00002.txt"] && names().is_empty() && view().list().selected_count() == 0,
+        "what cannot be seen any more is not selected any more",
+    );
+    unfurl_menu(&s);
+    r.check(named(&s, "Unfurl here").is_some(), "so the menu speaks of everything");
+    escape(&s);
+    begin();
+    look_for("item 3999");
+    s.right_click_at(row(2));
+    let offered = named(&s, "Unfurl selected here").is_some();
+    ready();
+    let before = s.app.last_work.borrow().which.len();
+    choose(&s, "Unfurl selected here");
+    s.advance(0.3);
+    r.check(
+        offered && !s.app.working() && job_view(&s).is_none() && s.app.last_work.borrow().which.len() == before,
+        "\"selected\" in a menu never becomes everything",
+    );
+
+    // the same place after the file has been read again
+    begin();
+    view().list().scroll_to(1200.0, true);
+    s.app.let_go(Path::new("D:\\Backups\\many.zip"));
+    s.app.reload_archive("");
+    s.wait_for(|| s.app.model().is_some_and(|m| m.archive().is_some()) && !view().working());
+    let now = view().list().scroll_offset();
+    r.check(now == 1200.0, format!("a list that is read again stays where it was: {now}"));
+}
 fn compact(r: &Report) {
     r.section("Compact UI");
     let s = stage();
@@ -1993,7 +2253,42 @@ fn languages(r: &Report) {
     s.app.show_home();
     s.advance(0.3);
     r.check(button("open").contains('\u{6253}'), "as well as all that comes later");
+    // what goes to the disk is the same for everybody, and is no number of files
+    let names = ["photos", "... .zip"].map(folder_name);
+    r.check(names == ["photos files", "Archive"], format!("folders are called as in English: {names:?}"));
+    let question = |start: &dyn Fn()| {
+        start();
+        s.advance(0.1);
+        s.app.ask_to_stop();
+        s.advance(0.3);
+        let title = top(&s).map_or(String::new(), |w| w.label());
+        escape(&s);
+        s.app.cancel_job();
+        s.wait_for(|| !s.app.working());
+        title
+    };
+    open(&s, "D:\\Backups\\Harbour clean.furl");
+    let title = question(&|| s.app.test_archive());
+    let rest = title.replace("Harbour clean.furl", "");
+    r.check(
+        rest.len() > 3 && !rest.contains(|c: char| c.is_ascii_alphabetic()),
+        format!("a question is one sentence: {title}"),
+    );
+    // the page for a new archive changes as well, and keeps what has been typed
+    s.app.show_create(Vec::new());
+    s.advance(0.3);
+    s.click("name");
+    s.key_with(key::of('A'), Mods::CTRL);
+    s.type_in("Typed");
     choose(1);
+    s.key(key::ESCAPE);
+    s.advance(0.3);
+    r.check(
+        text_of(&s, "add-files") == "Add files" && text_of(&s, "name") == "Typed",
+        format!("the page for a new archive: {}, {}", text_of(&s, "add-files"), text_of(&s, "name")),
+    );
+    s.app.show_home();
+    s.advance(0.3);
     s.key(key::ESCAPE);
     s.advance(0.3);
     r.check(button("open") == "Open archive", "and back again");

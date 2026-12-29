@@ -356,6 +356,17 @@ pub struct Group {
     pub vintage: Vintage,
 }
 impl Group {
+    /// `clone()` for whoever has to deal with a refusal: these lists can become large.
+    pub fn copy(&self) -> Self {
+        let block = |b: &Block| Block { pieces: heap::copy_of(&b.pieces), ..*b };
+        Self {
+            cuts: heap::copy_of(&self.cuts),
+            blocks: heap::gather(self.blocks.iter().map(block)),
+            repeats: heap::copy_of(&self.repeats),
+            remakes: heap::gather(self.remakes.iter().map(|x| Remake { slices: heap::copy_of(&x.slices), ..*x })),
+            ..*self
+        }
+    }
     pub fn end(&self) -> u64 {
         self.start + self.raw_size
     }

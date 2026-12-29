@@ -44,7 +44,15 @@ def main():
     step("format", ["cargo", "fmt", "--all", "--", "--check"])
     step("scripts", python("alike.py"), python("selftest.py"))
     lints = [["cargo", "clippy", "-q", "-j", "8", *x, "--all-targets", "--message-format", "short", "--", "-D", "warnings"] for x in LINTS]
-    aside = threading.Thread(target=step, args=("lints", *lints), kwargs={"CARGO_TARGET_DIR": os.path.join(ROOT, "target", "lint")})
+
+    def beside_the_tests():
+        try:
+            step("lints", *lints, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "lint"))
+        except BaseException as e:  # it would only end this thread, and nobody would miss the lints
+            bad.append("lints")
+            print(f"---- lints: {e!r}", flush=True)
+
+    aside = threading.Thread(target=beside_the_tests)
     aside.start()
     step("tests", python("suite.py", *(["--only", o.only] if o.only else [])))
     aside.join()

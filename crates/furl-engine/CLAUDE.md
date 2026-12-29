@@ -29,6 +29,7 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 **Memory that is refused, jobs that are cancelled**
 - The code unwinds then (`NoMemory`, `Stopped`), as after a mistake, and `pool::attempt` makes a `Fault` of that. Tasks of the pool and the public functions go through
   it. A new thread, or a function that a library calls, has to do so itself. `panic = "unwind"` stays in the profiles.
+- On Windows a thread needs a little memory of the C runtime the first time it unwinds, and the program ends if there is none. `attempt` sees to that before anything else (`system::can_unwind`), so whatever may unwind has to go through it.
 - Lists that grow with the number of files or the size of a block use `base/heap.rs` (`add`, `gather`, `filled`, ...) instead of `push`, `collect` and `vec!`. Those end
   the program when there is no memory, and what it was making stays behind half done. For little things there is a reserve: when that is used, `heap::short()`
   ends the job. The fuzzer reports every request of 128 KB or more that nobody is prepared to see refused.

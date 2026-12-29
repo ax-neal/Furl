@@ -10,9 +10,10 @@ use std::cell::Cell;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{FILETIME, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SW_SHOWNOACTIVATE};
 
@@ -20,6 +21,7 @@ use super::say;
 use crate::gfx::device::Image;
 use crate::gfx::image::save_png;
 use crate::shell::window::{Options, Window};
+use crate::views::archive_view::ArchiveView;
 
 #[derive(Default)]
 pub struct Report {
@@ -66,13 +68,11 @@ pub fn run(arguments: &[String]) -> i32 {
     i32::from(failed != 0)
 }
 
-/// The live window as the compositor sees it, saved as a picture. For looking at, not for judging.
-fn photograph(window: HWND, out: &Path) -> bool {
+/// The live window as the compositor sees it.
+pub fn photograph(window: HWND) -> Option<Image> {
     unsafe {
         let mut r = RECT::default();
-        if GetWindowRect(window, &mut r).is_err() {
-            return false;
-        }
+        GetWindowRect(window, &mut r).ok()?;
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
@@ -89,7 +89,7 @@ fn photograph(window: HWND, out: &Path) -> bool {
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut();
-        let Ok(bitmap) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else { return false };
+        let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
         let old = SelectObject(dc, bitmap.into());
         const RENDER_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
         let ok = PrintWindow(window, dc, RENDER_FULL_CONTENT).as_bool();
@@ -100,7 +100,7 @@ fn photograph(window: HWND, out: &Path) -> bool {
         _ = DeleteObject(bitmap.into());
         _ = DeleteDC(dc);
         ReleaseDC(None, screen);
-        ok && save_png(&Image { width: w as u32, height: h as u32, pixels }, out).is_ok()
+        ok.then_some(Image { width: w as u32, height: h as u32, pixels })
     }
 }
 /// Opens the window off screen, takes its picture, closes it.
@@ -116,7 +116,25 @@ pub fn photo(arguments: &[String]) -> i32 {
         window.pump();
         std::thread::sleep(Duration::from_millis(5));
     }
-    let done = photograph(window.handle(), Path::new(&out));
+    let done = photograph(window.handle()).is_some_and(|image| save_png(&image, Path::new(&out)).is_ok());
     window.app().close();
     i32::from(!done)
+}
+/// Opens an archive in a window off screen, as a double click does, and says how many milliseconds after the creation of this process Windows shows it. Something is wrong if its contents
+/// are not in the very first picture.
+pub fn first_picture(arguments: &[String]) -> i32 {
+    let Some(archive) = arguments.first() else { return 2 };
+    let Some(window) = Window::create(Options { test: true, ..Default::default() }) else { return 1 };
+    window.app().run_command_line(&[archive.into()]);
+    window.show(SW_SHOWNOACTIVATE);
+    let is_there = window.app().view_as::<ArchiveView>().is_some() && window.app().model().is_some();
+    let (mut created, mut other) = (FILETIME::default(), [FILETIME::default(); 3]);
+    let [a, b, c] = &mut other;
+    let now = unsafe {
+        _ = GetProcessTimes(GetCurrentProcess(), &mut created, a, b, c);
+        GetSystemTimePreciseAsFileTime()
+    };
+    let number = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    say(&format!("{:.1}", (number(now) - number(created)) as f64 / 1e4));
+    i32::from(!is_there || window.frames() != 1)
 }

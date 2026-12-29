@@ -1,12 +1,14 @@
 //! What the tests of the engine have in common: made-up contents, folders that can be compared, archives made by hand.
 //!
 //! They are quick by default. `FURL_TESTS=long` makes them thorough, `FURL_SEED=5` gives them other contents, and with
-//! `FURL_WITHOUT_7ZIP=1` there is no 7z.dll, so that the library of Windows has to do everything.
+//! `FURL_WITHOUT_7ZIP=1` there is no 7z.dll, so that the library of Windows has to do everything. With `FURL_OLD_LIBRARY=1` that one can do no more
+//! than the one of Windows 10, as always in the tests of `windows10.rs`.
 pub mod content;
 pub mod folders;
 pub mod gifs;
 pub mod guarded;
 pub mod handmade;
+pub mod leftover;
 pub mod packers;
 pub mod pauses;
 pub mod photos;
@@ -21,6 +23,7 @@ pub use folders::*;
 pub use gifs::{GifPacker, any_dots, any_gif};
 pub use guarded::Guarded;
 pub use handmade::in_old_letters;
+pub use leftover::all_that_is_left;
 pub use packers::{Drawing, Packer, Wrap};
 pub use pauses::{LetGo, with_pauses};
 pub use photos::{Camera, photo, with_previews};
@@ -29,6 +32,7 @@ pub use relatives::{a_folder, with_relatives};
 pub use typists::{Typist, any_mail, bytes_with_streams, opened_in, runs_of_letters};
 
 use std::env::var;
+use std::path::Path;
 
 use furl_engine::archive::group::GROUP_SIZES;
 
@@ -40,6 +44,7 @@ pub fn or_long<T>(quick: T, long: T) -> T {
     if self::quick() { quick } else { long }
 }
 pub fn with_7zip() -> bool {
+    start(); // or it would still be there although somebody has said that it is not to be
     furl_engine::archive::other::SevenZip::get().is_some()
 }
 /// Whether the system has a library for TAR archives. Windows always does.
@@ -55,8 +60,35 @@ pub fn with_library() -> bool {
         r.is_ok()
     })
 }
+/// Whether the system's library is to be like that of Windows 10. For `windows10.rs` its name says it, because its tests are those of `formats.rs`.
+pub fn old_library() -> bool {
+    let program = std::env::current_exe().unwrap_or_default();
+    var("FURL_OLD_LIBRARY").is_ok() || program.file_stem().is_some_and(|x| x.to_string_lossy().starts_with("windows10"))
+}
+/// Whether archives of this kind can be made here. What the engine says has to be what one can expect of this system, or a kind that it has lost
+/// would be missing in all tests, and nobody would notice.
+pub fn is_makeable(format: furl_engine::Format) -> bool {
+    use furl_engine::Format::*;
+    start();
+    let old = old_library() || system::has_old_library();
+    let expected = match format {
+        TarZst => !old,
+        SevenZip | TarXz | TarBz2 => !old || with_7zip(),
+        _ => true,
+    };
+    let said = furl_engine::can_make(format);
+    assert_eq!(said.is_ok(), expected, "{format:?}: {said:?}");
+    expected
+}
+/// The same for the kind that a name stands for.
+pub fn can_be_made(name: &str) -> bool {
+    furl_engine::format_of(Path::new(name)).is_none_or(is_makeable)
+}
 /// Before anything else.
-fn start() {
+pub fn start() {
+    if old_library() {
+        furl_engine::archive::other::pretend_old();
+    }
     if var("FURL_WITHOUT_7ZIP").is_ok() {
         furl_engine::archive::other::SevenZip::hide();
     }

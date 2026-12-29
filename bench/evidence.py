@@ -2,7 +2,7 @@
 
     python bench/evidence.py        docs/images/overview-*.svg, docs/images/unseen-*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->"
 
-Takes docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks.json (both from bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
+Takes docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks-threads.json (some of them with one thread and with four, `compare.py --threads`), docs/benchmarks.json (both from bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
 all means are geometric ones of proportions. The bars themselves come from bench/chart.py: from zero, with a number on each, because people have to understand them at first sight.
 """
 import json, math, os, re, sys
@@ -120,8 +120,11 @@ def public_page(results, sets):
     time = lambda v: f"{v:,.0f}" if v >= 99.5 else f"{v:.1f}" if v >= 9.95 else f"{v:.2f}"
     against = lambda s, program: tool(results, s, program)["size"] / tool(results, s, REFERENCE)["size"]
     some = next(iter(results.values()))
+    with open(os.path.join(ROOT, "bench", "programs.json"), encoding="utf-8") as f:
+        programs = json.load(f)
+    versions = ", ".join(f"{name} {programs[key]['version']}" for key, name in (("zstd", "zstd"), ("lz4", "LZ4"), ("xz", "xz"), ("brotli", "Brotli"), ("zpaq", "ZPAQ")))
     lines = ["# Benchmarks: data that everybody can fetch", "",
-             f"{len(results)} public collections, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files, measured with {some['furl'].replace('furl', 'Furl')} on a PC with {some['threads'] // 2} cores. `bench/evidence.py` writes this page from "
+             f"{len(results)} public collections, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files, measured with {some['furl'].replace('furl', 'Furl')} on a PC with {some['threads'] // 2} cores, beside 7-Zip 26.06, {versions}. `bench/evidence.py` writes this page from "
              "`docs/benchmarks-public.json`.", "",
              "**How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list with all checksums was written down before anything of it had been measured, and nothing was taken out afterwards. The methods of Furl 1.5.6 had been "
              "released three days before. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md). The Canterbury Corpus would have been on the list, but its server did not answer.", "",
@@ -139,6 +142,17 @@ def public_page(results, sets):
     return "\n".join(lines) + "\n"
 
 
+def few_threads(results):
+    """What is left of Furl's speed if it may not use all cores. `results`: by the number of threads."""
+    programs = ["Furl -2 (default)", "zstd (default, -3)", REFERENCE]
+    best = lambda x, name, way: f"{tool(x, name, way[1])[way[0]][0]:.2f}"
+    lines = ["| | Threads | Pack: Balanced | zstd | 7-Zip Ultra | Unpack: Balanced | zstd | 7-Zip Ultra |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for name in next(iter(results.values())):
+        for threads, x in results.items():
+            lines.append(f"| {name} | {threads} | " + " | ".join(best(x, name, (what, p)) for what in ("pack", "unpack") for p in programs) + " |")
+    return "\n".join(lines)
+
+
 def all_kinds(kinds):
     raw, files = sum(k["bytes"] for k in kinds.values()), sum(k["files"] for k in kinds.values())
     lines = ["# Benchmarks: single kinds of files", "",
@@ -146,7 +160,7 @@ def all_kinds(kinds):
              "**Nobody could have made Furl for these.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files. The methods of 1.5.6 are those of 1.5.0, which had been released on 25 December. Whoever has both versions can see it: 1.5.0 makes the same "
              "archives out of them, but for 11 bytes in 222 MB.", "",
              "The folders are small, most of them with a megabyte or two, because each is to show what Furl makes of one kind of files and nothing else. In a large folder there is more that repeats, and that is where Furl gains most. What the files are cannot be published: they belong to "
-             "others. So these numbers show what to expect, but nobody can repeat them. [BENCHMARKS-PUBLIC.md](BENCHMARKS-PUBLIC.md) has data that everybody can fetch.", "",
+             "others. So these numbers show what to expect, but nobody can repeat them. For that there is public data: `python bench/public.py list`.", "",
              "Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Furl is smaller. The list begins with those where Balanced does worst.", "",
              "| Kind | Files | Bytes | 7-Zip Ultra | zstd | Fast | Balanced | Maximum |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
     signed = lambda v: f"{v:+.1%}".replace("%", " %").replace("-", "\u2212")
@@ -161,21 +175,27 @@ def main():
     results, kinds = load("benchmarks.json")["inputs"], load("benchmarks-kinds.json")
     with open(os.path.join(ROOT, "bench", "public.json"), encoding="utf-8") as f:
         listed = json.load(f)
-    public = load("benchmarks-public.json")["inputs"]
-    public = {name: public[name] for name in listed}  # all of them, or it is no fair list
+    # all of them, or it is no fair list
+    public = load("benchmarks-public.json")["inputs"] if os.path.exists(os.path.join(DOCS, "benchmarks-public.json")) else {}
+    public = {name: public[name] for name in listed} if public else {}
     sets = [s for s in MADE_WITH + CONFIRMED + LATER if s in results and tool(results, s, REFERENCE)]
 
     def put(path, content):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
 
-    overview, what = everyday_words(public, list(public)), f"Average of {len(public)} public collections that Furl's methods were not chosen with. Each counts the same."
+    if public:
+        overview, what = everyday_words(public, list(public)), f"Average of {len(public)} public collections that Furl's methods were not chosen with. Each counts the same."
+    else:
+        fair = [s for s in sets if s not in MADE_WITH]
+        overview, what = everyday_words(results, fair), f"Average of {len(fair)} sets of data that Furl's methods were not chosen with. Each counts the same."
     for theme in chart.THEMES:
         put(os.path.join(DOCS, "images", f"overview-{theme}.svg"), chart.draw(overview, theme, [("mean", "What becomes of 1 GB", what)]))
         put(os.path.join(DOCS, "images", f"unseen-{theme}.svg"), unseen(kinds, theme))
     put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), all_kinds(kinds))
-    put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
-    written = tables(results, kinds)
+    if public:
+        put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
+    written = {**tables(results, kinds), "threads": few_threads(load("benchmarks-threads.json"))}
     for path in (os.path.join(ROOT, "README.md"), os.path.join(DOCS, "BENCHMARKS.md")):
         with open(path, encoding="utf-8") as f:
             page_ = f.read()

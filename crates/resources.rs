@@ -5,8 +5,9 @@ use std::{env, fs};
 fn main() {
     let of = |name: &str| env::var(name).unwrap();
     let is_app = of("CARGO_PKG_NAME") == "furl-app";
+    let is_menu = of("CARGO_PKG_NAME") == "furl-menu";
     if of("CARGO_CFG_TARGET_OS") != "windows" {
-        if is_app {
+        if is_app || is_menu {
             println!(
                 "cargo::error=The app is for Windows only. Name the others: -p furl-engine -p furl-cli -p furl-tests"
             );
@@ -28,26 +29,29 @@ fn main() {
 
     let version = of("CARGO_PKG_VERSION");
     let (file, about) = match () {
+        _ if is_menu => ("FurlMenu.dll", of("CARGO_PKG_DESCRIPTION")),
         _ if is_extractor => ("Furl.sfx", "Furl self-extracting archive".into()),
         _ if is_app => ("FurlApp.exe", of("CARGO_PKG_DESCRIPTION")),
         _ => ("furl.exe", of("CARGO_PKG_DESCRIPTION")),
     };
     let name = file.split('.').next().unwrap();
     let numbers = version.replace('.', ",") + ",0";
-    let icon = slashes(&icon);
+    // nobody sees the library in the menu itself
+    let icon = if is_menu { String::new() } else { format!("1 ICON \"{}\"", slashes(&icon)) };
+    let kind = if is_menu { 2 } else { 1 };
     // what .furl files look like in Explorer
     let file_icon = if is_app && !is_extractor { format!("2 ICON \"{}\"", slashes(&file_icon)) } else { String::new() };
     let script = format!(
         r#"#pragma code_page(65001)
 LANGUAGE 9, 1
-1 ICON "{icon}"
+{icon}
 {file_icon}
 1 VERSIONINFO
 FILEVERSION {numbers}
 PRODUCTVERSION {numbers}
 FILEFLAGSMASK 0x3FL
 FILEOS 0x40004L
-FILETYPE 0x1L
+FILETYPE {kind}
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
@@ -72,6 +76,11 @@ END
     );
     let rc = PathBuf::from(of("OUT_DIR")).join("furl.rc");
     fs::write(&rc, script).unwrap();
+    if is_menu {
+        embed_resource::compile_for_cdylib(&rc, embed_resource::NONE).manifest_required().unwrap();
+        println!("cargo:rustc-link-arg-cdylib=/DEPENDENTLOADFLAG:0x800"); // the same as below
+        return;
+    }
     embed_resource::compile(&rc, embed_resource::NONE).manifest_required().unwrap();
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());

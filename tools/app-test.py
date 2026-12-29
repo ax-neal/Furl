@@ -53,6 +53,9 @@ def run_all(only):
         bad = [x for x in again if not x[1]]
         for name, _, _, text in bad:
             print(f"--- {name}\n" + "\n".join(line for line in text.splitlines() if not line.startswith("  ok")))
+        said = {name: text for name, _, _, text in done}
+        for name in (x[0] for x in again if x[1]):  # what it said the first time is all there is to go by when somebody looks for the reason
+            print(f"--- {name}, the first time\n" + "\n".join(line for line in said[name].splitlines() if not line.startswith("  ok")))
         if len(bad) < len(again):
             print("went well alone:", ", ".join(x[0] for x in again if x[1]))
         good = sum(x[2] for x in done if x[1]) + sum(x[2] for x in again if x[1])

@@ -17,7 +17,8 @@ use crate::gfx::device::{Gfx, Image, draw_offscreen, render_offscreen};
 use crate::gfx::text::TextEngine;
 use crate::gfx::theme::{Color, SystemColors, Tok, high_contrast};
 use crate::shell::explorer::{self, ExplorerWish, RegistryStore};
-use crate::ui::host::{DragOut, Host, Load, Post, TaskbarState};
+use crate::shell::selection::Selection;
+use crate::ui::host::{AskExplorer, DragOut, Host, Load, Post, TaskbarState};
 use crate::ui::widget::*;
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -38,6 +39,8 @@ pub struct StageHost {
     /// The Explorer switches only work with one.
     pub registry: RefCell<Option<Box<dyn RegistryStore>>>,
     pub shared_registry: Cell<bool>,
+    /// What Explorer says when it is asked for that.
+    pub selected: RefCell<Option<Selection>>,
     /// Whether somebody chooses something in the dialogs for files, and has something in the clipboard.
     pub picks: Cell<bool>,
     /// What is chosen when it is about a single file, from the folder where the dialog begins.
@@ -70,6 +73,7 @@ impl Default for StageHost {
             page: RefCell::default(),
             registry: RefCell::default(),
             shared_registry: Cell::default(),
+            selected: RefCell::default(),
             picks: Cell::default(),
             pick: RefCell::default(),
             opened: RefCell::default(),
@@ -199,6 +203,10 @@ impl Host for StageHost {
     }
     fn others_busy(&self) -> bool {
         self.others.get()
+    }
+    fn selection(&self) -> AskExplorer {
+        let selected = self.selected.borrow().clone();
+        Box::new(move || selected)
     }
     fn explorer(&self) -> ExplorerWish {
         self.registry.borrow().as_ref().map_or_else(Default::default, |r| explorer::state(&**r, pretended_program()))

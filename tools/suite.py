@@ -3,14 +3,14 @@ they take is known from the last time (target/suite.json). Every process has a f
 
     python tools/suite.py [--only NAME,...] [--seeds FROM-TO] [--limit SECONDS] [words of cargo...]
 
-NAME: unit, codecs, formats, inside, archives, versions, images, cli, app, or a part of the name of a test. --seeds 2-41: all that with other contents, once for
+NAME: unit, codecs, formats, windows10, inside, archives, versions, images, cli, app, menu, or a part of the name of a test. --seeds 2-41: all that with other contents, once for
 each of these numbers. The usual contents are always the same, so they never find what one folder in thirty has. What fails says with which number, and
 FURL_SEED=number shows it again, with the same build: a part of the contents comes from the test program itself.
 
 Builds with the profile `sizes`, which is there 8 seconds after a change in the engine; `quick`, with optimisation across crates, takes two minutes. It holds the
 lock of tools/benchlock.py while the tests run, not while they are built. With 16 processors or more, every program gets half of them, in turns: if all of them use all of
 them, a third of the time goes into the system, where they wait for each other (105 instead of 86 seconds). How many threads a job has if a test says so does not change. What fails is run once more by itself in the end, because a busy PC can make a test
-fail that only waited for too long. Temporary files go to TEMP, which should lie on an ordinary disk, not in a pool.
+fail that only waited for too long. A program that ends before all of its tests have come to an end is wrong, whatever a second try says. Temporary files go to TEMP, which should lie on an ordinary disk, not in a pool.
 """
 import concurrent.futures, ctypes, itertools, json, os, re, shutil, subprocess, sys, tempfile, time
 
@@ -19,9 +19,9 @@ import benchlock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIMES = os.path.join(ROOT, "target", "suite.json")
-ONE_BY_ONE = ("archives", "formats", "versions", "images", "codecs", "cli")  # programs whose tests get a process each
+ONE_BY_ONE = ("archives", "formats", "windows10", "versions", "images", "codecs", "cli")  # programs whose tests get a process each
 AT_ONCE = 16
-NAMES = {"furl_engine": "unit", "FurlApp": "app", "furl-app": "app"}
+NAMES = {"furl_engine": "unit", "FurlApp": "app", "furl-app": "app", "FurlMenu": "menu"}
 # with LLVM's linker, as `cargo sizes`
 FAST = ["--profile", "sizes", *(["--config", "target.x86_64-pc-windows-msvc.linker='rust-lld'"] if os.name == "nt" else [])]
 
@@ -78,8 +78,12 @@ def run_one(job):
             os.sched_setaffinity(p.pid, {i for i in range(mask.bit_length()) if mask >> i & 1})
     out, error = p.communicate()
     shutil.rmtree(temp, ignore_errors=True)
-    passed, ignored = (sum(int(n) for n in re.findall(rf"(\d+) {what}", out)) for what in ("passed", "ignored"))
     failed = re.findall(r"^test (\S+) \.\.\. FAILED", out, re.M)
+    # The last line of all, which is only there if every test has come to an end. What tests print can look like that as well, but it comes before.
+    said = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", out, re.M)
+    passed, wrong, ignored = map(int, said[-1]) if said else (0, 0, 0)
+    if wrong != len(failed):
+        passed = ignored = 0
     return name, exe, folder, time.perf_counter() - start, p.returncode, passed, ignored, failed, out + error
 
 
@@ -125,7 +129,10 @@ def run_all(programs, only, seeds):
             if code == 0 and passed + ignored != expected:
                 code, text = 1, f"{passed} passed and {ignored} ignored, but there are {expected}\n{text}"
             if code:
-                bad.append((name, exe, folder, failed, job[4], text))
+                done = passed + ignored + len(failed)
+                if failed and done != expected:
+                    text = f"only {done} of {expected} tests have come to an end, so nobody knows about the others\n{text}"
+                bad.append((name, exe, folder, failed, done == expected, job[4], text))
                 print(f"FAILED: {', '.join(failed) or key(name, job[3])}" + (f" with FURL_SEED={job[4]}" if job[4] else ""), flush=True)
             elif job[3] is None or name in ONE_BY_ONE:  # some tests of a program say nothing about how long all of it takes
                 known[key(name, job[3])] = round(took, 1)
@@ -136,9 +143,11 @@ def run_all(programs, only, seeds):
     with open(TIMES, "w", encoding="utf-8") as f:
         json.dump(known, f, indent=1)
     really = 0
-    for name, exe, folder, failed, seed, text in bad:
-        again = [run_one((name, exe, folder, [t], seed, os.path.join(temp, "again"))) for t in failed]
-        if failed and all(r[4] == 0 and r[5] == 1 for r in again):  # one that has not run at all is not good either
+    for name, exe, folder, failed, is_complete, seed, text in bad:
+        # one that is good now says nothing about those that have never run
+        again = [run_one((name, exe, folder, [t], seed, os.path.join(temp, "again"))) for t in failed if is_complete]
+        count += sum(r[5] for r in again)
+        if again and all(r[4] == 0 and r[5] == 1 for r in again):  # one that has not run at all is not good either
             print(f"---- {name}, the first time\n{text[-4000:]}")  # all there is to go by when somebody looks for the reason
             print(f"{name}: {', '.join(failed)} went well alone")
             continue

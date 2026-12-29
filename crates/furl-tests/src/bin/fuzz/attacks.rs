@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use std::{panic, thread};
 
 use furl_engine::archive::attributes::{A_LINK, HAS_MODE};
-use furl_engine::archive::container::Header;
+use furl_engine::archive::container::{Container, HEADER_SIZE, Header};
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::index::{CODE, Codec, Group, Index, Item, Lane, Picture, REPEATS, Remake, Repeat, WORDS};
 use furl_engine::archive::io::{self, Mapping};
@@ -24,8 +24,8 @@ use furl_engine::*;
 use furl_tests::handmade::{Member, entry, gzip, member, program, seven_zip, tar, zip};
 use furl_tests::system::write_at;
 use furl_tests::{
-    Content, GifPacker, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, Typist, change, hard_content,
-    input, make, open_with,
+    Content, GifPacker, Kind, Mistake, Packer, Pretended, Quietly, Rng, SmallGroups, Typist, can_be_made, change,
+    hard_content, input, make, open_with,
 };
 
 use crate::damage::{below, odd_number};
@@ -256,6 +256,32 @@ fn from_what_was_copied() -> Attack {
     g.raw_size += 100;
     a.model.index.items.push(file_item("chain", g.start + 1500, &pattern(1000)[200..300]));
     a
+}
+/// A small archive with thousands of groups, all of which are damaged. Whoever began once more for each of them, and asked all groups about every file, took a minute for this one and eight times as long for twice as many.
+fn damaged_groups(desk: &Desk, _: &mut Rng) {
+    const GROUPS: usize = 4000;
+    for (codec, lane) in [(Codec::Stored, Lane::Stored), (Codec::Quick, Lane::Code)] {
+        let content = pattern(16);
+        let mut m = Model::default();
+        for i in 0..GROUPS as u64 {
+            let mut g = Group { raw_size: 16, start: 16 * i, ..Default::default() };
+            g.blocks.push(block_of(codec, lane, vec![piece(0, 16, 16, 0)]));
+            m.index.groups.push(g);
+            m.index.items.push(file_item(i.to_string(), 16 * i, &content));
+            m.payloads.push(vec![content.clone()]);
+        }
+        let mut file = write(&mut m, &mut honestly);
+        // the last one is in order, if it can be at all
+        (0..GROUPS - 1).for_each(|i| file[HEADER_SIZE + 16 * i] ^= 1);
+        save_file(&desk.archive, &file);
+        let a = open_with(&desk.archive, "").unwrap_or_else(|e| panic!("{}", full(&e)));
+        let start = Instant::now();
+        let r = a.test(NO_PROGRESS, &StopToken::new());
+        let seconds = start.elapsed().as_secs_f64();
+        let right = if codec == Codec::Stored { GROUPS - 1 } else { GROUPS };
+        check(r.as_ref().is_ok_and(|r| r.skipped.len() == right), format!("{codec:?}: {}", full(&r)));
+        check(seconds < 10.0, format!("{codec:?}: that takes {seconds:.1} s"));
+    }
 }
 /// Very many groups, each of which wants a little of all that came before it.
 fn everybody_wants_something() -> Attack {
@@ -1325,6 +1351,82 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
     attempt("test with a card", 400, &|| code(&opened.check()));
     drop(card);
 
+    // No memory is no damage: whoever looks for what is left of a damaged archive must not call more of it lost.
+    let (folder, damaged) = (Inputs::new(desk), desk.more.join("damaged.furl"));
+    for i in 0..12 {
+        let kind = [Kind::Random, Kind::Program, Kind::Text][i % 3];
+        save_file(&folder.join(format!("{i:02}")), &c.make(kind, 300_000));
+    }
+    // and one that is put together from another, so that the lists of the group become long
+    let first = fs::read(folder.join("00")).unwrap();
+    let mut mosaic = Vec::new();
+    for _ in 0..8000 {
+        let at = c.rng.below(first.len() - 1500);
+        mosaic.extend_from_slice(&first[at..at + 1500]);
+    }
+    save_file(&folder.join("12"), &mosaic);
+    let made = make(&damaged, &[input(folder.as_path(), "in")], &CreateOptions { threads, ..Default::default() });
+    let index = Container::open(&damaged, "", &StopToken::new()).map(|c| c.index);
+    let (true, Ok(index)) = (made.is_ok(), index) else {
+        check(false, "the archive to be damaged cannot be made");
+        return;
+    };
+    let long = index.groups.iter().any(|g| g.repeats.len() > 6000);
+    let mut bytes = fs::read(&damaged).unwrap();
+    let blocks = || index.groups.iter().flat_map(|g| g.blocks.iter().map(move |b| (g.at + b.at, b)));
+    // several files share it, and only one of them is lost
+    let stored = blocks().find(|(_, b)| b.codec == Codec::Stored && b.pieces.len() > 1);
+    let packed = blocks().find(|(_, b)| !matches!(b.codec, Codec::Stored | Codec::Dictionary));
+    for (at, b) in stored.into_iter().chain(packed) {
+        bytes[at as usize + b.size as usize / 4] ^= 1;
+    }
+    save_file(&damaged, &bytes);
+    let opened = open_with(&damaged, "").unwrap_or_else(|e| panic!("{}", full(&e)));
+    let lost = |r: &Result<Stats>| -> Option<Vec<String>> {
+        let bad = r.as_ref().ok()?.skipped.iter().filter(|x| x.reason.code == Errc::Corrupt);
+        let mut names: Vec<_> = bad.map(|x| x.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.sort();
+        Some(names)
+    };
+    let right = lost(&opened.test(NO_PROGRESS, &StopToken::new())).unwrap_or_default();
+    check(long && stored.is_some() && packed.is_some(), "the archive has not got what this is about");
+    check((2..13).contains(&right.len()), format!("lost are {right:?}"));
+    let judged = |r: Result<Stats>| match (lost(&r), r) {
+        (None, r) => code(&r),
+        (Some(names), Ok(r)) if names.len() < r.skipped.len() => {
+            // some had no memory
+            if names.iter().all(|x| right.contains(x)) { Some(Errc::OutOfMemory) } else { Some(Errc::Corrupt) }
+        }
+        (Some(names), _) => (names != right).then_some(Errc::Corrupt),
+    };
+    attempt("test of a damaged one", 400, &|| judged(opened.test(NO_PROGRESS, &StopToken::new())));
+    let to = desk.out.join("damaged");
+    attempt("extract a damaged one", 400, &|| {
+        let r = opened.extract(&[], &to, &o, NO_PROGRESS, &StopToken::new());
+        clear(&desk.out);
+        judged(r)
+    });
+    // Nor is a disk that is away for a moment.
+    let test = || judged(opened.test(NO_PROGRESS, &StopToken::new()));
+    faults::begin(READ, Fault::None);
+    test();
+    let calls = faults::end().calls;
+    for which in 0..calls.min(400) {
+        begin_story(&format!("{before}; test of a damaged one, call {which} of {calls} and the next fail"));
+        begin_case();
+        faults::begin(READ, Fault::Twice(which));
+        let r = test();
+        faults::end();
+        end_case();
+        check(r != Some(Errc::Corrupt), "a disk that is away for a moment makes other files count as lost");
+        count(format!(
+            "no disk for a moment, test of a damaged one: {}",
+            if r.is_none() { "succeeds" } else { "gives up" }
+        ));
+    }
+    drop(opened);
+    _ = fs::remove_file(&damaged);
+
     // several threads look at what each of them has found
     let mut stream = c.make(Kind::Table, 12_000_000);
     stream.extend_from_within(..);
@@ -1373,7 +1475,10 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
     attempt("create with much text", 100, &|| pack("made.furl", Level::Balanced));
     choose_way(0);
     attempt("create, thorough", 100, &|| pack("made.furl", Level::Maximum));
-    for name in ["made.zip", "made.7z", "made.tar.gz", "made.tar.xz", "made.tar.zst"] {
+    for name in ["made.zip", "made.7z", "made.tar.gz", "made.tar.xz", "made.tar.bz2", "made.tar.zst"] {
+        if !can_be_made(name) {
+            continue;
+        }
         attempt(name, 100, &|| pack(name, Level::Fast));
     }
     // groups that copy from each other, with what they need kept and restored again
@@ -1634,6 +1739,9 @@ fn many_files(desk: &Desk, _: &mut Rng) {
     ] {
         begin_story(&format!("{before}; {ending}, {level:?}"));
         let file = desk.more.join(format!("many.{ending}"));
+        if !can_be_made(&format!("many.{ending}")) {
+            continue;
+        }
         note("create");
         let r = make(&file, &[input(folder.as_path(), "in")], &CreateOptions { level, ..Default::default() });
         if check(r.is_ok(), format!("create fails: {}", full(&r))) {
@@ -1723,7 +1831,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 101] = [
+const ATTACKS: [(&str, How, bool); 102] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1731,6 +1839,7 @@ const ATTACKS: [(&str, How, bool); 101] = [
     ("a hole as a big file", A(|| hole_as_file(2 << 20)), false),
     ("a gap as a file", A(gap_as_file), false),
     ("a lane that nobody reads", A(lane_nobody_reads), false),
+    ("very many damaged groups", H(damaged_groups), false),
     ("names", H(names), false),
     ("links in the way", H(links), false),
     ("links in archives", H(links_inside), false),

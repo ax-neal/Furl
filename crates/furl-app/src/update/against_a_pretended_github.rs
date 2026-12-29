@@ -484,10 +484,14 @@ fn web() {
         let answer = get(&*web, bad, 100);
         assert!(answer.status == 0 && !answer.error.is_empty(), "{bad}");
     }
-    // nobody is there, or somebody who hangs up
-    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    // Nobody is there, or somebody who hangs up. A port that was only free a moment ago may belong to another test by now, so
+    // this is the one that a caller has: nobody else gets it, and nobody answers there.
+    let answers = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let caller = std::net::TcpStream::connect(answers.local_addr().unwrap()).unwrap();
+    let nobody = caller.local_addr().unwrap();
     let error = get(&*web, &format!("https://{nobody}/x"), 100).error;
     assert_eq!(error, "GitHub cannot be reached. Check the internet connection.");
+    drop(caller);
     let rude = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://{}/x", rude.local_addr().unwrap());
     std::thread::spawn(move || rude.incoming().for_each(drop));

@@ -1,7 +1,7 @@
 //! What archives of all kinds have in common once it is known what is in them: choosing files, names that the disk takes,
 //! files that are in the way, folders, links, times and marks. How the contents are decoded is up to each kind.
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -43,6 +43,10 @@ pub trait Target: Sync {
     fn close(&self, item: u32, good: bool) -> Res;
     /// Nothing comes for this item, or nothing more, and why.
     fn refuse(&self, _item: u32, _why: Error) -> Res {
+        Ok(())
+    }
+    /// The content of an item that is not closed comes once more, from the beginning. Nobody writes while this is called.
+    fn again(&self, _item: u32) -> Res {
         Ok(())
     }
     /// Whether it tells its owner which items were refused or not good. If not, the first one is an error.
@@ -153,12 +157,29 @@ impl Family {
     }
     /// `key`: from `io::key_of()`.
     pub fn has(&self, key: &str) -> bool {
+        self.paths.contains(key) || self.has_below(key)
+    }
+    /// Only what lies in one of these folders.
+    fn has_below(&self, key: &str) -> bool {
         let is_below = |n: usize| key.as_bytes().get(n) == Some(&b'/') && self.paths.contains(&key[..n]);
-        self.paths.contains(key) || self.lengths.iter().any(|&n| is_below(n))
+        self.lengths.iter().any(|&n| is_below(n))
+    }
+    /// If all of these are folders: a file with the name of one stands beside it, and nobody has meant that.
+    pub fn has_in_folders(&self, key: &str, is_folder: bool) -> bool {
+        if is_folder { self.has(key) } else { self.has_below(key) }
     }
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty()
     }
+}
+
+/// What a path is called in a folder that it lies in, as the system compares names. `prefix`: the folder with a slash behind it, or nothing.
+fn below<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    path.strip_prefix(prefix).or_else(|| {
+        // names of the same letters need not be of the same length if these are large in one and small in the other
+        let (end, _) = path.match_indices('/').nth(prefix.matches('/').count() - 1)?;
+        (io::key_of(&path[..=end]) == io::key_of(prefix)).then(|| &path[end + 1..])
+    })
 }
 
 /// An open archive.
@@ -213,7 +234,7 @@ impl<K: Kind> Contents<K> {
         if !folders.is_empty() {
             // "Docs/a" and "docs/b" lie in the same folder on Windows, but far from each other in this list
             for (x, on) in entries.iter().zip(&mut on).filter(|(_, on)| !**on) {
-                *on = folders.has(&io::key_of(&x.path));
+                *on = folders.has_in_folders(&io::key_of(&x.path), x.is_folder());
             }
         }
         Ok(heap::gather((0..entries.len() as u32).filter(|&e| on[e as usize])))
@@ -256,7 +277,7 @@ impl<K: Kind> Contents<K> {
         for e in self.choose(which)? {
             let i = list.order[e as usize];
             let item = list.item(i);
-            let Some(name) = item.path.strip_prefix(&prefix) else { continue };
+            let Some(name) = below(&item.path, &prefix) else { continue };
             let p = io::local_path(destination, name);
             if item.folder {
                 folders.insert(p.clone());
@@ -371,13 +392,22 @@ impl<K: Kind> Contents<K> {
     }
 
     fn test_files(&self, threads: u32, status: &Status, stop: &StopToken) -> Res<Stats> {
-        struct Nowhere;
+        /// Those that are not good, each once, and why.
+        #[derive(Default)]
+        struct Nowhere(Mutex<BTreeMap<u32, Error>>);
         impl Target for Nowhere {
             unsafe fn write(&self, _: u32, _: u64, _: &[u8]) -> Res {
                 Ok(())
             }
-            fn close(&self, _: u32, _: bool) -> Res {
+            fn close(&self, i: u32, good: bool) -> Res {
+                if good { Ok(()) } else { self.refuse(i, not_good(Path::new(""))) }
+            }
+            fn refuse(&self, i: u32, why: Error) -> Res {
+                lock(&self.0).entry(i).or_insert(why);
                 Ok(())
+            }
+            fn keeps_a_list(&self) -> bool {
+                true
             }
             fn is_a_test(&self) -> bool {
                 true
@@ -401,12 +431,24 @@ impl<K: Kind> Contents<K> {
         let pool = Pool::new(thread_count(threads))?;
         let items = heap::gather(0..list.items.len() as u32);
         let job = Job { pool: &pool, stop, bytes_done: &status.bytes_done };
-        self.kind.decode(list, Request { items, target: &Nowhere, job, status, limit: None })?;
+        let nowhere = Nowhere::default();
+        self.kind.decode(list, Request { items, target: &nowhere, job, status, limit: None })?;
+        let bad = nowhere.0.into_inner().unwrap_or_else(|e| e.into_inner());
+        // in a ZIP file that can be a folder as well
+        let lost = bad.keys().map(|&i| list.item(i)).filter(|x| !x.folder);
+        let (lost_files, lost_bytes) = lost.fold((0, 0), |(n, bytes), x| (n + 1, bytes + x.size));
+        let mut skipped: Vec<Skipped> = heap::gather(
+            bad.iter().map(|(&i, why)| Skipped { path: PathBuf::from(&list.item(i).path), reason: why.clone() }),
+        );
+        // several versions can have a file of the same name
+        skipped.sort_unstable_by(|a, b| a.path.cmp(&b.path)); // the other one asks for memory of its own
+        skipped.dedup_by(|a, b| a.path == b.path);
         Ok(Stats {
-            files,
+            files: files - lost_files,
             folders: info.folders,
-            bytes_in: bytes,
+            bytes_in: bytes - lost_bytes,
             bytes_packed: info.bytes_packed,
+            skipped,
             seconds: status.seconds(),
             ..Default::default()
         })
@@ -679,24 +721,30 @@ impl FileTarget<'_> {
         if i % 16 == 0 {
             self.status.current(&item.path);
         }
-        let (mut mapping, mut in_order) = (None, None);
-        if self.certain {
-            match Mapping::in_parts(place.file(), item.size) {
-                Ok(m) => mapping = m,
-                Err(e) => {
-                    if let Err(e) = self.fail(i, e) {
-                        place.discard();
-                        return Err(e);
-                    }
-                }
+        match self.ways_into(i, &place) {
+            // the others wait for this
+            Ok((mapping, in_order)) => *unsafe { o.open.get() } = Some(Opened { mapping, in_order, place }),
+            Err(e) => {
+                place.discard();
+                return Err(e);
             }
-            if mapping.is_none() && item.size > HASH_LEAF as u64 {
+        }
+        Ok(())
+    }
+    /// How a file is filled.
+    fn ways_into(&self, i: u32, place: &Place) -> Res<(Option<Mapping>, Option<FrontToBack>)> {
+        let (mut mapping, mut in_order) = (None, None);
+        let size = self.list.item(i).size;
+        if self.certain {
+            match Mapping::in_parts(place.file(), size) {
+                Ok(m) => mapping = m,
+                Err(e) => self.fail(i, e)?,
+            }
+            if mapping.is_none() && size > HASH_LEAF as u64 {
                 in_order = Some(FrontToBack::new(0));
             }
         }
-        // the others wait for this
-        *unsafe { o.open.get() } = Some(Opened { mapping, in_order, place });
-        Ok(())
+        Ok((mapping, in_order))
     }
     /// None if it is left out, because something is there that is to stay.
     fn place_for(&self, i: u32) -> Res<Option<Place>> {
@@ -885,6 +933,14 @@ impl Target for FileTarget<'_> {
             place.discard();
         }
         r
+    }
+    fn again(&self, i: u32) -> Res {
+        if let Some(x) = unsafe { self.outs[i as usize].open.get() } {
+            // what was let go of is not mapped any more, and what waits for its turn lies in memory that is gone
+            (x.mapping, x.in_order) = (None, None);
+            (x.mapping, x.in_order) = self.ways_into(i, &x.place)?;
+        }
+        Ok(())
     }
     fn keeps_a_list(&self) -> bool {
         true

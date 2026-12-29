@@ -58,7 +58,8 @@ pub fn answer(secret: bool) -> Option<String> {
             if secret {
                 SetConsoleMode(keyboard, mode & !ENABLE_ECHO_INPUT);
             }
-            let (mut all, mut part) = (Vec::new(), [0u16; 256]);
+            // Windows 10 takes no more letters for a line than there is room for here, and does not say so. Windows 11 gives the rest the next time.
+            let (mut all, mut part) = (Vec::new(), [0u16; 8192]);
             ASKS.store(true, SeqCst);
             let good = loop {
                 if PRESSED.load(SeqCst) {

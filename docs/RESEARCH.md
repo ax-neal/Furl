@@ -1060,6 +1060,8 @@ program, in turns, it is 1,516 and 670 s, and the suite takes 85 s. A quarter of
   already: touched as needed 30.5 ms, `PrefetchVirtualMemory` 30.4, `VirtualLock` 65.3, `MEM_RESET` and used again 25.2. So keep it.
 - With all threads at work an eighth of the time goes into fresh pages. Most of that is the memory itself, which is busy; to have
   other threads touch the pages beforehand changes nothing.
+- **Threads that only start when there is something for them to do** (29 December): each one that takes a task starts another if more are waiting. With 32 processors, 30 files with 1.4 MB are packed in 37 instead of 41 ms and tested in 11.5 instead of 14; a single small file
+  gains nothing, as that is the start of the program. The tests, which make thousands of small archives, were to get a fifth quicker by that and did not (263 s against 241 and 281 for `archives`). Left out.
 
 ### What the system takes (27 December)
 
@@ -1146,15 +1148,71 @@ without the wait in turns, median of 7, 5 and 3 (others were at work on the PC):
 It is the time that the disk needs to write the archive, which it would need afterwards anyway. The counters of Windows show that nothing of 512 MB was on its way to the disk when they had been written, and all of it after the flush.
 New archives do not wait. With the lowest disk priority, as programs have it that were started in the background, Windows writes everything through at once: there a flush takes no time, and measurements say nothing.
 
-## The pace of the app (28 December)
+## The pace of the app
 
 What the window's thread does for one step, in ms of the processor, on a quiet PC (the part `pace` of the self-test; the best of four runs): the mouse over a list 0.9, the wheel 1.1, a whole page
 further 2.2, a letter in the search 1.4, a new size of the window 2.0, a frame of a running job 0.7. A monitor with 144 Hz leaves 6.9. With other programs at work it is two to three times as much.
 
-- **The start** was the slow part: 119 ms from the start of the program to its window. 64 of them went into creating the graphics device, which another thread does now, and 30 into the helper for drag and
-  drop, which loads libraries of Explorer and now waits until somebody drags something. 88 ms are left, and the device still decides about them.
+- **The start** was the slow part: 119 ms from the start of the program to its window. 30 of them went into the helper for drag and drop, which loads libraries of Explorer and now waits until somebody drags something.
+- **From a double click to the contents of an archive** (29 December), 25 starts each in turns, hidden from the screen, on a PC with other work: 129 ms before (107 at best), 47 now (38). Three things did that:
+  - *The driver of the graphics card* takes 48 to 64 ms to load, more than all else together. Windows can draw on the processor as well (WARP), and that is ready after 11, sooner than the window. So the first picture comes from there, and the card takes over some 50 ms later. Of 777,600 dots,
+    200 to 700 differ by more than 8 of 255, at the edges of round shapes.
+  - *The first picture was an empty window.* The archive had been read long before, but only the second picture had it, and Windows takes one with each refresh of the screen. Now the window waits for the archive, 60 ms at most, and its first picture shows it.
+  - *Windows says how large a window is when it shows it,* and the app drew the same picture once more for that.
+- **What did not help there:** to load the driver as the very first thing saves 3 ms. `D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` saves nothing.
+- **When the device changes the last picture stands.** What Windows shows (DirectComposition) no longer belongs to the device. Before, the window was empty for a moment, which also happened when a driver had crashed.
 - **Keeping the glyphs of a text** instead of drawing its layout anew: pictures the same to the pixel, 0.1 ms less for a frame, and 127 lines. Left out.
 - **Texts that fit are shaped without regard to the room there is.** Otherwise each new width of the window or a column shapes them all again.
+
+## The right-click menu of Windows 11 (29 December)
+
+Windows 11 has two menus. The first one only takes entries from programs that are packages, and shows the others behind "Show more options". A package can lie beside an ordinary program ("sparse package"), but Windows wants it to be signed with
+a certificate that the PC trusts. Furl has none.
+
+**It works without one.** Windows 11 takes a package that nobody has signed if its publisher has a certain number in its name and an administrator adds it ([Microsoft's description](https://learn.microsoft.com/windows/msix/package/unsigned-package)).
+Several people have written that this does not work together with a program that lies elsewhere. It does; the message that they quote (0x80073D2B) comes up when it is not an administrator who adds it. Tried in virtual machines with the evaluation images of Microsoft, without a
+network, developer mode or any certificate. A script there clicked with the mouse in the real Explorer and read the menu as screen readers do:
+
+| | 21H2 (22000.318) | 23H2 (22631.2428 and .7714) | 24H2 (26100.1742 and .10248) | 26H2 (26300.9457) | 26H2 (26300.10248) |
+|---|---|---|---|---|---|
+| files: entry, submenu, the app comes to the front | yes | yes | yes | yes | yes |
+| folders | yes | only with its updates | only with its updates | yes | yes |
+| an update while Explorer has the library | yes | yes | yes | yes | yes |
+| gone after uninstalling, but for notes of Windows itself | yes | yes | yes | yes | yes |
+| for somebody without administrator rights who is signed in meanwhile | | at once | | at once | |
+| for somebody who signs in for the first time ever | | from the second time on, after a minute | | from the second time on | |
+
+23H2 and 24H2 as they came out ask no package at all about a folder, not even Windows' own Terminal. If a file is selected with it the entry is there. 25H2 was not tried; it has the same updates as 24H2 and 26H2.
+
+On Windows 10 (19045.2006) the installer brings nothing of all this, and the menu is as it was.
+
+**What is not nice about it.** Microsoft calls it a way to try things out, and advises against giving programs to many people like that. If a later Windows refuses it, Furl has its entry behind "Show more options" as before, and says nothing.
+
+**The menu gets another form.** With an update of October 2026 (KB5127936), which reaches one PC after the other, all that comes from packages is below "App extensions", and "Show more options" is gone unless somebody switches it on; only Shift and a right click lead to the old menu. So
+the entry of Furl 1.5.6 is as good as gone there. Tried on 26300.10248 with this form switched on by hand: with the package Furl is below "App extensions", and in the menu itself once somebody has switched it on under "Customize menu". An update of Furl keeps that, and there is one entry in each menu.
+
+What was found on the way:
+
+- **It has to be added for everybody** (`StagePackageByUriAsync` and `ProvisionPackageForAllUsersAsync`, half a second). `Add-AppxPackage` does it for one user, and nobody else ever sees it.
+- **Windows shows packages in both menus.** With the entry in the registry that made two in the old one. They ask differently: the old menu says that `GetState` must not take long, the new one that it may. So the library hides itself in the old one.
+- **What the library starts belongs to its package,** whichever flag `CreateProcess` gets. What such a program writes to AppData Windows may put into another folder that nobody else sees, and it ends with the package. So Explorer is asked to start the app, through the window
+  that shows the menu. Asking the desktop instead started it as well, but behind the other windows.
+- **Explorer names only the first 16 files** when it asks what to show, and all of them when a command is pressed. The first library believed it: 16 archives and a text behind them had "Unfurl here" for all, and so had 101 archives, each of which would have got a window. Now it asks the
+  window from 16 on. With 5,000 archives the menu is there as quickly as with one.
+- **Two entries with more than 15 files:** if the program of these files does not take so many, Windows takes another entry for the double click, and that was the one of all files (`*`). The new menu had it on top, where it opened nothing. Furl 1.5.6 has that. `NeverDefault` in the registry forbids
+  it. For archives it is only written where the package is, because the old menu then only has the commands that make an archive of them. 24H2 as it came out does not care about `NeverDefault` and still shows the empty one. With its updates, and on 26H2, there is one entry for 20 files of every kind.
+- **The version of the package is not that of Furl.** On 21H2 the entry was gone after an update of the package until the next sign-in. So the package stays the same as long as nothing changes in it.
+- **Windows waited 41 seconds for the library to be let go** when the package was removed. If the process that has it is ended first, it takes one.
+- **The picture of the package** is looked for beside the program, not in the package. It is only to be seen in the settings of Windows.
+- 5,000 files became one archive with 5,000 right files in it, and its window was there after a quarter of a second. Explorer hands them all over at once, not one by one as in the old menu.
+- **Once, in some 180 commands,** a window of Explorer did not open a menu any more after a command of Furl, and did not close either; other windows did. That was on 26300.9457 in a machine that was very busy, with an update of Furl a few seconds later. It never came again, neither with
+  the same steps nor with full load or updates at the same time, and nobody knows whether Furl had to do with it.
+
+What it costs: `FurlMenu.dll` has 259 KB, 40 of them its own and the others the runtime of Rust and C; the package has 3 KB. While a menu is open a process of Windows with 2 MB has the library, and ends five seconds later (on 21H2 after minutes).
+With the entry the menu is there one frame later at most (96 to 112 ms instead of 79 to 96), and complete 40 to 100 ms later (0.36 to 0.50 s instead of 0.32 to 0.40): medians on 26300.10248 with 1, 111 and 1,000 files, with and without it in turns.
+
+Other ways, none of them tried: *SignPath Foundation* signs open source for nothing, but wants builds that others can check, and what comes with a program has to be free as well (`7z.dll` has the restriction of unRAR). *Azure Artifact Signing* costs $10 a month and takes
+persons only from the USA and Canada. *Certum* has a certificate for open source from 69 euros a year. In the *Microsoft Store* Microsoft signs. A certificate of our own that people's PCs would have to trust is out of the question.
 
 ## The graphics card
 

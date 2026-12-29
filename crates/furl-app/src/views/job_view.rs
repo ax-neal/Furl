@@ -197,7 +197,7 @@ pub struct JobView {
     stripes: Vec<Stripe>,
     state: Cell<State>,
     /// What has been extracted is not the newest state of the archive.
-    is_older: Cell<bool>,
+    warns: Cell<bool>,
     texts: RefCell<Texts>,
 
     /// How long it has been going on.
@@ -234,7 +234,10 @@ pub struct JobView {
     details: RefCell<Option<Rc<Details>>>,
     places: Cell<Places>,
 }
-fn skipped_text(n: u64) -> String {
+fn skipped_text(kind: JobKind, n: u64) -> String {
+    if kind == JobKind::Test {
+        return format::plural(n, "file is damaged", "files are damaged");
+    }
     format::plural(n, "file was skipped", "files were skipped")
 }
 impl JobView {
@@ -266,7 +269,7 @@ impl JobView {
             result: plan.result.clone().unwrap_or_else(|| w.destination.clone()),
             stripes: plan.stripes.clone(),
             state: Cell::new(State::Running),
-            is_older: Cell::default(),
+            warns: Cell::default(),
             texts: RefCell::new(Texts {
                 headline: "0%".into(),
                 spoken: spoken.into(),
@@ -605,8 +608,16 @@ impl JobView {
         // what the archive has is not its newest state: that is no file among others
         let is_flaw = |x: &&Skipped| !self.flaw.is_empty() && x.reason.detail == self.flaw;
         let older = s.skipped.iter().any(|x| is_flaw(&x));
-        self.is_older.set(older);
+        // a list of these says which files they are
+        let damaged = s.skipped.iter().any(|x| !is_flaw(&x) && x.reason.code == Errc::Corrupt);
+        self.warns.set(older || damaged);
         match self.kind {
+            JobKind::Test if damaged => {
+                headline = t!("This archive is damaged").to_string();
+                spoken = headline.clone();
+                summary = t!("{} in order", files);
+                self.add_result_button(t!("Back"), "done", Self::leave);
+            }
             JobKind::Test => {
                 // Without checksums a file with wrong bytes in it reads as well as any other. Do not promise more.
                 headline =
@@ -622,8 +633,12 @@ impl JobView {
             }
             JobKind::Extract => {
                 // not everything that somebody may have expected, and that is said first
-                headline = if older { t!("An older state was unfurled").into() } else { t!("Unfurled in {}", time) };
-                spoken = if older { headline.clone() } else { t!("Done in {}", time) };
+                headline = match () {
+                    () if older => t!("An older state was unfurled").into(),
+                    () if damaged => t!("Not everything was extracted").into(),
+                    () => t!("Unfurled in {}", time),
+                };
+                spoken = if older || damaged { headline.clone() } else { t!("Done in {}", time) };
                 let bytes = format::size_round(s.bytes_in);
                 summary = t!("{}, {}, extracted to {}", files, bytes, self.folder())
                     + &if older { format!(".\n{}", words::of_any(&self.flaw)) } else { String::new() };
@@ -692,7 +707,7 @@ impl JobView {
         let creates = self.kind.creates();
         // of an archive with versions the summary only says what is new, and most of the files are not even read
         let next = s.version.as_ref().is_some_and(|v| v.number > 1);
-        let [files, folders] = [("file", t!("files"), s.files), (t!("folder"), t!("folders"), s.folders)]
+        let [files, folders] = [(t!("file"), t!("files"), s.files), (t!("folder"), t!("folders"), s.folders)]
             .map(|(one, many, n)| (format::count(n.into()), if n == 1 { one } else { many }));
         let mut all = Vec::new();
         let mut add = |there: bool, stat: (String, &'static str)| all.extend(there.then_some(stat));
@@ -1021,7 +1036,7 @@ impl JobView {
             let shown = c.follow(&self.facts_out);
             let _fade = c.layer(shown, self.rect());
             let (icon, ink) = match self.state.get() {
-                State::Finished if self.is_older.get() => (Icon::Warning, Tok::Warn),
+                State::Finished if self.warns.get() => (Icon::Warning, Tok::Warn),
                 State::Finished => (Icon::Success, Tok::Good),
                 _ => (Icon::Error, Tok::Bad),
             };
@@ -1051,7 +1066,7 @@ impl JobView {
             0 => self.summary(),
             n => {
                 let summary = self.summary();
-                format!("{}. {}.", summary.trim_end_matches('.'), skipped_text(n))
+                format!("{}. {}.", summary.trim_end_matches('.'), skipped_text(self.kind, n))
             }
         }
     }
@@ -1085,7 +1100,7 @@ impl JobView {
             c.stroke(card, c[Tok::Line], 10.0);
             let mut line = p.skipped_title;
             c.icon(line.cut_left(16.0, 10.0), Icon::Warning, c[Tok::Warn]);
-            c.text(line, &skipped_text(skipped), Type::RowStrong, c[Tok::Text1]);
+            c.text(line, &skipped_text(self.kind, skipped), Type::RowStrong, c[Tok::Text1]);
             c.hline(card.x + 1.0, card.right() - 1.0, card.y + 39.0, c[Tok::Line]);
         }
         let closing = c.follow(&self.closing);
