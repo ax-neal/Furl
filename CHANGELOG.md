@@ -37,6 +37,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Fixed
 
+- Windows 10: when `furl` asked for the password of an archive, it took no more than 254 letters and then said that a longer one is not correct. Now it takes all of them. Passwords after `-p` and in the app were never affected, and no archive has another password than the one that it was made with.
 - An archive with versions whose newest state cannot be read, because the power went off while it was written or because the file is damaged: Furl used the state before that. `furl x` and "Extract here" did so without a word, and sometimes even `furl t` said that everything is in order.
   Now Furl says so everywhere, and the command line ends with 1. The next snapshot puts it right, gets a number of its own, and `--keep` deletes nothing that time. The same goes for a single folder out of a damaged TAR, ZIP or 7z file, and `furl l` tells that an archive is damaged.
 - To add a folder to an archive that has a file of the same name no longer removes that file. Both are in there now, and one of them gets a number when they are extracted, as it always was the other way round.
