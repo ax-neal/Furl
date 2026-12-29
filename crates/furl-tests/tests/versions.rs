@@ -430,6 +430,7 @@ fn files_of_this_moment() {
     let s = Scratch::new("moment");
     let (archive, folder) = (s.join("a.furl"), s.join("in"));
     save(folder.join("x"), "one");
+    date(&folder.join("x"), false);
     let time = look(&folder)["x"].modified;
     good(keep(&archive, &folder, &at_level(Level::Fast)), "first");
     save(folder.join("x"), "two");
@@ -1998,7 +1999,11 @@ fn the_last_copy_among_others() {
         now.sort();
         (r.stale.is_some(), now)
     };
-    let write = |x: &str, text: &str| save(s.join(x), text);
+    // They come so quickly one after the other that they can get the same date. With one to come all of them are read.
+    let write = |x: &str, text: &str| {
+        save(s.join(x), text);
+        date(&s.join(x), false);
+    };
     ["A", "B", "C", "D"].iter().for_each(|x| write(&format!("{x}/item.txt"), x));
     write("E/item (2).txt", "E");
     let (a, b, d, e) = ("A/item.txt", "B/item.txt", "D/item.txt", "E/item (2).txt");
@@ -2325,6 +2330,7 @@ fn left_out_on_another_way() {
     ] {
         let s = Scratch::new("left-out-elsewhere");
         ["in/help", "shared/good", "target/private", "else/new"].iter().for_each(|name| save(s.join(name), name));
+        date(&s.join("in/help"), false);
         fs::create_dir(s.join("first")).unwrap();
         if HAS_LINKS || !link_to(&s.join("target"), &s.join("shared/omitted")) {
             return println!("Links go into archives as links here, or nobody may make any");

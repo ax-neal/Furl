@@ -31,6 +31,7 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 **Everywhere**
 
 - [ ] [#18](https://github.com/rockenrooster/Furl/issues/18): processors that have AVX but no AVX2 (Intel Sandy Bridge and Ivy Bridge), with the same download. Furl looks at the processor and loads a second build of itself. The author of [#16](https://github.com/rockenrooster/Furl/pull/16) tries it on such a PC before it is released
+- [ ] 7z archives that were made with additional codecs for 7-Zip (the owner on 29 December), Zstandard first. And where a method is missing, Furl must not call the archive damaged
 - [ ] Repair damaged archives: some percent more in an archive, from which Furl makes damaged places good again
 - [ ] An own decoder for `.lz4`, so that no other library is needed for it
 - [ ] [#13](https://github.com/rockenrooster/Furl/issues/13): somebody who speaks Chinese reads the translation
@@ -47,7 +48,7 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 **Backups with several folders of the same name**
 
 - If one of them is away while files of the same name change again and again in the other one, at most twice as many old copies stay in the newest version as there are folders. The others are in earlier versions, which `--keep` leaves alone as long as that lasts.
-- A file that is replaced by one with the same name, size and date passes for unchanged. `--read-all` reads everything.
+- A file that is replaced by one with the same name, size and date passes for unchanged. `--read-all` reads everything. The same goes for a new file in one folder that looks like that of another folder which is away. Version 6 of the format could note which folder each file came from.
 
 **Other programs that change something at just the wrong moment**
 

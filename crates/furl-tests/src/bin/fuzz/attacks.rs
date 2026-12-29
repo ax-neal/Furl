@@ -1353,9 +1353,14 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
 
     // No memory is no damage: whoever looks for what is left of a damaged archive must not call more of it lost.
     let (folder, damaged) = (Inputs::new(desk), desk.more.join("damaged.furl"));
+    // Machine code alone: a program as a whole has all sorts of things in it, others with every build, and then the blocks are others as well.
     for i in 0..12 {
-        let kind = [Kind::Random, Kind::Program, Kind::Text][i % 3];
-        save_file(&folder.join(format!("{i:02}")), &c.make(kind, 300_000));
+        let content = match i % 3 {
+            0 => c.make(Kind::Random, 300_000),
+            1 => c.code(300_000),
+            _ => c.make(Kind::Text, 300_000),
+        };
+        save_file(&folder.join(format!("{i:02}")), &content);
     }
     // and one that is put together from another, so that the lists of the group become long
     let first = fs::read(folder.join("00")).unwrap();
