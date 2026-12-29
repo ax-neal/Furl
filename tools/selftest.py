@@ -230,6 +230,48 @@ def compare(work):
         tool.write_down(path, "x", 100, 1, tool.stored(path, "x", 100, 1), options)
     with open(path) as f:
         check("compare.py, stored numbers", f.read() == first and json.loads(first)["inputs"]["x"]["tools"]["7-Zip"]["pack"] == [1.0, 3.0])
+    # numbers of one version never pass for those of another
+    path, says = os.path.join(work, "numbers.json"), [""]
+    real, one = tool.subprocess.run, dict(pack=[1.0], unpack=[1.0], size=10, memory=5e6, memory_x=6e6)
+    tool.subprocess.run = lambda *_, **__: tool.subprocess.CompletedProcess([], 0, says[0] + "\n", "")
+    try:
+        for version, only, results, want in [
+            ("furl 1", None, ["Furl -1", "Furl -3", "7-Zip"], ("furl 1", ["Furl -1", "Furl -3", "7-Zip"])),
+            ("furl 1", "Furl -2", ["Furl -2"], ("furl 1", ["Furl -1", "Furl -3", "7-Zip", "Furl -2"])),
+            ("furl 2", "zstd", ["zstd"], ("furl 1", ["Furl -1", "Furl -3", "7-Zip", "Furl -2", "zstd"])),
+            ("furl 2", "Furl -2", ["Furl -2"], ("furl 2", ["7-Zip", "zstd", "Furl -2"])),
+        ]:
+            says[0], options.tools = version, only
+            ends(tool.write_down, path, "x", 100, 1, {t: one for t in results}, options)
+            with open(path) as f:
+                x = json.load(f)["inputs"]["x"]
+            check(f"compare.py, {results} of {version}: {x['furl']}, {list(x['tools'])}", (x["furl"], list(x["tools"])) == want)
+    finally:
+        tool.subprocess.run = real
+    # a program that unpacks something else in the second run, or something more
+    source = os.path.join(work, "data")
+    with open(source, "w") as f:
+        f.write("good")
+    for what, first, second in ("good", ["data"], ["data"]), ("other contents", ["data"], ["data", "?"]), ("one more file", ["data"], ["data", "more"]):
+        turns = []
+
+        def program(commands):
+            command = commands[0]
+            if command[1] == "a":
+                open(command[-2], "w").close()
+            else:
+                turns.append(0)
+                for name in first if len(turns) == 1 else second:
+                    with open(os.path.join(command[-1], "data" if name == "?" else name), "w") as f:
+                        f.write("bad!" if name == "?" else "good")
+            return 1.0, 1.0, 1.0
+
+        tool.run, tool.benchlock.normal_io_priority = program, lambda: None
+        words = ["compare.py", source, "-n", "2", "--tools", "Furl", "--levels", "1", "--others", os.path.join(work, "none.json"), "--work", work]
+        before, sys.argv = sys.argv, words
+        r = ends(tool.main)
+        sys.argv = before
+        check(f"compare.py, {what}: {r}", len(turns) == 2 and (r is None if what == "good" else "in run 2" in str(r)))
 
 
 def main():

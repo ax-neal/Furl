@@ -136,8 +136,18 @@ def write_down(path, name, raw, files, results, o):
                         runs=r.get("count") or len(r["pack"])) for tool, r in results.items()}
     new = dict(bytes=raw, files=files, furl=version, day=time.strftime("%Y-%m-%d"), threads=processors(), scanner=scanner(), tools=tools, **({"limit": o.threads} if o.threads else {}))
     old = everything["inputs"].get(name, {})
+    is_furl = lambda tool: tool.startswith("Furl")
     if o.tools and all(old.get(x) == new.get(x) for x in ("bytes", "files", "threads", "scanner", "limit")):
-        new = {**new, "tools": {**old["tools"], **tools}, **({} if any(t.startswith("Furl") for t in tools) else {"furl": old["furl"]})}
+        kept = old["tools"]
+        if not any(map(is_furl, tools)):
+            new["furl"] = old["furl"]  # those of Furl are from there
+        elif old["furl"] != version and any(map(is_furl, kept)):
+            # there is one version for all of them, so nobody may take numbers of an older one for its own
+            gone = [t for t in kept if is_furl(t) and t not in tools]
+            kept = {t: r for t, r in kept.items() if not is_furl(t)}
+            if gone:
+                print(f"{name}: {', '.join(gone)} had been measured with {old['furl']} and must be measured again", flush=True)
+        new["tools"] = {**kept, **tools}
     everything["inputs"][name] = new
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(everything, f, indent=1)
@@ -248,9 +258,8 @@ def main():
                     r["size"] = os.path.getsize(archive + end)
                     wall, cpu, r["memory_x"] = run(fill(unpack))
                     r["unpack"].append(wall)
-                    if turn == 0:
-                        if not same(source, os.path.join(folder, os.path.basename(source))):
-                            sys.exit(f"{name}: what was unpacked differs from the original")
+                    if os.listdir(folder) != [os.path.basename(source)] or not same(source, os.path.join(folder, os.path.basename(source))):
+                        sys.exit(f"{name}: what was unpacked differs from the original in run {turn + 1}")
                     os.remove(archive + end)
                     shutil.rmtree(folder)
             title = f"{label}: {raw:,} bytes" + (f" in {files:,} files" if files > 1 else "")
