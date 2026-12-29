@@ -26,6 +26,7 @@ python tools/suite.py            all tests side by side, a minute; --only NAME,.
                                  --seeds 2-41 for the same with other contents, once for each of these numbers
 python tools/selftest.py         whether the tools themselves notice what is wrong; a part of check.py. Whoever changes how a tool decides that something is right adds a mistake there
 python tools/app-test.py         the app's self-test, its parts side by side: 30 seconds instead of 140; with NAMEs for some of them. After every change to the app
+python tools/readers.py          whether Python and 7-Zip read what Furl makes and changes, and Furl what they make: names, contents, dates, empty folders; two seconds, part of check.py
 python tools/disks.py FOLDER...  changes and extracts archives with the real program on other disks than the tests do: a pool, a memory stick, a network drive; ten seconds each. After
                                  changes to how files are opened, locked, made or replaced, and before a release
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow

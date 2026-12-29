@@ -43,7 +43,9 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::core::BOOL;
 
-use crate::faults::{Op, bad_page_in, hit, instead, is_recording, lied, note_op, note_page_error};
+use crate::faults::{
+    Op, as_many, bad_page_in, hit, instead, is_full, is_recording, lied, note_op, note_page_error, part_of,
+};
 use crate::watch::die;
 
 /// Which mappings a bad page can be in.
@@ -55,6 +57,12 @@ static BAD_PLACE: AtomicPtr<u8> = AtomicPtr::new(null_mut());
 /// The bytes that go to the disk instead of those that somebody wants to write there, if it is time for that.
 unsafe fn lie_about(name: &str, a: &[usize]) -> Option<Vec<u8>> {
     if name == "WriteFile" { lied(std::slice::from_raw_parts(a[1] as *const u8, a[2])) } else { None }
+}
+fn needs_room(name: &str, a: &[usize]) -> bool {
+    name == "WriteFile" || name == "SetFileInformationByHandle" && a[1] == FileEndOfFileInfo as usize
+}
+fn only_a_part(name: &str, a: &[usize]) -> Option<usize> {
+    matches!(name, "ReadFile" | "WriteFile").then(|| part_of(a[2], name == "WriteFile"))
 }
 unsafe fn write_down(name: &str, a: &[usize]) {
     let op = match name {
@@ -85,12 +93,17 @@ macro_rules! lead {
                     SetLastError($error);
                     return $result;
                 }
+                if needs_room(stringify!($name), &[$($a as usize),*]) && is_full() {
+                    SetLastError(ERROR_DISK_FULL);
+                    return $result;
+                }
                 if is_recording() {
                     write_down(stringify!($name), &[$($a as usize),*]);
                 }
                 let other = lie_about(stringify!($name), &[$($a as usize),*]);
+                let n = only_a_part(stringify!($name), &[$($a as usize),*]);
                 let mut k = 0;
-                $(let $a = instead(k, $a, &other); k += 1;)*
+                $(let $a = as_many(k, instead(k, $a, &other), n); k += 1;)*
                 _ = k;
                 ORIGINAL.get().unwrap()($($a),*)
             }
@@ -120,6 +133,7 @@ lead! {
     GetOverlappedResult(f: HANDLE, o: *const OVERLAPPED, done: *mut u32, wait: BOOL) -> BOOL, 0, ERROR_CRC;
     CreateThread(security: Any, stack: usize, start: Any, x: Any, flags: u32, id: *mut u32) -> HANDLE,
         null_mut(), ERROR_NOT_ENOUGH_MEMORY;
+    BCryptGenRandom(a: Any, to: *mut u8, n: u32, flags: u32) -> i32, -1, ERROR_NOT_ENOUGH_MEMORY;
     FindNextFileW(f: HANDLE, found: *mut WIN32_FIND_DATAW) -> BOOL, 0, ERROR_CRC;
 }
 

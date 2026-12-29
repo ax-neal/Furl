@@ -104,7 +104,7 @@ can only keep the archive from opening, or lead to an earlier index that is stil
 
 ## Tests that are missing
 
-The owner's list of 28 December 2026, from a check of `main` and `dev` against a long list of what programs of this kind go wrong with: 22 proposals. The first six are about lost data and about contents that somebody gets to see who should not. They were worked through on the same day, and five of them were mistakes of Furl; the sixth was right, but its test found another one. The other 16 have not been tried yet. Use files that are made
+The owner's list of 28 December 2026, from a check of `main` and `dev` against a long list of what programs of this kind go wrong with: 22 proposals. The first six are about lost data and about contents that somebody gets to see who should not. They were worked through on the same day, and five of them were mistakes of Furl; the sixth was right, but its test found another one. The others followed in the evening. On the way it came out that since 26 December every test with a TAR archive in `archives.rs` had been left out, because the check for a library always said no; they are good, and that check cannot say no on Windows any more. Use files that are made
 for it, and wait for something that can be observed instead of for a time when several jobs run at once. What turns out to be a mistake of Furl gets a line in `CHANGELOG.md`.
 
 ### Protect existing files and backups
@@ -136,36 +136,48 @@ for it, and wait for something that can be observed instead of for a time when s
   gap smaller. Really closing it takes other functions of Linux for every file (`openat2`, `renameat2` and `fchmod` with open folders, from Linux 5.6 on), which is a task of its own.
 
 ### Recover from errors
-- [ ] **Protect prior output when a write fails.** Simulate a full disk while writing and during finalization, deny the final rename, or lock the destination. For encrypted output, also fail the request for random bytes. Require a reported failure, unchanged sources and prior output for the affected file, and no abandoned temporary files. Clear the fault and verify a complete retry.
+- [x] **Protect prior output when a write fails.** Simulate a full disk while writing and during finalization, deny the final rename, or lock the destination. For encrypted output, also fail the request for random bytes. Require a reported failure, unchanged sources and prior output for the affected file, and no abandoned temporary files. Clear the fault and verify a complete retry.
   *Where:* `failing_system` and `older_files_stay_until_new_ones_are_complete`
-- [ ] **Reserve temporary names safely.** Force two jobs to choose the same temporary name, then repeat with an unrelated file already there. Require a fresh name or a clear failure. Neither job may truncate, replace or clean up a file it did not create.
+  **Was right.** The fuzzer has "failures over older files" now: single calls that fail, a disk that is full from any moment on, and no random numbers.
+- [x] **Reserve temporary names safely.** Force two jobs to choose the same temporary name, then repeat with an unrelated file already there. Require a fresh name or a clear failure. Neither job may truncate, replace or clean up a file it did not create.
   *Where:* `NewFile::new` in `archive/io/mod.rs`
-- [ ] **Handle short I/O and interrupted calls.** Make reads and writes complete only part of a request. On Linux also interrupt a call with `EINTR`. Compare every byte after retry. A zero-byte write with data left must produce an error without hanging or publishing incomplete output.
+  **Was a mistake, corrected on `dev`:** a new file took the place of whatever had its temporary name already. It takes the next free one now. Test: `names_that_are_taken` in `io/mod.rs`.
+- [x] **Handle short I/O and interrupted calls.** Make reads and writes complete only part of a request. On Linux also interrupt a call with `EINTR`. Compare every byte after retry. A zero-byte write with data left must produce an error without hanging or publishing incomplete output.
   *Where:* `fuzz/system/linux.rs` and `fuzz/system/windows.rs`
-- [ ] **Prove that undamaged files can still be recovered.** Make an encrypted `.furl` with a file spanning blocks, a copy that depends on it and an independent file. Damage a late block shared by the first two. The integrity check must fail. The independent file must still extract byte for byte. Neither affected file may replace an older copy. Cancel a clean extraction mid-file and check for leftover partial plaintext.
+  **Was right.** The fuzzer has "a system that does things by halves" now.
+- [x] **Prove that undamaged files can still be recovered.** Make an encrypted `.furl` with a file spanning blocks, a copy that depends on it and an independent file. Damage a late block shared by the first two. The integrity check must fail. The independent file must still extract byte for byte. Neither affected file may replace an older copy. Cancel a clean extraction mid-file and check for leftover partial plaintext.
   *Where:* `damage`, `parts_of_an_archive` and `SmallGroups`
-- [ ] **Delete the last entry and use the archive again.** Start with one empty file. Replace it, delete it, reopen the archive and verify an empty listing and a successful integrity check. Add it back and compare bytes. A CLI deletion naming both a real and a missing entry must leave the archive untouched.
+  **Is as promised:** each file that does not need the damaged part can be had by its name. Test: `what_damage_does_not_reach`. To extract everything ends at the damage, see "For the owner".
+- [x] **Delete the last entry and use the archive again.** Start with one empty file. Replace it, delete it, reopen the archive and verify an empty listing and a successful integrity check. Add it back and compare bytes. A CLI deletion naming both a real and a missing entry must leave the archive untouched.
   *Where:* `changes` and `cli.rs`
-- [ ] **Protect history from invalid CLI arguments.** Try negative and overflowing version numbers, invalid `--keep` counts and overlapping `f` ranges. Bad input must leave every version intact. Valid overlaps may only remove the requested versions. Test `-s` and `-y` in both orders and require the existing destination to survive.
+  **Was right.** Test: `the_last_one_goes` in `cli.rs`, for all kinds.
+- [x] **Protect history from invalid CLI arguments.** Try negative and overflowing version numbers, invalid `--keep` counts and overlapping `f` ranges. Bad input must leave every version intact. Valid overlaps may only remove the requested versions. Test `-s` and `-y` in both orders and require the existing destination to survive.
   *Where:* `snapshots` and `exit_codes`
+  **Was a mistake, corrected on `dev`:** `f 4-99` deleted everything from 4 on, and `0-1` the first version. Tests: `wrong_numbers_of_versions` and `files_that_are_there_already` in `cli.rs`.
 
 ### Read what other systems write
-- [ ] **Read small entries beyond 4 GiB.** Make a sparse ZIP64 fixture with a first entry at offset zero, tiny entries straddling 2 GiB and 4 GiB, and the directory above 4 GiB. Verify the listing, integrity check and selected bytes. Delete all but the last entry and verify its bytes again. Removing the earlier entries avoids copying the sparse gaps.
+- [x] **Read small entries beyond 4 GiB.** Make a sparse ZIP64 fixture with a first entry at offset zero, tiny entries straddling 2 GiB and 4 GiB, and the directory above 4 GiB. Verify the listing, integrity check and selected bytes. Delete all but the last entry and verify its bytes again. Removing the earlier entries avoids copying the sparse gaps.
   *Where:* `file_of_unknown_size` and `zip_files_of_all_kinds`
-- [ ] **Restore a real tree in both directions between Windows and Linux.** Compare extracted `.furl` trees to explicit expectations for each OS. Include composed and decomposed Unicode names (NFC and NFD), case variants, an empty directory, a Linux link and representable dates past 2038 and 2106. Account for every rename or refusal. Also check the Windows System attribute on a Windows round trip.
+  **Was right.** Test: `small_files_beyond_four_gigabytes`.
+- [x] **Restore a real tree in both directions between Windows and Linux.** Compare extracted `.furl` trees to explicit expectations for each OS. Include composed and decomposed Unicode names (NFC and NFD), case variants, an empty directory, a Linux link and representable dates past 2038 and 2106. Account for every rename or refusal. Also check the Windows System attribute on a Windows round trip.
   *Where:* `released_archives`, `peculiar_files` and `system::attributes_of`
-- [ ] **Check what Linux actually creates.** Extract synthetic TAR entries under a restrictive `umask`. Check the ordinary executable’s bytes and mode, verify that privileged bits stay clear and confirm that the extractor reports unsupported device entries without creating them. Use archive records only.
+  **Was right.** Test: `trees_of_another_system`, with a tree from each system in `tests/trees`.
+- [x] **Check what Linux actually creates.** Extract synthetic TAR entries under a restrictive `umask`. Check the ordinary executable’s bytes and mode, verify that privileged bits stay clear and confirm that the extractor reports unsupported device entries without creating them. Use archive records only.
   *Where:* `tar_archives` and `links_modes_and_locks`
-- [ ] **Read encrypted archives split across numbered parts.** Divide an encrypted 7z file so its metadata spans two parts. Check selective extraction first. Then omit the last part, damage a part, swap two, duplicate one or substitute one from an unrelated archive. Opening or testing must report damage. Compare every recovered file with its original.
+  **Was right.** Test: `what_linux_makes` in `cli.rs`.
+- [x] **Read encrypted archives split across numbered parts.** Divide an encrypted 7z file so its metadata spans two parts. Check selective extraction first. Then omit the last part, damage a part, swap two, duplicate one or substitute one from an unrelated archive. Opening or testing must report damage. Compare every recovered file with its original.
   *Where:* `archives_in_parts`
-- [ ] **Verify foreign formats with a second reader.** Have Furl create and update archives. Read ZIP and TAR.GZ with Python’s `zipfile` and `tarfile`, and 7z with 7-Zip. Reverse the direction with the same small tree. Compare names, contents and supported metadata, including empty directories.
+  **Was right.** Test: `locked_archives_in_parts`.
+- [x] **Verify foreign formats with a second reader.** Have Furl create and update archives. Read ZIP and TAR.GZ with Python’s `zipfile` and `tarfile`, and 7z with 7-Zip. Reverse the direction with the same small tree. Compare names, contents and supported metadata, including empty directories.
   *Where:* `archives_we_make` and `updates`
+  **Was right.** `tools/readers.py` does it, as a part of `check.py`.
 
 ### Exercise the CLI and long-running jobs
 - [ ] **Interrupt the real CLI at a prompt and during work.** Use a test terminal. Submit a long Unicode password that spans several input reads. In separate runs, send Ctrl+C at the password prompt and repeated interrupts or Linux `SIGTERM` during extraction. Check exit 130 on cancellation, restored echo, no password in captured output, accurate progress and intact prior files.
   *Where:* `cli.rs`, `console::answer` and `on_cancel`
-- [ ] **Check terminal output and early pipe closure.** Put control characters in names and comments. Check `l`, `i`, `v` and diagnostics for unescaped terminal commands or extra listing rows created by a name. Close the reader during a long listing. The CLI should exit promptly with an error.
+- [x] **Check terminal output and early pipe closure.** Put control characters in names and comments. Check `l`, `i`, `v` and diagnostics for unescaped terminal commands or extra listing rows created by a name. Close the reader during a long listing. The CLI should exit promptly with an error.
   *Where:* `plain`, `put` and `exit_codes`
+  **Was a mistake, corrected on `dev`:** on Linux a line break in a name looked like another file, a comment could pass for something that Furl says, and marks that turn text around were shown as they are. Tests: `nobody_puts_words_into_furls_mouth` and `nobody_listens_any_more` in `cli.rs`.
 - [ ] **Check resource cleanup across repeated failures.** In one warmed-up process, alternate successful, cancelled and failed jobs, including worker failure. Track live allocations, file handles, threads and temporary files after each batch. In a child with a low open-file limit, exhaust it, release the handles and retry. Require bounded counts and a correct final extraction.
   *Where:* `failing_system`, `faults_come_back` and `watch.rs`
 - [ ] **Exercise GPU fallback with work outstanding.** Limit the fake card to one slot, refuse further allocations and delay one result while the CPU finishes other blocks. Separately simulate a timeout and cancel with a block in flight. Verify byte-exact fallback, bounded shutdown, release of the helper and a successful next job in the same process.
@@ -236,6 +248,8 @@ What the goals for the other levels leave to do, after the tasks above:
 
 ## For the owner
 
+- **Is Furl to go on when a `.furl` archive is damaged?** To extract everything ends at the first damaged part, and then even files that are in order do not come out, unless somebody names them one by one. From ZIP and 7z files Furl gets all that can be had and says what is missing. The README and
+  `HOW-IT-WORKS.md` name this limit. To do the same for `.furl` would be a task of a few days in the unpacker.
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
   longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.

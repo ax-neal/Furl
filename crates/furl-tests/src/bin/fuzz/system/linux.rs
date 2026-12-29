@@ -8,15 +8,18 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::Relaxed};
 
 use libc::{
-    DIR, EACCES, EAGAIN, EIO, ENOMEM, ENOSPC, MAP_FAILED, MAP_FIXED, MAP_SHARED, PROT_READ, PROT_WRITE, SA_ONSTACK,
-    SA_SIGINFO, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, dirent64, mmap, munmap, off_t, off64_t, pthread_attr_t,
-    pthread_t, sigaction, siginfo_t, size_t, ssize_t, stat64,
+    DIR, EACCES, EAGAIN, EINTR, EIO, ENOMEM, ENOSPC, MAP_FAILED, MAP_FIXED, MAP_SHARED, PROT_READ, PROT_WRITE,
+    SA_ONSTACK, SA_SIGINFO, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, dirent64, mmap, munmap, off_t, off64_t,
+    pthread_attr_t, pthread_t, sigaction, siginfo_t, size_t, ssize_t, stat64,
 };
 
 use furl_engine::base::heap;
 use furl_tests::system::{original, redirect};
 
-use crate::faults::{Op, bad_page_in, hit, instead, is_recording, lied, note_op, note_page_error};
+use crate::faults::{
+    Op, as_many, bad_page_in, hit, instead, is_full, is_interrupted, is_recording, lied, note_op, note_page_error,
+    part_of,
+};
 use crate::watch::die;
 
 /// Which mappings a bad page can be in.
@@ -42,12 +45,21 @@ macro_rules! lead {
                     set_error($error);
                     return $result;
                 }
+                if can_be_interrupted(stringify!($name)) && is_interrupted() {
+                    set_error(EINTR);
+                    return $result;
+                }
+                if matches!(stringify!($name), "pwrite64" | "ftruncate64" | "fallocate") && is_full() {
+                    set_error(ENOSPC);
+                    return $result;
+                }
                 if is_recording() {
                     write_down(stringify!($name), &[$($a as usize),*]);
                 }
                 let other = lie_about(stringify!($name), &[$($a as usize),*]);
+                let n = only_a_part(stringify!($name), &[$($a as usize),*]);
                 let mut k = 0;
-                $(let $a = instead(k, $a, &other); k += 1;)*
+                $(let $a = as_many(k, instead(k, $a, &other), n); k += 1;)*
                 _ = k;
                 ORIGINAL.get().unwrap()($($a),*)
             }
@@ -80,6 +92,12 @@ lead! {
 /// The bytes that go to the disk instead of those that somebody wants to write there, if it is time for that.
 unsafe fn lie_about(name: &str, a: &[usize]) -> Option<Vec<u8>> {
     if name == "pwrite64" { lied(std::slice::from_raw_parts(a[1] as *const u8, a[2])) } else { None }
+}
+fn can_be_interrupted(name: &str) -> bool {
+    matches!(name, "pread64" | "pwrite64" | "open" | "fdatasync" | "fallocate" | "ftruncate64")
+}
+fn only_a_part(name: &str, a: &[usize]) -> Option<usize> {
+    matches!(name, "pread64" | "pwrite64").then(|| part_of(a[2], name == "pwrite64"))
 }
 unsafe fn write_down(name: &str, a: &[usize]) {
     note_op(match name {

@@ -16,7 +16,7 @@ use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::*;
 use furl_tests::system::{
-    LOCKS_FILES, busy_time, hide_link, junction_to, link_to, open_to_write, set_attributes, write_at,
+    LOCKS_FILES, busy_time, hide_link, junction_to, link_to, modified, open_to_write, set_attributes, write_at,
 };
 use furl_tests::*;
 
@@ -865,6 +865,166 @@ fn damage() {
         fails(open_with(s.join("junk.furl"), ""), Errc::NotAnArchive, &format!("junk of {n} bytes"));
     }
     fails(open_with(s.join("none.furl"), ""), Errc::NotFound, "missing file");
+}
+
+/// The same tree on Windows and on Linux. `trees/windows.furl` and `trees/linux.furl` were made there by 1.5.6, each from files that only this system can have, and every single one is accounted for on
+/// the other one: with its name, its date and what has become of it.
+#[test]
+fn trees_of_another_system() {
+    let _alone = alone();
+    let s = Scratch::new("trees");
+    // 100 ns since 1601: what lies beyond 2038 and 2106 does not fit into 32 bits
+    let at = |seconds: i64| ((seconds + 11_644_473_600) * 10_000_000 + 1_234_567) as u64;
+    let usual = 1_700_000_000;
+    let later = |name: &str| match name {
+        "after2038" => 2_200_000_000,
+        "after2106" => 4_300_000_000,
+        "before1970" => -1_000_000,
+        _ => usual,
+    };
+    let common =
+        [("caf\u{e9}", "nfc"), ("cafe\u{301}", "nfd"), ("after2038", "x"), ("after2106", "x"), ("before1970", "x")];
+    let linux = [
+        ("Case.txt", "Case.txt", "upper"),
+        ("case.txt", "case (2).txt", "lower"),
+        ("Folder/a", "Folder/a", "1"),
+        ("folder/b", "Folder/b", "2"),
+        ("run.sh", "run.sh", "#!/bin/sh\necho hi\n"),
+        ("secret", "secret", "s"),
+        ("a:b*c?.txt", "a\u{f03a}b\u{f02a}c\u{f03f}.txt", "odd"),
+        ("con.txt", "con_.txt", "con"),
+        ("trail. ", "trail._", "t"),
+        ("back\\slash", "back\u{f05c}slash", "bs"),
+        ("suid", "suid", "x"),
+        ("sticky", "sticky", "x"),
+    ];
+    let windows =
+        [("hidden", "h"), ("system", "s"), ("both", "b"), ("readonly", "r"), ("Mixed.TXT", "m"), ("sysdir/x", "x")];
+    for tree in ["windows", "linux"] {
+        let a = good(open_with(format!("tests/trees/{tree}.furl"), ""), tree);
+        good(a.check(), tree);
+        let to = s.fresh();
+        let r = good(a.extract_all(&to), tree);
+        let mut want: Vec<(&str, &str)> = common.to_vec();
+        match tree {
+            "windows" => want.extend(windows),
+            _ => want.extend(linux.map(|(there, here, data)| (if CASE_MATTERS { there } else { here }, data))),
+        }
+        let folder = to.join("in");
+        // links are looked at by themselves
+        let mut have = files_in(&folder);
+        let links = ["link", "dangling", "dirlink"];
+        have.retain(|name, _| !links.iter().any(|x| name == x || name.starts_with(&format!("{x}/"))));
+        same_files(&have, &files(want.iter().copied()), tree);
+        for (name, _) in &want {
+            let m = fs::metadata(folder.join(name)).unwrap();
+            assert_eq!(modified(&m), at(later(name)), "{tree}: the date of {name}");
+        }
+        assert!(fs::read_dir(folder.join("empty folder")).unwrap().next().is_none(), "{tree}");
+        if tree == "linux" && HAS_LINKS {
+            for (name, target) in [("link", "run.sh"), ("dangling", "nowhere"), ("dirlink", "Folder")] {
+                assert_eq!(fs::read_link(folder.join(name)).unwrap(), Path::new(target), "{name}");
+            }
+        }
+        // what a system cannot make is said, and nothing else is
+        let mut told: Vec<_> = r.skipped.iter().map(|x| x.path.file_name().unwrap().to_owned()).collect();
+        told.sort();
+        let left_out = tree == "linux" && !HAS_LINKS;
+        assert_eq!(told, if left_out { &["dangling", "dirlink", "link"][..] } else { &[] }, "{tree}: {:?}", r.skipped);
+        #[cfg(windows)]
+        if tree == "windows" {
+            use std::os::windows::fs::MetadataExt;
+            const KNOWN: u32 = 1 | 2 | 4; // read-only, hidden, system
+            for (name, want) in
+                [("hidden", 2), ("system", 4), ("both", 6), ("readonly", 1), ("sysdir", 6), ("Mixed.TXT", 0)]
+            {
+                let m = fs::metadata(folder.join(name)).unwrap();
+                assert_eq!(m.file_attributes() & KNOWN, want, "the attributes of {name}");
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let mode = |name: &str| fs::metadata(folder.join(name)).unwrap().mode() & 0o7777;
+            if tree == "linux" {
+                // more than people may do by default is never given to anybody, nor are the bits that let a program be somebody else
+                assert_eq!((mode("run.sh") & 0o700, mode("suid") & 0o7700), (0o700, 0o700), "programs");
+                assert_eq!((mode("secret"), mode("sticky") & 0o7000), (0o600, 0));
+            } else {
+                assert_eq!((mode("readonly") & 0o222, mode("system") & 0o600), (0, 0o600));
+            }
+        }
+    }
+}
+
+/// One bad byte costs the files that need it, and no others. What cannot be made whole does not take the place of an older copy, and nobody finds half a file in the open that was locked away.
+#[test]
+fn what_damage_does_not_reach() {
+    let _alone = alone();
+    let _small = SmallGroups::of(1);
+    let (s, mut c) = (Scratch::new("reach"), Content::new("reach"));
+    let (folder, archive, bad_file) = (s.join("in"), s.join("a.furl"), s.join("bad.furl"));
+    // the copy needs what the long one needs, and the others only what is their own
+    let long = c.make(Kind::Random, 2_500_000);
+    save(folder.join("a long one"), &long);
+    save(folder.join("deep/its copy"), &long);
+    save(folder.join("on its own"), c.make(Kind::Random, 700_000));
+    save(folder.join("text"), c.make(Kind::Text, 300_000));
+    let all = files_in(&folder);
+    let password = "a password";
+    good(pack(&archive, &folder, &CreateOptions { password: password.into(), ..Fast.options() }), "create");
+    let sound = load(&archive);
+    assert!(sound.len() < 2 * long.len(), "the copy was packed once more, so this says nothing");
+    let (mut both, mut others) = (0, 0);
+    for i in 1..or_long(24, 200) {
+        let mut bad = sound.clone();
+        let at = bad.len() * i / or_long(24, 200);
+        bad[at] ^= 1;
+        save(&bad_file, &bad);
+        let what = format!("byte {at} of {}", bad.len());
+        // the index stands twice in there, or it cannot be opened at all
+        let Ok(a) = open_with(&bad_file, password) else { continue };
+        if a.check().is_ok() {
+            continue; // in a gap, or in the index that is not needed
+        }
+        let to = s.fresh();
+        all.keys().for_each(|name| save(to.join(name), "old"));
+        let r = a.extract_all(&to);
+        assert!(r.as_ref().map_or(true, |r| !r.skipped.is_empty()), "{what}: nobody complains");
+        let there = files_in(&to);
+        assert!(there.keys().eq(all.keys()), "{what}: there is {:?}", there.keys());
+        // To extract all of them ends at the damage. Each by itself is how people get what can still be had.
+        let is_lost = |name: &str| {
+            let (is, data) = (&there[name], &all[name]);
+            assert!(is == data || is == b"old", "{what}: {name} is neither the old one nor the new one");
+            let i = a.entries().iter().position(|e| e.path == name).unwrap();
+            let read = a.whole(i).ok();
+            assert!(read.as_ref().is_none_or(|x| x == data), "{what}: {name} is read wrong");
+            let alone = s.fresh();
+            save(alone.join(name), "old");
+            let r = a.extract(&[i as u32], &alone, &ExtractOptions::default(), NO_PROGRESS, &never());
+            let told = r.map_or(true, |r| !r.skipped.is_empty());
+            let have = files_in(&alone);
+            remove_all(&alone).unwrap();
+            assert_eq!(have.len(), 1, "{what}: {name} by itself leaves {:?}", have.keys());
+            let want = if read.is_some() { &data[..] } else { b"old" };
+            assert!(have[name] == want && told == read.is_none(), "{what}: {name} by itself is not as it should be");
+            assert!(read.is_some() || is == b"old", "{what}: {name} is there, but cannot be read");
+            read.is_none()
+        };
+        let lost: Vec<&str> = all.keys().map(|name| &name[..]).filter(|name| is_lost(name)).collect();
+        assert!(!lost.is_empty(), "{what}: nothing is missing, but somebody complained");
+        match lost[..] {
+            ["a long one", "deep/its copy"] => both += 1,
+            _ => {
+                let rest = ["on its own", "text"];
+                assert!(lost.iter().all(|x| rest.contains(x)), "{what}: too much is lost: {lost:?}");
+                others += 1;
+            }
+        }
+        remove_all(&to).unwrap();
+    }
+    assert!(both > 5 && others > 1, "{both} and {others} bad bytes were where they should be");
 }
 
 /// Sets it off after some time, up to that many microseconds.
@@ -1928,9 +2088,10 @@ fn older_files_stay_until_new_ones_are_complete() {
     // cancelled as soon as something of the new ones is there, under another name
     save(folder.join("large.bin"), c.make(Kind::Random, 60_000_000));
     let new = files_in(&folder);
-    for name in ["b.furl", "b.zip"] {
-        good(pack(s.join(name), &folder, &at_level(Level::Store)), name);
-        let a = good(open_with(s.join(name), ""), name);
+    for (name, password) in [("b.furl", ""), ("b.zip", ""), ("locked.furl", "secret"), ("locked.zip", "secret")] {
+        let options = CreateOptions { password: password.into(), ..at_level(Level::Store) };
+        good(pack(s.join(name), &folder, &options), name);
+        let a = good(open_with(s.join(name), password), name);
         let mut cancelled = 0;
         for _ in 0..or_long(6, 60) {
             let (to, stop, over) = (s.fresh(), StopToken::new(), AtomicBool::new(false));
