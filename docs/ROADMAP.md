@@ -86,6 +86,9 @@ can only keep the archive from opening, or lead to an earlier index that is stil
 
 ## Requests
 
+- [ ] **The app reacts more quickly and does less work** (the owner on 28 December). Measure first: the start until something shows, the time from a click or key to the picture, scrolling and typing in large archives, resizing, and what the app takes while a job runs and while nothing happens. Then the slowest first, with the numbers before and after.
+- [ ] **A better animation for furling and unfurling** (the owner on 28 December): smooth at every refresh rate, true to the progress, and it takes nothing noticeable from the job. Still for whoever has switched animations off in Windows.
+- [ ] **Text in the compact look is a little too small** (the owner on 28 December). Make it easier to read and keep the space that the look saves. Look at all pictures afterwards (`--shot all OUT --compact --cut`), and at 100 % scaling above all.
 - [x] Links that lead out of the folders that somebody has chosen (discussion of [pull request 10](https://github.com/rockenrooster/Furl/pull/10)). On `dev` since 28 December: the app asks once, before it writes anything, and shows what they lead to.
   The command line goes on as before, but says so; `--links-outside skip` leaves them out and names each. Nobody has been told on GitHub yet.
 - [x] Background mode, as in 7-Zip and WinRAR (the owner on 28 December). On `dev`: `Background` beside `Pause`, and `--background`. [What it does for others](RESEARCH.md#beside-other-programs-28-december). The window stays; WinRAR's goes to the notification area.
