@@ -1,6 +1,7 @@
 //! ZIP files. The system's library can write them as well, but only with one thread, and it cannot change them.
 use super::library::{FOLDER, KIND_MASK, LINK};
 use super::reader::from_utf8;
+use super::volumes::Volumes;
 use crate::StopToken;
 use crate::archive::attributes::{self, A_FILE, HIDDEN, READ_ONLY, SYSTEM, from_mode, is_device};
 use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
@@ -253,6 +254,16 @@ impl ZipDirectory {
         }
         Some(d)
     }
+}
+
+/// Whether a ZIP file that lies in several parts has its end. Without the last ones all contents may still be there, but nobody knows.
+pub fn has_end(file: &Volumes) -> bool {
+    let size = file.size().min((END_SIZE + 0xffff) as u64) as usize;
+    let mut tail = heap::filled(0, size);
+    let got = file.read_at(file.size() - size as u64, &mut tail);
+    // all of it, with its comment
+    let is_end = |k: usize| u32_at(&tail, k) == END_32 && k + END_SIZE + size_at(&tail, k + 20) <= size;
+    got.is_ok_and(|n| n == size) && size >= END_SIZE && (0..=size - END_SIZE).any(is_end)
 }
 
 // ---- reading

@@ -1000,6 +1000,19 @@ fn archives_in_parts() {
             Err(e) => assert_eq!((e.code, e.path), (Errc::NotFound, part_name(3)), "{}: which part is missing", k.name),
         }
     }
+    // the last one is gone, and only a piece of the directory of a ZIP file was in there
+    let b = load(s.join("a.zip"));
+    let at = |mark: &[u8]| b.windows(4).rposition(|w| w == mark).unwrap();
+    for cut in [at(b"PK\x01\x02") + 9, at(b"PK\x05\x06"), b.len() - 3] {
+        let p = s.join("last.zip.001");
+        save(&p, &b[..1000]);
+        save(s.join("last.zip.002"), &b[1000..cut]);
+        let what = format!("ZIP in parts, only the first {cut} bytes");
+        let a = good(open_with(&p, ""), &what);
+        assert!(a.info().damaged, "{what}: nobody hears that a part is missing");
+        fails(a.check(), Errc::Corrupt, &what);
+        assert_eq!(salvage(&s, &*a), (want.clone(), true), "{what}");
+    }
     // behind a.999 comes a.1000
     good(pack(s.join("many.tar"), &folder, &CreateOptions::default()), "many parts");
     let b = load(s.join("many.tar"));
