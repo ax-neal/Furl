@@ -3,7 +3,7 @@
 //! Every entry has a header of 512 bytes as POSIX has it since 1988 (ustar). What finds no room there, such as names that are longer or have
 //! letters beyond ASCII, stands in another entry in front of it (pax, 2001), and the header has something like it for programs that do not
 //! know that. The headers are the same, byte for byte, as those of libarchive from version 3.8 on, in the manner that it calls "restricted pax".
-//! It did this work before, but that of Windows 10 refuses names in letters that the old character set of the PC does not have.
+//! Only times before 1970 are written without their fractions, see `Entry::header`. It did this work before, but that of Windows 10 refuses names in letters that the old character set of the PC does not have.
 use core::sync::atomic::Ordering;
 
 use super::library::Library;
@@ -61,8 +61,11 @@ impl Entry {
         let odd_time = !(0..LATE).contains(&self.seconds);
         // Fractions of a second alone are no reason to have such an entry. But if there is one they stand in there.
         if !more.is_empty() || self.size >= LARGE || odd_time || !marks.is_empty() {
-            if odd_time || self.parts != 0 {
-                let parts = format!(".{:09}", self.parts);
+            // Before 1970 there are only whole seconds, as in the header. libarchive and all that use it read "-1.5" as 1 second before and 0.5 after, and
+            // others as they should: there is nothing with a fraction that both read right.
+            let parts = if self.seconds < 0 { 0 } else { self.parts };
+            if odd_time || parts != 0 {
+                let parts = format!(".{parts:09}");
                 let time = format!("{}{}", self.seconds, parts.trim_end_matches('0').trim_end_matches('.'));
                 record(&mut more, "mtime", time.as_bytes());
             }
@@ -448,8 +451,7 @@ mod tests {
             }
         }
         let sizes = [0, 1, 511, 512, LARGE - 1, LARGE, (1 << 36) - 1, 1 << 36, 1 << 50];
-        let times =
-            [(0, 0), (0, 100), (-1, 0), (-11_644_473_600, 900), (LATE - 1, 0), (LATE, 0), (LATE + 1, 7_000_000)];
+        let times = [(0, 0), (0, 100), (-1, 0), (-11_644_473_600, 0), (LATE - 1, 0), (LATE, 0), (LATE + 1, 7_000_000)];
         for (i, e) in all.iter_mut().enumerate() {
             e.folder |= i % 7 == 0 && e.link.is_none();
             if e.folder && !e.name.ends_with(b"/") {
@@ -464,6 +466,18 @@ mod tests {
             }
         }
         all
+    }
+    /// Half a second before 1970 is in the second that begins one before it, for everybody.
+    #[test]
+    fn times_before_1970() {
+        for (seconds, parts, written) in [
+            (-1, 500_000_000, &b" mtime=-1\n"[..]),
+            (-2, 999_999_900, b" mtime=-2\n"),
+            (0, 500_000_000, b" mtime=0.5\n"),
+        ] {
+            let e = Entry { name: "ж".into(), seconds, parts, ..plain() };
+            assert!(e.header().windows(written.len()).any(|w| w == written), "{seconds} {parts}");
+        }
     }
     fn plain() -> Entry {
         let (size, seconds, parts, attributes) = (0, 0, 0, 0);

@@ -2,7 +2,7 @@
 
     python tools/selftest.py
 """
-import contextlib, importlib.util, io, json, os, pathlib, re, stat, subprocess, sys, tempfile, zipfile
+import contextlib, importlib.util, io, json, os, pathlib, re, shutil, stat, subprocess, sys, tarfile, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wrong = []
@@ -234,6 +234,23 @@ def readers(work):
         tool.attempt(run(at), at, None)
         what = "Python cannot read it" if name == "nothing" else "zip, made by Furl: missing"
         check(f"readers.py, {name}: {tool.wrong}", any(what in x for x in tool.wrong))
+    # an archive in which half a second before 1970 is one and a half, as Furl up to 1.5.6 made it, and what comes out has the time of now
+    at = os.path.join(work, "old times")
+    os.makedirs(at)
+
+    def late(*words):
+        if words[0] == "a" and words[1].endswith(".tar"):
+            with tarfile.open(os.path.join(at, words[1]), "w", format=tarfile.PAX_FORMAT) as t:
+                def moved(i):
+                    i.mtime -= i.mtime < 0
+                    return i
+                t.add(os.path.join(at, "old"), "old", filter=moved)
+        elif words[0] == "x":
+            shutil.copytree(os.path.join(at, "old"), os.path.join(at, words[3], "old"), copy_function=shutil.copyfile)
+        return 0, ""
+    tool.wrong.clear()
+    tool.before_1970(late, at)
+    check(f"readers.py, times: {tool.wrong}", all(any(x.startswith(what) for x in tool.wrong) for what in ("old.tar: old/3", "old.tar, read", "old.zip, read", "old.7z, read")))
 
 
 def public(work):

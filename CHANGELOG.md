@@ -35,6 +35,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
   inner one, and with archives that broke off there. Furl then extracted what is in the inner file, and mostly said that all is well. Your archives are not damaged: extract them again with this version.
 - An archive with versions whose newest state cannot be read, after a power failure for example: Furl went back to the state before that, and mostly did not say so. Now it does everywhere, and the command line ends with 1. The next snapshot puts it right.
 - A folder that you add no longer removes a file of the same name from the archive. Both stay, and one gets a number when they are extracted.
+- TAR archives: files from before 1970 whose time has a fraction of a second got a time that other programs read up to two seconds too early.
 - `furl f 4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - Adding to an archive or deleting from it is safe if the power fails right afterwards. With versions it always was.
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
