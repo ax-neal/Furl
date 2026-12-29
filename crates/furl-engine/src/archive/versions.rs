@@ -471,9 +471,10 @@ impl Work<'_> {
         Ok((Some(c), original))
     }
 
-    /// `unread`: hears of everything that people miss, by its name in the archive.
+    /// `stays`: the archive is changed where it lies. `unread`: hears of everything that people miss, by its name in the archive.
     fn scan(
-        &self, inputs: &[Input], pool: &Pool, taken: &HashSet<String>, stats: &mut Stats, unread: &mut Unread,
+        &self, inputs: &[Input], pool: &Pool, stays: bool, taken: &HashSet<String>, stats: &mut Stats,
+        unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let target = self.target;
         let Scanned { mut found, missed, outside, elsewhere, declined, .. } = match self.what {
@@ -499,7 +500,7 @@ impl Work<'_> {
             skipped.add(s);
         }
         leave_out_names(&mut found, skipped);
-        leave_out_itself(&mut found, target, true);
+        leave_out_itself(&mut found, target, stays);
         let renamed = make_unique(&mut found, taken);
         unread.shared = Shared::of(inputs);
         unread.shared.add(&found, &renamed);
@@ -614,7 +615,9 @@ impl Work<'_> {
             }
         }
         let mut unread = Unread::default();
-        let mut found = self.scan(inputs, &pool, &taken, &mut stats, &mut unread)?;
+        // An ordinary archive makes room for a new file, and its other names lead to the old one from then on.
+        let stays = there.as_ref().is_some_and(|c| c.book.is_some());
+        let mut found = self.scan(inputs, &pool, stays, &taken, &mut stats, &mut unread)?;
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());

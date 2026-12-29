@@ -21,6 +21,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 ### Fixed
 
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
+- The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.

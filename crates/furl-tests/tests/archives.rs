@@ -1750,6 +1750,21 @@ fn the_archive_in_itself(disk: Disk) {
         }
         fs::remove_file(&archive).unwrap();
     }
+    // An ordinary archive that begins to keep versions makes room for a new file as well: its other name leads to the old one from then on, and that is in every version. Afterwards it is changed where it lies.
+    let archive = folder.join("a.furl");
+    good(make(&archive, &[folder.join("own").into()], &Fast.options()), "an ordinary archive");
+    let ordinary = load(&archive);
+    fs::hard_link(&archive, folder.join("another name")).unwrap();
+    for round in 0..3 {
+        let what = format!("{disk:?}, it begins to keep versions, round {round}");
+        let r = snapshot(&archive, &[folder.clone().into()], &Fast.options(), NO_PROGRESS, &never());
+        assert!(good(r, &what).skipped.is_empty(), "{what}");
+        assert!(load(folder.join("another name")) == ordinary, "{what}");
+        let want = files([("in/own", &b"own"[..]), ("in/empty", b""), ("in/another name", &ordinary)]);
+        same_files(&names(&archive, &what), &want, &what);
+    }
+    fs::remove_file(folder.join("another name")).unwrap();
+    fs::remove_file(&archive).unwrap();
     // A link in the place of the archive gives way to it. What it leads to does not.
     if HAS_LINKS || !link_to(&s.join("far/old"), &folder.join("a.furl")) {
         return;
