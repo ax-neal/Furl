@@ -1807,7 +1807,7 @@ fn labels(r: &Report) {
     let long = RefCell::new(BTreeSet::new());
     let looks = [1.0, 1.25, 1.5, 1.75, 2.0].map(|scale| (scale, false)).into_iter().chain([(1.0, true), (1.5, true)]);
     for (scale, compact) in looks {
-        let window = size(760.0 * if compact { density::ROOM } else { 1.0 }, 520.0);
+        let window = size(760.0 * if compact { density::NARROWEST } else { 1.0 }, 520.0);
         let s = Stage::new(Setup { scale, compact, size: window, ..Default::default() }).unwrap();
         let (seen, cut) = (RefCell::new(BTreeSet::new()), RefCell::new(BTreeSet::new()));
         let fits = |text: String, r: Rect, wanted: f32| {

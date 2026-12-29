@@ -41,6 +41,7 @@ use crate::core::app::App;
 use crate::core::settings::{Settings, ThemeChoice};
 use crate::core::worker::Inbox;
 use crate::gfx::canvas::Canvas;
+use crate::gfx::density;
 use crate::gfx::device::{Gfx, WindowSurface, render_offscreen};
 use crate::gfx::text::{TextEngine, Type};
 use crate::gfx::theme::Tok;
@@ -516,7 +517,7 @@ impl Window {
     }
     /// A width is there for words.
     fn roomy(&self, s: Size) -> Size {
-        size(s.w * self.text.room(), s.h)
+        size(s.w * if self.text.room() > 1.0 { density::NARROWEST } else { 1.0 }, s.h)
     }
     /// The window stays as large as it is, unless the new look needs more. The small one fits itself around its contents.
     fn rescale(&self) {

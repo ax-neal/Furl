@@ -37,7 +37,7 @@ takes the settings of whoever uses this PC.
 ## Rules that are easy to break
 
 - The thread of the window, and whoever holds a lock that it needs, never calls `StopToken::stopped()`: that waits while a job is paused. They ask `cancelled()`.
-- Views count in units of the layout, never in pixels. In the compact look (`gfx/density.rs`) a unit has fewer pixels, but text shrinks by less and needs more units: multiply a width that
+- Views count in units of the layout, never in pixels. In the compact look (`gfx/density.rs`) a unit has fewer pixels, but text keeps its size and needs more units: multiply a width that
   is there for words by `room()`, and keep nothing that you have measured from one layout to the next. The self-test `labels` finds words that are cut off; `--shot all OUT --compact --cut`
   makes the pictures and names such words.
 - No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.

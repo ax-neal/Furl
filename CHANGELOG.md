@@ -4,6 +4,10 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ## 1.5.7
 
+### Improved
+
+- Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.
+
 ### Fixed
 
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".

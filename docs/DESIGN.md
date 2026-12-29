@@ -72,7 +72,7 @@ must each be obvious at a glance, in both themes, without relying on hue alone.
 - Icons: Segoe Fluent Icons (Segoe MDL2 Assets when missing), 16 px, one weight.
 - Space-efficient: at 1080 x 720 the archive view shows at least 14 rows.
 - **Compact UI**, a switch in the settings that is off at first, is the same layout at 25/32 of its size, in every window: rows and buttons have 25 px, the title bar 34, the small
-  window 360 x 186, and the window with an archive shows 21 rows. Text shrinks by less, because people have to read it: 23, 16, 13, 12 and 11, the percentage 46; icons have 14 px. Rows
+  window 360 x 186, and the window with an archive shows 21 rows. Text that people read keeps its size (14, 13 and 12), because smaller text was hard to read; only titles shrink, to 24 and 17, and the percentage to 46. Icons have 14 px. Rows
   are whole pixels at every scale of the monitor. The switch works at once, in other open windows as well: they stay as large as they are, and only small ones fit themselves around their contents.
   Large ones can be made as small as 706 x 406, otherwise 760 x 520. Archives that unpack themselves always have the normal look.
 

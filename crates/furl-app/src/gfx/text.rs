@@ -18,17 +18,17 @@ use crate::base::geom::{Size, size};
 pub enum Type {
     /// 56 or 46, light: the percentage of a running job.
     Huge,
-    /// 28 or 23, semibold: view titles.
+    /// 28 or 24, semibold: view titles.
     Title,
-    /// 18 or 16, semibold
+    /// 18 or 17, semibold
     Heading,
-    /// 14 or 13
+    /// 14
     Body,
     BodyStrong,
-    /// 13 or 12: list rows and buttons.
+    /// 13: list rows and buttons.
     Row,
     RowStrong,
-    /// 12 or 11
+    /// 12
     Caption,
     CaptionStrong,
 }
@@ -102,14 +102,14 @@ const RAMP: [Face; TYPES] = {
     }
     [
         face(DISPLAY, w!("Segoe UI Light"), DWRITE_FONT_WEIGHT_LIGHT, 56.0, 46.0),
-        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 28.0, 23.0),
-        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 18.0, 16.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 14.0, 13.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0, 13.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 13.0, 12.0),
-        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.0, 12.0),
-        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 12.0, 11.0),
-        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.0, 11.0),
+        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 28.0, 24.0),
+        face(DISPLAY, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 18.0, 17.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 14.0, 14.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0, 14.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 13.0, 13.0),
+        face(TEXT, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.0, 13.0),
+        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_NORMAL, 12.0, 12.0),
+        face(SMALL, PLAIN, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.0, 12.0),
     ]
 };
 
