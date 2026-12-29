@@ -236,8 +236,16 @@ impl<'a> Direct<'a> {
         // The less there is, the finer it is cut: no block may take longer than all others together do with many threads.
         let step = if (p.raw.len() as u64) < 64 * M { M / 2 } else { M };
         const { assert!(quick::MAX_BLOCK as u64 == M) };
+        // It takes a while to find out whether something is a table, and most of what a compiler leaves behind is none. The pieces of a large file are mostly alike, and what is different often comes at its end. So only some of them are asked at
+        // first, and those between two of these if one is a table.
+        const MANY: usize = 8;
+        const EVERY: usize = 4;
+        let mut waits: Vec<bool> = Vec::new();
         for e in p.end_at_files(extents) {
+            let first = works.len();
             self.cut(&e, step, &mut works);
+            let count = works.len() - first;
+            waits.add_each((0..count).map(|i| count > MANY && i % EVERY != 0 && i + 2 < count));
         }
         p.look_closer(&mut works, survey);
         // A sample from the middle of every piece. It begins at a multiple of 64, so that numbers begin at the same places as
@@ -249,7 +257,12 @@ impl<'a> Direct<'a> {
             (p.live.view(p.raw, w.piece.offset + place as u64, size.min(most), room), place)
         }
         let place = |w: &Work| (w.piece.size as usize).saturating_sub(TRIAL) / 2 & !63;
-        p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
+        let copy_of = |w: &Work, from: usize, to: &mut [u8]| {
+            let mut room = Buffer::new();
+            let offset = w.piece.offset + from as u64;
+            to.copy_from_slice(unsafe { p.live.view(p.raw, offset, to.len(), &mut room) });
+        };
+        p.job.pool.each_of(&mut works, Priority::Urgent, |i, w| {
             if let Some((shape, is_sound)) = p.shape_of(&w.piece) {
                 (w.shape, w.is_sound, w.is_picture) = (Some(shape.moved(place(w))), is_sound, !is_sound);
             }
@@ -263,18 +276,34 @@ impl<'a> Direct<'a> {
                 let (bytes, at) = unsafe { sample(p, w, TRIAL, room) };
                 Pieces::find_code(bytes, p.place_in_file(&w.piece).wrapping_add(at as u32), &mut w.regions);
                 if w.regions.is_empty() {
-                    let copy = |from: usize, to: &mut [u8]| {
-                        let mut room = Buffer::new();
-                        let offset = w.piece.offset + from as u64;
-                        to.copy_from_slice(unsafe { p.live.view(p.raw, offset, to.len(), &mut room) });
-                    };
+                    let copy = |from: usize, to: &mut [u8]| copy_of(w, from, to);
                     let size = w.piece.size as usize;
-                    w.shape = Pieces::guess_shape(size, at, bytes, &copy, self.arenas, false);
-                    if w.shape.is_none() {
+                    let shape = Pieces::guess_shape(size, at, bytes, &copy, self.arenas, false);
+                    if shape.is_none() && !waits[i] {
                         w.table = Pieces::find_table(size, bytes, &copy, self.arenas);
                     }
+                    w.shape = shape;
                 }
             });
+            Ok(())
+        })?;
+        let (mut between, mut before) = (Vec::new(), 0);
+        for here in (0..works.len()).filter(|&i| !waits[i]) {
+            if works[before].table.is_some() || works[here].table.is_some() {
+                between.add_each((before + 1..here).filter(|&i| waits[i]));
+            }
+            before = here;
+        }
+        let pieces = Apart::new(&mut works);
+        p.job.pool.each(between.len(), Priority::Urgent, |k| {
+            p.job.check()?;
+            let w = unsafe { pieces.at(between[k]) };
+            if w.look != Look::Random && w.shape.is_none() && w.regions.is_empty() {
+                let mut room = Buffer::new();
+                let (bytes, _) = unsafe { sample(p, w, TRIAL, &mut room) };
+                w.table =
+                    Pieces::find_table(w.piece.size as usize, bytes, &|from, to| copy_of(w, from, to), self.arenas);
+            }
             Ok(())
         })?;
         let total: u64 = works.iter().map(|w| u64::from(w.piece.size)).sum();

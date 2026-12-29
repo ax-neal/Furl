@@ -251,21 +251,35 @@ impl Extract<'_> {
         column(&mut io, self.room, self.rows, at, field);
         Choice { field, price: io.0 }
     }
-    /// Fills one of the `planes`. `beside`: see `bytes()`.
-    unsafe fn look_at_bytes(&mut self, plane: usize, beside: isize) {
-        for at in 0..self.rows.record {
-            let is_same = (1..self.rows.count).all(|row| *self.rows.at(row, at) == *self.rows.at(0, at));
-            let mut io = Price::default();
-            if !is_same {
-                bytes(&mut io, self.room, self.rows, at, beside);
-            }
-            self.planes[plane].add(io.0);
+    /// `beside`: see `bytes()`.
+    unsafe fn price_of_byte(&mut self, at: usize, beside: isize) -> u64 {
+        let is_same = (1..self.rows.count).all(|row| *self.rows.at(row, at) == *self.rows.at(0, at));
+        let mut io = Price::default();
+        if !is_same {
+            bytes(&mut io, self.room, self.rows, at, beside);
         }
+        io.0
     }
-    /// What every byte costs at least, together.
-    fn least(&self) -> u64 {
-        let of = |at: usize| self.planes.iter().filter_map(|p| p.get(at)).min().copied().unwrap_or(0);
-        (0..self.rows.record).map(of).sum()
+    /// Fills the first of the `planes`. False as soon as it is clear that all bytes together cost more than `most`.
+    unsafe fn look_at_bytes(&mut self, most: u64) -> bool {
+        let mut sum = 0;
+        (0..self.rows.record).all(|at| {
+            let price = self.price_of_byte(at, 0);
+            self.planes[0].add(price);
+            sum += price;
+            sum <= most
+        })
+    }
+    /// Fills the other two. What counts of each byte is the least that it costs in one of the three ways.
+    unsafe fn look_beside(&mut self, most: u64) -> bool {
+        let mut sum = 0;
+        (0..self.rows.record).all(|at| {
+            let (front, behind) = (self.price_of_byte(at, -1), self.price_of_byte(at, 1));
+            self.planes[1].add(front);
+            self.planes[2].add(behind);
+            sum += self.planes[0][at].min(front).min(behind);
+            sum <= most
+        })
     }
     /// What could begin at this place of a record. Nothing but bytes does before `certain`: there somebody else goes on.
     unsafe fn choices(&mut self, at: usize, certain: &mut usize) -> Vec<Choice> {
@@ -376,7 +390,7 @@ pub unsafe fn find(
     }
     // In what was measured, bytes tell more about those above and beside them than about others far away. In programs and the like it is the other way around, and nobody has to
     // look any closer.
-    let n = sample.len().min(128 << 10);
+    let n = sample.len().min(32 << 10);
     let some = &sample[(sample.len() - n) / 2..];
     let mut coded = Buffer::<u8>::with_size(quick::bound(n) + SLACK);
     let coded = match quick::encode(some.as_ptr(), n, coded.mut_ptr(), &mut quick::Workspace::default()) {
@@ -426,14 +440,8 @@ unsafe fn with_record(
     let rows = Rows { first: some.mut_ptr().add(record), record, count, together };
     let mut some = Extract { rows, room: &mut ws.models, planes: Default::default() };
     let whole = 64 * 8 * (count * record) as u64;
-    some.look_at_bytes(0, 0);
     // those beside them seldom save half of it
-    if some.least() * 1000 > most * whole * 2 {
-        return Answer::Hopeless;
-    }
-    some.look_at_bytes(1, -1);
-    some.look_at_bytes(2, 1);
-    if some.least() * 1000 > most * whole {
+    if !some.look_at_bytes(most * whole * 2 / 1000) || !some.look_beside(most * whole / 1000) {
         return Answer::Hopeless;
     }
     let mut certain = 0;

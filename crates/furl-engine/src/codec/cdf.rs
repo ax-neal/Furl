@@ -46,6 +46,7 @@ pub struct CdfByte {
     pub low: [Cdf16; 16],
 }
 unsafe impl Plain for CdfByte {}
+unsafe impl Models for CdfByte {}
 
 /// Types that consist of nothing but `Cdf16`.
 pub unsafe trait Models: Sized {

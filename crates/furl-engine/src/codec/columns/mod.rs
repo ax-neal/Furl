@@ -684,13 +684,39 @@ struct ByteModels {
     alone: CdfByte,
 }
 unsafe impl Models for ByteModels {}
+impl ByteModels {
+    /// So few records use a part of them, and to start all of them anew takes longer than the rest.
+    const FEW_ROWS: usize = 1024;
+    /// Starts those anew that this column is going to use.
+    unsafe fn reset_for(&mut self, rows: Rows, at: usize, beside: isize) {
+        let mut done = [[false; 256]; 2];
+        self.alone.reset();
+        self.above[0].reset();
+        done[1][0] = true;
+        for row in 0..rows.count {
+            let p = rows.at(row, at);
+            let near = usize::from(if beside == 0 { 0 } else { *p.offset(beside) });
+            let here = usize::from(*p);
+            if !core::mem::replace(&mut done[0][near], true) {
+                self.beside[near].reset();
+            }
+            if !core::mem::replace(&mut done[1][here], true) {
+                self.above[here].reset();
+            }
+        }
+    }
+}
 
 /// One byte of every record. `beside`: how far from it that is what foretells it, or 0.
 #[inline(always)]
 unsafe fn bytes<I: Io>(io: &mut I, room: &mut Buffer<Cdf16>, rows: Rows, at: usize, beside: isize) -> bool {
     room.resize(ByteModels::COUNT);
     let m = &mut *room.mut_ptr().cast::<ByteModels>();
-    m.reset();
+    if I::DECODES || rows.count > ByteModels::FEW_ROWS {
+        m.reset();
+    } else {
+        m.reset_for(rows, at, beside);
+    }
     let (mut high, mut low) = (Weights::<3>::new(), Weights::<3>::new());
     let mut above = 0;
     for row in 0..rows.count {
