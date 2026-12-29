@@ -1321,6 +1321,55 @@ fn small_files_beyond_four_gigabytes() {
     assert!(fs::metadata(&p).unwrap().len() < 1 << 20, "the empty stretches are still there");
 }
 
+/// macOS knows nothing of the numbers for large files: beyond 4 GB everything counts from zero again. What is large is empty here, and takes no room.
+#[test]
+fn zip_files_of_macos_beyond_four_gigabytes() {
+    if !with_7zip() {
+        return println!("there is no 7-Zip, and nobody else can read them");
+    }
+    let s = Scratch::new("macos");
+    let p = s.join("a.zip");
+    let file = fs::File::create(&p).unwrap();
+    make_sparse(&file);
+    const LARGE: u64 = 2_300_000_000;
+    let (mut at, mut directory, mut want) = (0, Vec::new(), Files::new());
+    for i in 0..6 {
+        let (name, text) = (format!("{i}.txt"), format!("this is number {i}"));
+        // sizes and checksum behind the content, but for the large ones
+        for (name, data, size) in
+            [(name.clone(), text.as_bytes(), text.len() as u64), (format!("{i}.large"), b"", LARGE)]
+        {
+            let is_large = data.is_empty();
+            if is_large && i % 2 == 0 {
+                continue;
+            }
+            let mut one = Zip { sizes_behind: !is_large, ..Default::default() }.make(&[member(&name, data)]);
+            let from = one.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+            for place in [18, 22, from + 20, from + 24].into_iter().filter(|_| is_large) {
+                one[place..place + 4].copy_from_slice(&number(size, 4));
+            }
+            write_at(&file, at, &one[..from]);
+            let mut entry = one[from..one.len() - 22].to_vec();
+            entry[42..46].copy_from_slice(&number(at & 0xffff_ffff, 4));
+            directory.extend(entry);
+            at += from as u64 + if is_large { size } else { 0 };
+        }
+        want.insert(name, text.into_bytes());
+    }
+    let numbers = [number(9, 2), number(9, 2), number(directory.len() as u64, 4), number(at & 0xffff_ffff, 4)].concat();
+    write_at(&file, at, &[&directory[..], b"PK\x05\x06\0\0\0\0", &numbers, &[0; 2]].concat());
+    drop(file);
+    assert!(at > 1 << 32);
+    let a = good(open_with(&p, ""), "a large ZIP file by macOS");
+    assert_eq!((a.info().files, a.info().damaged), (9, false));
+    for (i, x) in a.entries().iter().enumerate() {
+        match want.get(&x.path) {
+            Some(text) => assert_eq!(good(a.whole(i), &x.path), *text),
+            None => assert_eq!(x.size, LARGE),
+        }
+    }
+}
+
 /// Every file in a ZIP archive can have a password of its own, and nobody has to know all of them. That is no damage.
 #[test]
 fn zip_files_with_two_passwords() {

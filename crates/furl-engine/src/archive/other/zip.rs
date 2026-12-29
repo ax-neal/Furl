@@ -120,6 +120,11 @@ pub struct ZipDirectory {
     /// What is in front is nothing that anybody knows, and the archive does not know of it.
     pub is_strange: bool,
 }
+/// macOS makes ZIP files over 4 GB as if they were smaller: all numbers begin at zero again. They are off by whole turns then, and the archive is this one
+/// all the same. 7-Zip knows how to read that.
+const fn is_whole_turns(moved: u64) -> bool {
+    moved.is_multiple_of(1 << 32)
+}
 /// Whether the last end of a ZIP file in there, whole or not, says that its directory is where it is not. The library does not mind.
 fn has_foreign_end(file: &impl Readable, program: u64) -> Option<bool> {
     let whole = file.size().ok()?;
@@ -138,7 +143,7 @@ fn has_foreign_end(file: &impl Readable, program: u64) -> Option<bool> {
         return Some(!is_there(said) && !said.checked_add(program).is_some_and(is_there));
     }
     let said = u64::from(u32_at(&tail, k + 12)) + u64::from(u32_at(&tail, k + 16));
-    Some(said != at && said + program != at)
+    Some(!is_whole_turns(at.abs_diff(said)) && said + program != at)
 }
 /// Why there is no directory.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -263,7 +268,7 @@ impl ZipDirectory {
         let moved = stop - size - begin;
         // or it is not the archive of this file, but one inside of it, and the end of this one is missing or no ZIP's
         let program = if moved != 0 { sections(file).ok()?.map(|(_, end)| end) } else { None };
-        if moved != 0 && program.is_none() && begins_archive(file, 0) {
+        if !is_whole_turns(moved) && program.is_none() && begins_archive(file, 0) {
             *why = Without::Another;
             return None;
         }
