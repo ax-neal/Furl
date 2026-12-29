@@ -1164,8 +1164,9 @@ fn only_what_is_worth_its_time() {
         );
         before = opened;
     }
-    // letters have less content than they take themselves
+    // Letters have less content than they take themselves. A program can have some as well: names that follow each other with nothing in between, and here it is another part of this program with every build.
     fs::remove_file(folder.join("mail.eml")).unwrap();
+    fs::remove_file(folder.join("plain/3.dat")).unwrap();
     for (ratio, opens) in [(1, false), (100, true)] {
         PATIENCE.ratio.store(ratio, Relaxed);
         good(pack(&archive, &folder, &options), "ratio");
