@@ -380,6 +380,10 @@ impl App {
             self.put_view(HomeView::new(&self.me));
         } else if self.view_as::<ArchiveView>().is_some() {
             self.show_archive();
+        } else if self.view_as::<CreateView>().is_some()
+            && let Some(me) = self.me.upgrade()
+        {
+            self.put_view(CreateView::new(&me)); // all that somebody has typed is in the draft
         }
         self.title_bar.refresh();
         self.ui.relayout();

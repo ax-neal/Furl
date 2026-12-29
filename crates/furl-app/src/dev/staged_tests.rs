@@ -1979,7 +1979,21 @@ fn languages(r: &Report) {
         rest.len() > 3 && !rest.contains(|c: char| c.is_ascii_alphabetic()),
         format!("a question is one sentence: {title}"),
     );
+    // the page for a new archive changes as well, and keeps what has been typed
+    s.app.show_create(Vec::new());
+    s.advance(0.3);
+    s.click("name");
+    s.key_with(key::of('A'), Mods::CTRL);
+    s.type_in("Typed");
     choose(1);
+    s.key(key::ESCAPE);
+    s.advance(0.3);
+    r.check(
+        text_of(&s, "add-files") == "Add files" && text_of(&s, "name") == "Typed",
+        format!("the page for a new archive: {}, {}", text_of(&s, "add-files"), text_of(&s, "name")),
+    );
+    s.app.show_home();
+    s.advance(0.3);
     s.key(key::ESCAPE);
     s.advance(0.3);
     r.check(button("open") == "Open archive", "and back again");
