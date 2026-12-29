@@ -16,13 +16,16 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - The app starts quicker: its window is there after 90 ms instead of 120 on a fast PC. Making the window larger or smaller takes less work as well.
 - A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.
 - Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.
+- "Replace" while extracting counts for the file that you were asked about. If another one has taken its place by the time Furl gets there, it asks again. "Do the same for the rest" and `-y` replace everything, as before.
 - Two folders of the same name in one backup, such as `A\jobs` and `B\jobs`: if a file in one of them cannot be read, its last backup stays beside the file of the other one, with a number in its name.
 
 ### Fixed
 
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
+- "Skip" while extracting: Furl wrote its file all the same if the one in the way was gone by the time you answered.
 - While Furl asks about links, a file or folder can become a link to another place. Nothing from there gets into the archive any more without a question of its own.
 - The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
+- The totals after a job count what was really packed or extracted, so without the files that you skip.
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.

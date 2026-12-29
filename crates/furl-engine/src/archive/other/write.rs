@@ -305,6 +305,7 @@ fn add_files(out: &mut dyn Writer, found: &[Found], task: &Task) -> Res {
             if let Some(data) = data {
                 out.begin(&new(data.len() as u64))?;
                 out.put(&data)?;
+                status.bytes_read.fetch_add(data.len() as u64, Ordering::Relaxed);
             } else {
                 // nobody else may change it while it is read: its size stands in front of its content
                 let opened = File::open_still(&f.source).or_else(|_| f.open());
@@ -328,6 +329,7 @@ fn add_files(out: &mut dyn Writer, found: &[Found], task: &Task) -> Res {
                     out.put(&buffer[..want])?;
                     at += want as u64;
                 }
+                status.bytes_read.fetch_add(size, Ordering::Relaxed);
             }
             out.end()?;
             if !f.folder {
@@ -522,14 +524,13 @@ pub fn write(mut task: Task) -> Res<Written> {
         missing.make_room();
         missing.insert(&s.path);
     }
-    let (mut bytes, mut files, mut folders) = (0, 0, 0);
+    let (mut files, mut folders) = (0, 0);
     for f in task.found.iter().filter(|f| !missing.contains(f.source.as_path())) {
-        bytes += f.size;
         files += u32::from(!f.folder);
         folders += u32::from(f.folder);
     }
     drop(missing);
-    w.bytes_in += bytes;
+    w.bytes_in += task.status.bytes_read.load(Ordering::Relaxed);
     w.files += files;
     w.folders += folders;
     if task.stop.stopped() {

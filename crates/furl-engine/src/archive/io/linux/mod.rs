@@ -23,7 +23,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{MadeUp, error_of};
+use super::{MadeUp, Occupant, error_of};
 use crate::archive::attributes::{self, READ_ONLY, from_mode, mode_of};
 use crate::base::heap::Roomy;
 use crate::{Errc, Error, Result};
@@ -481,6 +481,12 @@ pub fn facts_of(path: &Path) -> Result<Facts> {
 /// What a new file would replace, with its size and time.
 pub fn in_the_way(path: &Path) -> Option<(u64, u64)> {
     fs::symlink_metadata(path).ok().map(|m| (m.len(), ticks(m.mtime(), m.mtime_nsec())))
+}
+/// What stands there, link or not.
+pub fn occupant(path: &Path) -> Option<Occupant> {
+    let m = fs::symlink_metadata(path).ok()?;
+    let modified = ticks(m.mtime(), m.mtime_nsec());
+    Some(Occupant { which: Some((m.dev(), m.ino())), size: m.len(), modified })
 }
 /// Asks files that lie in the same folder what they are now, see the one for Windows.
 pub struct Fresh;

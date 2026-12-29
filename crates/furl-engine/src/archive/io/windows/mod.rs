@@ -29,7 +29,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{Disk, MadeUp, error_of, is_only_a, of_a_link};
+use super::{Disk, MadeUp, Occupant, error_of, is_only_a, of_a_link};
 use crate::archive::attributes::{ARCHIVE, HIDDEN, READ_ONLY, SYSTEM};
 use crate::base::heap::Roomy;
 use crate::{Errc, Result};
@@ -341,7 +341,7 @@ impl File {
     }
 }
 
-#[derive(PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Identity {
     /// Which disk, and which file there.
     Number(u64, [u8; 16]),
@@ -696,6 +696,22 @@ fn own_facts_of(path: &Path) -> Result<Facts> {
 /// What a new file would replace, with its size and time.
 pub fn in_the_way(path: &Path) -> Option<(u64, u64)> {
     own_facts_of(path).ok().map(|facts| (facts.size, facts.modified))
+}
+/// What stands there, link or not.
+pub fn occupant(path: &Path) -> Option<Occupant> {
+    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    let (mut d, name) = (BY_HANDLE_FILE_INFORMATION::default(), name_for(path));
+    let file = File::open_handle(&name, FILE_READ_ATTRIBUTES, File::ALL, OPEN_EXISTING, flags);
+    // mostly there is nothing, and that is known now
+    if file.is_none() && matches!(unsafe { GetLastError() }, ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) {
+        return None;
+    }
+    if let Some(h) = file.filter(|h| unsafe { GetFileInformationByHandle(h.as_raw_handle(), &mut d) } != 0) {
+        let size = joined(d.nFileSizeHigh, d.nFileSizeLow);
+        let which = Some(id_of(h.as_raw_handle(), path));
+        return Some(Occupant { which, size, modified: ticks(d.ftLastWriteTime) });
+    }
+    in_the_way(path).map(|(size, modified)| Occupant { which: None, size, modified })
 }
 struct Search(HANDLE);
 impl Drop for Search {

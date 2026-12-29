@@ -40,6 +40,15 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     a.is_some() && a == identity(b)
 }
 
+/// What stands where a new file is wanted: enough to notice when it is another one, or has other contents.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Occupant {
+    /// None if nobody may look at it.
+    pub which: Option<Identity>,
+    pub size: u64,
+    pub modified: u64,
+}
+
 /// Something that is read like a file, although nobody has written one.
 pub trait MadeUp: Send + Sync {
     fn size(&self) -> u64;
@@ -413,6 +422,22 @@ impl NewFile {
         }
         self.there = false;
         Ok(self.placed.take().unwrap_or_else(|| core::mem::take(&mut self.target)))
+    }
+    /// The same under a name that nobody has: the first of these that is free.
+    pub fn put_beside(mut self, web_mark: &[u8], mut name: impl FnMut() -> PathBuf) -> Result<PathBuf> {
+        self.close();
+        set_web_mark(&self.temporary, web_mark);
+        loop {
+            let path = name();
+            match rename(&self.from, &name_for(&path), false) {
+                Ok(()) => {
+                    self.there = false;
+                    return Ok(path);
+                }
+                Err(e) if classify(e) == Errc::AlreadyExists => {}
+                Err(e) => return Err(error_of(e, &path)),
+            }
+        }
     }
     /// The same if somebody has said that the old file may go, whatever it is. If this fails it is still there.
     pub fn replace(mut self, web_mark: &[u8]) -> Result {
