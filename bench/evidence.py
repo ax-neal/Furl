@@ -2,7 +2,7 @@
 
     python bench/evidence.py        docs/images/overview-*.svg, docs/images/unseen-*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->"
 
-Takes docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks.json (both from bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
+Takes docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks-threads.json (some of them with one thread and with four, `compare.py --threads`), docs/benchmarks.json (both from bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
 all means are geometric ones of proportions. The bars themselves come from bench/chart.py: from zero, with a number on each, because people have to understand them at first sight.
 """
 import json, math, os, re, sys
@@ -142,6 +142,17 @@ def public_page(results, sets):
     return "\n".join(lines) + "\n"
 
 
+def few_threads(results):
+    """What is left of Furl's speed if it may not use all cores. `results`: by the number of threads."""
+    programs = ["Furl -2 (default)", "zstd (default, -3)", REFERENCE]
+    best = lambda x, name, way: f"{tool(x, name, way[1])[way[0]][0]:.2f}"
+    lines = ["| | Threads | Pack: Balanced | zstd | 7-Zip Ultra | Unpack: Balanced | zstd | 7-Zip Ultra |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for name in next(iter(results.values())):
+        for threads, x in results.items():
+            lines.append(f"| {name} | {threads} | " + " | ".join(best(x, name, (what, p)) for what in ("pack", "unpack") for p in programs) + " |")
+    return "\n".join(lines)
+
+
 def all_kinds(kinds):
     raw, files = sum(k["bytes"] for k in kinds.values()), sum(k["files"] for k in kinds.values())
     lines = ["# Benchmarks: single kinds of files", "",
@@ -184,7 +195,7 @@ def main():
     put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), all_kinds(kinds))
     if public:
         put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
-    written = tables(results, kinds)
+    written = {**tables(results, kinds), "threads": few_threads(load("benchmarks-threads.json"))}
     for path in (os.path.join(ROOT, "README.md"), os.path.join(DOCS, "BENCHMARKS.md")):
         with open(path, encoding="utf-8") as f:
             page_ = f.read()

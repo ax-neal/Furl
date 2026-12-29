@@ -68,7 +68,7 @@ The last two sets are 339 folders with 175 kinds of files. They were collected *
 - **Some kinds of files.** Balanced makes uncompressed video up to 70 % larger than 7-Zip does, programs for ARM and RISC-V up to 45 %, WebAssembly, LLVM bitcode and compiled translations 18 to 44 %, a player with all of its libraries (VLC) 18 %. With Maximum nearly all of these come close to 7-Zip or get smaller; the worst case is old Word documents, 24 % larger. [The whole list](docs/BENCHMARKS-KINDS.md) begins with the worst.
 - **Source code in one `tar` file** comes out 10 to 13 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
 - **Memory.** Balanced took 620 MB to pack and 430 MB to unpack on average, and up to 3 GB for a folder of 5.9 GB; Maximum up to 3.8 GB. zstd takes 100 MB, and 7-Zip at its strongest took up to 16 GB.
-- **Few cores.** Furl uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
+- **Few cores.** Furl is quick because it uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere, and with a single one Balanced takes 4 to 10 times as long as zstd ([numbers](docs/BENCHMARKS.md#the-number-of-cores)). It still packs 8 to 37 times as quick as 7-Zip at its strongest then.
 - **A damaged archive.** Files share what they have in common, and are packed together. So one bad place can cost several files, where a ZIP file loses only one. Furl extracts all others and names what is lost.
 - **A young format.** Version 1.0 is from December 2026, and only Furl opens `.furl`. Keep the originals of what you cannot lose.
 

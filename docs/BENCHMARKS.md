@@ -77,6 +77,26 @@ Furl uses all cores, zstd up to four threads unless somebody asks for more. So t
 
 12 cores is the PC from above. 8 and 16 are half and all of a Ryzen 9 5950X, which differs in more than that: 8 cores with version 1.5.6 and all files in memory (a RAM disk), 16 cores with 1.5.0 on NVMe SSDs, while other programs were running. Archives are of the same size on all of them.
 
+### One thread and four
+
+Four of the [public sets](BENCHMARKS-PUBLIC.md) on the PC with 12 cores, with as many threads as it says for every program (29 December 2026, Furl 1.5.6, zstd 1.5.7). Seconds, the best run. Sizes hardly depend on it.
+
+<!-- evidence: threads -->
+| | Threads | Pack: Balanced | zstd | 7-Zip Ultra | Unpack: Balanced | zstd | 7-Zip Ultra |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| enwik8 | 1 | 1.86 | 0.50 | 69.62 | 1.15 | 0.13 | 0.83 |
+| enwik8 | 4 | 0.50 | 0.15 | 51.13 | 0.32 | 0.12 | 0.82 |
+| vlc-3.0.21 | 1 | 6.20 | 0.69 | 51.13 | 2.39 | 0.65 | 1.68 |
+| vlc-3.0.21 | 4 | 1.69 | 0.38 | 29.67 | 0.76 | 0.68 | 1.95 |
+| ubuntu-24.04.3.tar | 1 | 1.54 | 0.28 | 25.51 | 0.77 | 0.09 | 0.62 |
+| ubuntu-24.04.3.tar | 4 | 0.43 | 0.10 | 14.27 | 0.22 | 0.09 | 0.64 |
+| covertype | 1 | 1.89 | 0.20 | 24.49 | 0.62 | 0.12 | 0.39 |
+| covertype | 4 | 0.60 | 0.13 | 19.16 | 0.18 | 0.12 | 0.40 |
+<!-- end -->
+
+**With one thread Balanced takes 4 to 10 times as long as zstd,** to pack and to unpack, and a little longer than 7-Zip to unpack. It still packs 8 to 37 times as quick as 7-Zip at its strongest. With four it unpacks two to three times as quick as 7-Zip, and up to three times as slowly as zstd.
+What Furl does with the data costs more processor time than what zstd does; that it takes about as long is because it does it on all cores at once.
+
 ## Data that Furl's methods were not chosen with
 
 The first five were kept aside, and only used to confirm what had been chosen with the others. The last two were collected later, from installed programs, development kits and public files; [every kind in them by itself](BENCHMARKS-KINDS.md).
