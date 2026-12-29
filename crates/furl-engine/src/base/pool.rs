@@ -41,6 +41,9 @@ fn fault_of(why: Box<dyn Any + Send>) -> Fault {
 pub fn attempt<R>(f: impl FnOnce() -> Res<R>) -> Res<R> {
     #[cfg(feature = "testing")]
     let _inside = heap::testing::inside();
+    if !system::can_unwind() {
+        return Err(Fault::NoMemory);
+    }
     let before = STOP.get();
     let r = catch_unwind(AssertUnwindSafe(|| with_disk(f)));
     STOP.set(before);

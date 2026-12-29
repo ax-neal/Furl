@@ -43,3 +43,18 @@ impl ThreadClock {
         (unsafe { _rdtsc() } - self.cycles) as f64 / (self.zero.elapsed().as_secs_f64() * 1e3)
     }
 }
+
+unsafe extern "C" {
+    /// Of the C runtime, which is part of every program that Rust makes for Windows. Null if there is no memory.
+    fn __vcrt_getptd_noexit() -> *mut core::ffi::c_void;
+}
+/// Whether this thread can unwind, however little memory there is later. The C runtime keeps a record for each thread that ever does. It makes that when the thread unwinds for the first time, and ends
+/// the whole program if there is no memory for it: just when a thread unwinds because it has got none.
+pub fn can_unwind() -> bool {
+    thread_local!(static READY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) });
+    READY.get() || {
+        let ready = !unsafe { __vcrt_getptd_noexit() }.is_null();
+        READY.set(ready);
+        ready
+    }
+}
