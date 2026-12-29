@@ -50,7 +50,7 @@ Whoever chooses methods with some data does well on that data. So this table kee
 <!-- end -->
 
 **Furl does better with the data that its methods were chosen with than with other data of the same kind.** On that alone it would look clearly smaller than 7-Zip at its strongest. With source code and compiled projects that it was not chosen with both levels are only about as small, and Balanced is that for packages and
-photographs, too. Maximum stays far ahead for packages, photographs and sound. What holds everywhere is the time: in every single set Balanced packs 20 times as quick as 7-Zip at its strongest, or more.
+photographs, too. Maximum stays far ahead for packages, photographs and sound. What holds everywhere is the time: in every single set Balanced packs at least 19 times as quick as 7-Zip at its strongest.
 
 The last two sets are 339 folders with 175 kinds of files. They were collected **after** the methods had been released, so nobody could have made Furl for them. This is how many of them come out how much smaller or larger, each folder by itself:
 
