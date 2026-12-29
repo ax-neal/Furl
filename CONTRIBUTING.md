@@ -74,7 +74,8 @@ These have all been reported before:
 - **Equal names in an archive.** Furl 1.1 could write such ones, and they have to open.
 - **`7z.dll` beside the program comes before that of an installed 7-Zip.** It is the one that Furl was tested with.
 - **Archives with copies that overlap a little are opened** (`cut_overlaps`). Furl 1.5.0 has made some. It never makes new ones.
-- **The header is not covered by the password.** Whoever changes it without the password can keep the archive from opening, or at most lead to an earlier index that is still in the file, see [issue 9](https://github.com/rockenrooster/Furl/issues/9).
+- **Up to Furl 1.5, the header is not covered by the password.** Whoever changes it without the password can keep the archive from opening, or at most lead to an earlier index that is still in the file, see [issue 9](https://github.com/rockenrooster/Furl/issues/9). Since 1.6 Furl notices.
+- **The updater does not check from which path the installer runs.** Profiles can lie on a network path. What counts is the signature.
 - **`--below` in the released app.** `installer/test.ps1` needs it.
 
 ## Licence
