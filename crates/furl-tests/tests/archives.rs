@@ -2264,12 +2264,15 @@ fn several_that_change_the_same() {
         let archive = s.join(name);
         good(pack(&archive, &s.join("in"), &at_level(Level::Fast)), name);
         let (over, refused) = (AtomicBool::new(false), AtomicU32::new(0));
-        std::thread::scope(|scope| {
+        let counts = std::thread::scope(|scope| {
             let adding: Vec<_> = (0..3)
                 .map(|t| {
                     let (s, archive, refused) = (&s, &archive, &refused);
                     scope.spawn(move || {
-                        for i in 0..count {
+                        // on a busy PC one can be done with all of it before the next one begins
+                        let is_enough = |i| i >= count && (refused.load(Relaxed) != 0 || i >= 100 * count);
+                        let mut i = 0;
+                        while !is_enough(i) {
                             let new = format!("{t} {i}.txt");
                             save(s.join(&new), &new);
                             let add = UpdateRequest { add: vec![s.join(&new).into()], ..Default::default() };
@@ -2277,7 +2280,9 @@ fn several_that_change_the_same() {
                                 assert_eq!((e.code, e.os_code), (Errc::AccessDenied, IN_USE[0]), "{name}: {e}");
                                 refused.fetch_add(1, Relaxed);
                             }
+                            i += 1;
                         }
+                        i
                     })
                 })
                 .collect();
@@ -2294,8 +2299,9 @@ fn several_that_change_the_same() {
             let ends: Vec<_> = adding.into_iter().map(|t| t.join()).collect();
             over.store(true, Relaxed);
             assert!(ends.iter().all(|end| end.is_ok()), "{name}");
+            ends.into_iter().map(|end| end.unwrap()).collect::<Vec<_>>()
         });
-        let all = (0..3).flat_map(|t| (0..count).map(move |i| format!("{t} {i}.txt")));
+        let all = counts.into_iter().enumerate().flat_map(|(t, n)| (0..n).map(move |i| format!("{t} {i}.txt")));
         let mut want: Files = all.map(|name| (name.clone(), name.into_bytes())).collect();
         want.insert("first.txt".into(), b"first".to_vec());
         let to = s.fresh();
