@@ -95,7 +95,9 @@ fn outcome(done: Result<DeploymentResult>) -> Result<()> {
 fn address(path: &Path) -> Result<Uri> {
     let (mut text, mut length) = (vec![0u16; 2084], 2084);
     unsafe { UrlCreateFromPathW(&HSTRING::from(path), PWSTR(text.as_mut_ptr()), &mut length, 0)? };
-    Uri::CreateUri(&HSTRING::from_wide(&text[..length as usize]))
+    // Not every version of Windows does this for the mark that begins a place inside of a document.
+    let text = String::from_utf16_lossy(&text[..length as usize]).replace('#', "%23");
+    Uri::CreateUri(&HSTRING::from(text))
 }
 
 #[cfg(test)]
