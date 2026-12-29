@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 use windows::Win32::System::Registry::*;
 
 use super::*;
@@ -38,20 +38,38 @@ pub fn selection(_: Option<&IUnknown>) -> Option<IShellItemArray> {
     SELECTED.with_borrow(Clone::clone)
 }
 
+/// COM for the thread of a test, which has to close it as well. If the thread just ends, Windows takes it down while the next test is at work already. The shell stands no refusal
+/// at that moment: it ends the program, with the code 0xC0000409.
+struct Apartment;
+impl Apartment {
+    fn new() -> Self {
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
+        Self
+    }
+}
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        SELECTED.set(None); // if the test has failed
+        unsafe { CoUninitialize() };
+    }
+}
+
 /// Files, and what the registry has for them. The objects of the library are counted, so there is only one of these at a time.
 struct Desk {
     folder: PathBuf,
+    // in this order: the next test only begins when it is closed
+    _apartment: Apartment,
     _alone: std::sync::MutexGuard<'static, ()>,
 }
 impl Desk {
     fn new() -> Self {
         static ALONE: Mutex<()> = Mutex::new(());
         let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-        _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let apartment = Apartment::new();
         PLACE.set(format!("Software\\FurlMenuTest{}", std::process::id()));
         let folder = std::env::temp_dir().join(format!("furl-menu-test-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let desk = Self { folder, _alone: alone };
+        let desk = Self { folder, _apartment: apartment, _alone: alone };
         for (key, titles) in [("*", &BOTH[..]), ("Directory", &BOTH), (".zip", &ARCHIVE), (".furl", &OWN)] {
             let class = if key.starts_with('.') { format!("SystemFileAssociations\\{key}") } else { key.into() };
             desk.entry(&format!("{class}\\shell\\Furl"), titles);
