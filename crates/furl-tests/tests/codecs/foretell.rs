@@ -208,3 +208,42 @@ fn frozen_records() {
     assert!(packed == frozen, "something else comes out now");
     assert!(packed.len() * 5 < data.len() * 2, "{} of {} bytes", packed.len(), data.len());
 }
+/// The same for tables of all sizes, from the beginning to the end and the other way around: every one of them is another path through the reader.
+#[test]
+fn frozen_in_all_ways() {
+    let mut rng = Rng::from(29);
+    let mut space = Workspace::default();
+    let (file, mut frozen) = ("tests/codecs/frozen-foretold-ways.bin", Vec::new());
+    let mut all = Vec::new();
+    for way in 0..2 * SIZES {
+        // as in `both_directions`; the first byte says how large the tables are
+        let mut data = Vec::new();
+        while data.len() < 24_000 {
+            let what = rng.below(12) as u8;
+            let few = |rng: &mut Rng| what * 20 + rng.below(3) as u8;
+            data.extend([few(&mut rng), few(&mut rng) ^ 0x55, few(&mut rng) ^ 0xaa, 0xe0 | what]);
+        }
+        if way >= SIZES {
+            data.reverse();
+        }
+        data[0] = (way % SIZES) as u8;
+        let packed = pack(&data, 0, &mut space);
+        let backward = if way < SIZES { 4 } else { 0 };
+        assert_eq!(packed[0], (way % SIZES) as u8 | backward);
+        frozen.extend((packed.len() as u32).to_le_bytes());
+        frozen.extend(packed);
+        all.push(data);
+    }
+    if std::env::var("FURL_FREEZE").is_ok() {
+        std::fs::write(file, &frozen).unwrap();
+    }
+    let there = std::fs::read(file).unwrap();
+    let mut rest = &there[..];
+    for data in &all {
+        let (size, more) = rest.split_at(4);
+        let (packed, more) = more.split_at(u32::from_le_bytes(size.try_into().unwrap()) as usize);
+        rest = more;
+        assert!(unpack(packed, data.len(), &mut space).is_some_and(|b| b == *data), "{}", packed[0]);
+    }
+    assert!(there == frozen, "something else comes out now");
+}

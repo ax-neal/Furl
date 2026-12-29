@@ -281,6 +281,17 @@ fn places_in_records() {
     }
 }
 
+/// What the parts of a block were taken for.
+fn ways_in(block: &[u8]) -> BTreeSet<u8> {
+    let (mut all, mut at) = (BTreeSet::new(), 0);
+    while at < block.len() {
+        let size = [2, 1, 0].iter().fold(0, |x, k| x << 8 | usize::from(block[at + k]));
+        all.insert(block[at + 7] >> 6);
+        at += SEGMENT_HEAD + size;
+    }
+    assert_eq!(at, block.len());
+    all
+}
 /// What agrees at a distance of four bytes does so at 8, 12 and all others up to 32 as well, and one of these is ahead by chance. Whoever takes that for a record has to learn everything for
 /// up to 32 places: neural networks got 1 % larger. Every part of a block says what it was taken for.
 #[test]
@@ -290,16 +301,7 @@ fn numbers_of_four_bytes_are_no_records() {
         let (mut out, n) = (Buffer::<u8>::with_size(bound(b.len())), b.len());
         let input = [b, &[0; SLACK]].concat();
         let size = unsafe { encode(input.as_ptr(), 0, n, Contents::Other, &[], effort, out.mut_ptr(), &mut x.space) };
-        let (mut all, mut at) = (BTreeSet::new(), 0);
-        while at < size {
-            all.insert(out[at + 7] >> 6);
-            at += SEGMENT_HEAD
-                + usize::from(out[at])
-                + (usize::from(out[at + 1]) << 8)
-                + (usize::from(out[at + 2]) << 16);
-        }
-        assert_eq!(at, size);
-        all
+        ways_in(&out[..size])
     };
     let (mut c, numbers) = (Content::new("weights"), BTreeSet::from([BY_FOUR as u8]));
     for effort in [Effort::Quick, Effort::Normal] {
@@ -400,4 +402,51 @@ fn lengths_and_distances() {
         let borders = if cut == 0 || cut == n { vec![0, n] } else { vec![0, cut, n] };
         x.round_trip(&b, &borders, EFFORTS[i % 4], "lengths");
     }
+}
+
+/// Archives have such blocks in them: they can be read for ever, whatever becomes of the search. Text, records, and what is neither, as every part of a block says what it was taken for.
+#[test]
+fn frozen_matches() {
+    // by whole numbers alone
+    let mut rng = Rng::from(23);
+    let mut text = Vec::new();
+    while text.len() < 90_000 {
+        let (a, b) = (rng.below(50), rng.below(12));
+        text.extend(format!("{a} times {}, and that makes {}. ", b * 7, a * b * 7).into_bytes());
+    }
+    // every column has numbers of its own, and nothing repeats as a whole
+    let base: Vec<u8> = (0..28).map(|_| rng.number() as u8).collect();
+    let mut records: Vec<u8> = (0..90_000).map(|i| base[i % 28].wrapping_add(rng.below(5) as u8)).collect();
+    // something else in the middle, and some of the records once more
+    records.splice(40_000..40_000, text[..9000].iter().copied());
+    records.extend_from_within(1000..5000);
+    let other = copies(90_000, &mut rng);
+    let all = [(text, Contents::Text), (records, Contents::Other), (other, Contents::Other)];
+
+    let (file, mut space) = ("tests/codecs/frozen-matches.bin", Workspace::default());
+    if std::env::var("FURL_FREEZE").is_ok() {
+        let mut frozen = Vec::new();
+        for (data, of) in &all {
+            let (n, input) = (data.len(), [&data[..], &[0; SLACK]].concat());
+            let mut out = Buffer::<u8>::with_size(bound(n));
+            let size = unsafe { encode(input.as_ptr(), 0, n, *of, &[], Effort::Normal, out.mut_ptr(), &mut space) };
+            frozen.extend((size as u32).to_le_bytes());
+            frozen.extend_from_slice(&out[..size]);
+        }
+        std::fs::write(file, frozen).unwrap();
+    }
+    let frozen = std::fs::read(file).unwrap();
+    let (mut rest, mut ways) = (&frozen[..], BTreeSet::new());
+    for (data, of) in &all {
+        let (size, more) = rest.split_at(4);
+        let (block, more) = more.split_at(u32::from_le_bytes(size.try_into().unwrap()) as usize);
+        rest = more;
+        ways.extend(ways_in(block));
+        let (from, mut back) = (Guarded::of(block, SLACK), Guarded::new(data.len(), 0));
+        let (mut copies, mut open) = (Vec::new(), false);
+        let (to, n, latest) = (back.mut_ptr(), data.len(), Vintage::Latest);
+        let good = unsafe { decode(from.ptr(), block.len(), to, n, 0, latest, &mut copies, &mut open, &mut space) };
+        assert!(good && !open && back.intact("decoder") == *data, "{of:?}");
+    }
+    assert_eq!(ways, BTreeSet::from([BY_FOUR, BY_NOTHING, BY_RECORD, ALL_BY_RECORD].map(|x| x as u8)));
 }
