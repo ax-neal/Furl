@@ -1439,15 +1439,31 @@ fn long_streams() {
 
 #[test]
 fn parts_of_an_archive() {
+    parts_with("partial", 80, 700_000, &[Fast, Balanced, Little, Much]);
+}
+#[test]
+fn parts_of_an_archive_at_the_highest_levels() {
+    parts_with("partial too", 25, 400_000, &[Folder, Maximum, Ultra]);
+}
+fn parts_with(name: &str, files: usize, most: usize, ways: &[Way]) {
     let _alone = alone();
-    let (s, mut c) = (Scratch::new("partial"), Content::new("partial"));
+    let (s, mut c) = (Scratch::new(name), Content::new(name));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
-    some_files(&folder, &mut c, 80, 700_000);
+    some_files(&folder, &mut c, files, most);
     let twin = c.make(Kind::Mixed, 400_000);
     save(folder.join("docs/twin a"), &twin);
     save(folder.join("src/twin b"), &twin);
+    // of these a part can be made again, or restored without the rest of its block
+    for i in 0..3 {
+        let drawing = Drawing::any(&mut c, 200_000);
+        let stream = Packer::any(&mut c.rng).pack(&drawing.content, &mut c.rng);
+        save(folder.join(format!("docs/{i}.png")), drawing.file(&stream, &mut c.rng));
+        save(folder.join(format!("docs/{i}.eml")), any_mail(&mut c, 200_000));
+        save(folder.join(format!("docs/{i}.csv")), c.make(Kind::Code, 300_000));
+        save(folder.join(format!("src/{i}.dat")), c.make(Kind::Readings, 100_000));
+    }
     let all = files_in(&folder);
-    for way in [Fast, Balanced, Little, Much] {
+    for &way in ways {
         good(pack(&archive, &folder, &way.options()), "create");
         let a = good(open_with(&archive, ""), "open");
         let entries = a.entries();
@@ -1466,6 +1482,16 @@ fn parts_of_an_archive() {
             let want: Files =
                 all.iter().filter(|(path, _)| wanted(path)).map(|(p, d)| (p.clone(), d.clone())).collect();
             same_files(&files_in(&to), &want, &what);
+            remove_all(&to).unwrap();
+        }
+        for _ in 0..or_long(25, 200) {
+            let i = c.rng.below(entries.len());
+            let e = &entries[i];
+            if e.is_folder() {
+                continue;
+            }
+            let (whole, n) = (&all[&e.path], c.rng.below(e.size as usize + 1));
+            assert!(good(a.read(i as u32, n as u64), &e.path) == whole[..n], "{way:?}: {n} bytes of {}", e.path);
         }
     }
 }
