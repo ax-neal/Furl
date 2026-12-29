@@ -159,8 +159,14 @@ fn fail(e: Error) -> Code {
 }
 
 impl Options {
-    /// Runs something that takes a while, and shows how far it is.
+    /// Runs something that takes a while, and shows how far it is. The PC does not go to sleep meanwhile: whoever comes back finds it done.
     fn watch<R>(&self, run: impl FnOnce(Option<ProgressFn>) -> R) -> R {
+        stay_awake(true);
+        let r = self.show(run);
+        stay_awake(false);
+        r
+    }
+    fn show<R>(&self, run: impl FnOnce(Option<ProgressFn>) -> R) -> R {
         if self.quiet || !self.terminal {
             return run(None);
         }

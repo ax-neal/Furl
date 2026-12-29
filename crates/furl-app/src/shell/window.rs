@@ -194,6 +194,8 @@ pub struct Window {
     look: u32,
     mailbox: Arc<Mailbox>,
     taskbar: RefCell<Option<ITaskbarList3>>,
+    /// A job is at work.
+    goes_on: Cell<bool>,
     accessibility: RefCell<Option<Rc<Accessibility>>>,
     news: OnceCell<Inbox<()>>,
     // to look at
@@ -234,6 +236,7 @@ impl Window {
             look: if EXTRACTOR { 0 } else { unsafe { RegisterWindowMessageW(w!("Furl: look")) } },
             mailbox: Arc::default(),
             taskbar: RefCell::default(),
+            goes_on: Cell::default(),
             accessibility: RefCell::default(),
             news: OnceCell::new(),
             files_arrived: Cell::default(),
@@ -1333,6 +1336,11 @@ impl Host for Window {
         unsafe { GetForegroundWindow() == self.hwnd.get() }
     }
     fn taskbar(&self, state: TaskbarState, value: f64) {
+        // not while it is paused or waits for an answer
+        let goes_on = matches!(state, TaskbarState::Busy | TaskbarState::Normal);
+        if self.goes_on.replace(goes_on) != goes_on {
+            furl_engine::stay_awake(goes_on);
+        }
         let mut taskbar = self.taskbar.borrow_mut();
         if self.options.test || (taskbar.is_none() && state == TaskbarState::None) {
             return;

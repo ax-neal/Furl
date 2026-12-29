@@ -10,6 +10,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
+use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::System::Threading::{
@@ -743,6 +744,25 @@ impl<'a> Test<'a> {
             self.view::<ArchiveView>().is_some() && !self.modal(),
             "closes the question, and returns to the archive",
         );
+
+        // It says what was asked for before, and gets that back.
+        let awake = || unsafe {
+            let before = SetThreadExecutionState(ES_CONTINUOUS);
+            SetThreadExecutionState(before);
+            before.contains(ES_SYSTEM_REQUIRED)
+        };
+        let rests = !awake();
+        app.test_archive();
+        self.until(6.0, awake);
+        r.check(rests && awake() && self.working(), "the PC stays awake while a job is at work");
+        app.pause_job(true, 0.1);
+        self.pause(0.3);
+        r.check(!awake() && self.working(), "but not while it is paused");
+        app.pause_job(false, 0.1);
+        r.check(awake(), "again when it goes on");
+        app.cancel_job();
+        r.check(self.until(3.0, || !self.working()) && !awake(), "and afterwards it may sleep");
+        self.pause(0.3);
 
         let priority = || unsafe { GetPriorityClass(GetCurrentProcess()) };
         let set = |class: u32| _ = unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_CREATION_FLAGS(class)) };

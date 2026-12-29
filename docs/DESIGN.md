@@ -211,6 +211,7 @@ more than 5 s.
 from the beginning. Every job begins at full speed, and after `Cancel` it is back at it, so that nobody waits long. Screen readers find "42%, in the background".
 
 `Pause` becomes `Resume` and keeps its size. Meanwhile "Paused" stands where the file name was, there is no speed, and the clock stops, so that what is left stays right.
+The PC stays awake while a job is at work, but not during a pause or while it waits for an answer, and the screen may go dark at any time.
 The taskbar shows its yellow bar, and the title says "Paused, 42% Harbour.furl". A pause ends with `Resume` or when the job is cancelled, never by itself. Pauses do not count in "Furled in 0.31 s".
 
 The meters are about Furl alone, not about the PC, and count as the Task Manager does: the share of all processors, a new number four times a second, and the memory that

@@ -41,6 +41,14 @@ Open:
 - [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The pull request is answered and closed since 29 December: it was good work, but `base/simd` on `experimental` does the same for ARM64 already, its
   `furl.exe` starts another program beside it without a look at what that is, and nobody here can test such a processor. After version 5 a build out of `base/simd` with the 16-byte instructions of x86-64 would be a small step, as a download of its own. Whether Furl is to support them is up to the owner.
 
+Proposed by Claude on 29 December, after the owner had asked for ideas that fit. Whatever the owner does not want is struck out:
+
+- [x] **"Furl here" begins at once.** It waited 0.4 seconds for more files, and a second if there were several, because Explorer starts Furl once for each of them. But Explorer says how many are selected if it is asked.
+- [x] **The PC stays awake while Furl works.** A long backup stopped when nobody touched the PC, and went on when somebody woke it up.
+- [ ] **Damage can be repaired.** Whoever wants it adds some percent to an archive, from which Furl makes damaged places good again. If the format has to know of it, it comes with version 5. A design is being made on `experimental`.
+- [ ] **To go back to an earlier version** of a folder only writes the files that are different now, instead of all of them.
+- [ ] **What has changed between two versions:** which files are new, others or gone, in the app and with `furl v`.
+
 ## Version 5 of the format
 
 It takes shape on `experimental`, and the roadmap of that branch says how far each part is and what is missing. What it brings:

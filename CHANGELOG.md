@@ -20,6 +20,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
   who uses the PC, and the switch for it is the one that you know from the settings. The newest updates of Windows put the entries of all apps under "App extensions"; "Customize menu", the last line of the menu, brings Furl up from there.
   A copy that you have only unpacked stays in the old menu, because Windows wants an administrator for that.
 - "Furl here" begins at once. Until now it waited for 0.4 seconds, and for a second if several files were selected, because Windows hands them over one by one. Now Furl asks Explorer how many there are. If the PC is so busy that some of them come late, it waits for these, and no longer makes an archive of its own for them.
+- While Furl packs, extracts or tests, the PC does not go to sleep, in the command line as well. The screen may go dark, and during a pause it may sleep.
 - The app starts quicker: its window is there after 90 ms instead of 120 on a fast PC. Making the window larger or smaller takes less work as well.
 - A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.
 - Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.

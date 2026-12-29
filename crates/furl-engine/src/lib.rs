@@ -21,6 +21,6 @@ pub use archive::forget::forget;
 pub use archive::io::{pattern_for, shown_path, wildcard_match as matches};
 pub use archive::versions::snapshot;
 pub use archive::{open, open_version};
-pub use base::system::run_in_background;
+pub use base::system::{run_in_background, stay_awake};
 pub use card::{Program as ProgramWithCard, allow as allow_card};
 pub use image::image;

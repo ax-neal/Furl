@@ -91,6 +91,7 @@ pub trait Host {
     fn in_foreground(&self) -> bool {
         true
     }
+    /// As long as something goes on there the PC stays awake.
     fn taskbar(&self, _: TaskbarState, _progress: f64) {}
     fn load(&self) -> Load {
         Load::default()
