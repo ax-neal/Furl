@@ -364,6 +364,8 @@ chosen with), and packs in about the time of zstd at its default: from two fifth
 What you pay:
 
 - **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 2.3 and 3.0 GB, Maximum 3.8 and 2.6 GB. zstd needed about 0.1 GB.
+  Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "Processor use" in the settings) and 330 with one; at Fast 560, 340 and 280.
+  If there is not enough, Furl says so and leaves nothing half done.
 - **A busy PC.** Furl keeps all cores busy; `-t 4` limits it to four threads. The fewer cores there are, the less there is of its lead in time: with 8 of
   them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#the-number-of-cores)).
 - **A young format.** Version 1.0 came out in December 2026; ZIP and 7z have been in use for decades. Do not expect other programs to open `.furl` files.

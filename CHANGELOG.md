@@ -41,7 +41,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - A name that is too long for the disk is called that. Furl said that it "was not found".
 - The app: if the disk is full in the middle of extracting, Furl says where that is which there was room for. An update whose download breaks off says so, instead of that the file is not what it should be, and so does a second window that wants to update at the same time.
 - Linux: files in `/proc`, `/sys` and the like went into archives as empty files. They have no size and lie on no disk, so Furl names them and leaves them out. A snapshot with `--keep` goes on as before.
-- When Windows had no memory left, Furl could end without a word and leave an unfinished file behind. Now it always says that there is not enough memory, and clears up.
+- When Windows had no memory left, Furl could end without a word and leave an unfinished file behind. Now it always says that there is not enough memory, and clears up. The command line also says what helps: fewer threads (`-t 4`).
 - Ctrl+C while Furl asks for a password always ends it. If it came just as the question appeared, Furl went on waiting.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - The app: should Furl come upon a mistake of its own during a job, while it opens an archive or while it looks for updates, it says so now. Its window would have waited for ever.

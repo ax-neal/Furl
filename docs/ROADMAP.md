@@ -61,7 +61,7 @@ Many people who read about Furl do not believe the numbers: they suspect that it
 - [x] **Trade-offs instead of single bars:** size against time, and the memory that it takes.
 - [ ] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
 - [ ] **Everybody can repeat it:** `python bench/public.py measure FOLDER` fetches, checks, measures and compares. It has to run once on a PC that has nothing of this.
-- [ ] **Processor time,** not only time and memory. One thread and four, in the same run. Energy and little memory are still open.
+- [ ] **Processor time,** not only time and memory. One thread and four, in the same run. With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.
 - [ ] **What each part of Furl brings:** the same data with one part switched off at a time (repeats, methods for text, programs, sound and photographs, packed files).
 - [ ] **From 1 KB to 100 GB, and up to a million files.** `bench/scale.py` is there and comes after that run.
 - [x] **A page about safety:** [SAFETY.md](SAFETY.md) says what a hostile archive can try, what stops it, what has been tested, and what Furl does not do.

@@ -152,6 +152,9 @@ fn stop() -> &'static StopToken {
 type Code = i32;
 fn fail(e: Error) -> Code {
     complain!("furl: {}", plain(&e.to_string()));
+    if e.code == Errc::OutOfMemory {
+        complain!("furl: with fewer threads it takes less, for example -t 4, and -1 takes the least");
+    }
     if e.code == Errc::Cancelled { 130 } else { 1 }
 }
 
