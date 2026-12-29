@@ -41,6 +41,7 @@ takes the settings of whoever uses this PC.
 - Views count in units of the layout, never in pixels. In the compact look (`gfx/density.rs`) a unit has fewer pixels, but text keeps its size and needs more units: multiply a width that
   is there for words by `room()`, and keep nothing that you have measured from one layout to the next. The self-test `labels` finds words that are cut off; `--shot all OUT --compact --cut`
   makes the pictures and names such words.
+- Several windows have the same settings file, and each only reads it when it opens. So it is written with `Settings::save_changes`, which only takes along what this window has changed; a new field goes into its list.
 - No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.
 - The window has to be there as soon as possible. The graphics device takes longest and is made by another thread meanwhile (`gfx/device.rs`). What loads libraries of Explorer, such as
   the helper for drag and drop, waits until somebody needs it. The part `pace` of the self-test says what a frame of everyday things costs.

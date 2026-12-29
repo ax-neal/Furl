@@ -165,6 +165,8 @@ pub struct App {
     pub ui: Rc<Ui>,
     pub settings: RefCell<Settings>,
     settings_file: Option<PathBuf>,
+    /// What this window has read or written there the last time.
+    saved: Arc<Mutex<Settings>>,
     save_order: Cell<u32>,
     theme: RefCell<Rc<Theme>>,
     /// What Windows uses: dark, high contrast.
@@ -230,6 +232,7 @@ impl App {
             me: me.clone(),
             host: host.clone(),
             ui: Ui::new(host, text),
+            saved: Arc::new(Mutex::new(settings.clone())),
             settings: RefCell::new(settings),
             settings_file,
             save_order: Cell::default(),
@@ -297,14 +300,15 @@ impl App {
     pub fn save_settings(&self) {
         if let Some(file) = self.settings_file.clone().filter(|_| !EXTRACTOR) {
             let (settings, order) = (self.settings.borrow().clone(), self.next_order());
-            let write = move || write_settings(&settings, &file, order);
+            let saved = self.saved.clone();
+            let write = move || write_settings(&settings, &saved, &file, order);
             _ = std::thread::Builder::new().name("furl settings".into()).spawn(write);
         }
     }
     /// Now, before the program ends.
     pub fn flush_settings(&self) {
         if let Some(file) = self.settings_file.as_ref().filter(|_| !EXTRACTOR) {
-            write_settings(&self.settings.borrow(), file, self.next_order());
+            write_settings(&self.settings.borrow(), &self.saved, file, self.next_order());
         }
     }
     fn next_order(&self) -> u32 {
@@ -1578,7 +1582,7 @@ impl App {
 }
 
 /// Saves run in other threads except the last one. An older state must never land on top of a newer one.
-fn write_settings(settings: &Settings, file: &Path, order: u32) {
+fn write_settings(settings: &Settings, saved: &Mutex<Settings>, file: &Path, order: u32) {
     static NEWEST: Mutex<Vec<(PathBuf, u32)>> = Mutex::new(Vec::new());
     let mut newest = NEWEST.lock().unwrap_or_else(|e| e.into_inner());
     let i = newest.iter().position(|n| n.0 == file).unwrap_or_else(|| {
@@ -1587,6 +1591,6 @@ fn write_settings(settings: &Settings, file: &Path, order: u32) {
     });
     if order >= newest[i].1 {
         newest[i].1 = order;
-        settings.save(file);
+        settings.save_changes(&mut saved.lock().unwrap_or_else(|e| e.into_inner()), file);
     }
 }
