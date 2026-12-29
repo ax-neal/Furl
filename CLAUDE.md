@@ -88,12 +88,20 @@ The dev profile is too slow for the codecs. TEMP has to lie on an ordinary disk.
 
 | Whoever changes | brings up to date |
 |---|---|
-| what people notice | `CHANGELOG.md`, which the app shows |
+| what people notice | `CHANGELOG.md`, which the app shows: see below how to write it |
 | the format | `docs/FORMAT.md`, the checks in the reader, a mutation in the fuzzer |
 | size, speed or memory | the benchmarks, see `docs/DEVELOPMENT.md` |
 | what the engine or a level does, a limit, or a number of the benchmarks | `docs/HOW-IT-WORKS.md`, wherever it speaks of that |
 | look, words or behaviour of the app | `docs/DESIGN.md` |
 | how things fit together, or a rule | the `CLAUDE.md` of that folder |
+
+**The changelog is for people who use Furl, not for those who write it.** Somebody has to see within half a minute what a release means for them.
+
+- One change, one item: one or two short sentences, what it did or could not do, and what it does now. No inner workings, no names from the code, no story of how it was found.
+- Everyday words, and the whole thing said: "Adding a file with `-p` to an archive without a password stored it unprotected. Furl now refuses." Not "refuse_password() checks the header".
+- In this order, under headings that are left out if there is nothing: `### Important` (lost data, passwords, whatever somebody has to do something about, and what), `### New`, `### Better`, `### Fixed`. What concerns the most people comes first.
+- The app shows the items without the headings, so each has to make sense by itself, and one that is important says so in its first word.
+- What concerns hardly anybody goes into one item together, or stays in the commit. Before a release, read all of it once from the top as somebody who has never seen the code, and shorten it.
 
 A commit says in its first line what is different now, in words that somebody who uses Furl understands, and below that why. When you are done, say plainly what you
 have tried and what you have not.

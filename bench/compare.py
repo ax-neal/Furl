@@ -19,7 +19,7 @@ of them. The best and the middle one of all runs are shown; slow settings run le
 settings of the other tools. Windows Defender decides how long many small files take, and Windows switches it on again by itself: every
 result says whether it was on, and is not valid if that has changed meanwhile. All tools get the processors that this script may use, and the results say how many; --cores gives them only so many
 of these cores, with both of their threads. --tools only measures those with one of the words in their names, and leaves the numbers of all others in --json as they are, if these had as many
-processors: for tools that need so much memory that they have to run by themselves. --json brings a file with the numbers up to date, from which bench/chart.py draws the chart in the README.
+processors: for tools that need so much memory that they have to run by themselves. --json brings a file with the numbers up to date, from which bench/chart.py and bench/evidence.py draw the charts.
 It has the version of every program and the command it was given as well.
 """
 import argparse, ctypes, json, os, shutil, statistics, subprocess, sys, tempfile, time

@@ -13,6 +13,7 @@ pub mod photos;
 pub mod pretended;
 pub mod relatives;
 pub mod system;
+pub mod terminal;
 pub mod typists;
 
 pub use content::*;
@@ -46,7 +47,12 @@ pub fn with_library() -> bool {
     static THERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *THERE.get_or_init(|| {
         let s = Scratch::new("library");
-        make(s.join("a.tar"), &[], &Default::default()).is_ok()
+        save(s.join("one"), "one");
+        let r = make(s.join("a.tar"), &[s.join("one").into()], &Default::default());
+        // Whoever is told "no" leaves its test out. For two days that was so everywhere, because of a mistake in here, and nobody noticed.
+        let missing = matches!(&r, Err(e) if e.code == furl_engine::Errc::Unsupported);
+        assert!(r.is_ok() || missing && !cfg!(windows), "{r:?}");
+        r.is_ok()
     })
 }
 /// Before anything else.

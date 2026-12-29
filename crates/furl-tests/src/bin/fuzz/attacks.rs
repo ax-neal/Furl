@@ -1677,7 +1677,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 94] = [
+const ATTACKS: [(&str, How, bool); 100] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1772,6 +1772,12 @@ const ATTACKS: [(&str, How, bool); 94] = [
     ("a system that fails while a version is made", H(crate::versions::failing_system), false),
     ("no memory for another version", H(crate::versions::no_memory), false),
     ("a disk that writes something else", H(crate::versions::lying_disk), false),
+    ("failures over older files", H(|d, r| crate::older::failing(d, r, "made.furl", "")), false),
+    ("failures over older files, with a password", H(|d, r| crate::older::failing(d, r, "made.furl", "secret")), false),
+    ("failures over older files, with a ZIP file", H(|d, r| crate::older::failing(d, r, "made.zip", "secret")), false),
+    ("failures over older files, with a TAR archive", H(|d, r| crate::older::failing(d, r, "made.tar.gz", "")), false),
+    ("a system that does things by halves", H(crate::older::by_halves), false),
+    ("one job after the other, many of which fail", H(crate::older::again_and_again), false),
 ];
 
 pub fn run() {

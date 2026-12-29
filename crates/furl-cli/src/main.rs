@@ -77,10 +77,17 @@ macro_rules! show { ($($text:tt)*) => { put(&mut stdout(), format_args!($($text)
 macro_rules! say { ($($text:tt)*) => { put(&mut stdout(), format_args!("{}\n", format_args!($($text)*))) }; }
 macro_rules! complain { ($($text:tt)*) => { put(&mut stderr(), format_args!("{}\n", format_args!($($text)*))) }; }
 
-/// Comments can hold anything, but a terminal would obey control characters.
+/// Names can hold anything, but a terminal would obey control characters, a line break would look like another entry in a list, and marks that turn the direction of writing around make "gnp.exe" look like a picture.
 fn plain(text: &str) -> String {
-    let harmless = |c: char| if c.is_control() && c != '\n' && c != '\t' { char::REPLACEMENT_CHARACTER } else { c };
-    text.chars().filter(|&c| c != '\r').map(harmless).collect()
+    let is_bad = |c: char| {
+        c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    text.chars().map(|c| if is_bad(c) { char::REPLACEMENT_CHARACTER } else { c }).collect()
+}
+/// Comments have lines. All but the first one begin with these spaces, so that none looks like something that Furl says.
+fn comment_of(text: &str, indent: usize) -> String {
+    let lines: Vec<String> = text.trim_end().lines().map(|line| plain(&line.replace('\t', "    "))).collect();
+    lines.join(&format!("\n{:indent$}", ""))
 }
 fn path_of(path: &Path) -> String {
     plain(&path.to_string_lossy())
@@ -360,7 +367,8 @@ fn tell_image(i: &ImageInfo) {
     if i.free != 0 {
         text += &format!(", of which {} are free", bytes(i.free));
     }
-    let left_out: Vec<String> = i.left_out.iter().map(|(name, size)| format!("{name} ({})", bytes(*size))).collect();
+    let left_out: Vec<String> =
+        i.left_out.iter().map(|(name, size)| format!("{} ({})", plain(name), bytes(*size))).collect();
     if !left_out.is_empty() {
         text += &format!(". Empty in the image: {}", left_out.join(", "));
     }
@@ -457,8 +465,11 @@ fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
         let some = there.iter().copied().filter(|n| (first..=last).contains(n));
         let before = gone.len();
         gone.extend(some);
-        if gone.len() == before {
-            complain!("furl: there is no version {first} in this archive");
+        // Some in between may have gone already. But who names one that has never been has mistyped something.
+        let newest = there.last().copied().unwrap_or(0);
+        let wrong = if gone.len() == before || first == 0 { first } else { last };
+        if gone.len() == before || first == 0 || last > newest {
+            complain!("furl: there is no version {wrong} in this archive");
             return 1;
         }
     }
@@ -474,7 +485,8 @@ fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
             if !o.quiet {
                 let left = there.iter().filter(|n| !gone.contains(n)).count();
                 say!(
-                    "{left} versions left, {}, {} freed",
+                    "{left} {} left, {}, {} freed",
+                    if left == 1 { "version" } else { "versions" },
                     bytes(r.bytes_packed),
                     bytes(before.saturating_sub(r.bytes_packed))
                 );
@@ -493,6 +505,10 @@ fn forget_versions(o: &Options) -> Code {
             complain!("furl: {} is no number of a version", plain(&text));
             return 2;
         };
+        if first > last {
+            complain!("furl: in {} the smaller number has to come first", plain(&text));
+            return 2;
+        }
         numbers.push((first, last));
     }
     if numbers.is_empty() && o.keep.is_none() {
@@ -520,7 +536,7 @@ fn versions(o: &Options) -> Code {
             out += &format!("  {} could not be read", v.left_out);
         }
         if !v.comment.is_empty() {
-            out += &format!("  {}", plain(&v.comment).replace('\n', " "));
+            out += &format!("  {}", comment_of(&v.comment, 0).replace('\n', " "));
         }
         out.push('\n');
     }
@@ -683,7 +699,7 @@ fn info(o: &Options) -> Code {
         say!("Opens      {} when it has unpacked itself", plain(&opens));
     }
     if !i.comment.is_empty() {
-        say!("Comment    {}", plain(&i.comment));
+        say!("Comment    {}", comment_of(&i.comment, 11));
     }
     if !own && i.methods.len() == 1 {
         return 0; // it only repeats what stands above

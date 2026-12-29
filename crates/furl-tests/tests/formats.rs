@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use furl_engine::archive::io::{CASE_MATTERS, HAS_LINKS};
 use furl_engine::*;
 use furl_tests::handmade::*;
-use furl_tests::system::{add_peculiar_files, make_sparse, odd_names, set_attributes};
+use furl_tests::system::{add_peculiar_files, make_sparse, odd_names, set_attributes, write_at};
 use furl_tests::*;
 
 // ---- looking at them
@@ -1007,6 +1007,128 @@ fn archives_in_parts() {
         save(s.join("cut").join(format!("many.tar.{:03}", n + 1)), part);
     }
     expect(&s, &s.join("cut/many.tar.001"), just(&want), "more than a thousand parts");
+}
+
+/// The same with a password, where even the names are locked. Whatever is wrong with the parts, somebody hears of it, and no file comes out that is not right.
+#[test]
+fn locked_archives_in_parts() {
+    if !with_7zip() {
+        return println!("there is no 7-Zip");
+    }
+    let s = Scratch::new("locked-parts");
+    let mut content = Content::new("locked-parts");
+    let pack_some = |name: &str, content: &mut Content| {
+        let folder = s.join(name).join("in");
+        for i in 0..12 {
+            let kind = if i % 2 == 0 { Kind::Text } else { Kind::Random };
+            save(folder.join(format!("{i}.txt")), content.make(kind, 9000));
+        }
+        let archive = s.join(format!("{name}.7z"));
+        let options = CreateOptions { password: "secret".into(), ..Default::default() };
+        good(pack(&archive, &folder, &options), name);
+        (files_in(&folder), load(&archive))
+    };
+    let ((want, b), (_, other)) = (pack_some("one", &mut content), pack_some("two", &mut content));
+    // the list of what is in there lies at the end, and is to lie in two parts
+    let head = 32 + u64::from_le_bytes(b[12..20].try_into().unwrap()) as usize;
+    let cuts_it = |size: &usize| (head + 4..b.len() - 4).any(|at| at % size == 0) && b.len() / size >= 4;
+    let size = (5000..b.len() / 4).find(cuts_it).expect("a size that cuts the list in two");
+    let parts: Vec<&[u8]> = b.chunks(size).collect();
+    let put = |parts: &[Option<Vec<u8>>]| {
+        let folder = s.fresh();
+        for (n, part) in parts.iter().enumerate() {
+            part.iter().for_each(|part| save(folder.join(format!("a.7z.{:03}", n + 1)), part));
+        }
+        folder.join("a.7z.001")
+    };
+    let all: Vec<Option<Vec<u8>>> = parts.iter().map(|x| Some(x.to_vec())).collect();
+    let first = put(&all);
+    let e = Expected { password: "secret", ..of(&want, Format::SevenZip) };
+    let a = expect(&s, &first, e, "in parts");
+    let (i, to) = (a.entries().iter().position(|e| e.path == "7.txt").unwrap() as u32, s.fresh());
+    good(a.extract(&[i], &to, &ExtractOptions::default(), NO_PROGRESS, &never()), "one of them");
+    same_files(&files_in(&to), &files([("7.txt", &want["7.txt"])]), "one of them");
+    drop(a);
+    fails(open_with(&first, ""), Errc::PasswordRequired, "without the password");
+    fails(open_with(&first, "Secret"), Errc::WrongPassword, "with another password");
+    let mut bad = parts[1].to_vec();
+    bad[size / 2] ^= 1;
+    let last = parts.len() - 1;
+    let changed = |change: &dyn Fn(&mut Vec<Option<Vec<u8>>>)| {
+        let mut parts = all.clone();
+        change(&mut parts);
+        put(&parts)
+    };
+    let foreign = other.chunks(size).nth(1).unwrap();
+    for (what, first) in [
+        ("the last one is missing", changed(&|p| p.truncate(last))),
+        ("the second one is missing", changed(&|p| p[1] = None)),
+        ("one is damaged", changed(&|p| p[1] = Some(bad.clone()))),
+        ("two have changed places", changed(&|p| p.swap(1, 2))),
+        ("one is there twice", changed(&|p| p.insert(1, p[1].clone()))),
+        ("one is there in place of another", changed(&|p| p[2] = p[1].clone())),
+        ("one belongs to another archive", changed(&|p| p[1] = Some(foreign.to_vec()))),
+        ("the last one is cut off", changed(&|p| p[last] = Some(parts[last][..parts[last].len() - 1].to_vec()))),
+    ] {
+        let Ok(a) = open_with(&first, "secret") else { continue };
+        assert!(a.check().is_err(), "{what}: test says that all is well");
+        let (have, complaint) = salvage(&s, &*a);
+        assert!(complaint, "{what}: nobody hears of it");
+        for (name, data) in have {
+            assert!(want.get(&name) == Some(&data), "{what}: {name} is wrong");
+        }
+    }
+}
+
+/// Small files, but beyond what 32 bits can say: between them is nothing, which takes no room on the disk.
+#[test]
+fn small_files_beyond_four_gigabytes() {
+    const G: u64 = 1 << 30;
+    let s = Scratch::new("beyond");
+    let p = s.join("a.zip");
+    let places = [
+        ("at the beginning", 0),
+        ("across 2 GB", 2 * G - 20),
+        ("behind 2 GB", 2 * G + 5000),
+        ("across 4 GB", 4 * G - 20),
+        ("behind 4 GB", 4 * G + 9000),
+        ("the last one", 4 * G + 70_000),
+    ];
+    let file = fs::File::create(&p).unwrap();
+    make_sparse(&file);
+    let mut directory = Vec::new();
+    for (name, at) in places {
+        // each as an archive of its own, of which the beginning goes to its place and the entry to the end
+        let one = zip(&[member(name, format!("this is {name}"))]);
+        let end = &one[one.len() - 22..];
+        let from = u32::from_le_bytes(end[16..20].try_into().unwrap()) as usize;
+        write_at(&file, at, &one[..from]);
+        let mut entry = one[from..one.len() - 22].to_vec();
+        if at >= u32::MAX.into() {
+            let extra = [number(1, 2), number(8, 2), number(at, 8)].concat();
+            entry[30..32].copy_from_slice(&number(extra.len() as u64, 2));
+            entry[42..46].fill(0xff);
+            entry.extend(extra);
+        } else {
+            entry[42..46].copy_from_slice(&number(at, 4));
+        }
+        directory.extend(entry);
+    }
+    let (at, size, n) = (4 * G + 100_000, directory.len() as u64, places.len() as u64);
+    let long = [&b"PK\x06\x06"[..], &number(44, 8), &number(45, 2), &number(45, 2), &[0; 8]].concat();
+    let long = [long, number(n, 8), number(n, 8), number(size, 8), number(at, 8)].concat();
+    let locator = [&b"PK\x06\x07"[..], &[0; 4], &number(at + size, 8), &number(1, 4)].concat();
+    let end = [&b"PK\x05\x06"[..], &[0; 4], &[0xff; 12], &[0; 2]].concat();
+    write_at(&file, at, &[directory, long, locator, end].concat());
+    drop(file);
+    assert!(fs::metadata(&p).unwrap().len() > 4 * G);
+    let want = |names: &[(&str, u64)]| files(names.iter().map(|(name, _)| (*name, format!("this is {name}"))));
+    expect(&s, &p, of(&want(&places), Format::Zip), "beyond 4 GB").check().unwrap();
+    // what lies in front of the last one goes, and with it all that is empty
+    let remove = places[..5].iter().map(|(name, _)| name.to_string()).collect();
+    good(change(&p, &UpdateRequest { remove, ..Default::default() }, &CreateOptions::default()), "delete");
+    expect(&s, &p, of(&want(&places[5..]), Format::Zip), "only the last one");
+    assert!(fs::metadata(&p).unwrap().len() < 1 << 20, "the empty stretches are still there");
 }
 
 /// Every file in a ZIP archive can have a password of its own, and nobody has to know all of them. That is no damage.

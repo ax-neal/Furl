@@ -19,6 +19,7 @@ serde_json = "1"
 [workspace.lints.rust]
 # The kernels of the codecs are unsafe from end to end; a second marker inside each of them says nothing new.
 unsafe_op_in_unsafe_fn = "allow"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(furl_sanitized)"] }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"

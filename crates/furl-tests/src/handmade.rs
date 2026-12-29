@@ -103,6 +103,8 @@ pub struct TarMember {
     pub name: Vec<u8>,
     pub data: Vec<u8>,
     pub kind: u8,
+    /// Rights, 0o644 if there are none.
+    pub mode: u32,
     pub link: Vec<u8>,
     /// That it claims to have.
     pub size: Option<u64>,
@@ -126,7 +128,7 @@ pub fn tar_part(members: &[TarMember]) -> Vec<u8> {
         let mut h = [0u8; 512];
         let mut put = |at: usize, s: &[u8]| h[at..at + s.len()].copy_from_slice(s);
         put(0, &m.name[..m.name.len().min(100)]);
-        put(100, b"0000644");
+        put(100, format!("{:07o}", if m.mode == 0 { 0o644 } else { m.mode }).as_bytes());
         put(108, b"0000000");
         put(116, b"0000000");
         put(124, format!("{:011o}", m.size.unwrap_or(m.data.len() as u64)).as_bytes());

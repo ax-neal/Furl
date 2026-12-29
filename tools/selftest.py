@@ -104,6 +104,26 @@ def disks(work):
     check(f"disks.py: {wrong}", any("versions" in x or "version" in x for x in wrong) and all(any(x.startswith(f"x.{k}, extracted") for x in wrong) for k in tool.KINDS))
 
 
+def readers(work):
+    """A program that says that all is well, and does nothing or puts something else into its archives."""
+    tool = load("tools/readers.py")
+
+    def something_else(at):
+        def run(word, archive, *_):
+            if word == "a" and archive.endswith(".zip"):
+                tool.made_by_python(os.path.join(at, archive), {"in/notes.txt": b"something else"})
+            return 0, ""
+        return run
+
+    for name, run in ("nothing", lambda at: lambda *words: (0, "")), ("something else", something_else):
+        at = os.path.join(work, name)
+        os.mkdir(at)
+        tool.wrong.clear()
+        tool.attempt(run(at), at, None)
+        what = "Python cannot read it" if name == "nothing" else "zip, made by Furl: missing"
+        check(f"readers.py, {name}: {tool.wrong}", any(what in x for x in tool.wrong))
+
+
 def compare(work):
     """Numbers that are stored and used again without being measured stay what they are."""
     tool = load("bench/compare.py")
@@ -131,7 +151,7 @@ def trial(work):
 
 
 def main():
-    for tool in [suite, corpora, disks, *([compare, trial] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, corpora, disks, readers, *([compare, trial] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

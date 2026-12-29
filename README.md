@@ -12,18 +12,71 @@ PC, which takes administrator rights, and it can update itself afterwards. The Z
 ## How it compares
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmarks-dark.svg">
-  <img alt="Bars for size, time to pack and time to unpack. Source code, 101 MB: Furl Balanced 18.1 MB in 0.64 s, zstd 26.5 MB in 0.59 s, 7-Zip Ultra 20.0 MB in 22 s. One large file, 212 MB: 48.1 MB in 0.29 s, 66.2 MB in 0.26 s, 48.7 MB in 47 s. Packages, 260 MB: 220 MB in 0.51 s, 237 MB in 0.40 s, 228 MB in 24 s. A large folder, 5.9 GB: 785 MB in 12.0 s, 1,680 MB in 9.3 s, 947 MB in 230 s, and Furl Maximum 764 MB in 22 s." src="docs/images/benchmarks-light.svg" width="880">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tradeoff-dark.svg">
+  <img alt="Size of the archive as a part of that of 7-Zip Ultra, and megabytes per second to pack and to unpack: Furl Fast 107 %, 835 and 437; Furl Balanced 95 %, 368 and 371; Furl Maximum 84 %, 110 and 212; zstd -1 133 %, 438 and 187; zstd -3 (default) 125 %, 379 and 189; zstd -19 111 %, 14 and 181; 7-Zip default 103 %, 15 and 66; 7-Zip Ultra (-mx9) 100 %, 11 and 62" src="docs/images/tradeoff-light.svg">
 </picture>
 
-Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 at their defaults, 7-Zip also at `-mx9`, on the 12 cores of a Ryzen 9 3900X. zstd needs tar for folders. Best of several runs, and everything
-unpacked was compared with the original. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has all numbers as tables, the conditions, and the cases where Furl does not win.
+Seven sets of data that Furl's methods were **not** chosen with, 4.6 GB in 24,516 files, with the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores. The scale begins at 80 %, not at zero.
 
-- **Balanced** (`-2`, default) is for almost everything: smaller than 7-Zip at its strongest setting and about twenty times as quick to pack, or more. zstd needs up to a quarter less time to pack these, for archives that are 8 to 114 % larger, and more time to unpack them.
-- **Maximum** (`-3`) is for archives that are kept or sent: 11 to 52 % smaller than 7-Zip at its strongest setting here, and 4 to 39 times as quick.
-- **Fast** (`-1`) is for when time counts: smaller than zstd, and up to nearly four times as quick in both directions. It leaves packed files as they are.
+- **Balanced** (default) makes archives about as small as 7-Zip at its strongest, 4.8 % smaller on average, and packs 35 times as quick. zstd at its default takes as long to pack and twice as long to unpack, for archives that are 32 % larger.
+- **Maximum** makes them 16 % smaller than 7-Zip at its strongest and packs 10 times as quick. For archives that are kept or sent.
+- **Fast** is more than twice as quick as zstd in both directions, for archives that are 15 % smaller than those of zstd.
 
-The more cores a PC has, the better Furl does: with 16 of them Balanced was no slower than zstd nearly everywhere, with 8 it takes longer to pack ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
+These are averages. What you get depends on your files, so here are all of the single results, good and bad.
+
+### Was Furl made to fit its benchmarks?
+
+Whoever chooses methods with some data does well on that data. So this table keeps apart what Furl's methods were chosen with, and what they were not. Below zero Furl is smaller; below 1 it is quicker.
+
+<!-- evidence: sets -->
+| | Balanced: size against 7-Zip Ultra | Maximum: size against 7-Zip Ultra | Balanced: time to pack, zstd = 1 | Balanced: time to unpack, zstd = 1 |
+|---|---:|---:|---:|---:|
+| **Not chosen with these, mean** | **−4.8 %** | **−16.2 %** | **1.03** | **0.51** |
+| Go's source code | +0.2 % | −0.5 % | 0.61 | 0.53 |
+| Other packages | −0.6 % | −39.5 % | 1.00 | 0.48 |
+| Other photographs | −0.3 % | −20.7 % | 0.68 | 0.55 |
+| Sounds of games and programs (WAV) | −25.1 % | −25.5 % | 0.94 | 0.63 |
+| Another compiled project | +2.1 % | −0.3 % | 1.49 | 0.57 |
+| 173 kinds of files, in one folder | −2.4 % | −9.3 % | 1.26 | 0.41 |
+| 166 kinds of files, in one folder | −4.1 % | −9.5 % | 1.67 | 0.43 |
+| The 339 folders of the last two, one by one, mean | −2.1 % | −6.4 % | | |
+| **Chosen with these, mean** | **−7.8 %** | **−25.3 %** | **1.09** | **0.60** |
+| Python's source code | −9.5 % | −12.4 % | 1.19 | 0.46 |
+| Silesia, one large file | −1.3 % | −13.0 % | 1.04 | 0.84 |
+| Packages (.NET, Java, Rust) | −3.7 % | −51.8 % | 1.32 | 0.62 |
+| Windows programs | −3.4 % | −14.7 % | 1.04 | 0.98 |
+| Sounds and photographs | −10.7 % | −31.2 % | 0.76 | 0.60 |
+| A Rust project, compiled | −17.2 % | −19.4 % | 1.34 | 0.33 |
+<!-- end -->
+
+**Furl does better with the data that its methods were chosen with than with other data of the same kind.** On that alone it would look clearly smaller than 7-Zip at its strongest. With source code and compiled projects that it was not chosen with both levels are only about as small, and Balanced is that for packages and
+photographs, too. Maximum stays far ahead for packages, photographs and sound. What holds everywhere is the time: in every single set Balanced packs 20 times as quick as 7-Zip at its strongest, or more.
+
+The last two sets are 339 folders with 175 kinds of files. They were collected **after** the methods had been released, so nobody could have made Furl for them. Every line is one folder, by itself:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/unseen-dark.svg">
+  <img alt="Furl Balanced is smaller than 7-Zip Ultra for 191 of 339, from 53% smaller to 70% larger, 2.1% smaller on average; Furl Maximum is smaller than 7-Zip Ultra for 238 of 339, from 82% smaller to 24% larger, 6.4% smaller on average" src="docs/images/unseen-light.svg">
+</picture>
+
+**So what can you expect?** Archives about as small as those of 7-Zip at its strongest, in a small part of the time. Much smaller ones with Maximum if there are photographs, sound, programs or files that are packed already in what you pack. And little gain in size from text alone.
+
+### Where Furl does worse
+
+- **Some kinds of files.** Balanced makes uncompressed video up to 70 % larger than 7-Zip does, programs for ARM and RISC-V up to 45 %, WebAssembly, LLVM bitcode and compiled translations 18 to 44 %. With Maximum nearly all of these come close to 7-Zip or get smaller; the worst case is old Word documents, 24 % larger. [The whole list](docs/BENCHMARKS-KINDS.md) begins with the worst.
+- **Source code in one `tar` file** comes out 10 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
+- **Memory.** Balanced took 620 MB to pack and 430 MB to unpack on average, and up to 3 GB for a folder of 5.9 GB; Maximum up to 3.8 GB. zstd takes 100 MB, and 7-Zip at its strongest took up to 16 GB.
+- **Few cores.** Furl uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
+- **A damaged archive.** To extract everything ends at the damage. What is not touched by it comes out if you name it. From ZIP and 7z files Furl gets all that is left.
+- **A young format.** Version 1.0 is from December 2026, and only Furl opens `.furl`. Keep the originals of what you cannot lose.
+
+### What is built in
+
+No dictionary, no list of words, and nothing out of the test files. One table was trained beforehand: 106 KB of typical statistics of compiled programs, with which Furl begins when it packs code for Intel and AMD processors. Which programs these were was not written down, so some may be in the benchmark of Windows programs.
+On programs that were collected later it holds: those for 64 bits get 9 to 17 % smaller with Maximum than with 7-Zip at its strongest. `7z.dll` in the package is the library of 7-Zip for RAR and other archives; `.furl` files do not need it.
+
+[BENCHMARKS.md](docs/BENCHMARKS.md) has every number, the conditions and how to measure it yourself. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#is-anything-lost) says what makes sure that everything comes back as it was. What is still missing, such as data that everybody can fetch and
+more programs to compare with, is [on the roadmap](docs/ROADMAP.md#evidence-for-people-who-doubt). Found a case where Furl does badly? [Tell us](https://github.com/rockenrooster/Furl/issues), such cases help most.
 
 ## How it works
 

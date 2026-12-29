@@ -330,25 +330,39 @@ pub struct NewFile {
 impl NewFile {
     pub fn new(target: &Path) -> Result<Self> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
+        let (process, time) = (std::process::id(), now() / 10_000 % 100_000);
+        Self::called(target, || format!(".{process}-{time}-{}.tmp", COUNT.fetch_add(1, Ordering::Relaxed) + 1))
+    }
+    /// `end`: another one each time.
+    fn called(target: &Path, mut end: impl FnMut() -> String) -> Result<Self> {
         let refuse = |os_code| Error {
             code: Errc::InvalidArgument,
             detail: NOT_A_NAME.into(),
             path: target.to_path_buf(),
             os_code,
         };
-        let (process, time) = (std::process::id(), now() / 10_000 % 100_000);
-        let end = format!(".{process}-{time}-{}.tmp", COUNT.fetch_add(1, Ordering::Relaxed) + 1);
-        // not after all the work
-        let leaf = temporary_name(target.file_name().unwrap_or_default(), &end).ok_or_else(|| refuse(NAME_TOO_LONG))?;
         let folder = target.parent().unwrap_or(Path::new(""));
-        let temporary = folder.join(leaf);
-        let (from, to) = (name_for(&temporary), name_for(target));
-        let file = File::create(&temporary, true).map_err(|e| match e.os_code {
-            NO_SUCH_NAME => refuse(e.os_code),
-            // it is not the new file that is missing
-            NO_SUCH_FOLDER => Error { path: folder.to_path_buf(), ..e },
-            _ => Error { path: target.to_path_buf(), ..e },
-        })?;
+        let to = name_for(target);
+        let mut tries = 0;
+        let (temporary, from, file) = loop {
+            // not after all the work
+            let leaf = temporary_name(target.file_name().unwrap_or_default(), &end());
+            let temporary = folder.join(leaf.ok_or_else(|| refuse(NAME_TOO_LONG))?);
+            let from = name_for(&temporary);
+            match File::create(&temporary, false) {
+                Ok(file) => break (temporary, from, file),
+                // It belongs to somebody else: another PC can have a process with the same number, and work in the same folder.
+                Err(e) if e.code == Errc::AlreadyExists && tries < 1000 => tries += 1,
+                Err(e) => {
+                    return Err(match e.os_code {
+                        NO_SUCH_NAME => refuse(e.os_code),
+                        // it is not the new file that is missing
+                        NO_SUCH_FOLDER => Error { path: folder.to_path_buf(), ..e },
+                        _ => Error { path: target.to_path_buf(), ..e },
+                    });
+                }
+            }
+        };
         Ok(Self {
             target: target.to_path_buf(),
             placed: None,
@@ -507,6 +521,34 @@ mod tests {
         }
         let e = NewFile::new(&folder.0.join("a".repeat(256))).err().unwrap();
         assert_eq!((e.code, e.os_code), (Errc::InvalidArgument, NAME_TOO_LONG));
+    }
+
+    /// Names for the time being are never taken from somebody else, neither from another job nor from a file that is just called like that.
+    #[test]
+    fn names_that_are_taken() {
+        let folder = Folder::new("taken");
+        let target = folder.0.join("a.furl");
+        let theirs = folder.0.join(temporary_name(target.file_name().unwrap(), "-1.tmp").unwrap());
+        std::fs::write(&theirs, b"somebody else's").unwrap();
+        let made = |ends: &[&str]| {
+            let mut ends = ends.iter();
+            NewFile::called(&target, || ends.next().expect("it tries once more than it has to").to_string()).unwrap()
+        };
+        let first = made(&["-1.tmp", "-1.tmp", "-2.tmp"]);
+        first.file().write_at(0, b"first").unwrap();
+        // another job that comes to the same names while the first one works
+        let second = made(&["-1.tmp", "-2.tmp", "-3.tmp"]);
+        second.file().write_at(0, b"second").unwrap();
+        assert!(first.temporary() != theirs && second.temporary() != theirs && first.temporary() != second.temporary());
+        let place = first.temporary().to_path_buf();
+        drop(second); // it gives up, and only takes away what is its own
+        assert_eq!(std::fs::read(&place).unwrap(), b"first");
+        first.put_in_place(b"", There::Goes).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"first");
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"somebody else's");
+        assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 2);
+        // no name is free: an error, and not for ever
+        assert_eq!(NewFile::called(&target, || "-1.tmp".into()).err().unwrap().code, Errc::AlreadyExists);
     }
 
     #[test]

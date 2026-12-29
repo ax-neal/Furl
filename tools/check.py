@@ -45,6 +45,8 @@ def main():
     aside.start()
     step("tests", python("suite.py", *(["--only", o.only] if o.only else [])))
     aside.join()
+    if not o.only:
+        step("readers", python("readers.py"))
     if o.fuzz:
         step("fuzzer", python("fuzz.py", "--seconds", o.fuzz))
     if o.sizes:

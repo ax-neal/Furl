@@ -26,6 +26,7 @@ python tools/suite.py            all tests side by side, a minute; --only NAME,.
                                  --seeds 2-41 for the same with other contents, once for each of these numbers
 python tools/selftest.py         whether the tools themselves notice what is wrong; a part of check.py. Whoever changes how a tool decides that something is right adds a mistake there
 python tools/app-test.py         the app's self-test, its parts side by side: 30 seconds instead of 140; with NAMEs for some of them. After every change to the app
+python tools/readers.py          whether Python and 7-Zip read what Furl makes and changes, and Furl what they make: names, contents, dates, empty folders; two seconds, part of check.py
 python tools/disks.py FOLDER...  changes and extracts archives with the real program on other disks than the tests do: a pool, a memory stick, a network drive; ten seconds each. After
                                  changes to how files are opened, locked, made or replaced, and before a release
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow
@@ -36,6 +37,7 @@ cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|fo
 .\tools\boot-test.ps1            the same for a whole disk with a small Windows on it (EFI and BIOS): virtual PCs start from every version that comes out; administrator rights, Hyper-V
 .\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry for itself, also over a copy of 1.1.1 (old.iss);
                                  administrator rights and what build.ps1 has made. Only needed if the installer, the updater or the entries in Explorer have changed
+python tools/sanitize.py         codecs, archives and damaged files under AddressSanitizer, four minutes; after changes to code that is `unsafe`, and before a release
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one
 ```
 
@@ -133,14 +135,14 @@ folder `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py c
 ## Benchmarks
 
 The README always shows current ones. Whoever changes size, speed or memory measures again with `bench/compare.py` and brings `README.md` and `docs/BENCHMARKS.md` up to date in the same change, with the version that was measured.
-`--json docs/benchmarks.json` writes the numbers down, and `python bench/chart.py` draws the chart of the README from them (`docs/images/benchmarks-light.svg` and `-dark.svg`): nobody writes numbers into it by hand. All sets in the chart have to be
+`--json docs/benchmarks.json` writes the numbers down, and `python bench/chart.py` and `python bench/evidence.py` draw the charts and write the tables of the README and of `BENCHMARKS.md` from them (`docs/images/tradeoff-*.svg`, `unseen-*.svg` and `benchmarks-*.svg`): nobody writes numbers into it by hand. All sets in the chart have to be
 measured with the same number of processors. `python bench/when_quiet.py UNTIL FURL.exe` makes the final numbers on a PC that others use, too: every set waits until the rest of the PC is quiet.
 
 ## Releases
 
 Only the owner of the project makes them, because only they have the key.
 
-The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG.md`, which the app shows. `release.ps1` builds the commit that is checked out in a folder of its own on the system drive, tests it, and signs a manifest of the installer
+The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG.md`, which the app shows, written as [CLAUDE.md](../CLAUDE.md#rules-for-every-change) says. `release.ps1` builds the commit that is checked out in a folder of its own on the system drive, tests it, and signs a manifest of the installer
 (version, size, SHA-256) with `keys/update-signing-private.pem`. With `-Publish` it pushes and makes the release on GitHub, with `-Quick` it only runs the tests of the app, for a small fix there that touches nothing else.
 
 - Programs for others come from `build.ps1`. It builds `-p furl-app -p furl-cli` and nothing else: cargo joins the features of all it builds at a time, and the engine's `testing`, with which memory can be refused, is for the fuzzer alone. It also takes
