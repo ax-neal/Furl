@@ -26,6 +26,8 @@ python tools/suite.py            all tests side by side, a minute; --only NAME,.
                                  --seeds 2-41 for the same with other contents, once for each of these numbers
 python tools/selftest.py         whether the tools themselves notice what is wrong; a part of check.py. Whoever changes how a tool decides that something is right adds a mistake there
 python tools/app-test.py         the app's self-test, its parts side by side: 30 seconds instead of 140; with NAMEs for some of them. After every change to the app
+python tools/disks.py FOLDER...  changes and extracts archives with the real program on other disks than the tests do: a pool, a memory stick, a network drive; ten seconds each. After
+                                 changes to how files are opened, locked, made or replaced, and before a release
 cargo test --profile sizes -p furl-tests --test formats rar        a single test (or tools/suite.py --only rar); in the dev profile the codecs are too slow
 python tools/fuzz.py             the stages of the fuzzer side by side, 40 seconds each; with --guard every block of memory ends at a page that nobody may touch
 cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|folders|versions|images|formats] [--guard]
@@ -57,6 +59,10 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **The packer is checked with strict rules, whoever opens an archive may be lenient.** `can_be_opened()` in `archive/writer.rs` reads every new archive before it takes its place. Whatever old archives are forgiven must not be
   forgiven there.
 
+- **On other disks as well.** What NTFS can do is not what every disk can do. For some hours before 1.5.6 was done Furl could change no archive on a pool of disks, because it had the old one open itself while it replaced it; nearly 350 tests on an
+  ordinary disk had been good. `never_map` and `pretend` make tests on an ordinary disk go the ways of others, and `tools/disks.py` tries real ones.
+- **"Went well alone" is a finding, not a success.** `suite.py` runs once more what has failed, because a busy PC makes some tests wait too long. But the two that said so before 1.5.6 were real: a change to an archive that got lost in one of thirty runs, and only under load.
+  Look for the reason, with many copies of the test at once.
 - **What works by itself has to work together.** A declined link, a drive that is away and `--keep` were each tested, and together they lost the last copy of a file. Whatever has to do with which files get into an archive
   that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, drives that come and go, names that are left out, open files, listings that break off and cancelled jobs at random, and compares every version with
   what a simple walk through the folders finds. After changes there: `python tools/suite.py --only together --seeds 2-60`.

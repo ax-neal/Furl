@@ -18,7 +18,7 @@ use windows_sys::Win32::System::Ioctl::{
     GET_LENGTH_INFORMATION, IOCTL_DISK_GET_DRIVE_GEOMETRY, IOCTL_DISK_GET_LENGTH_INFO,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
-use windows_sys::Win32::System::Threading::{CreateEventW, Sleep};
+use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, ReleaseMutex, Sleep, WaitForSingleObject};
 
 pub use mapping::{Mapping, View, load_soon};
 pub use names::{
@@ -27,7 +27,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{MadeUp, error_of, of_a_link};
+use super::{Disk, MadeUp, error_of, is_only_a, of_a_link};
 use crate::archive::attributes::{ARCHIVE, HIDDEN, READ_ONLY, SYSTEM};
 use crate::base::heap::Roomy;
 use crate::{Errc, Result};
@@ -120,24 +120,38 @@ impl File {
         let (access, share) = (GENERIC_READ | GENERIC_WRITE, if alone { 0 } else { FILE_SHARE_READ });
         let h = Self::open_handle(&name_for(path), access, share, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL);
         let handle = h.ok_or_else(|| last_error(path))?;
-        Self { handle: Ok(handle), path: path.to_path_buf(), together: OnceLock::new() }.locked()
+        let file = Self { handle: Ok(handle), path: path.to_path_buf(), together: OnceLock::new() };
+        file.lock()?;
+        Ok(file)
     }
     /// For a file that another one is going to replace. As long as this one is open nobody can open it like this once more, or to change it. Everybody can read it.
     pub fn open_to_replace(path: &Path) -> Result<Self> {
-        Self::open(path)?.locked()
+        let file = Self::open(path)?;
+        if file.lock()? {
+            return Ok(file);
+        }
+        // Without locks the way it is opened has to keep others away. That goes for programs as well that let nobody write while they read, so it is only for such disks.
+        // Whoever must not write to the file has to do without.
+        match Self::open_to_change(path, false) {
+            Err(e) if e.os_code != ERROR_SHARING_VIOLATION => Ok(file),
+            done => done,
+        }
     }
-    /// Locks a byte far behind the end, where it is in nobody's way. Disks that have no locks have to do without.
-    fn locked(self) -> Result<Self> {
+    /// Locks a byte far behind the end, where it is in nobody's way. Fails if somebody else has done so. False if this disk has no locks.
+    fn lock(&self) -> Result<bool> {
+        if is_only_a(Disk::Poor) {
+            return Ok(false);
+        }
         let (how, mut place) = (LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, at(1 << 62, null_mut()));
         let done = unsafe { LockFileEx(self.raw(), how, 0, 1, 0, &mut place) } != 0;
         if !done && last_code() == ERROR_LOCK_VIOLATION {
             return Err(error_of(IN_USE[0], &self.path));
         }
-        Ok(self)
+        Ok(done)
     }
     /// Which file this is, whatever has its name by now.
     pub fn identity(&self) -> Option<Identity> {
-        id_of(self.raw())
+        Some(id_of(self.raw(), &self.path))
     }
     fn open_shared(path: &Path, share: u32) -> Result<Self> {
         let h = Self::open_handle(&name_for(path), GENERIC_READ, share, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN);
@@ -229,9 +243,10 @@ impl File {
             // By its name, like any other program would. Some drivers get rarer ways wrong.
             let flags = FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN;
             let other = Self::open_handle(&name_for(&self.path), GENERIC_READ, Self::ALL, OPEN_EXISTING, flags)?;
-            // somebody may have put another file in its place
-            let mine = id_of(self.raw())?;
-            (id_of(other.as_raw_handle()) == Some(mine)).then_some(other)
+            // Somebody may have put another file in its place, which only a number can rule out.
+            let mine = id_of(self.raw(), &self.path);
+            let is_same = matches!(mine, Identity::Number(..)) && mine == id_of(other.as_raw_handle(), &self.path);
+            is_same.then_some(other)
         };
         self.together.get_or_init(open).as_ref()
     }
@@ -322,18 +337,39 @@ impl File {
     }
 }
 
-/// Which file on which disk.
-pub type Identity = (u64, [u8; 16]);
-fn id_of(h: HANDLE) -> Option<Identity> {
+#[derive(PartialEq, Eq, Debug)]
+pub enum Identity {
+    /// Which disk, and which file there.
+    Number(u64, [u8; 16]),
+    /// Where the path leads in the end. Memory cards and many network drives have no numbers that one can rely on: two files may have the same one, and then one of them would be missing from an archive.
+    Place(PathBuf),
+}
+/// `path`: what it was opened with, for disks that do not even say where it is.
+fn id_of(h: HANDLE, path: &Path) -> Identity {
     let mut id = FILE_ID_INFO::default();
     let size = size_of::<FILE_ID_INFO>() as u32;
-    let good = unsafe { GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut id).cast(), size) } != 0;
-    good.then_some((id.VolumeSerialNumber, id.FileId.Identifier))
+    if !is_only_a(Disk::Poor) && unsafe { GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut id).cast(), size) } != 0
+    {
+        return Identity::Number(id.VolumeSerialNumber, id.FileId.Identifier);
+    }
+    let place = final_path(h).or_else(|| std::path::absolute(path).ok());
+    Identity::Place(place.unwrap_or_else(|| path.into()))
+}
+fn final_path(h: HANDLE) -> Option<PathBuf> {
+    let mut room = vec![0u16; 512];
+    loop {
+        let n = unsafe { GetFinalPathNameByHandleW(h, room.as_mut_ptr(), room.len() as u32, 0) } as usize;
+        match n {
+            0 => return None,
+            n if n < room.len() => return Some(OsString::from_wide(&room[..n]).into()),
+            n => room.resize(n + 1, 0),
+        }
+    }
 }
 /// What tells a file or folder from all others, whatever it is called. None if the path leads nowhere.
 pub fn identity(path: &Path) -> Option<Identity> {
     let flags = FILE_FLAG_BACKUP_SEMANTICS;
-    File::open_handle(&name_for(path), 0, File::ALL, OPEN_EXISTING, flags).and_then(|h| id_of(h.as_raw_handle()))
+    File::open_handle(&name_for(path), 0, File::ALL, OPEN_EXISTING, flags).map(|h| id_of(h.as_raw_handle(), path))
 }
 
 /// Whether this file has more than one name on its disk. If nobody can tell, it may.
@@ -423,26 +459,43 @@ pub fn temporary_name(target: &OsStr, end: &str) -> Option<OsString> {
 }
 /// In one step that nothing can come between. What has the name already is replaced or, unless `replace`, an error.
 pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(), u32> {
-    let how = if replace { MOVEFILE_REPLACE_EXISTING } else { 0 };
-    patiently(to, || match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), how) } {
+    patiently(to, || move_file(from, to, if replace { MOVEFILE_REPLACE_EXISTING } else { 0 }))
+}
+fn move_file(from: &Name, to: &Name, how: u32) -> core::result::Result<(), u32> {
+    match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), how) } {
         0 => Err(last_code()),
         _ => Ok(()),
-    })
+    }
 }
-/// The same for a file that is there, also while somebody has it open who allows others to delete it, like Furl itself. False if this disk does not know how; then nothing has happened.
-pub fn rename_over(from: &Name, to: &Name) -> core::result::Result<bool, u32> {
-    let mut knows = true;
-    patiently(to, || match swap_closed(from, to, false) {
-        Err(e) if !matches!(e, ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION) => {
-            knows = false;
-            Ok(())
+/// Of all copies of Furl on this PC only one at a time replaces an archive. That takes a moment, so one for all archives will do, whatever paths lead to them.
+pub struct Turn(Option<OwnedHandle>);
+impl Turn {
+    /// Goes on without it if somebody else has made it who lets nobody use it, or keeps it for too long.
+    pub fn take() -> Self {
+        let name: Vec<u16> = "Global\\Furl replaces an archive\0".encode_utf16().collect();
+        let h = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+        if h.is_null() {
+            return Self(None);
         }
-        done => done,
-    })?;
-    Ok(knows)
+        let mutex = unsafe { OwnedHandle::from_raw_handle(h) };
+        let got = unsafe { WaitForSingleObject(mutex.as_raw_handle(), 5000) };
+        // one that has crashed leaves it behind as abandoned
+        Self(matches!(got, WAIT_OBJECT_0 | WAIT_ABANDONED).then_some(mutex))
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if let Some(mutex) = &self.0 {
+            unsafe { ReleaseMutex(mutex.as_raw_handle()) };
+        }
+    }
+}
+/// One attempt to replace a file that is there. `open`: in the way that also works while somebody has it open who allows others to delete it, like Furl itself. Not every disk knows how.
+pub fn replace(from: &Name, to: &Name, open: bool) -> core::result::Result<(), u32> {
+    if open { swap_closed(from, to, false) } else { move_file(from, to, MOVEFILE_REPLACE_EXISTING) }
 }
 /// Tries for a while to give a file the name of another one.
-fn patiently(to: &Name, mut act: impl FnMut() -> core::result::Result<(), u32>) -> core::result::Result<(), u32> {
+pub fn patiently(to: &Name, mut act: impl FnMut() -> core::result::Result<(), u32>) -> core::result::Result<(), u32> {
     // Virus scanners and backup programs look at files that have just been written, and as long as they do nobody can
     // replace them. That is over in a moment.
     let old = unsafe { GetFileAttributesW(to.as_ptr()) };

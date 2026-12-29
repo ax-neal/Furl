@@ -97,6 +97,13 @@ def corpora(work):
     check("corpora.py, what comes back", all(known[k] == v for k, v in tool.describe("set").items()))
 
 
+def disks(work):
+    """A program that says that all is well, and does nothing."""
+    tool = load("tools/disks.py")
+    wrong = tool.attempt(lambda *words: (0, ""), work)
+    check(f"disks.py: {wrong}", any("versions" in x or "version" in x for x in wrong) and all(any(x.startswith(f"x.{k}, extracted") for x in wrong) for k in tool.KINDS))
+
+
 def compare(work):
     """Numbers that are stored and used again without being measured stay what they are."""
     tool = load("bench/compare.py")
@@ -113,7 +120,7 @@ def compare(work):
 
 
 def main():
-    for tool in [suite, corpora, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, corpora, disks, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

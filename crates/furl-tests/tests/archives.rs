@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::io::{CASE_MATTERS, File, HAS_LINKS, IN_USE, View, never_map, part_size, set_part_size};
+use furl_engine::archive::io::{
+    CASE_MATTERS, Disk, File, HAS_LINKS, IN_USE, View, never_map, part_size, pretend, set_part_size,
+};
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::card::{Program, has_failed};
@@ -1528,6 +1530,13 @@ fn links_to_what_is_left_out() {
 #[test]
 fn links_to_the_archive_itself() {
     let _alone = alone();
+    for disk in [Disk::AsItIs, Disk::Poor] {
+        pretend(disk);
+        the_archive_in_itself(disk);
+        pretend(Disk::AsItIs);
+    }
+}
+fn the_archive_in_itself(disk: Disk) {
     let s = Scratch::new("in-itself");
     let folder = s.join("in");
     save(folder.join("own"), "own");
@@ -1558,6 +1567,10 @@ fn links_to_the_archive_itself() {
         fs::hard_link(&archive, folder.join("another name")).unwrap();
         for _ in 0..2 {
             let mut want = want.clone();
+            // without numbers nobody can tell that it is the same file
+            if cfg!(windows) && disk == Disk::Poor && stays {
+                break;
+            }
             if !stays {
                 want.insert("in/another name".into(), before.clone());
             }
@@ -1999,6 +2012,92 @@ fn several_that_change_the_same() {
     }
 }
 
+/// Not every disk can replace a file while somebody has it open, and not every one has locks: see `Disk`. Furl has the old archive open itself, so that nobody else changes it, and must not be
+/// in its own way. `tools/disks.py` tries the same on such disks.
+#[test]
+fn where_no_open_file_is_replaced() {
+    let _alone = alone();
+    let s = Scratch::new("open-stays");
+    let o = at_level(Level::Fast);
+    save(s.join("in/first.txt"), "first");
+    for (disk, name) in
+        [Disk::Pool, Disk::Poor].into_iter().flat_map(|d| names_of_kinds().into_iter().map(move |x| (d, x)))
+    {
+        pretend(disk);
+        let archive = s.join(name);
+        _ = fs::remove_file(&archive);
+        good(pack(&archive, &s.join("in"), &o), name);
+        let add = |file: String| {
+            save(s.join(&file), &file);
+            change(&archive, &UpdateRequest { add: vec![s.join(&file).into()], ..Default::default() }, &o)
+        };
+        good(add("second.txt".into()), name);
+        good(change(&archive, &UpdateRequest { remove: vec!["first.txt".into()], ..Default::default() }, &o), name);
+        std::thread::scope(|scope| {
+            for t in 0..3 {
+                let add = &add;
+                scope.spawn(move || {
+                    for i in 0..3 {
+                        // Somebody else can come in just when Furl lets go of it, and then it hears of that in the end.
+                        while let Err(e) = add(format!("{t} {i}.txt")) {
+                            let is_told = e.os_code == IN_USE[0] || e.to_string().contains("in the meantime");
+                            assert!(is_told, "{name}: {e}");
+                        }
+                    }
+                });
+            }
+        });
+        let all = (0..3).flat_map(|t| (0..3).map(move |i| format!("{t} {i}.txt"))).chain(["second.txt".into()]);
+        let want: Files = all.map(|name| (name.clone(), name.into_bytes())).collect();
+        let to = s.fresh();
+        good(good(open_with(&archive, ""), name).extract_all(&to), name);
+        same_files(&files_in(&to), &want, name);
+        if name.ends_with(".furl") {
+            // from now on it keeps versions, for which it is made anew once
+            let inputs = [Input::from(s.join("in/first.txt"))];
+            good(snapshot(&archive, &inputs, &o, NO_PROGRESS, &never()), name);
+            good(open_with(&archive, "").and_then(|a| a.check()), name);
+        }
+    }
+    pretend(Disk::AsItIs);
+}
+
+/// Where no open file can be replaced, Furl lets go of the old archive for each attempt. While it waits for the next one nobody else may begin to change it.
+#[cfg(windows)]
+#[test]
+fn who_waits_keeps_others_away() {
+    use furl_engine::archive::io::{NewFile, Original, There};
+    let _alone = alone();
+    let s = Scratch::new("waits");
+    for disk in [Disk::Pool, Disk::Poor] {
+        pretend(disk);
+        let path = s.join("a.furl");
+        save(&path, "old");
+        let reader = File::open(&path).unwrap();
+        let original = Original::hold(&path).unwrap();
+        let new = NewFile::new(&path).unwrap();
+        new.file().write_at(0, b"new").unwrap();
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(move || new.put_in_place(b"", There::IsStill(original)));
+            let (mut refused, mut let_in) = (0, 0);
+            while refused + let_in < 50 {
+                // whoever asks all the time is in the way as well
+                std::thread::sleep(Duration::from_millis(1));
+                assert!(!waits.is_finished(), "{disk:?}: it did not wait for the one who reads the old one");
+                match File::open_to_replace(&path) {
+                    Ok(_) => let_in += 1,
+                    Err(e) => refused += u32::from(e.os_code == IN_USE[0]),
+                }
+            }
+            assert!(let_in < 25, "{disk:?}: {let_in} of 50 times somebody else could have begun to change it");
+            drop(reader);
+            waits.join().unwrap().unwrap();
+        });
+        assert_eq!(load(&path), b"new");
+        pretend(Disk::AsItIs);
+    }
+}
+
 /// Another program changes or makes an archive while Furl is about to replace it, and Furl cannot keep it from that. What the other one has made stays, and nobody hears that all is well.
 #[test]
 fn an_archive_that_others_change_meanwhile() {
@@ -2055,6 +2154,13 @@ fn an_archive_that_others_change_meanwhile() {
 #[test]
 fn an_archive_does_not_replace_itself() {
     let _alone = alone();
+    for disk in [Disk::AsItIs, Disk::Poor] {
+        pretend(disk);
+        extracted_over_itself();
+        pretend(Disk::AsItIs);
+    }
+}
+fn extracted_over_itself() {
     let s = Scratch::new("itself");
     for name in names_of_kinds().into_iter().chain((with_7zip() && with_library()).then_some("a.7z.002")) {
         let (from, here) = (s.fresh(), s.fresh());

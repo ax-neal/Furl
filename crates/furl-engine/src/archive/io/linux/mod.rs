@@ -413,9 +413,20 @@ pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(),
     let mut s = unsafe { core::mem::zeroed() };
     if unsafe { lstat64(to, &mut s) } == 0 { Err(EEXIST as u32) } else { done(unsafe { libc::rename(from, to) }) }
 }
-/// The same for a file that is there. Whether somebody has it open does not matter here, so this always works like that.
-pub fn rename_over(from: &Name, to: &Name) -> core::result::Result<bool, u32> {
-    rename(from, to, true).map(|()| true)
+/// The same for a file that is there. Whether somebody has it `open` only matters on some network drives.
+pub fn replace(from: &Name, to: &Name, _open: bool) -> core::result::Result<(), u32> {
+    rename(from, to, true)
+}
+/// Here the lock stays while an archive is replaced, so nobody has to wait for a turn.
+pub struct Turn;
+impl Turn {
+    pub fn take() -> Self {
+        Self
+    }
+}
+/// Whoever is in the way here does not go away after a moment.
+pub fn patiently(_to: &Name, mut act: impl FnMut() -> core::result::Result<(), u32>) -> core::result::Result<(), u32> {
+    act()
 }
 pub fn delete(name: &Name) {
     unsafe { unlink(name.as_ptr()) };

@@ -24,6 +24,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Versions of a folder: if several links lead to the same folder, and a file in there is open in another program just when Furl goes there by another link than the last time, the new version keeps its last contents. Until now the file
   was missing from it, and `--keep` could delete the versions that had it.
 - An archive never has an older copy of itself in it. Until now that could happen if the archive lies in the folder that is packed, and a link or a second name (hard link) leads to it.
+  On some network drives, and probably on memory sticks, it happened without any link as soon as such an archive was made or changed a second time. Extracting an archive there can no longer replace the archive itself either.
 - `-x` leaves something out also where a folder is missing at the moment and the new version takes its last contents from the one before.
 - Extracting never replaces a file that nobody has been asked about. Until now that happened to one that another program made after Furl had looked and before it wrote its own, also with "Skip" and "Keep both". Now Furl asks about
   such files, or does with them what was said about all others.
