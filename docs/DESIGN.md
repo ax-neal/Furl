@@ -365,7 +365,7 @@ guess: wherever something is explained, asked or has gone wrong it is "create" a
 folder picker, the settings, and for what screen readers say about a button, a menu entry or a running job.
 
 **Other languages** say the same as plainly, and need not keep the play on words: in Chinese both Furl and create are 压缩. Every text is a whole sentence with places to fill in, because other languages have another
-order. `crates/furl-app/languages` has them, and nobody needs to know Rust to correct one.
+order. `crates/furl-app/languages` has them, and nobody needs to know Rust to correct one. What goes to the disk, such as `Archive.furl` or the folder `photos files`, is called the same in every language.
 
 ## 8. Keyboard
 

@@ -53,6 +53,7 @@ takes the settings of whoever uses this PC.
 **Languages**
 - Every text that people read goes through `t!("...")` (`base/words.rs`), with the English text as its key; `t!("{} of {}", a, b)` fills in. Always whole sentences: put together from pieces they cannot be translated. A number with a word is
   `format::plural`, a tooltip with keys `words::with_keys`, an error `words::of_error`. Texts in tables and constants stay plain, and are looked up where they are shown (`words::of`).
+- What is compared, or goes to the disk, the settings or the registry, is no text for people and never goes through `t!`: names of new archives and folders are the same in every language.
 - Translations lie in `languages/zh-CN.txt`, two lines for each text. What is missing there stays English: `cargo test -p furl-app missing -- --nocapture` lists it. Whoever changes an English text changes its key there as well.
 - Tests and pictures speak English, whatever Windows speaks. `--shot all OUT --language zh-CN --cut` makes the others.
 - The command line, `Furl.sfx`, the entries in Explorer and the installer are only in English.
