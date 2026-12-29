@@ -337,6 +337,8 @@ pub struct Manner {
     pub old_names: bool,
     /// What is packed, or the file itself, whatever it looks like.
     pub one_file: bool,
+    /// A ZIP file from front to back, as the directory at its end is not its own.
+    pub no_directory: bool,
 }
 
 /// What the callbacks need. It stays where it is as long as the library may call.
@@ -415,7 +417,8 @@ fn unsupported(path: &Path) -> Error {
 impl Reader {
     pub fn open(path: &Path, password: &str, stop: &StopToken, manner: Manner) -> Res<Self> {
         let lib = Library::get()?;
-        let file = Arc::new(Volumes::open(path)?);
+        let file = Volumes::open(path)?;
+        let file = Arc::new(if manner.no_directory { file.behind_program()? } else { file });
         let input =
             || Input { file: file.clone(), at: Arc::default(), buffer: heap::filled(0, 256 << 10), stop: stop.clone() };
         let mut head = [0; 6];
@@ -512,7 +515,7 @@ impl Reader {
                 lib.read_support_format_rar,
                 lib.read_support_format_rar5,
                 lib.read_support_format_iso9660,
-                lib.read_support_format_zip,
+                if manner.no_directory { lib.read_support_format_zip_streamable } else { lib.read_support_format_zip },
             ];
             for support in filters.iter().chain(if manner.one_file { &[][..] } else { &formats }).flatten() {
                 support(a);

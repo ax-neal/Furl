@@ -109,6 +109,10 @@ They are a program with an archive behind it; `Container::start` says where that
 libarchive has functions for filters that it was built without. These start a program of that name, from the current folder as well, and Furl up to 1.5.6 let that happen. `Library` tries each filter once and leaves out all that do not work by themselves
 (`leave_out_what_it_cannot`): whoever needs another filter adds it there. `no_other_program_is_started` in `crates/furl-cli/tests/cli.rs` watches over it.
 
+**Which archive is it?** ZIP files are found from their end, and an archive can have others in it as they are. So an end record only counts if its positions fit the file, or if what stands in front is a program or nothing that is an
+archive itself (`ZipDirectory::look_for`, `Without::Another`). All parts of a file (`Volumes`) are joined before anybody looks. libarchive looks for the end as well and does not mind: if there is a foreign one it gets the ZIP file from
+front to back (`Manner::no_directory`). `archives_with_archives_in_them` cuts archives at every place.
+
 `write.rs` creates and changes them. `ParallelPacker` (`pack.rs`) lets the library's single-threaded coders work on parts side by side and joins the results. What the library of the system does not
 have (`can_make`), as on Windows 10, the coders of 7z.dll pack in the same parts (`pack_with_7zip`); only ZSTD has nobody else.
 

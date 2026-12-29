@@ -61,7 +61,7 @@ libarchive! {
     read_support_format_ar read_support_format_cab read_support_format_cpio read_support_format_empty
     read_support_format_iso9660 read_support_format_lha read_support_format_rar read_support_format_rar5
     read_support_format_raw read_support_format_tar read_support_format_warc read_support_format_xar
-    read_support_format_zip read_support_format_7zip
+    read_support_format_zip read_support_format_zip_streamable read_support_format_7zip
     write_add_filter_gzip write_add_filter_bzip2 write_add_filter_xz write_add_filter_zstd;
     version_number() -> c_int;
     read_new() -> A;

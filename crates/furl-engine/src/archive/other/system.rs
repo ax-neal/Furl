@@ -46,9 +46,11 @@ fn link_error() -> Error {
     Error::new(Errc::Unsupported, "Links and devices are not extracted.", "")
 }
 
-/// `no_directory`: it may be a ZIP file whose directory cannot be used.
-pub fn open(path: &Path, password: &str, stop: &StopToken, no_directory: bool) -> Res<Contents<LibraryArchive>> {
-    let mut manner = Manner::default();
+/// `no_directory`: it may be a ZIP file whose directory cannot be used. `another`: the one that is there belongs to something inside of it.
+pub fn open(
+    path: &Path, password: &str, stop: &StopToken, no_directory: bool, another: bool,
+) -> Res<Contents<LibraryArchive>> {
+    let mut manner = Manner { no_directory: another, ..Default::default() };
     let held = File::open(path).ok();
     loop {
         match read_list(path, password, stop, no_directory, manner)? {
@@ -169,6 +171,13 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
     }
     a.begins.add(r.begin());
     let corrupt = || Some(Error::new(Errc::Corrupt, "", path));
+    // Some leave out the zeros at the end of a TAR archive. But if this is the first of several parts, and it ends with a whole file, the others are missing.
+    if is_tar(r.format()) && !r.is_packed() && a.damage.is_none() {
+        let file = Volumes::open(path)?;
+        if file.is_alone(path) && r.begin() >= file.size() {
+            a.damage = corrupt();
+        }
+    }
     if r.is_damaged() && a.damage.is_none() {
         a.damage = corrupt();
     }

@@ -153,7 +153,7 @@ impl Container {
         let mut got = file.read_at(0, &mut head)?;
         let mut start = 0;
         if head.starts_with(b"MZ")
-            && let Some(behind) = archive_behind(&file)?.filter(|b| b.own)
+            && let Some(behind) = archive_behind(&*file)?.filter(|b| b.own)
         {
             start = behind.start;
             got = file.read_at(start, &mut head)?;

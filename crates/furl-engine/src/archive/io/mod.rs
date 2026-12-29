@@ -29,6 +29,21 @@ use crate::base::heap;
 use crate::base::pool::{lock, wait};
 use crate::{Errc, Error, Result, numbered_archive};
 
+/// What can be read at any place: a file, or several that have been cut from one.
+pub trait Readable {
+    fn size(&self) -> Result<u64>;
+    /// Returns fewer bytes only at the end.
+    fn read_at(&self, offset: u64, to: &mut [u8]) -> Result<usize>;
+}
+impl Readable for File {
+    fn size(&self) -> Result<u64> {
+        self.size()
+    }
+    fn read_at(&self, offset: u64, to: &mut [u8]) -> Result<usize> {
+        self.read_at(offset, to)
+    }
+}
+
 /// `os_code`: as the system counts them.
 pub fn error_of(os_code: u32, path: &Path) -> Error {
     Error { code: classify(os_code), path: path.to_path_buf(), os_code, ..Default::default() }

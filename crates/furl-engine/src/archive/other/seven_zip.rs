@@ -15,7 +15,7 @@ use super::Receiver;
 use super::library::{KIND_MASK, LINK, wide_at};
 use super::volumes::Volumes;
 use crate::archive::attributes::{A_FILE, A_FOLDER, A_LINK, HAS_MODE, REPARSE_POINT, is_device};
-use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
+use crate::archive::io::{File, HAS_LINKS, HAS_MODES, Readable};
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::{attempt, lock};
 use crate::base::system::{self, OwnedTexts, Wide};
@@ -655,10 +655,10 @@ static KINDS: [Kind; 22] = [
     kind(0xe4, "DMG", true, b""),
 ];
 
-/// What a file is, judging by how it begins.
-pub fn kind_of(file: &Volumes) -> Option<&'static str> {
-    let mut head = [0; HEAD];
-    file.read_at(0, &mut head).ok()?;
+/// What a file is, judging by how it begins, or by what is there `from` some place on.
+pub fn kind_of(file: &impl Readable, from: u64) -> Option<&'static str> {
+    let mut head = heap::filled(0, HEAD);
+    file.read_at(from, &mut head).ok()?;
     KINDS.iter().find(|k| !k.begin.is_empty() && head[k.at..].starts_with(k.begin)).map(|k| k.name)
 }
 /// All kinds that say what they are at their beginning do so within that.

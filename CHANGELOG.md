@@ -31,6 +31,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Fixed
 
+- A ZIP file that lies in another archive as it is could pass for the whole archive. That happened with a TAR archive or an uncompressed 7z archive if it had a ZIP file near its end, with a ZIP file in parts (`.zip.001`) if the first part ended right behind the
+  inner one, and with archives that broke off there. Furl then extracted what is in the inner file, and mostly said that all is well. Your archives are not damaged: extract them again with this version.
 - An archive with versions whose newest state cannot be read, after a power failure for example: Furl went back to the state before that, and mostly did not say so. Now it does everywhere, and the command line ends with 1. The next snapshot puts it right.
 - A folder that you add no longer removes a file of the same name from the archive. Both stay, and one gets a number when they are extracted.
 - `furl f 4-99` is refused if there is no version 99, instead of deleting everything from 4 on.

@@ -297,7 +297,7 @@ fn add_encrypted(zip: &ZipWriter, task: &Task) -> Res {
         Ok(())
     })?;
     for new in files.iter().flatten() {
-        let directory = ZipDirectory::read(new.file()).ok_or(Fault::Damaged)?;
+        let directory = ZipDirectory::read(&**new.file()).ok_or(Fault::Damaged)?;
         for e in &directory.entries {
             zip.copy(new.file(), e, directory.record(e), false)?;
         }

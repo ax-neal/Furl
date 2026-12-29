@@ -1065,6 +1065,140 @@ fn archives_in_parts() {
     expect(&s, &s.join("cut/many.tar.001"), just(&want), "more than a thousand parts");
 }
 
+/// A ZIP file that lies in an archive as it is has an end of its own. Whoever looks for that first takes it for the whole archive, above all if a part ends right
+/// behind it. So archives are cut at every place, and what comes out is always the outer one, or somebody hears that something is missing.
+#[test]
+fn archives_with_archives_in_them() {
+    let s = Scratch::new("nested");
+    let inner = Zip { comment: "inner".into(), ..Default::default() }.make(&[member("inside.txt", "INNER")]);
+    let inner_seven = seven_zip(&[member("inside.txt", "INNER")]);
+    let inner_tar = tar(&[entry("inside.txt", "INNER")]);
+    let all = [("before.txt", &b"before"[..]), ("packed.zip", &inner), ("packed.7z", &inner_seven)];
+    let others = |last: &[(&'static str, &[u8])]| -> Vec<(String, Vec<u8>)> {
+        all.iter().chain(last).map(|(name, data)| (name.to_string(), data.to_vec())).collect()
+    };
+    let after = others(&[("zafter.txt", b"after")]);
+    // the inner ZIP file is the very last thing
+    let last = others(&[("last.zip", &inner)]);
+    let with_tar = others(&[("packed.tar", &inner_tar), ("zafter.txt", b"after")]);
+    let members = |files: &[(String, Vec<u8>)]| files.iter().map(|(n, d)| member(n, d)).collect::<Vec<_>>();
+    let entries = |files: &[(String, Vec<u8>)]| files.iter().map(|(n, d)| entry(n, d)).collect::<Vec<_>>();
+    let front = program(3000, "nothing");
+    let zip_of = |z: Zip, files: &[(String, Vec<u8>)]| z.make(&members(files));
+    let usual = Zip::default;
+    let mut outer = Vec::new();
+    for (which, files) in [("", &after), (", the last one a ZIP file", &last)] {
+        let seven = seven_zip(&members(files));
+        outer.extend(
+            [
+                ("a.zip", "ZIP", zip_of(usual(), files), files),
+                ("a.zip", "ZIP with sizes behind", zip_of(Zip { sizes_behind: true, ..usual() }, files), files),
+                ("a.zip", "ZIP64", zip_of(Zip { large: true, ..usual() }, files), files),
+                ("a.zip", "ZIP with a comment", zip_of(Zip { comment: "a comment".into(), ..usual() }, files), files),
+                ("a.exe", "program", zip_of(Zip { front: front.clone(), ..usual() }, files), files),
+                (
+                    "a.exe",
+                    "program that the ZIP does not know",
+                    zip_of(Zip { front: front.clone(), front_unknown: true, ..usual() }, files),
+                    files,
+                ),
+                ("a.tar", "TAR", tar(&entries(files)), files),
+                ("a.exe", "program with 7z", [&front[..], &seven].concat(), files),
+                ("a.7z", "7z", seven, files),
+            ]
+            .map(|(name, what, bytes, files)| (name, format!("{what}{which}"), bytes, files)),
+        );
+    }
+    outer.push(("a.tar", "TAR with a TAR".into(), tar(&entries(&with_tar)), &with_tar));
+    let one = |name: &str, what: &str, bytes: &[u8], files: &[(String, Vec<u8>)]| {
+        if name == "a.7z" && !with_7zip() || what.starts_with("program with 7z") && !with_7zip() {
+            return;
+        }
+        let want: Files = files.iter().cloned().collect();
+        let folder = s.join(what);
+        let plain = folder.join(name);
+        save(&plain, bytes);
+        expect(&s, &plain, just(&want), what);
+        // every place for the first of them, and for the others where something begins or ends, and beside that
+        let mut cuts: Vec<usize> = (1..bytes.len()).collect();
+        if what != "ZIP" && quick() {
+            let marks = [
+                &b"PK\x01\x02"[..],
+                b"PK\x03\x04",
+                b"PK\x05\x06",
+                b"PK\x06",
+                b"7z\xbc\xaf",
+                b"ustar",
+                b"after",
+                b"INNER",
+            ];
+            let known = |at: usize| marks.iter().any(|m| bytes[at..].starts_with(m)) || inner_ends(bytes, &inner, at);
+            let near: Vec<usize> = (0..bytes.len()).filter(|&at| known(at)).collect();
+            cuts.retain(|cut| near.iter().any(|at| at.abs_diff(*cut) < 2) || cut % 512 == 0);
+        }
+        let try_some = |cuts: &[usize]| {
+            let folder = s.join(format!("{what} from {}", cuts[0]));
+            let (plain, parts) = (folder.join(name), [1, 2].map(|n| folder.join(format!("{name}.00{n}"))));
+            for &cut in cuts {
+                let what = format!("{what}, {cut} of {} bytes", bytes.len());
+                save(&parts[0], &bytes[..cut]);
+                save(&parts[1], &bytes[cut..]);
+                let a = good(open_with(&parts[0], ""), &what);
+                good(check_alone(&*a), &what);
+                assert!(!a.info().damaged && !a.info().can_change, "{what}");
+                same_files(&contents(&*a), &want, &what);
+                drop(a);
+                fs::remove_file(&parts[1]).unwrap();
+                save(&plain, &bytes[..cut]);
+                for alone in [&parts[0], &plain] {
+                    let what = format!("{what}, {} alone", alone.file_name().unwrap().display());
+                    let Ok(a) = open_with(alone, "") else { continue };
+                    let sound = check_alone(&*a).is_ok();
+                    // to files for one of them, as that takes the longest
+                    let (have, complaint) = if alone == &parts[0] {
+                        salvage_alone(&s, &*a)
+                    } else {
+                        let files = a.entries().iter().enumerate().filter(|(_, x)| !x.is_folder());
+                        (files.filter_map(|(i, x)| Some((x.path.clone(), a.whole(i).ok()?))).collect(), !sound)
+                    };
+                    for (name, data) in &have {
+                        assert!(want.get(name) == Some(data), "{what}: {name} is not from there, or not right");
+                    }
+                    // Many programs leave out what says where a TAR archive ends. Only a part of one makes it certain that something is missing.
+                    let ends_there = name == "a.tar" && alone == &plain && cut % 512 == 0;
+                    let is_told = !sound && complaint;
+                    assert!(have == want || is_told || ends_there, "{what}: nobody hears that something is missing");
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            cuts.chunks(cuts.len().div_ceil(8)).for_each(|some| _ = scope.spawn(|| try_some(some)));
+        });
+    };
+    for (name, what, bytes, files) in &outer {
+        one(name, what, bytes, files);
+    }
+}
+/// With one thread: many of these tests run side by side, and the archives are small.
+fn check_alone(a: &dyn Archive) -> Result<()> {
+    a.test_with_threads(1, NO_PROGRESS, &never())?.skipped.pop().map_or(Ok(()), |s| Err(s.reason))
+}
+fn salvage_alone(s: &Scratch, a: &dyn Archive) -> (Files, bool) {
+    let to = s.fresh();
+    let r = a.extract(&[], &to, &ExtractOptions { threads: 1, ..Default::default() }, NO_PROGRESS, &never());
+    let files = files_in(&to);
+    remove_all(&to).unwrap();
+    (files, r.map_or(true, |r| !r.skipped.is_empty()))
+}
+fn inner_ends(all: &[u8], inner: &[u8], at: usize) -> bool {
+    all[..at].ends_with(inner)
+}
+/// Of all files, read one by one.
+fn contents(a: &dyn Archive) -> Files {
+    let files = a.entries().iter().enumerate().filter(|(_, x)| !x.is_folder());
+    files.map(|(i, x)| (x.path.clone(), good(a.whole(i), &x.path))).collect()
+}
+
 /// The same with a password, where even the names are locked. Whatever is wrong with the parts, somebody hears of it, and no file comes out that is not right.
 #[test]
 fn locked_archives_in_parts() {
