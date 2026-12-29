@@ -33,7 +33,7 @@ fn versions_in(archive: &Path) -> Result<Known> {
     let a = open_with(archive, "")?;
     let is_flawed = !a.info().flaw.is_empty();
     // a test of all of it only says that then, and whoever says it needs a reason
-    if !is_flawed || !has_broken_page(archive) {
+    if !is_flawed || broken_page(archive).is_none() {
         a.check()?;
     }
     let numbers: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
@@ -47,13 +47,19 @@ fn versions_in(archive: &Path) -> Result<Known> {
     };
     numbers.into_iter().map(look).collect()
 }
-/// Whether one of the two pages was begun and is not right. One with nothing but the copy of a new header at its end was not: the header is written once more before the page.
-fn has_broken_page(archive: &Path) -> bool {
+/// Of a page that was begun and is not right: whether it still says that it is the one after the other. None if there is no such page. One with nothing but the copy of a new header at its end was not begun: the header is
+/// written once more before the page. If only zeros of that have come to the disk, nobody can tell it from a page that has been lost.
+fn broken_page(archive: &Path) -> Option<bool> {
+    const COPY: usize = PAGE - HEADER_SIZE;
     let file = fs::read(archive).unwrap_or_default();
-    file.chunks(PAGE).skip(1).take(2).any(|page| {
-        page.len() == PAGE
-            && page[..PAGE - HEADER_SIZE].iter().any(|&b| b != 0)
-            && page[..8] != hash_leaf(&page[8..], 0).to_le_bytes()
+    let (one, two) = (file.get(PAGE..2 * PAGE)?, file.get(2 * PAGE..3 * PAGE)?);
+    let count = |page: &[u8]| u64::from_le_bytes(page[8..16].try_into().unwrap());
+    let is_empty = |bytes: &[u8]| bytes.iter().all(|&b| b == 0);
+    [(one, two), (two, one)].into_iter().find_map(|(page, other)| {
+        let is_right = page[..8] == hash_leaf(&page[8..], 0).to_le_bytes();
+        let has_new_copy = !is_empty(&page[COPY..]) && page[COPY..] != other[COPY..];
+        let is_unused = is_empty(&page[..COPY]) && (has_new_copy || is_empty(page) && count(other) == 1);
+        (!is_right && !is_unused).then(|| count(page) == count(other).wrapping_add(1))
     })
 }
 /// Whether it says that there was something newer.
@@ -249,8 +255,10 @@ pub fn power(desk: &Desk, rng: &mut Rng) {
                     ops.len()
                 ));
                 let flawed = is_flawed(&diary.archive);
-                // which of the pages is the newer one can be seen in nearly all cases
-                check(flawed || !has_broken_page(&diary.archive), "nobody hears that a page is broken");
+                // Whoever adds a version always hears that it is lost. If some are forgotten, the lists go to the front in the end. Then nothing lies behind what the page before knows of, and if the
+                // first sector of the new page has not come to the disk, it looks like the older one. Nothing is lost by that: the versions are the same.
+                let must_be_heard = broken_page(&diary.archive).is_some_and(|says_so| says_so || gone.is_empty());
+                check(flawed || !must_be_heard, "nobody hears that a page is broken");
                 if is_whole(&diary.archive, &known, Some(&after), &gone) && rng.one_in(4) {
                     // whoever comes next must not be disturbed by what is left of it, but hears of it
                     let r = diary.snapshot();
