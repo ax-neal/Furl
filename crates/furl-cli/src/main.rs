@@ -790,7 +790,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "-1" => o.create.level = Level::Fast,
             "-2" => o.create.level = Level::Balanced,
             "-3" => o.create.level = Level::Maximum,
-            "-4" => o.create.level = Level::Ultra,
+            "-4" if OFFERS_ULTRA => o.create.level = Level::Ultra,
             "-y" => o.replace = true,
             "-s" => o.skip = true,
             "-q" => o.quiet = true,
@@ -863,7 +863,10 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
     }
     if o.names.is_empty() || matches!(&o.command[..], "" | "help") {
         let here = |text: String, (from, to): &(&str, &str)| text.replace(from, to);
-        let help = console::IN_HELP.iter().fold(HELP.replace("{version}", VERSION), here);
+        let mut help = console::IN_HELP.iter().fold(HELP.replace("{version}", VERSION), here);
+        if !OFFERS_ULTRA {
+            help = help.split_inclusive('\n').filter(|line| !line.starts_with("  -4 ")).collect();
+        }
         show!("{help}");
         return Some(if matches!(&o.command[..], "" | "help") { 0 } else { 2 });
     }

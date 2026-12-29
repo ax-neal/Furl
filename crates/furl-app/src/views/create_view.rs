@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
-use furl_engine::{CREATABLE_FORMATS, Errc, Error, Format, Level, StopToken, format_of};
+use furl_engine::{CREATABLE_FORMATS, Errc, Error, Format, Level, OFFERS_ULTRA, StopToken, format_of};
 
 use super::dialogs::confirm;
 use super::{DragFiles, View};
@@ -238,7 +238,8 @@ impl LevelCards {
         self.repaint();
     }
     fn count(&self) -> usize {
-        let offered = || self.ultra.get() || self.app.upgrade().is_some_and(|app| app.settings.borrow().ultra);
+        let offered =
+            || OFFERS_ULTRA && (self.ultra.get() || self.app.upgrade().is_some_and(|app| app.settings.borrow().ultra));
         let all = merits_of(self.format.get()).len();
         if all == 4 && !offered() { 3 } else { all }
     }

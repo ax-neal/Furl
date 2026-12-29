@@ -389,6 +389,10 @@ pub fn is_archive(path: &Path) -> bool {
 
 // ---- options and progress
 
+/// Whether people can choose `Level::Ultra`. That level is an experiment, and this is the only place to leave it out of a release: then nobody meets it in the app or on the command line. What was made with it can be read and
+/// changed all the same.
+pub const OFFERS_ULTRA: bool = true;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 pub enum Level {
     /// No compression, only packaging and checksums.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
-use furl_engine::{CREATABLE_FORMATS, Format, Level};
+use furl_engine::{CREATABLE_FORMATS, Format, Level, OFFERS_ULTRA};
 
 use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
@@ -1128,30 +1128,38 @@ fn formats(r: &Report) {
     let cards = || s.find("level").unwrap().items().len();
     let chosen = || s.find("level").unwrap().value();
     r.check(cards() == 3, "nobody meets Ultra without having asked for it");
-    let offer = || {
-        s.app.show_settings();
-        s.advance(0.3);
-        s.click("offer-ultra");
-        s.click("ok");
-        s.advance(0.3);
-    };
-    offer();
-    r.check(cards() == 4 && draft().level == Level::Fast, "a switch in the settings brings it, and chooses nothing");
-    s.find("level").unwrap().invoke_item(3);
-    s.advance(0.2);
-    r.check(cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra, "Furl's own archives have Ultra");
-    pick("z");
-    r.check(cards() == 3 && chosen() == "Maximum", "ZIP has nothing beyond Maximum");
-    pick("f");
-    r.check(cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra, "and Ultra comes back with .furl");
-    offer();
-    r.check(cards() == 3 && draft().level == Level::Maximum, "without the switch it is Maximum again");
-    offer();
-    r.check(
-        cards() == 4 && chosen() == "Maximum" && draft().level == Level::Maximum,
-        "and what stands there is what is going to be done when it is back",
-    );
-    offer();
+    if OFFERS_ULTRA {
+        let offer = || {
+            s.app.show_settings();
+            s.advance(0.3);
+            s.click("offer-ultra");
+            s.click("ok");
+            s.advance(0.3);
+        };
+        offer();
+        r.check(
+            cards() == 4 && draft().level == Level::Fast,
+            "a switch in the settings brings it, and chooses nothing",
+        );
+        s.find("level").unwrap().invoke_item(3);
+        s.advance(0.2);
+        r.check(cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra, "Furl's own archives have Ultra");
+        pick("z");
+        r.check(cards() == 3 && chosen() == "Maximum", "ZIP has nothing beyond Maximum");
+        pick("f");
+        r.check(
+            cards() == 4 && chosen() == "Ultra" && draft().level == Level::Ultra,
+            "and Ultra comes back with .furl",
+        );
+        offer();
+        r.check(cards() == 3 && draft().level == Level::Maximum, "without the switch it is Maximum again");
+        offer();
+        r.check(
+            cards() == 4 && chosen() == "Maximum" && draft().level == Level::Maximum,
+            "and what stands there is what is going to be done when it is back",
+        );
+        offer();
+    }
     s.click_at(first);
 
     // Extensions that are typed

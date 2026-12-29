@@ -2,7 +2,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use furl_engine::{Level, VERSION};
+use furl_engine::{Level, OFFERS_ULTRA, VERSION};
 
 use super::update_sheet::available_text;
 use crate::base::geom::*;
@@ -26,6 +26,8 @@ use crate::update::Stage;
 // Everything has to fit into the window as it opens for the first time, without scrolling.
 const ROW: f32 = 38.0;
 const TALL_ROW: f32 = 50.0;
+/// Of the switch for Ultra.
+const ULTRA_ROW: f32 = if OFFERS_ULTRA { TALL_ROW } else { 0.0 };
 const FOLDER: f32 = 44.0;
 const ABOUT: f32 = 46.0;
 const GAP: f32 = 12.0;
@@ -205,6 +207,7 @@ impl SettingsBody {
         }));
 
         self.add(self.ultra.clone()).set_tag("offer-ultra");
+        self.ultra.show(OFFERS_ULTRA);
         self.ultra.set_on(s.ultra);
         self.ultra.on_change.set_with(when_told(&self.app, |app: &App, &on: &bool| app.offer_ultra(on)));
 
@@ -351,7 +354,7 @@ impl Widget for SettingsBody {
         }
     }
     fn measure(&self, max_width: f32) -> Size {
-        let fixed = 3.0 * TITLE + 3.0 * GAP + 5.0 * ROW + TALL_ROW + self.explorer_height();
+        let fixed = 3.0 * TITLE + 3.0 * GAP + 5.0 * ROW + ULTRA_ROW + self.explorer_height();
         size(max_width, fixed + self.folder_height() + self.about_height(max_width))
     }
     fn layout(&self) {
@@ -380,10 +383,10 @@ impl Widget for SettingsBody {
 
         p.titles[0] = r.cut_top(TITLE, 0.0);
         let folder = self.folder_height();
-        p.packing = r.cut_top(3.0 * ROW + TALL_ROW + folder, GAP);
+        p.packing = r.cut_top(3.0 * ROW + ULTRA_ROW + folder, GAP);
         let mut inner = p.packing;
         control(inner.cut_top(ROW, 0.0), &*self.level, self.level.measure(0.0).w);
-        let row = inner.cut_top(TALL_ROW, 0.0).inset_by(PAD, 0.0);
+        let row = inner.cut_top(ULTRA_ROW, 0.0).inset_by(PAD, 0.0);
         self.ultra.place(row.middle(row.w, self.ultra.measure(row.w).h));
         control(inner.cut_top(ROW, 0.0), &*self.place, self.place.measure(0.0).w);
         self.folder.show(folder > 0.0);
@@ -448,8 +451,10 @@ impl Widget for SettingsBody {
         let mut r = p.packing;
         name(r.cut_top(ROW, 0.0), t!("Level"));
         rule(p.packing, r.y);
-        r.cut_top(TALL_ROW, 0.0);
-        rule(p.packing, r.y);
+        if OFFERS_ULTRA {
+            r.cut_top(ULTRA_ROW, 0.0);
+            rule(p.packing, r.y);
+        }
         name(r.cut_top(ROW, 0.0), t!("Save in"));
         r.cut_top(self.folder_height(), 0.0);
         rule(p.packing, r.y);
