@@ -75,6 +75,13 @@ What tests and reviews have shown, and what is not closed yet:
   link that is changed after the last question and before its files are read.
 - **Disks that cannot replace a file while it is open:** another PC or another program could come in between at that moment. Copies of Furl on the same PC wait for their turn. `tools/disks.py` tries such disks. It has been run on NTFS, a pool of DrivePool and the folders of WSL, but not on FAT, exFAT or
   the drive of another PC.
+- **On Linux, copies of Furl do not wait for their turn there:** `Turn` in `io/linux` does nothing. The test `where_no_open_file_is_replaced` pretends such disks, and fails there in a third of its runs if many of them work at once. Mostly somebody is told that an archive is damaged, or that something follows
+  behind its end, when it was replaced while Furl read it. In one of 200 runs a file was missing that somebody had added. In an experiment with a real lock in `Turn` none was missing in 400 runs. The wrong messages stayed.
+- **On Linux disks that know neither `RENAME_NOREPLACE` nor hard links,** a file that comes between the last look and the renaming is replaced.
+- **Extracting:** a moment is left between the last look at a file that may be replaced and the replacement.
+- **Two inputs of the same name,** one out of reach while files of that name in the other one change again and again: so that there is not one more every time, no more than twice as many old copies stay in the newest version as there are inputs. If the other input goes away later, its last copy may only be in an
+  earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.
+- **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before. Not measured on a cold disk, a network drive or a pool.
 - **Every job starts as many threads as there are processors,** however little it has to do. To start them only when there is something for them to do would be better for people and for the tests. That is a change of `base/pool.rs` that nobody has tried.
 
 ## Research list
