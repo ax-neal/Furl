@@ -174,7 +174,11 @@ impl RealUpdates {
         shared.web.resume();
         let mine = shared.clone();
         let work = move || {
-            if let Err(e) = or_error(|| Ok(work(&mine))) {
+            let done = or_error(|| {
+                work(&mine);
+                Ok(())
+            });
+            if let Err(e) = done {
                 mine.fail(e.detail);
             }
         };

@@ -710,7 +710,7 @@ impl Ui {
             }
         }
         let mut rest = Rest(self, due.into_iter());
-        while let Some(t) = rest.1.next() {
+        for t in rest.1.by_ref() {
             (t.run)();
         }
     }
