@@ -112,7 +112,11 @@ mod tests {
         let clock = ThreadClock::new();
         let before = thread_time();
         let start = std::time::Instant::now();
-        while start.elapsed().as_millis() < 20 {}
+        // On a busy PC others may have the processor for all of that time, so it is not over before this thread has done something as well.
+        let mut turns = 0;
+        while start.elapsed().as_millis() < 20 || turns < 200_000 {
+            turns += 1;
+        }
         let ran = (thread_time() - before) as f64 / clock.per_millisecond();
         assert!((1.0..60.0).contains(&ran), "{ran} ms");
     }
