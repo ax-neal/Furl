@@ -16,6 +16,7 @@ use crate::base::geom::*;
 use crate::base::words::{self, Language};
 use crate::core::app::Wishes;
 use crate::core::job::JobKind;
+use crate::core::names::folder_name;
 use crate::core::settings::Settings;
 use crate::gfx::density;
 use crate::shell::explorer::pretend::Pretend;
@@ -1957,6 +1958,9 @@ fn languages(r: &Report) {
     s.app.show_home();
     s.advance(0.3);
     r.check(button("open").contains('\u{6253}'), "as well as all that comes later");
+    // what goes to the disk is the same for everybody, and is no number of files
+    let names = ["photos", "... .zip"].map(folder_name);
+    r.check(names == ["photos files", "Archive"], format!("folders are called as in English: {names:?}"));
     choose(1);
     s.key(key::ESCAPE);
     s.advance(0.3);

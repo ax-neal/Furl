@@ -1245,9 +1245,6 @@ The archive is still being read.
 The archive is not open.
 压缩包未打开。
 
-Archive
-压缩包
-
 # ---- the windows of Windows, and its right-click menu
 
 Add folders
