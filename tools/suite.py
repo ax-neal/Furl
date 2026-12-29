@@ -130,8 +130,8 @@ def run_all(programs, only, seeds):
                 code, text = 1, f"{passed} passed and {ignored} ignored, but there are {expected}\n{text}"
             if code:
                 done = passed + ignored + len(failed)
-                if failed and done != expected:
-                    text = f"only {done} of {expected} tests have come to an end, so nobody knows about the others\n{text}"
+                if done != expected:  # the number says how it went: 0xc0000005 wrong memory, 0xc0000409 given up, 0xc000013a Ctrl+C, 1 mostly that somebody has ended it
+                    text = f"only {done} of {expected} tests have come to an end, so nobody knows about the others. Exit code {code & 0xffffffff:#x}\n{text}"
                 bad.append((name, exe, folder, failed, done == expected, job[4], text))
                 print(f"FAILED: {', '.join(failed) or key(name, job[3])}" + (f" with FURL_SEED={job[4]}" if job[4] else ""), flush=True)
             elif job[3] is None or name in ONE_BY_ONE:  # some tests of a program say nothing about how long all of it takes
