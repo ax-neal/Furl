@@ -1302,6 +1302,30 @@ fn drawings() {
         }
     }
 }
+/// Lines as long as they may be to lose their filters, and a byte longer, in pictures that are cut in the middle of them: for every unit whole lines are needed, and there is a limit to how much
+/// that may come to.
+#[test]
+fn drawings_with_long_lines() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("long lines"), Content::new("long lines"));
+    const M: u32 = 1 << 20;
+    for (k, way) in [Maximum, Ultra].into_iter().enumerate() {
+        let folder = s.fresh();
+        for (i, (width, height)) in [(M, 1), (M, 2), (M, 4), (M - 1, 3), (M + 1, 2), (M / 2 + 1, 5)]
+            .into_iter()
+            .enumerate()
+            .skip(k)
+            .step_by(2 - k)
+        {
+            let mut noise = Rng::from(c.rng.number());
+            let mut dots = |y: usize, x: usize| (x / 900 + y * 5 + noise.below(3)) as u8;
+            let drawing = Drawing::new((width, height, 8, 0), &mut dots, &mut |y| 4 - (y % 4) as u8);
+            let stream = Packer::any(&mut c.rng).pack(&drawing.content, &mut c.rng);
+            save(folder.join(format!("{i}.png")), drawing.file(&stream, &mut c.rng));
+        }
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+    }
+}
 /// What the head of a picture says can be nonsense, also such that all sizes fit.
 #[test]
 fn drawings_with_odd_heads() {

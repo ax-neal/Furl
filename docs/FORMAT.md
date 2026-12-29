@@ -448,6 +448,7 @@ go out as they are. All of this is IEEE arithmetic in a fixed order.
 | Size of a file or archive | 2^60 bytes |
 | Group | 257 MB (a file is only cut at whole megabytes); in version 2 with far copies 512 MB, and 257 MB without them; in version 3 512 MB with contents and notes |
 | Content of a stream that is made again | 16 MB, streams are cut into units |
+| Lines of pictures that all streams of a group need to be made again, each counted as often as somebody needs it | 8 times what lies between the files and the notes |
 | Piece | 16 MB |
 | Sorted block | 16 MB |
 | LZ block, block of mixed text, table | 4 MB |

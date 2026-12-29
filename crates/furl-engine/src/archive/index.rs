@@ -1038,12 +1038,16 @@ fn parse_remakes(r: &mut ByteReader, g: &mut Group) -> Option<()> {
 
 /// In place of the step of the lines: the same picture as that of the last unit that has one.
 const SAME_PICTURE: u8 = 255;
+/// Whoever makes a unit again needs whole lines for it, and the units of a picture may have as little as a byte each. So all of them together may take so many times
+/// what there is of contents. Furl's own have a megabyte or more but for the last one of a picture, and lines have no more than that: five times and a bit is the most that they come to.
+const MOST_OF_LINES: u64 = 8;
 
 /// Which of the streams have pictures in them whose filters have been undone.
 fn parse_pictures(r: &mut ByteReader, g: &mut Group) -> Option<()> {
     let check = |b: bool| b.then_some(());
-    let (begin, end) = (g.raw_size, g.remakes.first().map_or(g.raw_size, |x| x.notes));
+    let (begin_of_contents, end) = (g.raw_size, g.remakes.first().map_or(g.raw_size, |x| x.notes));
     let mut last: Option<Picture> = None;
+    let mut lines = 0;
     for x in &mut g.remakes {
         x.picture = match r.byte() {
             0 => continue,
@@ -1051,16 +1055,20 @@ fn parse_pictures(r: &mut ByteReader, g: &mut Group) -> Option<()> {
             step => {
                 check(usize::from(step) <= MOST_STEP)?;
                 let size = r.number_up_to(Picture::MOST_LINE);
-                let count = r.number_up_to(end - begin);
-                check(size != 0 && count != 0 && count.checked_mul(size + 1)? <= end - begin)?;
+                let count = r.number_up_to(end - begin_of_contents);
+                check(size != 0 && count != 0 && count.checked_mul(size + 1)? <= end - begin_of_contents)?;
                 let lines = Lines { count: count as usize, size: size as usize, step: step.into() };
-                Some(Picture { at: x.from - r.number_up_to(x.from - begin), lines })
+                Some(Picture { at: x.from - r.number_up_to(x.from - begin_of_contents), lines })
             }
         };
         last = x.picture;
         // everything that this unit is made of belongs to the picture
         let p = x.picture?;
         check(p.at <= x.from - x.window && x.from + x.content <= p.end() && p.end() <= end)?;
+        let begin = (x.from - x.window - p.at) as usize;
+        let needed = p.lines.with(begin..begin + (x.window + x.content) as usize);
+        lines += needed.len() as u64 * (p.lines.size as u64 + 1);
+        check(lines <= MOST_OF_LINES * (end - begin_of_contents))?;
     }
     check(r.ok())
 }

@@ -415,6 +415,52 @@ fn slow_stream() -> Attack {
     m.payloads[0][0] = own;
     attack(m, ANYTHING)
 }
+/// Every byte of a long line is a stream of its own, and each of them needs the whole line with its filter. That makes hours of work of a small archive.
+fn a_line_for_every_byte() -> Attack {
+    const TIMES: u32 = 16;
+    let line = 1 << 20;
+    let lines = Lines { count: 2, size: line, step: 1 };
+    // the second line has the filter that takes longest, and nothing is left of its dots
+    let mut dots = vec![b'a'; lines.whole()];
+    dots[..2].copy_from_slice(&[0, 4]);
+    // a usual packer, all of the stream, one block of a byte as it is, and nothing that was not foretold
+    let notes = vec![1, 8, 1, 4, 1, 0];
+    let mut stream = vec![0; 6];
+    assert!(replay::play(&notes, &[0], 0, &mut stream));
+    let first = Remake { size: 6, content: 1, notes_size: notes.len() as u64, ..Default::default() };
+    let mut m = one_file(1000);
+    let g = &mut m.index.groups[0];
+    let many = 1u64 << TIMES;
+    let files = first.size * many;
+    g.raw_size = files + 100;
+    let begin = g.raw_size;
+    let all_notes = begin + dots.len() as u64;
+    let picture = Some(Picture { at: begin, lines });
+    let from = |i: u64| begin + line as u64 + 2 + i.min(line as u64 - 2);
+    g.remakes = (0..many - 2)
+        .map(|i| Remake {
+            to: first.size * i,
+            from: from(i),
+            picture,
+            notes: all_notes + i * first.notes_size,
+            ..first.clone()
+        })
+        .collect();
+    let left = 2 * first.size;
+    let size = first.notes_size;
+    g.repeats =
+        (0..TIMES).map(|k| Repeat { to: all_notes + (size << k), from: all_notes as i64, size: size << k }).collect();
+    let whole_notes = size * (many - 2);
+    g.repeats.last_mut().unwrap().size -= 2 * size;
+    g.opened = dots.len() as u64 + whole_notes;
+    let own = [&vec![b'x'; left as usize][..], &pattern(100), &dots, &notes].concat();
+    let n = own.len() as u32;
+    g.blocks[0].pieces = vec![piece(0, n, n, 0)];
+    m.payloads[0][0] = own;
+    let again: Bytes = (0..many - 2).flat_map(|_| stream.clone()).collect();
+    m.index.items = vec![file_item("streams", 0, &again), file_item("more", files, &pattern(100))];
+    attack(m, REFUSED)
+}
 fn petabyte() -> Attack {
     let mut m = one_file(1000);
     m.index.groups.push(Group { start: 1 << 50, ..Default::default() });
@@ -1677,7 +1723,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 100] = [
+const ATTACKS: [(&str, How, bool); 101] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1761,6 +1807,7 @@ const ATTACKS: [(&str, How, bool); 100] = [
     ("a picture that begins behind its stream", A(|| a_picture(|p, _| p.at += 1, REFUSED)), false),
     ("a picture with more lines than there are", A(|| a_picture(|p, _| p.lines.count = 1 << 40, REFUSED)), false),
     ("a picture with too few lines", A(|| a_picture(|p, _| p.lines.count -= 1, REFUSED)), false),
+    ("a line for every byte of a picture", A(a_line_for_every_byte), false),
     ("a picture without lines", A(|| a_picture(|p, _| p.lines.count = 0, REFUSED)), false),
     ("a picture with lines of nothing", A(|| a_picture(|p, _| p.lines.size = 0, REFUSED)), false),
     ("a picture with lines beyond the end", A(|| a_picture(|p, _| p.lines.size = 1 << 20, REFUSED)), false),
