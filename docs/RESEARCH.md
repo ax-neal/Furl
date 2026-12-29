@@ -418,16 +418,27 @@ What people get who come from 1.5.6, all in one. Both programs built as for a re
   | media | 23,274,843 | 0.68 / 0.43 | 296 / 156 | 23,265,612 | 0.65 / 0.43 | 296 / 156 | | |
   | packages | 108,505,005 | 9.20 / 2.58 | 1,629 / 1,193 | 98,180,520 | 14.7 / 7.72 | 1,602 / 1,126 | | |
 
-- **A large folder of compiled programs takes longer.** `bigfolder`, 5.9 GB, 1.5.6 / this branch, best of 3 in turns, on an SSD:
+- **A large folder of compiled programs took longer** than with 1.5.6: `bigfolder`, 5.9 GB, +15, +10 and +35 % at `-1`, `-2` and `-3`, and no other set showed it. That is over ([what it was](#why-large-folders-took-longer-29-december)). 1.5.7 / 1.6, middle of 5 in turns, on 12 cores and an SSD:
 
   | | size | pack, s | |
   |---|---:|---:|---:|
-  | `-1` | 1,210,335,113 / 1,201,610,991 | 3.54 / 4.08 | +15 % |
-  | `-2` | 784,615,012 / 782,739,995 | 15.8 / 17.3 | +10 % |
-  | `-3` | 763,683,506 / 762,752,909 | 28.7 / 38.7 | +35 % |
+  | `-1` | 1,210,334,319 / 1,202,508,993 | 3.90 / 3.75 | -4 % |
+  | `-2` | 784,614,290 / 782,739,256 | 12.29 / 12.91 | +5 % |
+  | `-3` | 763,683,040 / 762,773,346 | 25.49 / 23.09 | -9 % |
 
-  Every kind of file that a compiler leaves there takes a quarter to a third longer at `-3`, for a size that is the same within one percent: the new methods are tried and do not win. No other set shows that. Open. One run each of the rest: `-4` 734,331,982 bytes, 84.5 s to pack, 27.6 to unpack; 7-Zip `-mx9` with 8 threads 947,484,594, 313 and 11.9; zstd 1,569,695,415, 10.0 and 12.1.
-  To pack it `-3` takes 1.8 GB of memory instead of 3.2, `-2` 1.3 instead of 1.8.
+  One run each of the rest, on 8 cores: `-4` 734,331,982 bytes, 84.5 s to pack, 27.6 to unpack; 7-Zip `-mx9` with 8 threads 947,484,594, 313 and 11.9; zstd 1,569,695,415, 10.0 and 12.1.
+  To pack it `-3` takes 2.1 GB of memory instead of 3.2, `-2` 1.3 instead of 1.8.
+
+### Why large folders took longer (29 December)
+
+Not the new methods, as everybody had thought: with all of them switched off, `-3` was as slow. A trace of every stage, for each kind of file in that folder by itself, showed where it went:
+
+- **`-3`: the search for repeats that are far apart.** To save memory it had gone through its samples in eight passes of 64 MB instead of one. For 396 MB of debug symbols that was +39 % of the processor time for the whole job, for as much of static libraries +35 %. With samples of up to 512 MB it is +2 % for both, and the archive is the same, byte for byte. How much it takes depends on the PC now: an eighth of the
+  memory that is free, no more than a thirty-second of all that is there, and never less than 64 MB. Nothing else depends on that, so the same input still makes the same archive (`the_same_archive_with_little_memory`).
+- **`-1`: the search for tables.** It took 4.0 of 54 s of processor time. Now it looks at 32 KB of a piece instead of 128, stops as soon as no layout can win any more, and in files with more than eight pieces asks every fourth one and the last two first; only neighbours of a table are asked afterwards. 1.4 s are left, and 0.07 % of the size of that folder went for it.
+  Photographs as cameras saw them got 0.7 % larger at `-1` by that, and are 5 % smaller than with 1.5.7.
+- **`-1`: a filter that nobody needed.** Every piece without text got the tools to take machine code apart, a few hundred KB of fresh memory, before it was known whether there is any in it. Without that, `media.tar` packs in 88 instead of 94 ms and `packages` in 248 instead of 269.
+- **`-2`: memory that is given back too soon.** All that is left there is time of the system, 27 instead of 18 s over 24 threads: since 27 December Furl gives back what nobody uses as soon as somebody asks for something larger, and gets as much anew a moment later. That is what saves a third of the memory. Open: to keep a part of it.
 
 ### Eleven more kinds of files (28 December)
 

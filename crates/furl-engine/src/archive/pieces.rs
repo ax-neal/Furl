@@ -49,7 +49,8 @@ pub enum Bytes {
 /// What programs go through before the search for repeats.
 #[derive(Default)]
 pub struct Filter {
-    encoder: exe::Encoder,
+    /// Much memory, which most pieces do not need.
+    encoder: Option<exe::Encoder>,
     aside: Buffer<u8>,
     /// What becomes of a piece, never more than it was, and what stands beside it.
     pub main: Buffer<u8>,
@@ -94,7 +95,7 @@ impl Filter {
             self.side = list;
             return (TARGETS, size);
         }
-        let size = self.encoder.encode_to(bytes, regions, to, &mut self.side);
+        let size = self.encoder.get_or_insert_default().encode_to(bytes, regions, to, &mut self.side);
         if calls.is_empty() {
             return (CODE, size);
         }
