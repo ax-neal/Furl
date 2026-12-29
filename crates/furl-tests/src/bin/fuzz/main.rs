@@ -35,7 +35,7 @@ mod vandal;
 mod versions;
 mod watch;
 
-use std::process::{Command, Stdio, exit};
+use std::process::{Command, Output, Stdio, exit};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 use std::{env, fs, path::PathBuf};
@@ -337,9 +337,12 @@ fn try_guard() {
     let program = env::current_exe().unwrap();
     for way in 0..6 {
         let mut same = Command::new(&program);
-        let r = same.args(["--guard", "--stumble", &way.to_string()]).stderr(Stdio::null()).status();
+        let r = same.args(["--guard", "--stumble", &way.to_string()]).stdout(Stdio::null()).output();
         // It ends like that because of the mistake, and not before it for another reason: for some days it did, and all was said to be well.
-        let noticed = r.is_ok_and(|r| r.code() == Some(2));
+        // What was written around a block shows when that is given back. The guard says so itself then and ends the program, which is no crash that anybody could catch.
+        let says_so = |r: &Output| String::from_utf8_lossy(&r.stderr).contains("somebody has written around a block");
+        let noticed =
+            r.is_ok_and(|r| if way == 5 { !r.status.success() && says_so(&r) } else { r.status.code() == Some(2) });
         watch::check(noticed, format!("the guard does not notice mistake number {way}"));
     }
 }
