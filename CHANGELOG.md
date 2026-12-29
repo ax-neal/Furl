@@ -27,6 +27,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
 - "Test archive" in the app uses no more processor threads than the settings allow.
 - The totals after a job count what was really packed or extracted, so without the files that you skip.
+- 7z and ZIP files from Linux: devices and pipes in there no longer come out as empty files without a word. Furl names them and leaves them out, as it always did for TAR.
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.

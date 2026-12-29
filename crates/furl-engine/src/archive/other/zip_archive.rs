@@ -174,7 +174,7 @@ impl Kind for ZipArchive {
             }
             let f = &self.facts[self.entry_of[i as usize] as usize];
             if f.link {
-                outcome.link(i, Error::new(Errc::Unsupported, "Links are not extracted.", ""))?;
+                outcome.link(i, Error::new(Errc::Unsupported, "Links and devices are not extracted.", ""))?;
             } else {
                 if f.plain { &mut easy } else { &mut others }.add(i);
             }

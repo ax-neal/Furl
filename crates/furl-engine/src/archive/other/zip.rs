@@ -2,7 +2,7 @@
 use super::library::{FOLDER, KIND_MASK, LINK};
 use super::reader::from_utf8;
 use crate::StopToken;
-use crate::archive::attributes::{self, A_FILE, HIDDEN, READ_ONLY, SYSTEM, from_mode};
+use crate::archive::attributes::{self, A_FILE, HIDDEN, READ_ONLY, SYSTEM, from_mode, is_device};
 use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
 use crate::base::heap::{self, Roomy};
 use crate::base::system::{decoded, from_local_time, old_code_pages};
@@ -262,7 +262,7 @@ impl ZipDirectory {
 pub struct ZipFacts {
     pub name: String,
     pub folder: bool,
-    /// One that cannot be extracted here.
+    /// One that cannot be extracted here, or a device.
     pub link: bool,
     pub encrypted: bool,
     /// `unpack()` can deal with it.
@@ -303,7 +303,7 @@ impl ZipFacts {
                 || kind == FOLDER
                 || (!unix_like && outside & attributes::FOLDER != 0 && entry.size == 0),
             name,
-            link: kind == LINK && !HAS_LINKS,
+            link: (kind == LINK && !HAS_LINKS) || (is_device(kind) && entry.size == 0),
             encrypted,
             plain: !encrypted
                 && flags & 0x20 == 0

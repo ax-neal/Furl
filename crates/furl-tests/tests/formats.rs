@@ -1356,6 +1356,49 @@ fn pausing() {
     }
 }
 
+/// Devices, pipes and sockets are said to be there and not made, in all kinds of archives alike. In ZIP and 7z files they look like empty files.
+#[test]
+fn devices() {
+    let s = Scratch::new("devices");
+    let with_mode =
+        |name: &str, data: &str, mode: u32| Member { outside: mode << 16 | 0x8000, made_by: 3, ..member(name, data) };
+    let members = [
+        with_mode("disk", "", 0o060_660),
+        with_mode("empty", "", 0o100_644),
+        with_mode("pipe", "", 0o010_644),
+        with_mode("socket", "", 0o140_755),
+        with_mode("terminal", "", 0o020_620),
+        // for Windows this is something else: a file with no content that is there as a whole
+        Member { outside: 0x2000_0020, ..member("other", "") },
+        with_mode("x.txt", "content", 0o100_644),
+    ];
+    save(s.join("new"), "more");
+    for (name, format, bytes) in
+        [("a.zip", Format::Zip, zip(&members)), ("a.7z", Format::SevenZip, seven_zip(&members))]
+    {
+        let p = s.join(name);
+        save(&p, bytes);
+        let mut want = files([("empty", ""), ("other", ""), ("x.txt", "content")]);
+        let a = expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name);
+        let can_change = a.info().can_change;
+        assert!(can_change || !with_7zip(), "{name}");
+        drop(a);
+        if can_change {
+            // they stay what they are when something else changes
+            good(
+                change(
+                    &p,
+                    &UpdateRequest { add: vec![s.join("new").into()], ..Default::default() },
+                    &CreateOptions::default(),
+                ),
+                name,
+            );
+            want.insert("new".into(), b"more".to_vec());
+            expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name);
+        }
+    }
+}
+
 /// Files that are no archives at all, or only look like some.
 #[test]
 fn strangers() {
