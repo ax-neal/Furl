@@ -769,6 +769,7 @@ mod tests {
     fn the_menu_of_windows_11_has_the_same() {
         use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
         use windows::Win32::UI::Shell::{SHCreateShellItemArrayFromIDLists, SHParseDisplayName};
+        crate::shell::keep_com();
         _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let base = std::env::temp_dir().join(format!("furl-new-menu-{}", std::process::id()));
         let below = format!("Software\\FurlTest{}new", std::process::id());

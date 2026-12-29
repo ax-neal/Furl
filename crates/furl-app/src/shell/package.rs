@@ -113,6 +113,7 @@ mod tests {
     }
     #[test]
     fn addresses() {
+        crate::shell::keep_com();
         let text = |path| address(Path::new(path)).unwrap().AbsoluteUri().unwrap().to_string_lossy();
         assert_eq!(text("C:\\Program Files\\Furl"), "file:///C:/Program%20Files/Furl");
         // of a # some versions of Windows say "%23", others "#", for the same address

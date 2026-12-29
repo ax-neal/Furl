@@ -121,6 +121,7 @@ mod tests {
         for window in std::iter::successors(open(None), |&w| open(Some(w))) {
             let (start, handle) = (Instant::now(), window.0 as isize);
             // a thread for each question, as in the app
+            crate::shell::keep_com();
             let found = std::thread::spawn(move || selection_in(handle)).join().unwrap();
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             println!("{:?} files are selected, {ms:.1} ms", found.as_ref().map(|s| s.0.len()));

@@ -14,3 +14,11 @@ pub mod window;
 fn tests_have_a_console() {
     assert_ne!(unsafe { windows::Win32::System::Console::GetConsoleCP() }, 0);
 }
+
+/// For tests that ask Windows for something by way of COM, each in a thread of its own. When the last of them comes to its end, Windows shuts COM down. Whoever asks for something at that
+/// moment is refused, and the shell ends the whole program then. So the first one keeps it until the end. The app itself has it for as long as it runs.
+#[cfg(test)]
+fn keep_com() {
+    static KEPT: std::sync::Once = std::sync::Once::new();
+    KEPT.call_once(|| _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.unwrap());
+}
