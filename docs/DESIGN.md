@@ -79,13 +79,15 @@ must each be obvious at a glance, in both themes, without relying on hue alone.
 ## 4. Motion
 
 - Hover and press: 90 ms. Views and sheets: 220 ms ease-out with a 12 px rise. Menus 120 ms.
-- The roll turns at a speed tied to real throughput and eases to a stop.
-- Jobs are often done in a fraction of a second. Never delay the result for the animation: let the roll finish
-  winding (400 ms) while the result text is already on screen.
+- The roll turns at a speed tied to real throughput. It hangs on a spring that keeps its speed, because progress comes in steps, and moves the same way at every refresh rate.
+  The quicker it turns, the tighter the ribbon is pulled; when it is slow or paused, the ribbon hangs in waves.
+- Jobs are often done in a fraction of a second. Never delay the result for the animation: the roll goes on from where it is, without a jump, while the result is
+  already there to read. Furling ends with a little tug on the end of the ribbon (half a second); unfurling lets the roll open, and the ribbon swings until it lies still (1.3 s).
 - Respect the Windows "animation effects" setting: when off, everything snaps.
 - Zero CPU and GPU work while idle. Nothing loops forever: the wave on the start page coasts to a stop in a few
   seconds and wakes when the pointer brushes past or files are dragged over; the text cursor stops blinking after 5 s.
-- While a job runs, monitors faster than 110 Hz are drawn at half their rate; the cores are needed elsewhere.
+- While a job runs, monitors faster than 110 Hz are drawn at half their rate if frames would take more than a tenth of a core; the cores are needed elsewhere.
+- To judge how something moves: `--shot SCENE OUT.png --film 30` makes a series of pictures.
 
 ## 5. Window
 

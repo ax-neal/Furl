@@ -39,6 +39,10 @@ const STAT: f32 = 112.0;
 const ROLL: f32 = 220.0;
 const SMALL_ROLL: f32 = 76.0;
 const RIPPLE: f32 = 3.2;
+/// How fast the end of the ribbon is pulled in at least when a job is done, in rolls per second.
+const TUG: f64 = 0.9;
+/// How long an unfurled ribbon swings, in seconds.
+const SWING: f64 = 1.3;
 const GRAPH_SECONDS: f64 = 30.0;
 const PAUSE: &str = "Leaves the disk and the processor to others until you resume";
 const BACKGROUND: &str = "Goes on, but lets everything else on this PC go first";
@@ -197,13 +201,13 @@ pub struct JobView {
     last_seconds: Cell<f64>,
     last_bytes: Cell<u64>,
     samples: RefCell<VecDeque<Sample>>,
-    roll: Cell<Glide>,
+    roll: Cell<Spring>,
     peak: Cell<Glide>,
-    // the last stretch, after the engine is done
-    finish: Cell<Fade>,
+    // after the engine is done
     facts_out: Cell<Fade>,
     flat: Cell<Fade>,
-    finish_from: Cell<f32>,
+    /// After that the ribbon still swings for a moment.
+    swing: Cell<Fade>,
     cancelling: Cell<bool>,
     paused: Cell<bool>,
     in_background: Cell<bool>,
@@ -264,12 +268,11 @@ impl JobView {
             last_seconds: Cell::default(),
             last_bytes: Cell::default(),
             samples: RefCell::default(),
-            roll: Cell::new(Glide::new(7.0)),
+            roll: Cell::default(),
             peak: Cell::new(Glide::new(6.0)),
-            finish: Cell::default(),
             facts_out: Cell::default(),
             flat: Cell::default(),
-            finish_from: Cell::default(),
+            swing: Cell::default(),
             cancelling: Cell::default(),
             paused: Cell::default(),
             in_background: Cell::default(),
@@ -414,7 +417,7 @@ impl JobView {
         self.look_at_usage();
         // files can grow while they are read
         let share = if p.bytes_total != 0 { (p.bytes_done as f64 / p.bytes_total as f64).min(1.0) } else { 0.0 };
-        self.glide(&self.roll, |roll| roll.to(share));
+        self.wind(|roll| roll.to(share));
         self.seconds.set(p.seconds);
         let headline = format!("{}%", (share * 100.0) as u32);
         if self.headline() != headline {
@@ -471,6 +474,11 @@ impl JobView {
         drop(t);
         self.repaint();
     }
+    fn wind(&self, f: impl FnOnce(&mut Spring)) {
+        let mut roll = self.roll.get();
+        f(&mut roll);
+        self.roll.set(roll);
+    }
     fn glide(&self, which: &Cell<Glide>, f: impl FnOnce(&mut Glide)) {
         let mut glide = which.get();
         f(&mut glide);
@@ -493,8 +501,6 @@ impl JobView {
         }
     }
     pub fn done(&self, result: &Result<Stats>) {
-        let at = self.roll.get().value();
-        self.finish_from.set(at as f32);
         self.look_at_usage();
         [&self.cancel, &self.pause, &self.background].into_iter().for_each(|button| button.show(false));
         self.meters().into_iter().flatten().for_each(|meter| meter.show(false));
@@ -502,17 +508,23 @@ impl JobView {
         match result {
             Err(e) => {
                 self.state.set(State::Failed);
-                self.glide(&self.roll, |roll| roll.snap(at));
+                self.wind(|roll| roll.snap(roll.value()));
                 self.fail(e);
             }
             Ok(stats) => {
                 self.state.set(State::Finished);
                 // Let the roll finish its last stretch while the result is already there to read.
-                self.finish.snap(0.0);
-                self.finish.go(1.0, self.now(), 0.4);
+                self.wind(|roll| {
+                    roll.to(1.0);
+                    if self.tugs() {
+                        roll.push((TUG - roll.speed()).max(0.0));
+                    }
+                });
                 if self.kind == JobKind::Extract {
                     self.flat.snap(0.0);
                     self.flat.go_with(1.0, self.now(), 0.55, Ease::InOut);
+                    self.swing.snap(0.0);
+                    self.swing.go_with(1.0, self.now(), SWING, Ease::Linear);
                 }
                 self.succeed(stats);
             }
@@ -830,20 +842,23 @@ impl JobView {
         self.places.set(p);
     }
 
-    /// 0 to 1
+    /// The end of the ribbon is pulled in with a little too much force, and comes back.
+    fn tugs(&self) -> bool {
+        !matches!(self.kind, JobKind::Extract | JobKind::Test)
+    }
+    /// 0 to 1, and for a moment a little more when the last of the ribbon is pulled in.
     fn progress(&self, c: &Canvas) -> f32 {
-        if self.running() {
-            let mut roll = self.roll.get();
-            if roll.step(c.now, 0.0004) {
+        let (rate, damping) = match self.state.get() {
+            State::Finished if self.tugs() => (15.0, 0.68),
+            State::Finished => (15.0, 1.0),
+            _ => (9.0, 1.0),
+        };
+        self.wind(|roll| {
+            if roll.step(c.now, rate, damping, 0.0004) {
                 c.request_frame();
             }
-            self.roll.set(roll);
-        }
-        if self.state.get() == State::Finished {
-            let from = self.finish_from.get();
-            return from + (1.0 - from) * c.follow(&self.finish);
-        }
-        self.roll.get().value() as f32
+        });
+        (self.roll.get().value() as f32).max(0.0)
     }
     fn bands(&self, c: &Canvas) -> Vec<Band> {
         let mut bands = bands_of(c.theme, &self.stripes);
@@ -883,7 +898,8 @@ impl JobView {
             return roll.draw(c, ground, roll.rest(), &lit, 1e6, 0.0);
         }
         // in the small window only as much ribbon as fits beside the words
-        let (right, ripple) = if self.small { (stage.right(), 0.0) } else { (self.rect().right() + 20.0, RIPPLE) };
+        let (right, ripple) =
+            if self.small { (stage.right(), 0.0) } else { (self.rect().right() + 20.0, RIPPLE * self.slack()) };
         let _clip = self.small.then(|| c.clip(stage.inset_by(-1.0, -4.0)));
         let span = (roll.rest() - roll.start()) * progress;
         if self.kind != JobKind::Extract {
@@ -896,7 +912,14 @@ impl JobView {
         let width = if self.small { stage.w - 8.0 } else { (self.rect().w - 96.0).min(620.0) };
         let level = stage.centre().y + if self.small { 0.0 } else { 14.0 };
         let rest = rect(ground.x - width / 2.0, level, width, 0.0);
-        roll.draw_unfurl(c, flat, ground, rest, &bands, right, ripple);
+        let swing = c.follow(&self.swing);
+        let high = if self.small { 5.0 } else { 16.0 } * (1.0 - swing).powi(2);
+        let wound = (roll.rest() - span).max(roll.start());
+        roll.draw_unfurl(c, flat, wound, ground, rest, &bands, right, ripple, high, 11.0 * swing);
+    }
+    /// How loosely the ribbon hangs: the quicker the roll turns, the tighter it is pulled.
+    fn slack(&self) -> f32 {
+        1.6 - 1.2 * (self.roll.get().speed().abs() as f32 / 0.25).min(1.0)
     }
 
     fn paint_graph(&self, c: &Canvas) {

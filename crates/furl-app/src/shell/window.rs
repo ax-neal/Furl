@@ -179,6 +179,8 @@ pub struct Window {
     files_arrived: Cell<u32>,
     frames: Cell<u64>,
     last_frame: Cell<f64>,
+    /// What frames have cost lately, in seconds.
+    usual_frame: Cell<f64>,
 }
 
 impl Window {
@@ -216,6 +218,7 @@ impl Window {
             files_arrived: Cell::default(),
             frames: Cell::default(),
             last_frame: Cell::default(),
+            usual_frame: Cell::default(),
         });
         window.open_hidden().then_some(window)
     }
@@ -632,10 +635,14 @@ impl Window {
             dc.EndDraw(None, None)
         };
         self.last_frame.set(self.now() - started);
-        // While a job runs every core is wanted elsewhere: half the rate of a fast monitor is smooth enough.
+        let usual = self.usual_frame.get();
+        self.usual_frame.set(usual + (self.last_frame.get() - usual) * 0.1);
+        // While a job runs the cores are wanted elsewhere. If frames would take more than a tenth of one, half the rate of a
+        // fast monitor is smooth enough.
+        let fast = f64::from(self.refresh_rate.get());
         let interval = match () {
             _ if self.sizing.get() => 0,
-            _ if app.working() && self.refresh_rate.get() >= 110 => 2,
+            _ if app.working() && fast >= 110.0 && self.usual_frame.get() * fast > 0.1 => 2,
             _ => 1,
         };
         let shown = self.surface.borrow().present(&self.gfx, interval);

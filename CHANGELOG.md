@@ -6,6 +6,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Improved
 
+- A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.
 - Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.
 
 ### Fixed

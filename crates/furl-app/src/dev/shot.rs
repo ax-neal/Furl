@@ -2,6 +2,7 @@
 //! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--compact] [--scale 1.5]
 //! `--cut` names every text that had no room for all of it.
 //!             [--size 1080x720] [--state hover:tag,press:tag,focus:tag,...] [--warp] [--open file.furl]
+//!             [--film 30]      so many pictures instead of one, a thirtieth of a second apart, to judge how something moves
 //! ```
 //! The scene "file" shows the archive given with `--open`, whichever engine is linked. Most others need the fake one.
 use std::cell::RefCell;
@@ -760,6 +761,9 @@ const SCENES: &[(&str, Scene)] = &[
         finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(1.2);
     }),
+    ("job-extract-short", |s| {
+        play_for(s, JobKind::Extract, 0.4, 0.3).done(&stats(0.31, false));
+    }),
     ("job-extract-settling", |s| {
         finish(s, JobKind::Extract, stats(1.27, false));
         s.advance(0.28);
@@ -1189,6 +1193,7 @@ struct Options {
     state: String,
     both: bool,
     cut: bool,
+    film: usize,
 }
 fn apply_state(s: &Stage, state: &str) {
     for one in state.split(',').filter(|one| !one.is_empty()) {
@@ -1214,7 +1219,16 @@ fn shoot(scene: impl Fn(&Stage), options: &Options, out: &Path) -> bool {
     if options.cut {
         stage.text.cut_off.borrow().iter().for_each(|text| say(&format!("{}: {text}", out.display())));
     }
-    stage.render().is_some_and(|image| save_png(&image, out).is_ok())
+    let save = |out: &Path| stage.render().is_some_and(|image| save_png(&image, out).is_ok());
+    if options.film == 0 {
+        return save(out);
+    }
+    let name = out.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    (0..options.film).all(|i| {
+        let saved = save(&out.with_file_name(format!("{name}-{i:03}.png")));
+        stage.advance(1.0 / 30.0);
+        saved
+    })
 }
 fn shoot_lab(options: &Options, out: &Path) -> bool {
     let (Ok(gfx), Ok(text)) = (Gfx::new(options.setup.software), TextEngine::new()) else { return false };
@@ -1249,6 +1263,7 @@ pub fn run(arguments: &[String]) -> i32 {
             "--scale" => options.setup.scale = value().parse().unwrap_or(1.0),
             "--compact" => options.setup.compact = true,
             "--cut" => options.cut = true,
+            "--film" => options.film = value().parse().unwrap_or(30),
             "--state" => options.state = value(),
             "--open" => file = value(),
             "--warp" => options.setup.software = true,
