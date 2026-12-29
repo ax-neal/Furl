@@ -171,8 +171,14 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
     if r.is_damaged() && a.damage.is_none() {
         a.damage = corrupt();
     }
-    // Something packed that is empty or full of zeros looks like a TAR archive with nothing in it.
-    if a.catalog.belongs.is_empty() && r.is_packed() && !format_of(path).is_some_and(is_tar) {
+    // Zeros look like a TAR archive with nothing in it.
+    let is_called_tar = format_of(path).is_some_and(is_tar);
+    if a.catalog.belongs.is_empty() && !r.is_packed() && is_tar(r.format()) && !is_called_tar {
+        // Something else has lost its beginning. Nobody may hear that all of it is in order.
+        return Err(Error::new(Errc::NotAnArchive, "", path).into());
+    }
+    // So does something packed that is empty or full of them.
+    if a.catalog.belongs.is_empty() && r.is_packed() && !is_called_tar {
         if !manner.one_file {
             return Ok(Err(Manner { one_file: true, ..manner }));
         }

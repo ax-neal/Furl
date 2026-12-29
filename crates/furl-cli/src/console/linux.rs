@@ -89,9 +89,13 @@ pub fn answer(secret: bool) -> Option<String> {
     loop {
         // A signal only ends a reading that has begun, and only in the thread that it goes to. If it comes a moment before, that would wait for a line that nobody is going to type.
         let mut keys = pollfd { fd: STDIN_FILENO, events: POLLIN, revents: 0 };
-        while !CANCELLED.load(Ordering::Acquire) && unsafe { poll(&mut keys, 1, 50) } == 0 {}
-        if CANCELLED.load(Ordering::Acquire) {
-            return None;
+        loop {
+            if CANCELLED.load(Ordering::Acquire) {
+                return None;
+            }
+            if unsafe { poll(&mut keys, 1, 50) } != 0 {
+                break;
+            }
         }
         let n = unsafe { read(STDIN_FILENO, part.as_mut_ptr().cast(), part.len()) };
         // a signal that means something else, like another size of the window

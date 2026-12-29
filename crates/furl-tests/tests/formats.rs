@@ -1447,13 +1447,18 @@ fn devices() {
 fn strangers() {
     let s = Scratch::new("strangers");
     let mut content = Content::new("strangers");
-    let cases: [(&str, Vec<u8>); 10] = [
+    let cases: [(&str, Vec<u8>); 14] = [
         ("empty.zip", b"".into()),
         ("text.zip", b"This is not an archive.".into()),
         ("random.7z", content.make(Kind::Random, 5000)),
         ("head.7z", b"7z\xbc\xaf\x27\x1c\0\x04".into()),
         ("head.rar", b"Rar!\x1a\x07\x01\0".into()),
         ("zeros.tar", vec![0; 3000]),
+        // on a bad disk, zeros can stand where something else was
+        ("zeros.furl", vec![0; 84_000]),
+        ("zeros", vec![0; 84_000]),
+        ("begins with zeros.furl", [vec![0; 4096], content.make(Kind::Random, 50_000)].concat()),
+        ("begins with zeros.7z", [vec![0; 4096], content.make(Kind::Random, 50_000)].concat()),
         ("head.gz", b"\x1f\x8b\x08".into()),
         ("head.xz", b"\xfd7zXZ\0\0\x04".into()),
         ("head.zst", b"\x28\xb5\x2f\xfd".into()),
