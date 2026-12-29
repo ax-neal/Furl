@@ -115,8 +115,18 @@ impl Places {
 pub enum Outward<'a> {
     Follow,
     LeaveOut,
-    /// Those are followed that lead to these places, where somebody has agreed to go. All others are left out.
-    Agreed(&'a Places),
+    Agreed(&'a Agreed),
+}
+
+/// What somebody has said who was asked.
+#[derive(Default)]
+pub struct Agreed {
+    /// Links that lead there are followed. All others are left out.
+    pub places: Places,
+    /// Links that somebody was shown and did not want, by `key_of_path()` of what they are really called. What these led to is not missed either when nobody finds it any more.
+    pub refused: HashSet<OsString>,
+    /// The names in the archive under which they were found.
+    pub names: Vec<String>,
 }
 
 /// Which links to folders are followed.
@@ -191,8 +201,8 @@ impl Entered {
     }
 }
 /// One that leads out of everything that is packed. The same link can be found in several ways, but people hear of it once.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Outside {
+#[derive(PartialEq, Eq, PartialOrd, Ord, Clone)]
+pub struct Outside {
     /// As it is really called.
     real: PathBuf,
     /// It was found behind another one.
@@ -202,6 +212,8 @@ struct Outside {
     link: LinkOutside,
     /// Where it leads, as that is really called.
     to: PathBuf,
+    /// In the archive.
+    name: String,
 }
 /// What this is really called. Of what is not there any more, a part may be.
 fn real_path(path: &Path) -> PathBuf {
@@ -231,6 +243,11 @@ struct Folder {
     behind: bool,
     listing: OnceLock<Listing>,
 }
+impl Folder {
+    fn name_of(&self, leaf: &str) -> String {
+        if self.name.is_empty() { leaf.into() } else { format!("{}/{leaf}", self.name) }
+    }
+}
 #[derive(Default)]
 struct Listing {
     entries: Vec<Found>,
@@ -249,7 +266,6 @@ struct Scan<'a> {
     back: Mutex<Vec<Later>>,
     outside: Mutex<Vec<Outside>>,
     declined: Mutex<HashSet<OsString>>,
-    links_seen: Mutex<Vec<(PathBuf, PathBuf)>>,
     on_found: Mutex<&'a (dyn Fn(&Found) -> bool + Sync)>,
     cancelled: AtomicBool,
 }
@@ -277,21 +293,23 @@ impl<'a> Scan<'a> {
             // a link to a file, or one that nobody can follow
             _ => target_of(link, &here())?,
         };
-        lock(&self.links_seen).add((link.into(), to.clone()));
         if self.links().pack(&to) {
             return None;
         }
         let can_follow = facts.is_ok() && lead.is_none_or(|lead| matches!(lead, Ok(Lead::To(_))));
-        let real = here().join(link.file_name().unwrap_or_default());
+        let leaf = link.file_name().unwrap_or_default();
+        let real = here().join(leaf);
         let link = LinkOutside { path: link.into(), to: usual_path(&to) };
-        Some(Outside { real, behind: folder.behind, can_follow, link, to })
+        let name = folder.name_of(&archive_name(leaf));
+        Some(Outside { real, behind: folder.behind, can_follow, link, to, name })
     }
     fn follows(&self, x: &Outside) -> bool {
         match self.outward {
             Outward::Follow => true,
             Outward::LeaveOut => false,
             // Of what nobody can follow, people hear in the same way as of everything else that is missing: they have not been asked about it, and an earlier version may have what is there.
-            Outward::Agreed(places) => !x.can_follow || places.have(&x.to, self.exclude),
+            Outward::Agreed(agreed) if x.can_follow => agreed.places.have(&x.to, self.exclude),
+            Outward::Agreed(agreed) => !agreed.refused.contains(&key_of_path(&x.real)),
         }
     }
     fn read(&self, folder: &Folder) -> Listing {
@@ -318,7 +336,7 @@ impl<'a> Scan<'a> {
                     return true;
                 }
             }
-            let name = if folder.name.is_empty() { shown } else { format!("{}/{shown}", folder.name) };
+            let name = folder.name_of(&shown);
             let facts = match facts {
                 Ok(facts) => facts,
                 Err(reason) => {
@@ -411,30 +429,35 @@ pub struct Scanned {
     pub missed: Vec<Missed>,
     /// Links that lead out of the inputs, each of them once. If these are not followed, also those that nobody can follow, unless somebody has been asked: then these are among `missed`.
     pub outside: Vec<LinkOutside>,
-    /// Those of them that could be followed, and where they lead, as that is really called.
-    pub can_follow: Vec<(LinkOutside, PathBuf)>,
+    /// Those of them that could be followed, once for every way that leads to them.
+    pub can_follow: Vec<Outside>,
     /// Links to folders that are packed under another name, by their names in the archive and on the disk. Nobody has gone there.
     pub elsewhere: Vec<(String, PathBuf)>,
     /// Links that were left out because of where they lead, by `key_of_path()` of what they are really called.
     pub declined: HashSet<OsString>,
-    /// All links, followed or not, and where they led.
-    pub links_seen: Vec<(PathBuf, PathBuf)>,
+    /// Names of those that somebody was asked about, and did not want.
+    pub refused: Vec<String>,
 }
 impl Scanned {
-    /// Whether all links still lead to where they did. What is missing now has not changed: nobody gets anywhere through it.
-    pub fn links_are_as_before(&self) -> bool {
-        self.links_seen.iter().all(|(link, to)| {
-            let here = link.parent().map(real_path).unwrap_or_default();
-            target_of(link, &here).is_none_or(|now| now == *to)
-        })
-    }
     /// The links that could be followed, but lead to none of these places, or to something in there that is left out.
     pub fn ways_out(&self, known: &Places, exclude: &[String]) -> Vec<LinkOutside> {
-        heap::gather(self.can_follow.iter().filter(|(_, to)| !known.have(to, exclude)).map(|(link, _)| link.clone()))
+        let mut links: Vec<&Outside> = heap::gather(self.can_follow.iter().filter(|x| !known.have(&x.to, exclude)));
+        // in the order of what they are really called
+        links.dedup_by(|b, a| a.real == b.real);
+        links.sort_unstable_by(|a, b| a.link.cmp(&b.link));
+        heap::gather(links.into_iter().map(|x| x.link.clone()))
+    }
+    /// The same links, which somebody does not want.
+    pub fn refuse(&self, agreed: &mut Agreed, exclude: &[String]) {
+        for x in self.can_follow.iter().filter(|x| !agreed.places.have(&x.to, exclude)) {
+            agreed.refused.make_room();
+            agreed.refused.insert(key_of_path(&x.real));
+            agreed.names.add(x.name.clone());
+        }
     }
     /// Where they lead.
     pub fn places_outside(&self) -> Places {
-        Places(self.can_follow.iter().map(|(_, to)| to.clone()).collect())
+        Places(self.can_follow.iter().map(|x| x.to.clone()).collect())
     }
 }
 /// Lists files and folders below the inputs. `on_found` is told everything at once; the scan is cancelled when it returns false.
@@ -452,7 +475,6 @@ pub fn scan(
         back: Mutex::default(),
         outside: Mutex::default(),
         declined: Mutex::default(),
-        links_seen: Mutex::default(),
         on_found: Mutex::new(on_found),
         cancelled: AtomicBool::new(false),
     };
@@ -514,13 +536,12 @@ pub fn scan(
     }
     let mut all = core::mem::take(&mut *lock(&scan.outside));
     all.sort_unstable();
+    let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).cloned());
     all.dedup_by(|b, a| a.real == b.real);
     all.sort_unstable_by(|a, b| a.link.cmp(&b.link));
-    let can_follow = heap::gather(all.iter().filter(|x| x.can_follow).map(|x| (x.link.clone(), x.to.clone())));
     let outside = heap::gather(all.into_iter().map(|x| x.link));
-    let links_seen = core::mem::take(&mut *lock(&scan.links_seen));
     let declined = core::mem::take(&mut *lock(&scan.declined));
-    Ok(Scanned { found, missed, outside, can_follow, elsewhere, declined, links_seen })
+    Ok(Scanned { found, missed, outside, can_follow, elsewhere, declined, refused: Vec::new() })
 }
 fn walk(
     scan: &Scan<'_>, folders: Vec<Arc<Folder>>, pool: &Pool, found: &mut Vec<Found>, missed: &mut Vec<Missed>,

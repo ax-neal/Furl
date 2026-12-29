@@ -1277,7 +1277,7 @@ fn links_that_lead_outside() {
     let r = good(make(s.join("c.furl"), &[s.join("chosen").into()], &options(LinksOutside::LeaveOut)), "a chosen link");
     assert_eq!((r.files, r.links_outside.len(), r.skipped.len()), (1, 0, 0));
 }
-/// While somebody thinks about the answer, somebody else lets a link lead to another place. Whatever the answer is, nothing goes in from there: nobody has heard of it.
+/// While somebody thinks about the answer, somebody else lets a link lead to another place, or puts one where a file or folder was. Whatever the answer is, nothing goes in from there: nobody has heard of it.
 #[test]
 fn links_that_change_while_somebody_is_asked() {
     let _alone = alone();
@@ -1307,11 +1307,27 @@ fn links_that_change_while_somebody_is_asked() {
             &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
             &["in/inner", "in/own", "in/plans/file"],
         ),
+        // a file and a folder, which were no links when the question came
+        ("in/alone", "in/alone", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/lonely", "in/lonely", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        (
+            "in/alone",
+            "in/alone",
+            1,
+            &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut],
+            &["in/plans/file"],
+        ),
+        // the same, and links lead to them
+        ("in/own", "in/own", 0, &[AboutLinks::LeaveOut], &["in/sub/file"]),
+        ("in/sub", "in/sub", 0, &[AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/sub", "in/sub", 0, &[AboutLinks::Follow, AboutLinks::LeaveOut], &["in/inner", "in/own"]),
+        ("in/own", "in/own", 1, &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut], &["in/plans/file"]),
+        ("far/file", "far/file", 1, &[AboutLinks::Follow, AboutLinks::Follow, AboutLinks::LeaveOut], &["in/own"]),
     ] {
         for kind in ["a.furl", "a.zip", "v.furl"] {
             let what = format!("{kind}, {link} after question {at}");
             let s = Scratch::new("links-change");
-            for name in ["in/own", "in/sub/file", "far/file", "other/file"] {
+            for name in ["in/own", "in/sub/file", "in/alone", "in/lonely/file", "far/file", "other/file"] {
                 save(s.join(name), name);
             }
             // the same names, and the same size
@@ -1330,7 +1346,13 @@ fn links_that_change_while_somebody_is_asked() {
             let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], _| {
                 let mut asked = count.lock().unwrap();
                 if asked.len() == at {
-                    fs::remove_dir(&path).or_else(|_| fs::remove_file(&path)).unwrap();
+                    let is_folder = !path.is_symlink() && path.is_dir();
+                    if is_folder {
+                        remove_all(&path)
+                    } else {
+                        fs::remove_dir(&path).or_else(|_| fs::remove_file(&path))
+                    }
+                    .unwrap();
                     assert!(link_to(&to, &path));
                 }
                 asked.push(links.iter().map(|x| x.path.clone()).collect::<Vec<_>>());

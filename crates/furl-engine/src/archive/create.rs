@@ -9,7 +9,7 @@ use super::attributes::is_link;
 use super::container::{Container, SIGNATURE};
 use super::contents::{Family, thread_count};
 use super::index::{Item, group_at, path_is_plain};
-use super::io::{self, File, Found, Original, Outward, Places, Scanned, There};
+use super::io::{self, Agreed, File, Found, Original, Outward, Scanned, There};
 use super::other;
 use super::program;
 use super::progress::{Status, reporting};
@@ -164,11 +164,13 @@ impl Going {
 /// Lists what is to be packed. If somebody wants to be asked about links that lead out of it, this is where that happens: before anything is written, and with all of them at once. Behind them there
 /// can be links to other places again. Whoever has agreed to the first ones has not heard of these, so they are asked about as well, however deep they lie: that makes two questions at most, unless somebody
 /// changes where links lead while people think about the answer.
+///
+/// They take their time for that, and meanwhile a link can lead elsewhere, or take the place of a file or folder. So no list from before a question is used after it.
 pub fn look_around(
     inputs: &[Input], options: &CreateOptions, pool: &Pool, status: &Status, stop: &StopToken,
 ) -> Res<Scanned> {
     let _span = trace::span("(scan)");
-    let scan = |outward| {
+    let scan = |outward: Outward<'_>| {
         status.bytes_total.store(0, Ordering::Relaxed);
         status.files_total.store(0, Ordering::Relaxed);
         io::scan(inputs, &options.exclude, outward, pool, &|f| {
@@ -181,38 +183,27 @@ pub fn look_around(
         LinksOutside::LeaveOut => return scan(Outward::LeaveOut),
         LinksOutside::Ask(ask) => ask,
     };
-    // nobody has to decide on links that lead to nothing, or that nobody can follow for another reason
-    let ask = |links: &[LinkOutside], more| match links {
-        [] => AboutLinks::Follow,
-        _ => stop.while_asked(|| ask(links, more)),
-    };
     // Not simply without them: what is out of reach at the moment is not among those that people are shown, so their answer says nothing about it.
-    let nowhere = Places::default();
-    let first = scan(Outward::Agreed(&nowhere))?;
-    if first.outside.is_empty() {
-        return Ok(first);
-    }
-    match ask(&first.ways_out(&nowhere, &options.exclude), false) {
-        AboutLinks::Follow => {}
-        // One that led to something that is packed anyway was in no question. If it leads elsewhere by now, files would be read from there.
-        AboutLinks::LeaveOut if first.links_are_as_before() => return Ok(first),
-        AboutLinks::LeaveOut => return scan(Outward::Agreed(&nowhere)),
-        AboutLinks::Abort => return Err(Fault::Cancelled),
-    }
-    let mut agreed = first.places_outside();
-    drop(first);
+    let mut agreed = Agreed::default();
+    let mut more = false;
     loop {
-        // Once more from the beginning: then the archive is the same as if nobody had been asked.
-        let all = scan(Outward::Follow)?;
-        match ask(&all.ways_out(&agreed, &options.exclude), true) {
-            AboutLinks::Follow if all.links_are_as_before() => return Ok(all),
-            AboutLinks::Follow => agreed.add(all.places_outside()),
+        // once somebody has agreed, everything is listed as if nobody had been asked: then the archive is the same as well
+        let all = scan(if more { Outward::Follow } else { Outward::Agreed(&agreed) })?;
+        let links = all.ways_out(&agreed.places, &options.exclude);
+        if links.is_empty() {
+            return Ok(all);
+        }
+        match stop.while_asked(|| ask(&links, more)) {
+            AboutLinks::Follow => agreed.places.add(all.places_outside()),
             AboutLinks::LeaveOut => {
+                all.refuse(&mut agreed, &options.exclude);
                 drop(all);
-                return scan(Outward::Agreed(&agreed));
+                let rest = scan(Outward::Agreed(&agreed))?;
+                return Ok(Scanned { refused: agreed.names, ..rest });
             }
             AboutLinks::Abort => return Err(Fault::Cancelled),
         }
+        more = true;
     }
 }
 

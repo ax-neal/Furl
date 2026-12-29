@@ -19,8 +19,8 @@ use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
 pub use scan::{
-    Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, is_excluded, name_of, of_a_link, refresh, scan,
-    source_of,
+    Agreed, Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, is_excluded, name_of, of_a_link, refresh,
+    scan, source_of,
 };
 pub use system::*;
 

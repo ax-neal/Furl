@@ -213,6 +213,7 @@ struct Unread {
     elsewhere: HashMap<String, PathBuf>,
     /// See `Scanned`.
     declined: HashSet<OsString>,
+    refused: Family,
     shared: Shared,
 }
 impl Unread {
@@ -328,6 +329,10 @@ impl Unread {
             0 => Some(path),
             n => path.match_indices('/').nth(n - 1).map(|(at, _)| &path[at + 1..]),
         };
+        // Somebody has just said no to the link that led there, and be it that the drive has gone since then. But another input can have a file of that name.
+        if self.refused.has(key) && !self.shared.has(key) {
+            return true;
+        }
         has_one(path) && self.reason_of(key).and_then(|(name, _)| rest(name)).is_some_and(has_one)
     }
 
@@ -477,7 +482,7 @@ impl Work<'_> {
         unread: &mut Unread,
     ) -> Res<Vec<Found>> {
         let target = self.target;
-        let Scanned { mut found, missed, outside, elsewhere, declined, .. } = match self.what {
+        let Scanned { mut found, missed, outside, elsewhere, declined, refused, .. } = match self.what {
             What::Made(look) => {
                 let _span = trace::span("(scan)");
                 let found = look()?;
@@ -487,6 +492,7 @@ impl Work<'_> {
             _ => look_around(inputs, self.options, pool, self.status, self.stop)?,
         };
         (stats.links_outside, unread.declined) = (outside, declined);
+        refused.iter().for_each(|name| unread.refused.add(name));
         let skipped = &mut stats.skipped;
         for (name, path) in elsewhere {
             unread.elsewhere.make_room();

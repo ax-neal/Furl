@@ -4,13 +4,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{self, HAS_LINKS, IN_USE, never_map};
 use furl_engine::*;
 use furl_tests::system::{
-    BrokenListing, add_peculiar_files, junction_to, keep_away_from, link_to, open_to_write, write_at,
+    BrokenListing, add_peculiar_files, junction_to, keep_away_from, link_to, never_mind, open_below, open_to_write,
+    when_listed, write_at,
 };
 use furl_tests::*;
 
@@ -1462,65 +1463,174 @@ fn links_out_of_reach_while_somebody_is_asked() {
     let all_three = [both[0], both[1], "in/unrelated"];
     assert_eq!(shot(AboutLinks::LeaveOut, &all_three), (None, 0, files([("in/own", "in/own")])));
 }
-/// A drive can go away in the middle of a snapshot. Then its files are not deleted, but out of reach.
+/// Somebody says no to a link, and while they were thinking about it the drive went away that it leads to, or that it lies on itself. What is behind it was not wanted, so it does not stay as if it were only out of
+/// reach.
+#[test]
+fn links_that_were_declined_and_are_gone() {
+    let _alone = alone();
+    for gone in ["far", "shared", "nothing"] {
+        let s = Scratch::new("declined-and-gone");
+        ["in/own", "shared/good", "far/file"].iter().for_each(|name| save(s.join(name), name));
+        if HAS_LINKS || !link_to(&s.join("far"), &s.join("shared/out")) {
+            return println!("Links go into archives as links here, or nobody may make any");
+        }
+        assert!(link_to(&s.join("shared"), &s.join("in/way")));
+        let (archive, inputs) = (s.join("a.furl"), ["in", "shared"].map(|x| Input::from(s.join(x))));
+        let shot = |links_outside| {
+            let options = CreateOptions { links_outside, ..at_level(Level::Fast) };
+            let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), gone);
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), gone);
+            (r, files_in(&to).into_keys().collect::<Vec<_>>())
+        };
+        let all = shot(LinksOutside::Follow).1;
+        assert!(all.iter().any(|x| x.ends_with("out/file")), "{all:?}");
+        let (from, to) = (s.join(gone), s.join("away"));
+        let ask = LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], _| {
+            assert!(links.len() == 1 && links[0].path.ends_with("out"), "{links:?}");
+            let _ = fs::rename(&from, &to);
+            AboutLinks::LeaveOut
+        }));
+        let (r, now) = shot(ask);
+        assert_eq!(now, ["in/own", "in/way/good", "shared/good"], "{gone}");
+        // what is good stays because nobody can get there, and that is all
+        assert_eq!(r.stale.is_some(), gone == "shared", "{gone}: {:?}", r.stale);
+        if gone != "shared" {
+            let skipped: Vec<_> = r.skipped.iter().map(|x| &x.path).collect();
+            assert_eq!(
+                (skipped, r.links_outside.len()),
+                (vec![], 1),
+                "{gone}: left out as somebody wanted, and not missing"
+            );
+        }
+    }
+}
+/// A drive can go away in the middle of a snapshot: while somebody is asked about a link, or later, when everything has been listed. Then its files are not deleted, but out of reach.
 #[test]
 fn links_and_a_drive_that_goes_meanwhile() {
     let _alone = alone();
-    let s = Scratch::new("goes-away");
-    ["in/changes", "in/stays", "in/sub/goes", "far/file"].iter().for_each(|name| save(s.join(name), name));
-    if HAS_LINKS || !link_to(&s.join("far/file"), &s.join("in/to a file")) {
+    for (in_the_question, read_all) in [(true, true), (false, true), (true, false), (false, false)] {
+        let s = Scratch::new("goes-away");
+        let names = ["in/changes", "in/stays", "in/sub/goes", "far/file", "last/bell"];
+        // old ones: whatever is there is taken for unchanged then, without being read
+        let save_old = |name: &str| {
+            save(s.join(name), name);
+            io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
+        };
+        names.iter().for_each(|name| save_old(name));
+        if HAS_LINKS || !link_to(&s.join("far/file"), &s.join("in/to a file")) {
+            return println!("Links go into archives as links here, or nobody may make any");
+        }
+        // a folder that is packed itself, and once more through a link
+        save_old("beside/deep");
+        assert!(link_to(&s.join("beside"), &s.join("in/way")));
+        let (archive, inputs) = (s.join("a.furl"), ["in", "beside", "last"].map(|x| Input::from(s.join(x))));
+        good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "the first one");
+        save(s.join("in/changes"), "another text");
+        save(s.join("in/new"), "new");
+        let (one, folder, away) = (s.join("in/sub/goes"), s.join("in"), s.join("away"));
+        let ask = |what: &'static str| {
+            let (one, folder, away) = (one.clone(), folder.clone(), away.clone());
+            LinksOutside::Ask(Arc::new(move |_: &[LinkOutside], _| {
+                let (one, folder, away) = (one.clone(), folder.clone(), away.clone());
+                let happens = move || match what {
+                    "a file" => fs::remove_file(&one).unwrap(),
+                    "what a link leads to" => fs::rename(folder.with_file_name("beside"), &away).unwrap(),
+                    _ => fs::rename(&folder, &away).unwrap(),
+                };
+                // whatever the answer is, everything is listed once more
+                if in_the_question {
+                    happens()
+                } else {
+                    when_listed("bell", happens)
+                }
+                AboutLinks::LeaveOut
+            }))
+        };
+        let shot = |what: &'static str| {
+            let options = CreateOptions { links_outside: ask(what), read_all, ..at_level(Level::Fast) };
+            let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), what);
+            let a = good(open_with(&archive, ""), what);
+            let all = a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder());
+            (r.stale, r.skipped.len(), all.map(|(i, e)| (e.path.clone(), a.whole(i).unwrap())).collect::<Files>())
+        };
+        // how many are named that could not be read
+        let told = |then: usize, later: usize| if in_the_question { then } else { later };
+        let (stale, skipped, now) = shot("a drive");
+        let beside = [("beside/deep", "beside/deep"), ("in/way/deep", "beside/deep"), ("last/bell", "last/bell")];
+        let with = |more: &[(&str, &str)]| files(beside.iter().chain(more).copied());
+        let old = [("in/changes", "in/changes"), ("in/stays", "in/stays"), ("in/sub/goes", "in/sub/goes")];
+        same_files(&now, &with(&old), "a drive");
+        assert!(stale.is_some_and(|x| x.starts_with(&folder)) && skipped == told(1, 5), "{skipped}");
+        fs::rename(&away, &folder).unwrap();
+        // the link is still there, but nothing behind it
+        let new = [("in/changes", "another text"), ("in/new", "new"), ("in/stays", "in/stays")];
+        let (stale, skipped, now) = shot("what a link leads to");
+        same_files(&now, &with(&[&new[..], &old[2..]].concat()), "what a link leads to");
+        assert!(stale.is_some() && skipped == 2, "{skipped}");
+        fs::rename(&away, s.join("beside")).unwrap();
+        // but a file is deleted if its folder is still there
+        let (stale, skipped, now) = shot("a file");
+        same_files(&now, &with(&new), "a file");
+        assert_eq!((stale, skipped), (None, told(0, 1)));
+    }
+}
+
+/// The same behind a link in another place, which nobody follows this time as another one leads to the same place: what the version before has under its name is out of reach, and not deleted.
+#[test]
+fn two_links_and_a_drive_that_goes_meanwhile() {
+    let _alone = alone();
+    let s = Scratch::new("two-links-gone");
+    ["in/own", "drive/file", "drive/sub/deep", "last/bell"].iter().for_each(|name| save(s.join(name), name));
+    ["first", "second"].iter().for_each(|name| fs::create_dir(s.join(name)).unwrap());
+    if HAS_LINKS || !link_to(&s.join("first"), &s.join("in/m")) {
         return println!("Links go into archives as links here, or nobody may make any");
     }
-    // a folder that is packed itself, and once more through a link
-    save(s.join("beside/deep"), "beside/deep");
-    assert!(link_to(&s.join("beside"), &s.join("in/way")));
-    let (archive, inputs) = (s.join("a.furl"), [Input::from(s.join("in")), s.join("beside").into()]);
-    good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "the first one");
-    save(s.join("in/changes"), "another text");
-    save(s.join("in/new"), "new");
-    // everything has been listed, and somebody is asked about the link
-    let (one, folder, away) = (s.join("in/sub/goes"), s.join("in"), s.join("away"));
-    let ask = |what: &'static str| {
-        let (one, folder, away) = (one.clone(), folder.clone(), away.clone());
-        LinksOutside::Ask(Arc::new(move |_: &[LinkOutside], _| {
-            match what {
-                "a file" => fs::remove_file(&one).unwrap(),
-                "what a link leads to" => fs::rename(folder.with_file_name("beside"), &away).unwrap(),
-                _ => fs::rename(&folder, &away).unwrap(),
-            }
-            AboutLinks::LeaveOut
-        }))
+    assert!(link_to(&s.join("drive"), &s.join("first/x")) && link_to(&s.join("drive"), &s.join("second/x")));
+    let (archive, inputs) = (s.join("a.furl"), ["in", "last"].map(|x| Input::from(s.join(x))));
+    let shot = |what: &str| {
+        let r = good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), what);
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), what);
+        (r.stale.is_some(), files_in(&to))
     };
-    let shot = |what: &'static str| {
-        let options = CreateOptions { links_outside: ask(what), read_all: true, ..at_level(Level::Fast) };
-        let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), what);
-        let a = good(open_with(&archive, ""), what);
-        let all = a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder());
-        (r.stale, r.skipped.len(), all.map(|(i, e)| (e.path.clone(), a.whole(i).unwrap())).collect::<Files>())
+    let below = |link: &str| {
+        let names = [(format!("in/{link}/x/file"), "drive/file"), (format!("in/{link}/x/sub/deep"), "drive/sub/deep")];
+        let others = [("in/own".to_string(), "in/own"), ("last/bell".to_string(), "last/bell")];
+        files(names.into_iter().chain(others))
     };
-    let (stale, skipped, now) = shot("a drive");
-    let beside = [("beside/deep", "beside/deep"), ("in/way/deep", "beside/deep")];
-    let with = |more: &[(&str, &str)]| files(beside.iter().chain(more).copied());
-    let old = [("in/changes", "in/changes"), ("in/stays", "in/stays"), ("in/sub/goes", "in/sub/goes")];
-    same_files(&now, &with(&old), "a drive");
-    assert!(stale.is_some_and(|x| x.starts_with(&folder)) && skipped == 5, "{skipped}");
-    fs::rename(&away, &folder).unwrap();
-    // the link is still there, but nothing behind it
-    let new = [("in/changes", "another text"), ("in/new", "new"), ("in/stays", "in/stays")];
-    let (stale, skipped, now) = shot("what a link leads to");
-    same_files(&now, &with(&[&new[..], &old[2..]].concat()), "what a link leads to");
-    assert!(stale.is_some() && skipped == 2, "{skipped}");
-    fs::rename(&away, s.join("beside")).unwrap();
-    // but a file is deleted if its folder is still there
-    let (stale, skipped, now) = shot("a file");
-    same_files(&now, &with(&new), "a file");
-    assert_eq!((stale, skipped), (None, 1));
+    assert_eq!(shot("one link"), (false, below("m")));
+    assert!(link_to(&s.join("second"), &s.join("in/a")));
+    let (drive, away) = (s.join("drive"), s.join("away"));
+    when_listed("bell", move || fs::rename(&drive, &away).unwrap());
+    for what in ["the drive goes meanwhile", "it is still away"] {
+        let (stale, now) = shot(what);
+        same_files(&now, &below("m"), what);
+        assert!(stale, "{what}: the versions before have to stay");
+    }
+    fs::rename(s.join("away"), s.join("drive")).unwrap();
+    assert_eq!(shot("it is back"), (false, below("a")));
 }
 
 // ---- all of it together
 
 fn real(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
+}
+/// Of a folder. Windows refuses that as long as anybody has something in there open. Now and then somebody else on the PC has, for some thousandths of a second: one in thirty thousand times also without Furl. But
+/// Furl itself must not have, between two jobs or while it asks something.
+fn rename(from: &Path, to: &Path) {
+    let begin = Instant::now();
+    while let Err(e) = fs::rename(from, to) {
+        let own = open_below(from);
+        assert!(own.is_empty(), "{} cannot be renamed, because this is still open: {own:?}", from.display());
+        assert!(begin.elapsed() < Duration::from_secs(5), "{} cannot be renamed: {e}", from.display());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+/// What the link itself is really called.
+fn real_link(path: &Path) -> Option<PathBuf> {
+    Some(real(path.parent()?)?.join(path.file_name()?))
 }
 fn is_left_out(name: &str, exclude: &[String]) -> bool {
     exclude.iter().any(|x| x == name || x.strip_prefix('*').is_some_and(|end| name.ends_with(end)))
@@ -1540,11 +1650,21 @@ struct World {
     c: Content,
     /// Those that are none of links, below `s`, also while their drive is away.
     folders: Vec<PathBuf>,
-    /// No two files ever have the same in them, so that everything in an archive says where it comes from.
+    /// What is in them says where it comes from, also in those that are copies of others or other names of the same file (hard links).
     files: BTreeMap<PathBuf, Vec<u8>>,
+    /// Files with several names.
+    twins: Vec<Vec<PathBuf>>,
     links: Vec<PathBuf>,
     /// All names of the archive.
     itself: Vec<PathBuf>,
+    /// Those that lead to the same file and are none of links.
+    hard: Vec<PathBuf>,
+    /// What an archive has that does not keep versions so far, and its bytes.
+    ordinary: Option<(Files, Vec<u8>)>,
+    /// Both folders have the same name in the archive.
+    merged: bool,
+    /// The last contents of each file that some version has got, if they are packed under one name.
+    good: BTreeMap<PathBuf, Vec<u8>>,
     count: usize,
     story: String,
     /// How often something was kept, and why.
@@ -1552,6 +1672,8 @@ struct World {
 }
 /// How a snapshot was made, and what became of it.
 struct Shot {
+    /// What is packed: the first two, and now and then another one, which links lead to as well.
+    inputs: Vec<&'static str>,
     exclude: Vec<String>,
     /// None: all links are followed. Otherwise the places outside to which somebody has agreed to go.
     agreed: Option<BTreeSet<PathBuf>>,
@@ -1559,13 +1681,21 @@ struct Shot {
     stays_inside: bool,
     /// Somebody was shown some links, and wanted none of them.
     declined: bool,
+    /// These, as they are really called, below `s`, and what the version before has behind them, whatever way leads there.
+    refused: (BTreeSet<PathBuf>, BTreeSet<String>),
     /// A file that somebody else had open.
     locked: Option<PathBuf>,
     /// A drive went away when the files had been listed. It is back now.
-    in_between: bool,
+    in_between: Option<String>,
     /// Folders whose listing broke off in the middle.
     broken: Vec<PathBuf>,
     stats: Stats,
+}
+impl Shot {
+    /// What nobody could get at. A link that leads back to a folder it lies in is told as well, but all of what is there is packed.
+    fn missed(&self) -> impl Iterator<Item = &Path> {
+        self.stats.skipped.iter().filter(|x| x.reason.code != Errc::Unsupported).map(|x| &*x.path)
+    }
 }
 /// What there is to say about a name that the version before has.
 #[derive(Debug, PartialEq)]
@@ -1576,6 +1706,8 @@ enum State {
     Away,
     /// Behind a link that nobody follows this time.
     Declined,
+    /// Somebody has said no to a link, and by now nobody can see any more that this is behind it.
+    Unsure,
 }
 impl World {
     fn new(round: usize) -> Self {
@@ -1588,8 +1720,13 @@ impl World {
             c,
             folders: Vec::new(),
             files,
+            twins: Vec::new(),
             links: Vec::new(),
             itself: Vec::new(),
+            hard: Vec::new(),
+            ordinary: None,
+            merged: round % 4 == 3,
+            good: BTreeMap::new(),
             count: 0,
             story,
             kept: BTreeMap::new(),
@@ -1620,6 +1757,13 @@ impl World {
     fn a_folder(&mut self) -> Option<PathBuf> {
         self.pick(&self.folders.clone())
     }
+    fn is_behind(path: &Path) -> bool {
+        !PACKED.iter().any(|x| path.starts_with(x))
+    }
+    /// One that only links lead to.
+    fn a_folder_behind(&mut self) -> Option<PathBuf> {
+        self.pick(&self.folders.iter().filter(|x| Self::is_behind(x)).cloned().collect::<Vec<_>>())
+    }
     fn a_file(&mut self) -> Option<PathBuf> {
         self.pick(&self.files.keys().cloned().collect::<Vec<_>>())
     }
@@ -1639,23 +1783,61 @@ impl World {
         let Some(folder) = self.a_folder() else { return };
         let file = folder.join(*self.c.rng.pick(&["x", "y", "z.tmp"]));
         self.count += 1;
-        let data = format!("{} of {}", self.count, file.display()).into_bytes();
+        // now and then a copy of another file, in this one or beside it
+        let other = if self.c.rng.one_in(4) { self.a_file() } else { None };
+        let data = match &other {
+            Some(other) => self.files[other].clone(),
+            None => format!("{} of {}", self.count, file.display()).into_bytes(),
+        };
+        if fs::symlink_metadata(self.s.join(&file)).is_ok_and(|m| m.is_symlink()) {
+            return;
+        }
         save(self.s.join(&file), &data);
         // some are read again because they may have changed a moment ago, and others are not
         if self.c.rng.one_in(2) {
             io::set_folder_times(&self.s.join(&file), YEAR_2020 + self.count as u64 * 10_000_000).unwrap();
         }
-        self.tell(&format!("{}: {}", file.display(), self.count));
-        self.files.insert(file, data);
+        let copied = other.map_or(String::new(), |x| format!(", a copy of {}", x.display()));
+        self.tell(&format!("{}: {}{copied}", file.display(), self.count));
+        // it has changed under all of its names
+        for name in self.twins.iter().find(|x| x.contains(&file)).unwrap_or(&vec![file]) {
+            self.files.insert(name.clone(), data.clone());
+        }
+    }
+    /// Another name for a file.
+    fn add_name(&mut self) {
+        let (Some(file), Some(folder)) = (self.a_file(), self.a_folder()) else { return };
+        self.count += 1;
+        let name = folder.join(format!("h{}", self.count));
+        fs::hard_link(self.s.join(&file), self.s.join(&name)).unwrap();
+        self.tell(&format!("{} is {}", name.display(), file.display()));
+        self.files.insert(name.clone(), self.files[&file].clone());
+        match self.twins.iter_mut().find(|x| x.contains(&file)) {
+            Some(names) => names.push(name),
+            None => self.twins.push(vec![file, name]),
+        }
     }
     fn link(&mut self) {
-        let Some(folder) = self.a_folder() else { return };
+        // links behind others often lie in the folders that are not packed themselves
+        let folder = if self.c.rng.one_in(2) { self.a_folder() } else { self.a_folder_behind() };
+        let Some(folder) = folder else { return };
         self.count += 1;
-        let link = folder.join(format!("l{}", self.count));
+        // some are left out by their names
+        let leaf = match self.c.rng.below(8) {
+            0 | 2 => "omitted".into(),
+            1 => "z.tmp".into(),
+            // in any order: of several ways to a place the first one is followed
+            _ => format!("{}{}", self.c.rng.pick(&["k", "l", "m"]), self.count),
+        };
+        let link = folder.join(leaf);
+        if fs::symlink_metadata(self.s.join(&link)).is_ok() {
+            return;
+        }
         let to = match self.c.rng.below(4) {
             0 => self.a_file(),
             1 => Some(PathBuf::from("nowhere")),
-            _ => self.a_folder(),
+            2 => self.a_folder(),
+            _ => self.a_folder_behind(),
         };
         let Some(to) = to else { return };
         let (there, at) = (self.s.join(&to), self.s.join(&link));
@@ -1666,13 +1848,15 @@ impl World {
     }
     /// Something happens on the disk.
     fn go_on(&mut self, archive: &Path) {
-        match self.c.rng.below(14) {
+        match self.c.rng.below(16) {
+            14 | 15 => self.add_name(),
             0..=3 => self.write(),
             4..=7 => self.link(),
             8 => {
                 let Some(file) = self.a_file() else { return };
                 fs::remove_file(self.s.join(&file)).unwrap();
                 self.files.remove(&file);
+                self.twins.iter_mut().for_each(|names| names.retain(|x| *x != file));
                 self.tell(&format!("- {}", file.display()));
             }
             9 => {
@@ -1694,7 +1878,8 @@ impl World {
                 if is_link {
                     assert!(link_to(archive, &self.s.join(&name)))
                 } else {
-                    fs::hard_link(archive, self.s.join(&name)).unwrap()
+                    fs::hard_link(archive, self.s.join(&name)).unwrap();
+                    self.hard.push(name.clone());
                 }
                 self.tell(&format!("{} is the archive ({is_link})", name.display()));
                 self.itself.push(name);
@@ -1709,7 +1894,11 @@ impl World {
     fn plug(&mut self, drive: &str) {
         let (here, away) = (self.s.join(drive), self.s.join(format!("{drive} (away)")));
         let goes = here.exists();
-        if goes { fs::rename(&here, &away) } else { fs::rename(&away, &here) }.unwrap();
+        if goes {
+            rename(&here, &away)
+        } else {
+            rename(&away, &here)
+        }
         self.tell(&format!("{drive} {}", if goes { "is away" } else { "is back" }));
     }
     /// Below `s`, as it is really called.
@@ -1719,7 +1908,7 @@ impl World {
 
     /// Whether what is there is packed without following links that lead outside, except to where somebody has agreed to go.
     fn is_inside(&self, to: &Path, shot: &Shot) -> bool {
-        let named = PACKED.iter().filter(|x| !is_left_out(x, &shot.exclude)).map(PathBuf::from);
+        let named = shot.inputs.iter().filter(|x| !is_left_out(x, &shot.exclude)).map(PathBuf::from);
         let agreed = shot.agreed.iter().flatten().map(|x| self.own(x));
         let is_open = |rest: &Path| !rest.iter().any(|x| is_left_out(x.to_str().unwrap(), &shot.exclude));
         named.chain(agreed).any(|root| to.strip_prefix(root).is_ok_and(is_open))
@@ -1727,17 +1916,17 @@ impl World {
     /// Whether somebody goes through this link, which leads to something that is there.
     fn goes(&self, to: &Path, shot: &Shot) -> bool {
         // of all links that lead back to the same folder, people only hear of one
-        let mut told = shot.stats.skipped.iter().filter(|x| !shot.broken.contains(&x.path));
+        let mut told = shot.stats.skipped.iter().filter(|x| x.reason.code == Errc::Unsupported);
         let leads_back = to.is_dir() && told.any(|x| real(&x.path).as_deref() == Some(to));
         !leads_back && (shot.agreed.is_none() || self.is_inside(&self.own(to), shot))
     }
-    /// All files that somebody finds who walks through what is packed.
-    fn found(&self, shot: &Shot) -> BTreeSet<PathBuf> {
-        let named = PACKED.iter().filter(|x| !is_left_out(x, &shot.exclude));
+    /// All files that somebody finds who walks through what is packed, without going to these places.
+    fn found(&self, shot: &Shot, but: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let named = shot.inputs.iter().filter(|x| !is_left_out(x, &shot.exclude));
         let mut open: Vec<PathBuf> = named.filter_map(|x| real(&self.s.join(x))).collect();
         let (mut seen, mut all) = (BTreeSet::new(), BTreeSet::new());
         while let Some(at) = open.pop() {
-            if !seen.insert(at.clone()) {
+            if but.iter().any(|x| at.starts_with(x)) || !seen.insert(at.clone()) {
                 continue;
             }
             if at.is_file() {
@@ -1758,16 +1947,20 @@ impl World {
     }
     fn state(&self, name: &str, shot: &Shot) -> State {
         let mut at = self.s.path().to_path_buf();
+        let away = if shot.refused.1.contains(name) { State::Unsure } else { State::Away };
         for (i, x) in name.split('/').enumerate() {
             at.push(x);
-            let Ok(m) = fs::symlink_metadata(&at) else { return if i == 0 { State::Away } else { State::Deleted } };
+            let Ok(m) = fs::symlink_metadata(&at) else { return if i == 0 { away } else { State::Deleted } };
             if !m.is_symlink() {
                 continue;
+            }
+            if real_link(&at).is_some_and(|x| shot.refused.0.contains(&self.own(&x))) {
+                return State::Declined;
             }
             let follows = match real(&at) {
                 Some(to) => self.goes(&to, shot),
                 // nobody was asked about it
-                None if !shot.stays_inside => return State::Away,
+                None if !shot.stays_inside => return away,
                 None => {
                     let to = io::usual_path(&fs::read_link(&at).unwrap());
                     let to = to.strip_prefix(self.s.path()).map_or(to.clone(), Path::to_path_buf);
@@ -1797,25 +1990,65 @@ impl World {
             _ => Some([AboutLinks::Follow, *self.c.rng.pick(&[AboutLinks::Follow, AboutLinks::LeaveOut])]),
         };
         let stays_inside = answers.is_none() && self.c.rng.one_in(3);
-        let locked = if self.c.rng.one_in(4) { self.a_file() } else { None };
+        let locked = match self.c.rng.below(6) {
+            0 => self.a_file(),
+            1 => self.pick(&self.files.keys().filter(|x| Self::is_behind(x)).cloned().collect::<Vec<_>>()),
+            _ => None,
+        };
         // not one with an open file, or with the archive
         let leaves = if self.c.rng.one_in(2) { Some(*self.c.rng.pick(&DRIVES[1..])) } else { None };
-        let leaves = leaves.filter(|x| locked.as_ref().is_none_or(|file| !file.starts_with(x)));
+        let is_open = |x: &str| {
+            let names = self.twins.iter().find(|names| locked.as_ref().is_some_and(|file| names.contains(file)));
+            locked.iter().chain(names.into_iter().flatten()).any(|file| file.starts_with(x))
+        };
+        let leaves = leaves.filter(|x| !is_open(x) && self.s.join(x).exists());
         let leaves = leaves.map(|x| [self.s.join(x), self.s.join(format!("{x} (away)"))]);
+        // while somebody is asked, or later, when everything has been listed and nothing has been read
+        let later = answers.is_none() || (answers.unwrap()[0] == AboutLinks::LeaveOut && self.c.rng.one_in(2));
+        let gone = leaves.clone();
+        let go = move || {
+            if let Some([here, away]) = &gone {
+                rename(here, away);
+            }
+        };
         let (agreed, declined) = (Arc::new(Mutex::new(BTreeSet::new())), Arc::new(AtomicBool::new(false)));
+        let refused = Arc::new(Mutex::new((BTreeSet::new(), BTreeSet::new())));
+        let nothing = Files::new();
+        let before = match &self.ordinary {
+            Some((files, _)) => files.clone(),
+            None => versions.values().last().unwrap_or(&nothing).clone(),
+        };
         let links_outside = match answers {
             None if stays_inside => LinksOutside::LeaveOut,
             None => LinksOutside::Follow,
             Some(answers) => {
-                let (agreed, declined, leaves) = (agreed.clone(), declined.clone(), leaves.clone());
+                let (agreed, declined, refused) = (agreed.clone(), declined.clone(), refused.clone());
+                let (root, top, go) = (self.root.clone(), self.s.path().to_path_buf(), go.clone());
+                let names: Vec<String> = before.keys().cloned().collect();
                 LinksOutside::Ask(Arc::new(move |links: &[LinkOutside], more| {
                     let answer = answers[usize::from(more)];
                     match answer {
                         AboutLinks::Follow => agreed.lock().unwrap().extend(links.iter().map(|x| real(&x.to).unwrap())),
-                        _ => declined.store(true, Relaxed),
+                        _ => {
+                            declined.store(true, Relaxed);
+                            let own = |x: &Path| x.strip_prefix(&root).unwrap().to_path_buf();
+                            let links: BTreeSet<PathBuf> =
+                                links.iter().map(|x| own(&real_link(&x.path).unwrap())).collect();
+                            let is_behind = |name: &&String| {
+                                let mut at = top.clone();
+                                name.split('/').any(|x| {
+                                    at.push(x);
+                                    real_link(&at).is_some_and(|x| links.contains(&own(&x)))
+                                })
+                            };
+                            let names = names.iter().filter(is_behind).cloned().collect();
+                            *refused.lock().unwrap() = (links, names);
+                        }
                     }
-                    if let Some([here, away]) = leaves.as_ref().filter(|x| !more && x[0].exists()) {
-                        fs::rename(here, away).unwrap();
+                    match (more, later) {
+                        (false, false) => go(),
+                        (false, true) => when_listed("bell", go.clone()),
+                        _ => {}
                     }
                     answer
                 }))
@@ -1828,6 +2061,14 @@ impl World {
             read_all: self.c.rng.one_in(8),
             ..at_level(Level::Fast)
         };
+        // a copy of it, which will not always be there
+        if let (Some(file), true, Some(folder)) = (&locked, self.c.rng.one_in(2), self.a_folder()) {
+            self.count += 1;
+            let (name, data) = (folder.join(format!("c{}", self.count)), self.files[file].clone());
+            save(self.s.join(&name), &data);
+            self.tell(&format!("{} is a copy of {}", name.display(), file.display()));
+            self.files.insert(name, data);
+        }
         let lock = locked.as_ref().and_then(|x| keep_away_from(&self.s.join(x)));
         let locked = locked.filter(|_| lock.is_some()).and_then(|x| real(&self.s.join(x)));
         let stop = never();
@@ -1841,25 +2082,35 @@ impl World {
         let is_open = locked.as_ref().map_or(String::new(), |x| format!(", {} is open", self.own(x).display()));
         let answered = answers.map_or(String::new(), |x| format!(", {x:?}"));
         self.tell(&format!("snapshot with {:?}{answered}, without {exclude:?}{is_open}", options.links_outside));
-        let was_there = leaves.as_ref().is_some_and(|x| x[0].exists());
-        let inputs: Vec<Input> = PACKED.iter().map(|x| self.s.join(x).into()).collect();
+        let mut packed = PACKED.to_vec();
+        if self.c.rng.one_in(4) {
+            packed.push(self.c.rng.pick(&DRIVES[2..]));
+            self.tell(&format!("with {packed:?}"));
+        }
+        let name_of = |x: &str| if self.merged && PACKED.contains(&x) { "both".to_string() } else { x.to_string() };
+        let inputs = packed.iter().map(|x| input(self.s.join(x), &name_of(x)));
+        let inputs: Vec<Input> = inputs.chain([self.s.join("last").into()]).collect();
         let breaks_off = self.c.rng.one_in(6).then(|| *self.c.rng.pick(&["a", "b", "x", "y"]));
         if let Some(name) = breaks_off {
             self.tell(&format!("listings break off at {name}"));
         }
         let listing = breaks_off.map(BrokenListing::at);
+        if answers.is_none() {
+            when_listed("bell", go);
+        }
         let r = snapshot(archive, &inputs, &options, NO_PROGRESS, &stop);
+        never_mind();
         drop((lock, listing));
-        let mut in_between = false;
-        if let Some([here, away]) = leaves.filter(|x| was_there && !x[0].exists()) {
-            self.tell(&format!("{} went away while somebody was asked", here.file_name().unwrap().display()));
-            // Whoever agrees to the links has everything listed once more. Otherwise the list is from before.
-            in_between = answers.unwrap()[0] == AboutLinks::LeaveOut;
-            if in_between {
-                fs::rename(away, here).unwrap();
+        let mut in_between = None;
+        if let Some([here, away]) = leaves.filter(|x| !x[0].exists()) {
+            let when = if later { "when all was listed" } else { "while somebody was asked" };
+            let drive = here.file_name().unwrap().to_str().unwrap().to_string();
+            self.tell(&format!("{drive} went away {when}"));
+            if later {
+                rename(&away, &here);
+                in_between = Some(drive);
             }
         }
-        let nothing = Files::new();
         match r {
             Err(e) => {
                 assert_eq!(e.code, Errc::Cancelled, "{}: {e}", self.story);
@@ -1873,8 +2124,32 @@ impl World {
                 let broken: Vec<PathBuf> = broken.collect();
                 assert!(broken.is_empty() || breaks_off.is_some(), "{}: {broken:?}", self.story);
                 let declined = declined.load(Relaxed);
-                let shot = Shot { exclude, agreed, stays_inside, declined, locked, in_between, broken, stats };
-                let kept = self.judge(versions.values().last().unwrap_or(&nothing), &now, &shot);
+                let refused = refused.lock().unwrap().clone();
+                let shot = Shot {
+                    inputs: packed,
+                    exclude,
+                    agreed,
+                    stays_inside,
+                    declined,
+                    refused,
+                    locked,
+                    in_between,
+                    broken,
+                    stats,
+                };
+                if let Some((files, bytes)) = self.ordinary.take() {
+                    // it is the first version now, in a new file, and its other names lead to the old one
+                    versions.insert(number - 1, files);
+                    for name in core::mem::take(&mut self.hard) {
+                        self.itself.retain(|x| *x != name);
+                        self.files.insert(name, bytes.clone());
+                    }
+                }
+                let kept = if self.merged {
+                    self.judge_merged(&before, &now, &shot)
+                } else {
+                    self.judge(&before, &now, &shot)
+                };
                 kept.into_iter().for_each(|why| *self.kept.entry(why).or_default() += 1);
                 versions.insert(number, now);
                 // as the command line does it
@@ -1889,7 +2164,7 @@ impl World {
         }
         // all that anybody can still ask for is as it was
         if versions.is_empty() {
-            return assert!(!archive.exists(), "{}", self.story);
+            return assert_eq!(archive.exists(), self.ordinary.is_some(), "{}", self.story);
         }
         let there: Vec<u32> =
             good(open_with(archive, ""), &self.story).info().versions.iter().map(|v| v.number).collect();
@@ -1904,39 +2179,50 @@ impl World {
     }
     fn contents(&self, archive: &Path, number: u32) -> Files {
         let a = good(open_at(archive, number, ""), &self.story);
-        let files = a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder());
+        let files = a.entries().iter().enumerate().filter(|(_, e)| !e.is_folder() && e.path != "last/bell");
         files.map(|(i, e)| (e.path.clone(), good(a.whole(i), &self.story))).collect()
     }
 
     /// `before`: what the last version has.
     fn judge(&self, before: &Files, now: &Files, shot: &Shot) -> BTreeSet<&'static str> {
         let what = &self.story;
-        let found = self.found(shot);
-        let all: BTreeSet<&[u8]> = now.values().map(|x| &x[..]).collect();
+        let found = self.found(shot, &BTreeSet::new());
+        // under which name does not matter, but copies elsewhere do not count: they may be gone tomorrow
+        let of_a_place = |(name, data)| Some((self.own(&real(&self.s.join(name))?), data));
+        let all: BTreeSet<(PathBuf, &Vec<u8>)> = now.iter().filter_map(of_a_place).collect();
         // What nobody could read, although it is there: somebody had it open, or its drive was gone for a moment. The last good copy of these stays, too.
-        let told: BTreeSet<&Path> = shot.stats.skipped.iter().map(|x| &*x.path).collect();
+        let told: BTreeSet<&Path> = shot.missed().collect();
         let unread: BTreeSet<PathBuf> = told.iter().filter_map(|x| real(x)).collect();
         let is_unread = |name: &str| told.contains(&*self.s.join(name)) && self.state(name, shot) == State::There;
+        // whoever looked for it when that drive was away could not get there, and could not see either whether it has been deleted
+        let goes_through_the_gone = |path: &Path| {
+            let is_there = |at: &Path| shot.in_between.as_ref().is_some_and(|x| self.own(at).starts_with(x));
+            path.ancestors().filter_map(real).filter(|x| x.starts_with(&self.root)).any(|x| is_there(&x))
+        };
         // nobody knows what else is in there, or what has been deleted, and links in there have not been seen
         let is_in_broken = |name: &str| shot.broken.iter().any(|x| self.s.join(name).starts_with(x));
         // the same file, or the same folder, but somebody has gone there through another link this time
         let is_elsewhere = |name: &str| {
             let there = self.s.join(name).ancestors().find_map(real).unwrap();
             let is_broken = shot.broken.iter().filter_map(|x| real(x)).any(|x| there.starts_with(x));
-            (is_broken || unread.contains(&there)) && self.state(name, shot) != State::Declined
+            (is_broken || unread.iter().any(|x| there.starts_with(x)))
+                && ![State::Declined, State::Unsure].contains(&self.state(name, shot))
         };
-        assert!(shot.locked.is_some() || shot.in_between || unread.iter().all(|x| x.is_dir()), "{what}: {unread:?}");
+        assert!(
+            shot.locked.is_some() || shot.in_between.is_some() || unread.iter().all(|x| x.is_dir()),
+            "{what}: {unread:?}"
+        );
         // everything that is there is packed, under one name or another
-        for file in &found {
-            let is_known = self.files.get(file).is_some_and(|data| all.contains(&data[..]));
-            let is_told = unread.contains(&self.root.join(file)) || self.itself.contains(file);
+        for file in &self.found(shot, &unread) {
+            let is_known = self.files.get(file).is_some_and(|data| all.contains(&(file.clone(), data)));
+            let is_told = self.itself.contains(file);
             assert!(
                 is_known || is_told || !shot.broken.is_empty(),
                 "{what}: {} is missing, and nobody says so",
                 file.display()
             );
         }
-        let mut stays = PACKED.iter().any(|x| !is_left_out(x, &shot.exclude) && !self.s.join(x).exists());
+        let mut stays = shot.inputs.iter().any(|x| !is_left_out(x, &shot.exclude) && !self.s.join(x).exists());
         for (name, data) in now {
             assert!(!has_left_out(name, &shot.exclude), "{what}: {name} should be left out");
             let file = real(&self.s.join(name)).map(|x| self.own(&x));
@@ -1945,7 +2231,13 @@ impl World {
                 assert_eq!(before.get(name), Some(data), "{what}: where does {name} come from?");
                 let state = self.state(name, shot);
                 assert!(
-                    state == State::Away || is_unread(name) || is_in_broken(name) || is_elsewhere(name),
+                    [State::Away, State::Unsure].contains(&state)
+                        || is_unread(name)
+                        || is_in_broken(name)
+                        || is_elsewhere(name)
+                        // whatever links in there lead to
+                        || told.iter().any(|x| self.s.join(name).starts_with(x))
+                        || goes_through_the_gone(&self.s.join(name)),
                     "{what}: {name} is {state:?}, but still in there"
                 );
                 stays = true;
@@ -1956,25 +2248,26 @@ impl World {
         for (name, data) in before.iter().filter(|(name, _)| !has_left_out(name, &shot.exclude)) {
             let input = name.split('/').next().unwrap();
             let is_away = self.state(name, shot) == State::Away;
-            if is_left_out(input, &shot.exclude) {
+            if is_left_out(input, &shot.exclude) || !shot.inputs.contains(&input) {
                 continue;
             }
-            if is_in_broken(name) {
+            if is_in_broken(name) && !shot.refused.1.contains(name) {
                 assert!(now.contains_key(name), "{what}: the last copy of {name} is gone");
                 kept.insert("a listing broke off");
             } else if is_away || is_unread(name) {
                 assert_eq!(now.get(name), Some(data), "{what}: the last copy of {name} is gone");
                 kept.insert(match () {
-                    () if shot.in_between => "a drive went away meanwhile",
+                    () if shot.in_between.is_some() => "a drive went away meanwhile",
                     () if is_unread(name) => "a file was open",
                     () if !self.s.join(input).exists() => "a drive was away",
                     () if shot.declined => "a link while others were declined",
                     () => "a link",
                 });
             } else if let Some(file) = real(&self.s.join(name)).filter(|_| is_elsewhere(name)) {
-                let is_there = |data: &[u8]| all.contains(data);
+                let file = self.own(&file);
+                let is_there = |data| now.get(name) == Some(data) || all.contains(&(file.clone(), data));
                 assert!(
-                    is_there(data) || self.files.get(&self.own(&file)).is_some_and(|x| is_there(x)),
+                    is_there(data) || self.files.get(&file).is_some_and(is_there),
                     "{what}: the last copy of {name} is gone, which is packed under another name"
                 );
                 kept.insert("another link leads there");
@@ -1983,14 +2276,59 @@ impl World {
         let stale = shot.stats.stale.as_deref();
         assert!(!stays || stale.is_some(), "{what}: earlier versions have to stay");
         // whatever is named as a reason for that is out of reach, and be it only a folder in there
-        let is_reason =
-            |x: &Path| told.contains(x) || real(x).is_none_or(|x| unread.iter().any(|folder| x.starts_with(folder)));
+        let is_near = |x: &Path| unread.iter().any(|y| x.starts_with(y) || y.starts_with(x));
+        let is_reason = |x: &Path| told.contains(x) || real(x).is_none_or(|x| is_near(&x)) || goes_through_the_gone(x);
         assert!(stale.is_none_or(is_reason), "{what}: earlier versions stay because of {stale:?}");
         kept
     }
 }
 
-/// Links, drives that come and go, names that are left out, files that others have open, other names of the archive itself, jobs that are cancelled, and earlier versions that are forgotten: each of
+impl World {
+    /// The same if both folders have one name in the archive. Then no name says whose file it is, but what is in it does.
+    fn judge_merged(&mut self, before: &Files, now: &Files, shot: &Shot) -> BTreeSet<&'static str> {
+        let what = self.story.clone();
+        let found = self.found(shot, &BTreeSet::new());
+        let all: BTreeSet<&Vec<u8>> = now.values().collect();
+        let told: Vec<&Path> = shot.missed().collect();
+        for file in &self.found(shot, &told.iter().filter_map(|x| real(x)).collect()) {
+            let is_known = self.files.get(file).is_some_and(|data| all.contains(data));
+            let is_known = is_known || self.itself.contains(file) || !shot.broken.is_empty();
+            assert!(is_known, "{what}: {} is missing, and nobody says so", file.display());
+        }
+        let new: BTreeSet<&Vec<u8>> = found.iter().filter_map(|x| self.files.get(x)).collect();
+        for (name, data) in now {
+            assert!(!has_left_out(name, &shot.exclude), "{what}: {name} should be left out");
+            assert!(new.contains(data) || before.values().any(|x| x == data), "{what}: where does {name} come from?");
+        }
+        let mut kept = BTreeSet::new();
+        // of what lies in the two folders themselves, whatever links lead to
+        let left_out = |x: &Path| x.iter().any(|x| is_left_out(x.to_str().unwrap(), &shot.exclude));
+        self.good.retain(|file, data| {
+            if left_out(file) {
+                return false;
+            }
+            let path = self.s.join(file);
+            let is_away = !self.s.join(file.iter().next().unwrap()).exists();
+            if !is_away && !told.iter().any(|x| path.starts_with(x)) {
+                return false; // it has been read just now, or deleted
+            }
+            let is_read = !shot.broken.is_empty() && self.files.get(file).is_some_and(|x| all.contains(x));
+            assert!(all.contains(data) || is_read, "{what}: the last copy of {} is gone", file.display());
+            assert!(shot.stats.stale.is_some() || new.contains(data), "{what}: earlier versions have to stay");
+            kept.insert("two folders of one name");
+            !is_read // otherwise nobody knows which of the two it is
+        });
+        for file in found.iter().filter(|x| PACKED.iter().any(|input| x.starts_with(input)) && !left_out(x)) {
+            let is_told = told.iter().any(|x| self.s.join(file).starts_with(x));
+            if let Some(data) = self.files.get(file).filter(|_| !is_told) {
+                self.good.insert(file.clone(), data.clone());
+            }
+        }
+        kept
+    }
+}
+
+/// Links, drives that come and go, names that are left out, files that others have open, other names of the archive itself and of other files, copies, two folders of the same name, an ordinary archive that begins to keep versions, jobs that are cancelled, and earlier versions that are forgotten: each of
 /// these works by itself, but backups were lost when some of them came together. Here all of it comes together, at random. Whatever happens, everything that is there is in the next version, nothing
 /// else is, and the last good copy of a file stays for as long as nobody can say that it was deleted or left out on purpose.
 #[test]
@@ -1999,6 +2337,11 @@ fn links_and_all_else_together() {
     {
         let s = Scratch::new("may-link");
         save(s.join("file"), "");
+        // `rename` relies on this
+        let open = fs::File::open(s.join("file")).unwrap();
+        assert_eq!(open_below(s.path()), [real(&s.join("file")).unwrap()]);
+        drop(open);
+        assert!(open_below(s.path()).is_empty());
         if HAS_LINKS || !link_to(&s.join("file"), &s.join("link")) {
             return println!("Links go into archives as links here, or nobody may make any");
         }
@@ -2008,7 +2351,14 @@ fn links_and_all_else_together() {
         let mut w = World::new(round);
         w.itself.push((*w.c.rng.pick(&["one/v.furl", "v.furl"])).into());
         let archive = w.s.join(&w.itself[0]);
+        save(w.s.join("last/bell"), "");
         let mut versions: BTreeMap<u32, Files> = BTreeMap::new();
+        if w.c.rng.one_in(3) {
+            // an ordinary archive in the beginning, of something else
+            save(w.s.join("notes"), "notes");
+            good(make(&archive, &[w.s.join("notes").into()], &at_level(Level::Fast)), "an ordinary one");
+            w.ordinary = Some((files([("notes", "notes")]), load(&archive)));
+        }
         for _ in 0..10 {
             for _ in 0..w.c.rng.below(5) {
                 w.go_on(&archive);

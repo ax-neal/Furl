@@ -180,7 +180,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Links that lead out of everything that somebody has named are up to `CreateOptions::links_outside`. `look_around` in `create.rs` asks, before anything is written, and then lists everything once more: the archive has
   to be the same as without the question. Whoever names a link has chosen what is behind it. The mark that tells links from files in the cloud is `leads_elsewhere`.
   An answer only counts for the links that people were shown. Those that nobody can follow at the moment were not among them, so they are missing like anything else, whatever the answer is: otherwise a
-  "no" to one link took the last copy of what lies behind another. People take their time, so all links are looked at once more after an answer (`links_are_as_before`), before a list from before the question is used. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
+  "no" to one link took the last copy of what lies behind another. People take their time, and meanwhile a file or folder can become a link: so no list from before a question is used after it. `Agreed` takes along
+  what they have said, also about links that lead nowhere by then. What is left out by its name (`exclude`) is not packed, so a link to it leads outside, also if it lies in a folder that is.
 - The archive leaves itself out (`leave_out_itself`) by what it is, not by its name. With versions it is changed where it lies, and all its names lead to it; a new one takes the place of the old one, whose
   other names (hard links) are ordinary files from then on. An ordinary archive that begins to keep versions is a new one.
 - What a folder says about its files on Windows can be older than they are: it only follows when a file is closed, and only under the name by which it was open. Whoever takes a file for unchanged asks the file

@@ -3,7 +3,7 @@ use std::fs::{self, File, Metadata, Permissions};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -219,4 +219,10 @@ pub(super) fn watch_listings() {
         redirect("readdir64", next as *const c_void);
         there
     });
+}
+/// The files and folders below this one that this program itself has open.
+pub fn open_below(folder: &Path) -> Vec<OsString> {
+    let folder = fs::canonicalize(folder).unwrap();
+    let all = fs::read_dir("/proc/self/fd").unwrap().filter_map(|x| fs::read_link(x.ok()?.path()).ok());
+    all.filter(|x| x.starts_with(&folder)).map(PathBuf::into_os_string).collect()
 }
