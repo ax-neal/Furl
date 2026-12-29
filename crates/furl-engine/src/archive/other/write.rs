@@ -413,7 +413,7 @@ impl Written {
     /// Which items of an old archive stay.
     fn wanted_of(&mut self, list: &Listing, names: &[String], going: &Going) -> Vec<bool> {
         let stays = |(item, name): (&crate::archive::index::Item, &String)| {
-            let stays = !going.takes(&item.path, if name.is_empty() { &item.path } else { name });
+            let stays = !going.takes(item.folder, &item.path, if name.is_empty() { &item.path } else { name });
             if stays {
                 self.count(item.size, item.folder);
             }

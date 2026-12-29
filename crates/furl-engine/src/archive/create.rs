@@ -125,9 +125,14 @@ pub struct Going {
     removed: Family,
     /// Files, exactly as they are called: for Windows "a.txt" and "A.txt" are one name, but an archive can have both.
     alone: HashSet<String>,
-    /// What new files take the place of, as the system compares names ...
-    replaced: HashSet<String>,
-    /// ... or exactly.
+    /// What new files take the place of, as the system compares names, or exactly. A file only replaces a file.
+    by_files: Names,
+    /// And a folder only a folder: what was a file with its name stays as well.
+    by_folders: Names,
+}
+#[derive(Default)]
+struct Names {
+    alike: HashSet<String>,
     same: HashSet<String>,
 }
 impl Going {
@@ -142,9 +147,10 @@ impl Going {
         }
         request.remove.iter().filter(|p| !going.alone.contains(*p)).for_each(|p| going.removed.add(p));
         for f in found {
+            let by = if f.folder { &mut going.by_folders } else { &mut going.by_files };
             let (to, name) = match names.contains(&f.name) {
-                true => (&mut going.same, f.name.clone()),
-                false => (&mut going.replaced, io::key_of(&f.name)), // but not what is below
+                true => (&mut by.same, f.name.clone()),
+                false => (&mut by.alike, io::key_of(&f.name)), // but not what is below
             };
             to.make_room();
             to.insert(name);
@@ -152,12 +158,13 @@ impl Going {
         going
     }
     /// `name`: as it stands in the archive, see `Originals`.
-    pub fn takes(&self, path: &str, name: &str) -> bool {
-        if self.same.contains(name) || self.alone.contains(path) {
+    pub fn takes(&self, folder: bool, path: &str, name: &str) -> bool {
+        let by = if folder { &self.by_folders } else { &self.by_files };
+        if by.same.contains(name) || self.alone.contains(path) {
             return true;
         }
         let key = io::key_of(path);
-        self.replaced.contains(&key) || self.removed.has(&key)
+        by.alike.contains(&key) || self.removed.has(&key)
     }
 }
 
@@ -368,7 +375,7 @@ impl Work<'_> {
             };
             let mut items: Vec<Item> = core::mem::take(&mut old.index.items);
             let going = Going::new(request, &found, &items, &HashSet::new());
-            items.retain(|i| !going.takes(&i.path, &i.path));
+            items.retain(|i| !going.takes(i.folder, &i.path, &i.path));
             // groups and files are both in the order of the stream
             let groups = &old.index.groups;
             let mut rest = items.iter().filter(|i| !i.folder && i.size != 0).peekable();
@@ -562,7 +569,10 @@ mod tests {
             ("exact", false),
             ("a", false),
         ] {
-            assert_eq!(going.takes(path, path), takes, "{path}");
+            assert_eq!(going.takes(path == "Docs", path, path), takes, "{path}");
+        }
+        for path in ["new/A.txt", "Exact"] {
+            assert!(!going.takes(true, path, path), "{path}: a file does not take the place of a folder");
         }
     }
 }

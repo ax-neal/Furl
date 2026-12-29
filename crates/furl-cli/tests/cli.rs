@@ -68,6 +68,40 @@ fn exit_codes() {
     assert_eq!(run(&["a", "a.furl", "missing.txt"]).0, 1);
 }
 
+/// A folder does not take the place of a file, nor the other way round, and a name that no disk takes is called what it is.
+#[test]
+fn a_folder_over_a_file() {
+    let s = Scratch::new("cli-over");
+    save(s.join("file/x"), "file");
+    save(s.join("folder/x/in.txt"), "folder");
+    for name in ["a.furl", "v.furl", "a.zip", "a.7z", "a.tar"] {
+        if (name == "a.7z" && !furl_tests::with_7zip()) || (name == "a.tar" && !furl_tests::with_library()) {
+            continue;
+        }
+        for order in [["file", "folder"], ["folder", "file"]] {
+            let archive = s.join(order[0]).with_extension(name);
+            let path = archive.to_str().unwrap();
+            for (i, from) in order.into_iter().enumerate() {
+                let command = if name == "v.furl" && i == 0 { "s" } else { "a" };
+                let (code, _, complaint) = furl(&s.join(from), &[command, path, "x"]);
+                assert_eq!(code, 0, "{name}, {order:?}: {complaint}");
+            }
+            assert_eq!(furl(s.path(), &["t", path]).0, 0, "{name}, {order:?}");
+            let to = s.fresh();
+            let (code, _, complaint) = furl(s.path(), &["x", path, "-o", to.to_str().unwrap()]);
+            assert_eq!(code, 0, "{name}, {order:?}: {complaint}");
+            let want = furl_tests::files([("x (2)", "file"), ("x/in.txt", "folder")]);
+            furl_tests::same_files(&files_in(&to), &want, &format!("{name}, {order:?}"));
+        }
+    }
+    let long = "l".repeat(300);
+    save(s.join("long.zip"), zip(&[member(&long, "1"), member(format!("{long}/a"), "2"), member("good", "3")]));
+    let (code, _, complaint) = furl(s.path(), &["x", "long.zip", "-o", "out"]);
+    assert!(code == 1 && !complaint.contains("not found"), "{complaint}");
+    assert!(complaint.matches("This name is too long for the disk.").count() >= 2, "{complaint}");
+    assert_eq!(files_in(&s.join("out")), furl_tests::files([("good", "3")]));
+}
+
 /// Where something may be missing, nobody gets a 0 and no word.
 #[test]
 fn what_damage_leaves_out() {

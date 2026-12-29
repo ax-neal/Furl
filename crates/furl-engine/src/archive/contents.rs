@@ -289,7 +289,7 @@ impl<K: Kind> Contents<K> {
                     return Err(e.into());
                 }
                 // a name that the disk does not take must not keep the others from being extracted
-                stats.skipped.add(Skipped { path: p.clone(), reason: e });
+                stats.skipped.add(Skipped { path: p.clone(), reason: io::about_the_name(e) });
             }
         }
         // A file may stand where a folder was wanted. It must keep its own attributes and times.
@@ -787,7 +787,7 @@ impl FileTarget<'_> {
         }
         let o = &self.outs[i as usize];
         if !o.failed.swap(true, Ordering::AcqRel) {
-            lock(&self.skipped).push(Skipped { path: o.place().into(), reason });
+            lock(&self.skipped).push(Skipped { path: o.place().into(), reason: io::about_the_name(reason) });
         }
         Ok(())
     }

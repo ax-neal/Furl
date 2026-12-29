@@ -627,7 +627,7 @@ impl Work<'_> {
         self.complain(&stats.skipped)?;
         if let (What::Changes(request), Some(c)) = (self.what, &there) {
             let going = Going::new(request, &found, &c.index.items, &HashSet::new());
-            staying.add_each(c.index.items.iter().filter(|x| !going.takes(&x.path, &x.path)).cloned());
+            staying.add_each(c.index.items.iter().filter(|x| !going.takes(x.folder, &x.path, &x.path)).cloned());
         }
         let previous = there.as_ref().map_or(&[][..], |c| &c.index.items);
         if matches!(self.what, What::Changes(_)) {

@@ -19,7 +19,7 @@ use libc::*;
 pub use mapping::{Mapping, View, load_soon};
 pub use names::{
     CASE_MATTERS, Name, archive_name, disk_name, key_of, key_of_path, name_for, name_for_others, name_from_outside,
-    pattern_for, shown_path, usual_path, without_case,
+    name_length, pattern_for, shown_path, usual_path, without_case,
 };
 
 use super::scan::Facts;

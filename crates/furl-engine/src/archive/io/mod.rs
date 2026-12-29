@@ -34,6 +34,21 @@ pub fn error_of(os_code: u32, path: &Path) -> Error {
     Error { code: classify(os_code), path: path.to_path_buf(), os_code, ..Default::default() }
 }
 
+/// The system says that something was not found if the disk does not take its name, or that of a folder on the way there.
+pub fn about_the_name(e: Error) -> Error {
+    let is_too_long = |part: std::path::Component| name_length(part.as_os_str()) > LONGEST_NAME;
+    let detail = match e.os_code {
+        NAME_TOO_LONG => TOO_LONG,
+        _ if e.code == Errc::NotFound && e.path.components().any(is_too_long) => TOO_LONG,
+        NO_SUCH_NAME => NOT_A_NAME,
+        _ => return e,
+    };
+    Error { code: Errc::InvalidArgument, detail: detail.into(), ..e }
+}
+const TOO_LONG: &str = "This name is too long for the disk.";
+/// Of a file or folder, as every disk has it that people use.
+const LONGEST_NAME: usize = 255;
+
 /// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     let a = identity(a);
@@ -350,7 +365,7 @@ impl NewFile {
     fn called(target: &Path, mut end: impl FnMut() -> String) -> Result<Self> {
         let refuse = |os_code| Error {
             code: Errc::InvalidArgument,
-            detail: NOT_A_NAME.into(),
+            detail: if os_code == NAME_TOO_LONG { TOO_LONG } else { NOT_A_NAME }.into(),
             path: target.to_path_buf(),
             os_code,
         };
