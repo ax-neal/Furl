@@ -21,8 +21,8 @@ use crate::*;
 
 /// Names are unique as they have to be on the disk, on Windows without regard to case. What has been given twice goes in once. Other files of the same
 /// name get a number, with which they do not replace anything either: `old` are the paths, in lower case, that are in use
-/// in the archive they come to.
-pub fn make_unique(found: &mut Vec<Found>, old: &HashSet<String>) {
+/// in the archive they come to. Returns the names that these have wanted, by the ones they have got.
+pub fn make_unique(found: &mut Vec<Found>, old: &HashSet<String>) -> HashMap<String, String> {
     // folders keep their names, for the sake of what is in them
     let mut owner: HashMap<String, usize> = HashMap::new();
     for folders in [true, false] {
@@ -31,8 +31,9 @@ pub fn make_unique(found: &mut Vec<Found>, old: &HashSet<String>) {
             owner.entry(io::key_of(&f.name)).or_insert(i);
         }
     }
+    let mut renamed = HashMap::new();
     if owner.len() == found.len() {
-        return;
+        return renamed;
     }
     let native = |f: &Found| io::name_for(&f.source);
     let native_lower = |f: &Found| io::without_case(native(f));
@@ -72,16 +73,18 @@ pub fn make_unique(found: &mut Vec<Found>, old: &HashSet<String>) {
             let key = io::key_of(&name);
             owner.make_room();
             if !old.contains(&key)
-                && let Place::Vacant(x) = owner.entry(key)
+                && let Place::Vacant(x) = owner.entry(key.clone())
             {
                 x.insert(i);
-                found[i].name = name;
+                renamed.make_room();
+                renamed.insert(key, core::mem::replace(&mut found[i].name, name));
                 break;
             }
         }
     }
     let mut gone = gone.into_iter();
     found.retain(|_| !gone.next().unwrap());
+    renamed
 }
 
 /// The old version of a file stays if the new one cannot be read, for example because another program has it open: such

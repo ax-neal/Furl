@@ -6,8 +6,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Important
 
-- Important if you use `--keep`: the last backup of a file could be deleted while the file itself could not be read. That happened in rare cases with links to folders, and with a drive that went away while Furl was at work. Now this
-  backup stays, and so do the earlier versions.
+- Important if you use `--keep`: the last backup of a file could be deleted while the file itself could not be read. That happened in rare cases with links to folders, with a drive that went away while Furl was at work, and with
+  two folders of the same name in one backup. Now this backup stays, and so do the earlier versions.
 - Important if you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that
   you make puts it right.
 
@@ -16,6 +16,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - The app starts quicker: its window is there after 90 ms instead of 120 on a fast PC. Making the window larger or smaller takes less work as well.
 - A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.
 - Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.
+- Two folders of the same name in one backup, such as `A\jobs` and `B\jobs`: if a file in one of them cannot be read, its last backup stays beside the file of the other one, with a number in its name.
 
 ### Fixed
 

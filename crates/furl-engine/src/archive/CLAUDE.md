@@ -162,6 +162,9 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
   A folder whose listing breaks off counts as unread as a whole. Of several links to one place only one is followed, and not always the same: whatever cannot be read is also looked for under the names of the others (`look_elsewhere`),
   except for what is left out there by its name or by an answer (`Scanned::declined`). Only reading shows that a file cannot be read. So whatever may turn out to be that has its place in the stream reserved before anything is packed:
   a copy that got it would be the last one, and gone as soon as somebody deletes it.
+- Several inputs can have the same name, and their files come together under it: which name a file gets there ("a", "a (2)") depends on what the others have at that moment. So no name says whose file the version
+  before has. `Shared` knows such names. What may be the last copy of something out of reach stays beside the files that have the names now. That can also be an older state of a file that is there,
+  and there would be one more every time, so no more than twice as many stay as there are inputs (`add_beside`). Whatever is not among them is in an earlier version, and these stay (`Stats::stale`) for as long as anything is out of reach.
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.

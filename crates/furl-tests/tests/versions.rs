@@ -1137,6 +1137,187 @@ fn another_way_to_what_nobody_can_read() {
         );
     }
 }
+/// Folders of the same name come together in an archive, and files that want the same name get numbers there. If one of the folders or files is out of reach, others get its name. Its last good copy stays all the
+/// same, next to theirs, for as long as that lasts.
+#[test]
+fn several_inputs_of_one_name() {
+    let _alone = alone();
+    let all = ["A/jobs/sub/task", "B/jobs/sub/task", "C/jobs/sub/task"];
+    let [a, b, c] = all;
+    /// What is out of reach.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Out {
+        /// The folder of this file, or everything of that input.
+        Folder,
+        Input,
+        File,
+    }
+    fn write<'a>(s: &Scratch, there: &mut BTreeMap<&'a str, String>, name: &'a str, what: &str) {
+        let text = format!("{}: {what}", &name[..1]);
+        save(s.join(name), &text);
+        there.insert(name, text);
+    }
+    // what is there in the beginning, what comes, goes and changes then, and the file that is out of reach
+    type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str], &'a [&'a str], &'a str, Out);
+    let cases: [Case; 13] = [
+        ("another one comes", &[a], &[b], &[], &[], a, Out::Folder),
+        ("two from the beginning", &[a, b], &[], &[], &[], a, Out::Folder),
+        ("two, and one changes", &[a, b], &[], &[], &[b], a, Out::Folder),
+        ("the second one of two", &[a, b], &[], &[], &[a], b, Out::Folder),
+        ("a whole input, another one comes", &[a], &[b], &[], &[], a, Out::Input),
+        ("a whole input of three", &[a, b, c], &[], &[], &[c], a, Out::Input),
+        ("the second input of two", &[a, b], &[], &[], &[a], b, Out::Input),
+        ("a file, and another one comes", &[b], &[a], &[], &[], b, Out::File),
+        ("a file, and another one goes", &[a, b], &[], &[a], &[], b, Out::File),
+        ("a file that has changed, and another one goes", &[a, b], &[], &[a], &[b], b, Out::File),
+        ("a file of three", &[a, b, c], &[], &[a], &[], c, Out::File),
+        ("a file that has changed, of three", &[a, b, c], &[], &[a], &[b, c], c, Out::File),
+        ("a file, and all is as it was", &[a, b], &[], &[], &[a], b, Out::File),
+    ];
+    for (what, old, comes, goes, changes, out, how) in cases {
+        for read_all in [false, true] {
+            let what = format!("{what}, read all: {read_all}");
+            let s = Scratch::new("one-name");
+            let mut there: BTreeMap<&str, String> = BTreeMap::new();
+            for x in all {
+                let input = &x[..1];
+                save(s.join(input).join("jobs/own"), format!("only in {input}"));
+                save(s.join(input).join("jobs/sub").join(format!("0-{input}")), "the first one");
+            }
+            old.iter().for_each(|x| write(&s, &mut there, x, "old"));
+            let archive = s.join("a.furl");
+            let inputs: [Input; 3] = ["A/jobs", "B/jobs", "C/jobs"].map(|x| s.join(x).into());
+            let options = CreateOptions { read_all, ..at_level(Level::Fast) };
+            let shot = |what: &str, breaks_off: bool| {
+                let listing = breaks_off.then(|| BrokenListing::at(&format!("0-{}", &out[..1])));
+                let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), what);
+                drop(listing);
+                let to = s.fresh();
+                good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), what);
+                let names = files_in(&to).into_iter().filter(|(name, _)| name.contains("/sub/task"));
+                (r.stale, names.map(|(name, x)| (name, String::from_utf8(x).unwrap())).collect::<BTreeMap<_, _>>())
+            };
+            let values = |x: &BTreeMap<String, String>| x.values().cloned().collect::<Vec<_>>();
+            let (stale, first) = shot(&what, false);
+            assert!(stale.is_none() && first.len() == old.len(), "{what}: {first:?}");
+
+            let last_good = format!("{}: old", &out[..1]);
+            comes.iter().for_each(|x| write(&s, &mut there, x, "new"));
+            changes.iter().for_each(|x| write(&s, &mut there, x, "changed"));
+            for x in goes {
+                fs::remove_file(s.join(x)).unwrap();
+                there.remove(x);
+            }
+            let (folder, away) = (s.join(&out[..1]), s.join("away"));
+            let lock = if how == Out::File { keep_away_from(&s.join(out)) } else { None };
+            if how == Out::File && lock.is_none() {
+                return println!("Nobody can be kept away from files here");
+            }
+            if how == Out::Input {
+                fs::rename(&folder, &away).unwrap();
+            }
+            // a copy that is only there for a while must not take the place of the last good one
+            let copy = s.join(if out == a { "B/jobs/copy" } else { "A/jobs/copy" });
+            save(&copy, &last_good);
+            for round in 0..3 {
+                let what = format!("{what}, round {round}");
+                let (stale, now) = shot(&what, how == Out::Folder);
+                let mut want: Vec<&String> = there.iter().filter(|(x, _)| **x != out).map(|(_, text)| text).collect();
+                want.push(&last_good);
+                for text in want {
+                    assert!(now.values().any(|x| x == text), "{what}: {text} is missing in {now:?}");
+                }
+                assert!(stale.is_some(), "{what}: versions could go now");
+                if how == Out::Input {
+                    assert_eq!(stale, Some(folder.join("jobs")), "{what}: this is what is missing");
+                }
+                assert!(now.len() <= 2 * all.len(), "{what}: it becomes more each time: {now:?}");
+                let _ = fs::remove_file(&copy);
+                // something goes on in another one
+                if let Some(x) = [a, b, c].into_iter().find(|x| round == 1 && *x != out && there.contains_key(x)) {
+                    write(&s, &mut there, x, "later");
+                }
+            }
+            drop(lock);
+            if how == Out::Input {
+                fs::rename(&away, &folder).unwrap();
+            }
+            let (stale, now) = shot(&what, false);
+            assert_eq!((stale, values(&now)), (None, there.values().cloned().collect()), "{what}: all of it is back");
+        }
+    }
+}
+/// One of two folders of the same name is away while the files of the other one change again and again, and then that one is away. Only so many old states stay beside the files that have the name now. If the last one
+/// of what is out of reach is not among them it is in an earlier version, so all of those stay.
+#[test]
+fn many_changes_beside_one_that_is_away() {
+    let _alone = alone();
+    let s = Scratch::new("many-changes");
+    ["A/jobs/task", "B/jobs/task"].iter().for_each(|x| save(s.join(x), &x[..1]));
+    let (archive, inputs) = (s.join("a.furl"), ["A/jobs", "B/jobs"].map(|x| Input::from(s.join(x))));
+    let shot = |what: &str| {
+        let r = good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), what);
+        let a = good(open_with(&archive, ""), what);
+        let all = (0..a.entries().len()).filter(|&i| !a.entries()[i].is_folder());
+        (r.stale, all.map(|i| a.whole(i).unwrap()).collect::<Vec<_>>())
+    };
+    assert_eq!(shot("both").0, None);
+    fs::rename(s.join("A"), s.join("away")).unwrap();
+    for i in 0..9 {
+        save(s.join("B/jobs/task"), format!("B {i}"));
+        let (stale, now) = shot("A is away");
+        assert_eq!(stale, Some(s.join("A/jobs")));
+        for text in ["A".to_string(), format!("B {i}")] {
+            assert!(now.iter().any(|x| x == text.as_bytes()), "{text} is missing after {i} changes: {now:?}");
+        }
+        assert!(now.len() <= 5, "it becomes more each time: {now:?}");
+    }
+    fs::rename(s.join("away"), s.join("A")).unwrap();
+    fs::rename(s.join("B"), s.join("away")).unwrap();
+    for _ in 0..3 {
+        assert_eq!(shot("B is away").0, Some(s.join("B/jobs")), "the versions before have the last state of B");
+        let versions = good(open_with(&archive, ""), "open").info().versions.clone();
+        let is_there = versions.iter().any(|v| {
+            let a = good(open_at(&archive, v.number, ""), "an earlier one");
+            (0..a.entries().len()).any(|i| !a.entries()[i].is_folder() && a.whole(i).unwrap() == b"B 8")
+        });
+        assert!(is_there, "the last state of B is gone");
+    }
+    fs::rename(s.join("away"), s.join("B")).unwrap();
+    let (stale, mut now) = shot("both are back");
+    now.sort();
+    assert_eq!((stale, now), (None, vec![b"A".to_vec(), b"B 8".to_vec()]));
+}
+/// Also if it is a folder that has the name now, or a link to one.
+#[test]
+fn a_folder_called_like_a_file_that_is_away() {
+    let _alone = alone();
+    for is_link in [false, true] {
+        let s = Scratch::new("folder-like-a-file");
+        ["A/jobs/sub/task", "B/jobs/sub/own", "C/inner"].iter().for_each(|x| save(s.join(x), x));
+        let (archive, inputs) = (s.join("a.furl"), ["A/jobs", "B/jobs"].map(|x| Input::from(s.join(x))));
+        let shot = || {
+            let r = good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "a snapshot");
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+            (r.stale, files_in(&to))
+        };
+        assert_eq!(shot(), (None, files([("jobs/sub/own", "B/jobs/sub/own"), ("jobs/sub/task", "A/jobs/sub/task")])));
+        if !is_link {
+            save(s.join("B/jobs/sub/task/inner"), "C/inner");
+        } else if HAS_LINKS || !link_to(&s.join("C"), &s.join("B/jobs/sub/task")) {
+            return println!("Links go into archives as links here, or nobody may make any");
+        }
+        fs::rename(s.join("A"), s.join("away")).unwrap();
+        for round in 0..2 {
+            let (stale, now) = shot();
+            let new = [("jobs/sub/own", "B/jobs/sub/own"), ("jobs/sub/task/inner", "C/inner")];
+            let want = files(new.into_iter().chain([("jobs/sub/task (2)", "A/jobs/sub/task")]));
+            same_files(&now, &want, &format!("a link: {is_link}, round {round}"));
+            assert_eq!(stale, Some(s.join("A/jobs")));
+        }
+    }
+}
 /// Two ways lead to the same place, and only one of them is followed. If that is the other one this time, and a drive in there is gone, the version before has its files under a name where nobody looks.
 #[test]
 fn links_that_lead_to_the_same_place() {

@@ -318,6 +318,8 @@ PC goes off in the middle, all earlier versions are still there.
   has it, and only then writes the page that is not in use. Whatever happens before that, the other page still describes the state before.
 - Size and date come from the files themselves, not from their folders. Those of Windows can be behind: a file that was written through another of its names (a hard link), or that a program still
   has open, looks there as it was before.
+- What cannot be read at the moment stays in the new version as it was in the one before, and `--keep` deletes nothing this time. If two folders of the same name go into one archive, nobody can always tell
+  whose file that was, so it stays beside those that have the names now, with a number in its name. If there are many of these, some are only in the versions before, which stay as well.
 - Changed files are compared with their older selves. Pieces of about 64 KB are also known by a fingerprint (SHA-256), so contents are found again if a file
   has moved or has another name.
 - From the second version on, new files are read back and checked before the version counts, if they have no more than 2 GB together.
