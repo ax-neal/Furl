@@ -48,6 +48,8 @@ takes the settings of whoever uses this PC.
   (`gfx/device.rs`). `Window::show` waits a moment for the archive before it draws. What loads libraries of Explorer, such as the helper for drag and drop, waits until somebody needs it, or until there is something to see. The part `pace` of the
   self-test says how long the start takes and what a frame of everyday things costs; `FurlApp.exe --first-picture ARCHIVE` does it for one start.
 - Whatever is made for a graphics device goes by `Gfx::generation()`: there is a second one a moment after the start, and another one whenever a driver crashes. The last picture stands until there is a new one.
+- Rows can come later than keys and clicks (`SYNC_LIMIT`). Whatever is selected has to be among the rows on the screen, and whoever takes "nothing selected" for everything looks whether that is what people were told.
+- Two names are the same if `furl_engine::key_of()` says so: for Windows, and so for the engine, "Docs" and "docs" are one folder. `compare_names()` is only for the order of a list.
 - Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
 - Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a
   pretended registry; only `installer/test.ps1` uses the real one, in a part of its own (`--below`), and cleans up.

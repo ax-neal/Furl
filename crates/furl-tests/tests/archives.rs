@@ -2759,6 +2759,14 @@ fn folders_whose_names_differ_in_case() {
         let to = s.fresh();
         good(a.extract(&[which], &to, &ExtractOptions::default(), NO_PROGRESS, &never()), chosen);
         let extracted: BTreeSet<Vec<u8>> = files_in(&to).into_values().collect();
+        if chosen == "Docs" {
+            // from within that folder: nothing in it is left out for the case of its letters
+            let (to, options) = (s.fresh(), ExtractOptions { strip_prefix: chosen.into(), ..Default::default() });
+            good(a.extract(&[which], &to, &options, NO_PROGRESS, &never()), chosen);
+            let (inside, all) = (files_in(&to), ["a.txt", "b.txt", "deep/c.txt"]);
+            assert_eq!(inside.keys().collect::<Vec<_>>(), all[..many].iter().collect::<Vec<_>>());
+            assert!(inside.into_values().collect::<BTreeSet<_>>() == extracted);
+        }
         drop(a);
         good(
             change(
@@ -2773,6 +2781,61 @@ fn folders_whose_names_differ_in_case() {
         assert_eq!(extracted.len(), many, "{chosen}: {extracted:?}");
         assert!(extracted == deleted, "{chosen}: extracted {extracted:?}, deleted {deleted:?}");
     }
+}
+
+/// An archive can have a file and a folder with the same name. Whoever chooses one of them does not mean the other one.
+#[test]
+fn a_file_and_a_folder_of_one_name() {
+    let _alone = alone();
+    let s = Scratch::new("one-name");
+    save(s.join("A/notes"), "the file");
+    save(s.join("B/notes/child"), "in the folder");
+    let (file, folder): (Input, Input) = (s.join("A/notes").into(), s.join("B/notes").into());
+    let options = at_level(Level::Fast);
+    let mut same_path = 0;
+    for name in ["a.furl", "versions.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz", "a.tar.zst"] {
+        if !can_be_made(name) {
+            continue;
+        }
+        let archive = s.join(name);
+        if name == "versions.furl" {
+            let both = [file.clone(), folder.clone()];
+            good(snapshot(&archive, &both, &options, NO_PROGRESS, &never()), name);
+        } else {
+            good(make(&archive, std::slice::from_ref(&file), &options), name);
+            let add = UpdateRequest { add: vec![folder.clone()], ..Default::default() };
+            good(change(&archive, &add, &options), name);
+        }
+        let contents = |archive: &Path| -> Vec<String> {
+            let a = good(open_with(archive, ""), name);
+            let files = (0..a.entries().len()).filter(|&i| !a.entries()[i].is_folder());
+            let mut all: Vec<_> = files.map(|i| String::from_utf8(good(a.whole(i), name)).unwrap()).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(contents(&archive), ["in the folder", "the file"], "{name}");
+
+        let a = good(open_with(&archive, ""), name);
+        let place = |is_folder: bool| {
+            let i = a.entries().iter().position(|e| e.is_folder() == is_folder && !e.path.contains('/'));
+            i.unwrap_or_else(|| panic!("{name}: {:?}", a.entries()))
+        };
+        for (is_folder, own, other) in [(true, "in the folder", "the file"), (false, "the file", "in the folder")] {
+            let (i, to) = (place(is_folder), s.fresh());
+            let path = &a.entries()[i].path;
+            same_path += usize::from(path == "notes");
+            good(a.extract(&[i as u32], &to, &ExtractOptions::default(), NO_PROGRESS, &never()), name);
+            let extracted: Vec<Vec<u8>> = files_in(&to).into_values().collect();
+            assert!(extracted == [own.as_bytes()], "{name}: {} came out for {path:?}", extracted.len());
+
+            let copy = s.join(format!("copy {name}"));
+            fs::copy(&archive, &copy).unwrap();
+            let remove = vec![format!("{path}{}", if is_folder { "/" } else { "" })];
+            good(change(&copy, &UpdateRequest { remove, ..Default::default() }, &options), name);
+            assert_eq!(contents(&copy), [other], "{name}: {path:?} is gone, a folder: {is_folder}");
+        }
+    }
+    assert!(same_path >= 4, "some kinds have both under the very same name");
 }
 
 /// Names that would leave the destination or mean something else to Windows.

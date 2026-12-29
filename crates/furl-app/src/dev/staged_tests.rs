@@ -38,7 +38,7 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 16] = [
+pub const ALL: [(&str, fn(&Report)); 18] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
@@ -48,6 +48,8 @@ pub const ALL: [(&str, fn(&Report)); 16] = [
     ("self-extracting", self_extracting),
     ("formats", formats),
     ("other-archives", other_archives),
+    ("alike", alike),
+    ("late-rows", late_rows),
     ("links", links),
     ("versions", versions),
     ("explorer", explorer_switches),
@@ -125,6 +127,13 @@ fn menu_items(s: &Stage) -> Vec<Item> {
 }
 fn named(s: &Stage, name: &str) -> Option<Item> {
     menu_items(s).into_iter().find(|i| i.name == name)
+}
+/// Does what the entry of the open menu does.
+fn choose(s: &Stage, name: &str) {
+    if let Some(menu) = top(s) {
+        let found = menu.items().find(|&i| menu.item(i).name == name);
+        found.into_iter().for_each(|i| menu.invoke_item(i));
+    }
 }
 fn item_enabled(s: &Stage, name: &str) -> bool {
     named(s, name).is_some_and(|i| i.enabled)
@@ -1978,6 +1987,159 @@ fn other_archives(r: &Report) {
 }
 
 /// The switch in the settings, and what it does to a window that is open.
+/// Names that Windows takes for the same, and a file with the name of a folder.
+fn alike(r: &Report) {
+    r.section("Names that are nearly the same");
+    let s = stage();
+    let list = || archive(&s);
+    let there = || {
+        let model = s.app.model().unwrap();
+        let row = |id| (model.name(id).to_string(), model.node(id).folder, model.node(id).files);
+        list().list().rows().into_iter().map(row).collect::<Vec<_>>()
+    };
+    let is = |rows: &[(&str, bool, u32)]| {
+        let there = there();
+        let same = there.iter().map(|(name, folder, files)| (&name[..], *folder, *files)).eq(rows.iter().copied());
+        if !same {
+            r.note(format!("{there:?}"));
+        }
+        same
+    };
+    open(&s, "D:\\Backups\\alike.zip");
+    r.check(
+        is(&[("Docs", true, 2), ("notes", true, 1), ("notes", false, 0), ("Report.txt", false, 0)]),
+        "\"Docs\" and \"docs\" are one folder, as they will be on the disk",
+    );
+    list().browse("docs", true);
+    r.check(is(&[("a.txt", false, 0), ("b.txt", false, 0)]), "both spellings lead into it");
+    list().browse("", true);
+
+    // what is asked, and what the engine is told
+    let delete = |row: usize| {
+        s.focus("files");
+        list().list().select_only(row);
+        s.key(key::DELETE);
+        let text = top(&s).map_or(String::new(), |w| w.value());
+        *s.app.last_work.borrow_mut() = Default::default();
+        s.click("yes");
+        let asked = s.app.last_work.borrow().remove.clone();
+        s.wait_for(|| !s.app.working() && s.app.model().is_some_and(|m| m.archive().is_some()));
+        s.advance(0.3);
+        (text, asked)
+    };
+    let (text, asked) = delete(0);
+    r.check(
+        text.contains("That is 2 files") && asked == ["Docs/"],
+        format!("who deletes that folder is told about all of its files: \"{text}\", {asked:?}"),
+    );
+    let (text, asked) = delete(0);
+    r.check(
+        asked == ["notes/"] && is(&[("notes", false, 0), ("Report.txt", false, 0)]),
+        format!("of a folder and a file with the same name the folder goes and the file stays: \"{text}\", {asked:?}"),
+    );
+    open(&s, "D:\\Other\\alike.zip");
+    let (text, asked) = delete(2);
+    r.check(
+        asked == ["notes"] && is(&[("Docs", true, 2), ("notes", true, 1), ("Report.txt", false, 0)]),
+        format!("or the other way round: \"{text}\", {asked:?}"),
+    );
+
+    // "REPORT.TXT" takes the place of "Report.txt"
+    for (name, asks) in [("Report.txt", true), ("REPORT.TXT", true), ("Reports.txt", false)] {
+        let s = stage();
+        open(&s, "D:\\Backups\\alike quick.zip");
+        open(&s, "D:\\Third\\alike.zip");
+        s.app.add_to_archive(vec![PathBuf::from("D:\\x").join(name)], None);
+        let question = top(&s).map_or(String::new(), |w| w.label());
+        r.check(
+            question.starts_with(&format!("Replace \"{name}\"")) == asks && s.app.working() != asks,
+            format!("adding {name}: \"{question}\""),
+        );
+        s.app.cancel_job();
+        s.wait_for(|| !s.app.working());
+    }
+}
+
+/// Lists that take longer than a frame: whatever is done before they are there belongs to them, or to nothing.
+fn late_rows(r: &Report) {
+    r.section("Rows that come late");
+    let s = stage();
+    let view = || archive(&s);
+    let ready = || s.wait_for(|| !view().working());
+    let names = || {
+        let (view, model) = (view(), s.app.model().unwrap());
+        view.list().selection().into_iter().map(|id| model.name(id).to_string()).collect::<Vec<_>>()
+    };
+    let all = 40_000;
+    let look_for = |text: &str| {
+        s.focus("search");
+        s.key_with(key::of('A'), Mods::CTRL);
+        s.type_in(text);
+    };
+    let begin = || {
+        s.app.show_home();
+        open(&s, "D:\\Backups\\many.zip");
+        ready();
+        s.app.ui.layout_now();
+    };
+    begin();
+    r.check(view().list().count() == all, "all of them are listed");
+
+    look_for("item 3999");
+    let old = view().list().count() == all && view().working();
+    s.key(key::DOWN);
+    r.check(old && names().is_empty() && has_focus(&s, "search"), "the arrow key chooses nothing of the old rows");
+    ready();
+    r.check(
+        names() == ["item 03999.txt"] && has_focus(&s, "files"),
+        format!("but the first result, once it is there: {:?}", names()),
+    );
+    look_for("item 0000");
+    s.key(key::DOWN);
+    s.type_in("1");
+    ready();
+    r.check(names().is_empty() && has_focus(&s, "search"), "unless somebody has gone on typing");
+
+    // a click on a row that is about to go
+    let row = |n: usize| {
+        s.app.ui.layout_now();
+        let r = view().list().row_rect(n);
+        point(r.x + 60.0, r.centre().y)
+    };
+    begin();
+    look_for("item 3999");
+    s.click_at(row(2));
+    let clicked = names();
+    ready();
+    r.check(
+        clicked == ["item 00002.txt"] && names().is_empty() && view().list().selected_count() == 0,
+        "what cannot be seen any more is not selected any more",
+    );
+    unfurl_menu(&s);
+    r.check(named(&s, "Unfurl here").is_some(), "so the menu speaks of everything");
+    escape(&s);
+    begin();
+    look_for("item 3999");
+    s.right_click_at(row(2));
+    let offered = named(&s, "Unfurl selected here").is_some();
+    ready();
+    let before = s.app.last_work.borrow().which.len();
+    choose(&s, "Unfurl selected here");
+    s.advance(0.3);
+    r.check(
+        offered && !s.app.working() && job_view(&s).is_none() && s.app.last_work.borrow().which.len() == before,
+        "\"selected\" in a menu never becomes everything",
+    );
+
+    // the same place after the file has been read again
+    begin();
+    view().list().scroll_to(1200.0, true);
+    s.app.let_go(Path::new("D:\\Backups\\many.zip"));
+    s.app.reload_archive("");
+    s.wait_for(|| s.app.model().is_some_and(|m| m.archive().is_some()) && !view().working());
+    let now = view().list().scroll_offset();
+    r.check(now == 1200.0, format!("a list that is read again stays where it was: {now}"));
+}
 fn compact(r: &Report) {
     r.section("Compact UI");
     let s = stage();

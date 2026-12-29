@@ -160,18 +160,21 @@ here, Unfurl to "name\"; with a selection "Unfurl selected to...", "Unfurl 3 sel
 its extension: "a.tar.gz" goes to "a\".
 Under it an up arrow and a breadcrumb that starts with an icon (the name is right above), then the list: Name (with
 icon), Size, Packed, Saved (thin bar plus number), Modified, Type. A narrow window drops Type, then Modified, Packed.
+Folders whose names differ only in case are one folder, as they will be on the disk.
 Sortable columns, resizable, folders first, virtualised for a million entries, type-to-select, multi-select with
 Ctrl/Shift/rubber band, drag out to Explorer, drop in to add (onto a folder row to add it there). Enter or
 double-click opens a folder, or extracts the file to a temporary folder and opens it. Status line: selection count
 and size.
 Search filters the whole archive as you type and shows paths, with the match marked. Several words must all match;
-`*` and `?` are wildcards; a slash searches paths. Case and accents do not matter.
+`*` and `?` are wildcards; a slash searches paths. Case and accents do not matter. In very large archives the old rows
+stay until the results are there. Down and Enter wait for these, and what has gone from the list is no longer selected:
+"selected" never means what nobody can see, and never everything.
 
 Adding, deleting and opening one file are errands: the archive stays on screen, the job view only appears after
 0.3 s, and a short message says what happened; files that could not be read are named as not added, with the reason.
-Replacing something in the archive asks first. Until the changed archive has been read again (for 7z and TAR that takes
-as long as reading all of it) the old contents stay, the buttons are off and the thin busy line runs under the table
-header.
+Replacing something in the archive asks first, whatever the case of the letters in its name. Until the changed archive
+has been read again (for 7z and TAR that takes as long as reading all of it) the old contents stay, the buttons are off
+and the thin busy line runs under the table header.
 
 Some archives can only be read. `Add` and `Delete` are off then, in the toolbar and in the menus, and their tooltip says
 why: "RAR 5 archives can only be read", or "This TAR.GZ archive can only be read" when it is only this one. A short message

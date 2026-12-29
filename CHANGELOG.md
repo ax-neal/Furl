@@ -53,6 +53,10 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Ctrl+C while Furl asks for a password always ends it.
 - Windows 10: at its question for the password of an archive, `furl` takes more than 254 letters. It called a longer password wrong.
 - A name that is too long for the disk is called that. Furl said that it "was not found".
+- The app: if an archive has a file and a folder of the same name, "Delete" takes the one that you have chosen. Of the folder it used to take the file.
+- The app: `Docs` and `docs` in one archive are one folder, as they are for Windows. They looked like two, but deleting one took both, and extracting from inside of one left files out.
+- The app asks before a new file takes the place of one whose name has the same letters in another case.
+- The app, with more than 30,000 files in the list: "Unfurl selected" could extract everything if you had pressed the down arrow before the search was done. And after a change the list stays where it was.
 - The app: what you change in the settings stays, also if several windows are open.
 - The app: files whose names Windows does not take, such as `aux.txt`, can be opened with a double click and dragged out.
 - The app: if Furl comes upon a mistake of its own during a job, it says so. Its window would have waited for ever.

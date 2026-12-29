@@ -1,6 +1,7 @@
 //! The app itself: which view is showing, what is open, what is running. Knows nothing about windows or messages; those live
 //! behind `Host`.
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -16,7 +17,7 @@ use furl_engine::*;
 use super::archive_model::{ArchiveModel, NodeId, ROOT, simplify};
 use super::draft::{Draft, DraftItem, free_name};
 use super::job::{Job, JobKind, JobPlan, JobQuestion, Listener, Work};
-use super::names::{bare_name, compare_names};
+use super::names::bare_name;
 use super::scan::name_of;
 use super::settings::{Recent, Settings, ThemeChoice};
 use super::worker::{LatestWorker, or_error};
@@ -1137,17 +1138,18 @@ impl App {
         let shown = session.folder.borrow().clone();
         let inside = into.unwrap_or_else(|| shown.clone());
         let folder = model.find_folder(&inside);
-        // a file only takes the place of a file, and a folder that of a folder
-        let is_there = |path: &Path, name: &str| {
-            let same = |&&id: &&NodeId| compare_names(model.name(id), name).is_eq();
-            let mut there = model.children(folder).iter().filter(same).peekable();
-            there.peek().is_some() && {
-                let is_folder = path.is_dir();
-                there.any(|&id| model.node(id).folder == is_folder)
-            }
-        };
         let names: Vec<String> = paths.iter().map(|p| name_of(p)).collect();
-        let replaced = paths.iter().zip(&names).filter(|(path, name)| is_there(path, name)).count();
+        // The engine lets "A.TXT" take the place of "a.txt", as Windows does.
+        let keys: Vec<String> = names.iter().map(|name| key_of(name)).collect();
+        let mut there: HashMap<&str, [bool; 2]> = keys.iter().map(|key| (&key[..], [false; 2])).collect();
+        for &id in model.children(folder) {
+            if let Some(kinds) = there.get_mut(&key_of(model.name(id))[..]) {
+                kinds[usize::from(model.node(id).folder)] = true;
+            }
+        }
+        // a file only takes the place of a file, and a folder that of a folder
+        let is_there = |path: &Path, key: &str| there[key] != [false; 2] && there[key][usize::from(path.is_dir())];
+        let replaced = paths.iter().zip(&keys).filter(|(path, key)| is_there(path, key)).count();
         let place = |name: &str| if inside.is_empty() { name.into() } else { format!("{inside}/{name}") };
         let inputs =
             paths.iter().zip(&names).map(|(path, name)| Input { source: path.clone(), archive_path: place(name) });
@@ -1173,7 +1175,7 @@ impl App {
     pub fn delete_from_archive(&self, paths: Vec<String>) {
         let toast = match &paths[..] {
             [] => return,
-            [path] => t!("Deleted {}", path.rsplit('/').next().unwrap_or("")),
+            [path] => t!("Deleted {}", path.trim_end_matches('/').rsplit('/').next().unwrap_or("")),
             paths => t!("Deleted {}", format::plural(paths.len() as u64, "item", "items")),
         };
         self.change_archive(Work { kind: JobKind::Remove, remove: paths, ..Default::default() }, toast);

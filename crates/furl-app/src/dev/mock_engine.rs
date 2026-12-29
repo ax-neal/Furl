@@ -7,6 +7,8 @@
 //! huge.*        1,000,000 entries, half of them in one folder
 //! empty.*       nothing at all
 //! odd.*         two files with names that Windows does not take
+//! alike.*       names that only differ in case, and a file with the name of a folder
+//! many.*        40,000 files in one folder: too many for one frame
 //! locked.*      needs the password "furl"
 //! broken.*      fails with Errc::Corrupt
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
@@ -456,6 +458,19 @@ fn odd() -> Vec<Entry> {
     t.take()
 }
 
+fn alike() -> Vec<Entry> {
+    let mut t = Tree { random: Random::new(7), entries: Vec::new() };
+    for name in ["Docs/a.txt", "docs/b.txt", "notes", "notes/child.txt", "Report.txt"] {
+        t.file(name, 9_000.0, 0.4);
+    }
+    t.take()
+}
+fn many() -> Vec<Entry> {
+    let mut t = Tree { random: Random::new(7), entries: Vec::new() };
+    (0..40_000).for_each(|i| t.file(format!("item {i:05}.txt"), 9_000.0, 0.4));
+    t.take()
+}
+
 // ---- pretend work
 
 /// Counts up to `total` bytes over `seconds`, with a speed that wanders, naming files as it goes.
@@ -635,10 +650,23 @@ fn add_version(path: &Path, read: u64, added: u64, comment: &str) -> Version {
 fn below(entry: &str, folder: &str) -> bool {
     entry.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
+/// What the engine takes "notes" and "notes/" for, and folders of the same name for Windows.
+fn takes(gone: &str, entries: &[Entry]) -> impl Fn(&Entry) -> bool + use<> {
+    let (folder, is_file) = (gone.to_lowercase(), entries.iter().any(|e| !e.is_folder() && e.path == gone));
+    let gone = gone.to_string();
+    move |e| match folder.strip_suffix('/') {
+        Some(folder) => below(&e.path.to_lowercase(), folder) && (e.is_folder() || e.path.len() > folder.len()),
+        None if is_file => !e.is_folder() && e.path == gone,
+        None => below(&e.path.to_lowercase(), &folder),
+    }
+}
 fn apply_edits(path: &Path, entries: &mut Vec<Entry>) {
     let memory = memory();
     let Some(edits) = memory.edits.get(&lower(path)) else { return };
-    entries.retain(|e| !edits.removed.iter().any(|gone| below(&e.path, gone)));
+    for gone in &edits.removed {
+        let takes = takes(gone, entries);
+        entries.retain(|e| !takes(e));
+    }
     for added in &edits.added {
         entries.retain(|e| e.path != *added);
         entries.push(Entry {
@@ -927,6 +955,8 @@ pub fn open(path: &Path, password: &str, version: Option<u32>, _: &StopToken) ->
         "huge" => huge(),
         "empty" => Vec::new(),
         "odd" => odd(),
+        "alike" => alike(),
+        "many" => many(),
         _ => project().to_vec(),
     };
     let (versions, encrypted) = (versions_of(path), !nature.password.is_empty());

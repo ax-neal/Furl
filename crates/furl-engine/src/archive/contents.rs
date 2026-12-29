@@ -153,12 +153,29 @@ impl Family {
     }
     /// `key`: from `io::key_of()`.
     pub fn has(&self, key: &str) -> bool {
+        self.paths.contains(key) || self.has_below(key)
+    }
+    /// Only what lies in one of these folders.
+    fn has_below(&self, key: &str) -> bool {
         let is_below = |n: usize| key.as_bytes().get(n) == Some(&b'/') && self.paths.contains(&key[..n]);
-        self.paths.contains(key) || self.lengths.iter().any(|&n| is_below(n))
+        self.lengths.iter().any(|&n| is_below(n))
+    }
+    /// If all of these are folders: a file with the name of one stands beside it, and nobody has meant that.
+    pub fn has_in_folders(&self, key: &str, is_folder: bool) -> bool {
+        if is_folder { self.has(key) } else { self.has_below(key) }
     }
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty()
     }
+}
+
+/// What a path is called in a folder that it lies in, as the system compares names. `prefix`: the folder with a slash behind it, or nothing.
+fn below<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    path.strip_prefix(prefix).or_else(|| {
+        // names of the same letters need not be of the same length if these are large in one and small in the other
+        let (end, _) = path.match_indices('/').nth(prefix.matches('/').count() - 1)?;
+        (io::key_of(&path[..=end]) == io::key_of(prefix)).then(|| &path[end + 1..])
+    })
 }
 
 /// An open archive.
@@ -213,7 +230,7 @@ impl<K: Kind> Contents<K> {
         if !folders.is_empty() {
             // "Docs/a" and "docs/b" lie in the same folder on Windows, but far from each other in this list
             for (x, on) in entries.iter().zip(&mut on).filter(|(_, on)| !**on) {
-                *on = folders.has(&io::key_of(&x.path));
+                *on = folders.has_in_folders(&io::key_of(&x.path), x.is_folder());
             }
         }
         Ok(heap::gather((0..entries.len() as u32).filter(|&e| on[e as usize])))
@@ -256,7 +273,7 @@ impl<K: Kind> Contents<K> {
         for e in self.choose(which)? {
             let i = list.order[e as usize];
             let item = list.item(i);
-            let Some(name) = item.path.strip_prefix(&prefix) else { continue };
+            let Some(name) = below(&item.path, &prefix) else { continue };
             let p = io::local_path(destination, name);
             if item.folder {
                 folders.insert(p.clone());

@@ -193,6 +193,8 @@ pub struct ArchiveView {
     list: Rc<ArchiveList>,
     bar: Rc<CompositionBar>,
     worker: LatestWorker,
+    /// To the first result, as soon as there are any.
+    go_there: Cell<bool>,
     places: Cell<Places>,
     texts: RefCell<Texts>,
     /// The folder under what is held, if any.
@@ -222,6 +224,7 @@ impl ArchiveView {
             list: ArchiveList::new(),
             bar: CompositionBar::new(),
             worker: LatestWorker::default(),
+            go_there: Cell::default(),
             places: Cell::default(),
             texts: RefCell::default(),
             drop_folder: RefCell::default(),
@@ -267,7 +270,7 @@ impl ArchiveView {
         self.search.on_enter.set(when(me, Self::go_to_results));
         let to_results = me.clone();
         self.search.on_key(move |e| {
-            let view = to_results.upgrade().filter(|v| e.vk == key::DOWN && v.list.count() > 0);
+            let view = to_results.upgrade().filter(|v| e.vk == key::DOWN && (v.worker.busy() || v.list.count() > 0));
             if let Some(view) = &view {
                 view.go_to_results();
             }
@@ -393,11 +396,7 @@ impl ArchiveView {
             s.scroll.set(0.0);
         }
         let folder = s.folder.take();
-        self.browse(&folder, false);
-        if scroll > 0.0 {
-            self.list.layout();
-            self.list.scroll_to(scroll, true);
-        }
+        self.browse_at(&folder, false, scroll);
         if self.ui().focused().is_none() {
             self.ui().focus(Some(&self.list.this()), false);
         }
@@ -417,6 +416,9 @@ impl ArchiveView {
     // ---- where we are
 
     pub fn browse(&self, folder: &str, remember: bool) {
+        self.browse_at(folder, remember, 0.0);
+    }
+    fn browse_at(&self, folder: &str, remember: bool, scroll: f64) {
         let (Some(model), s) = (self.model(), &self.session) else { return };
         let found = model.path(model.find_folder(folder)).to_string();
         let before = s.folder.replace(found.clone());
@@ -436,12 +438,12 @@ impl ArchiveView {
         self.up.enable(!found.is_empty());
         self.list.select_none();
         self.list.set_focus_row(None, false);
-        self.refresh(false);
+        self.refresh(Some(scroll));
     }
     pub fn search(&self, text: &str) {
         *self.session.query.borrow_mut() = text.into();
         self.list.select_none();
-        self.refresh(false);
+        self.refresh(Some(0.0));
     }
     fn stop_searching(&self) {
         if self.searching.get() {
@@ -450,15 +452,20 @@ impl ArchiveView {
         }
     }
     fn go_to_results(&self) {
-        if self.list.count() > 0 {
+        if self.worker.busy() {
+            // what is on the screen is not what somebody has looked for
+            self.go_there.set(true);
+        } else if self.list.count() > 0 {
             self.ui().focus(Some(&self.list.this()), true);
             self.list.set_focus_row(Some(0), true);
             self.list.select_only(0);
             self.selection_changed();
         }
     }
-    fn refresh(&self, keep_scroll: bool) {
+    /// `scroll`: how far down the new rows begin. None: where the list is.
+    fn refresh(&self, scroll: Option<f64>) {
         let (Some(model), s) = (self.model(), &self.session) else { return };
+        self.go_there.set(false);
         let (folder, sort) = (model.find_folder(&s.folder.borrow()), self.list.sort());
         let query = Query::new(&s.query.borrow());
         let searching = !query.is_empty();
@@ -469,7 +476,7 @@ impl ArchiveView {
         let many = if searching { model.len() } else { model.children(folder).len() };
         if many <= SYNC_LIMIT {
             self.worker.cancel();
-            return self.rows_ready(rows(&model, &StopToken::new()), query, keep_scroll);
+            return self.rows_ready(rows(&model, &StopToken::new()), query, scroll);
         }
         // Too much for one frame. The old rows stay until the new ones are there.
         let me = self.me.clone();
@@ -478,7 +485,7 @@ impl ArchiveView {
             move |stop| Some(rows(&model, stop)).filter(|_| !stop.stopped()),
             move |rows| {
                 if let Some(view) = me.upgrade() {
-                    view.rows_ready(rows, query.clone(), keep_scroll);
+                    view.rows_ready(rows, query.clone(), scroll);
                 }
             },
         );
@@ -495,7 +502,7 @@ impl ArchiveView {
             }),
         );
     }
-    fn rows_ready(&self, rows: Vec<NodeId>, query: Query, keep_scroll: bool) {
+    fn rows_ready(&self, rows: Vec<NodeId>, query: Query, scroll: Option<f64>) {
         let (Some(model), s) = (self.model(), &self.session) else { return };
         let searching = !query.is_empty();
         self.wait.snap(0.0);
@@ -504,7 +511,11 @@ impl ArchiveView {
         let files = rows.len() as u64 - folders;
         let name = s.focus_name.borrow().clone();
         let focus = rows.iter().position(|&id| !name.is_empty() && model.name(id) == name);
-        self.list.set_rows(rows, searching, query, keep_scroll);
+        self.list.set_rows(rows, searching, query, scroll.is_none());
+        if let Some(scroll) = scroll.filter(|scroll| *scroll > 0.0) {
+            self.list.layout();
+            self.list.scroll_to(scroll, true);
+        }
         if let Some(row) = focus {
             self.list.layout();
             self.list.select_only(row);
@@ -525,6 +536,9 @@ impl ArchiveView {
         self.up.show(!searching);
         self.selection_changed();
         self.relayout();
+        if self.go_there.take() {
+            self.go_to_results();
+        }
     }
     fn step_history(&self, forward: bool) {
         let s = &self.session;
@@ -547,7 +561,7 @@ impl ArchiveView {
             s.sort_column = sort.column as usize;
             s.sort_descending = sort.descending;
         }
-        self.refresh(true);
+        self.refresh(None);
     }
     fn sort_by(&self, column: Column) {
         let now = self.list.sort();
@@ -605,16 +619,23 @@ impl ArchiveView {
                 t!("Unfurl {} selected to {}", n, beside_it),
             ],
         };
+        // A search may be done while the menu is open. "Selected" must not stand for everything then.
+        let still = move |view: &Self| view.list.selected_count() as u64 == count;
         let into = |folder: PathBuf| {
             when(&self.me, move |view: &Self| {
                 let Choice { entries, prefix, what } = view.choice();
-                view.app().extract_into(entries, prefix, folder.clone(), what);
+                if still(view) {
+                    view.app().extract_into(entries, prefix, folder.clone(), what);
+                }
             })
         };
+        let ask = when(&self.me, move |view: &Self| {
+            if still(view) {
+                view.extract_chosen();
+            }
+        });
         vec![
-            MenuItem::new(to, Icon::Extract, when(&self.me, Self::extract_chosen))
-                .help(t!("Extract to a folder"))
-                .shortcut("Ctrl+E"),
+            MenuItem::new(to, Icon::Extract, ask).help(t!("Extract to a folder")).shortcut("Ctrl+E"),
             MenuItem::new(here, Icon::FolderOpen, into(beside.clone()))
                 .help(t!("Extract to the folder of the archive")),
             MenuItem::new(into_new, Icon::FolderAdd, into(beside.join(&name)))
@@ -703,7 +724,9 @@ impl ArchiveView {
         if !self.can_change() {
             return self.say_only_read();
         }
-        let paths: Vec<String> = picked.iter().map(|&id| model.path(id).into()).collect();
+        // an archive can have a file with the name of a folder
+        let end = |id| if model.node(id).folder { "/" } else { "" };
+        let paths: Vec<String> = picked.iter().map(|&id| format!("{}{}", model.path(id), end(id))).collect();
         let totals = self.list.selection_totals();
         let (one, bytes) = (picked.len() == 1, format::size(totals.size));
         let what = if one {

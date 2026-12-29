@@ -186,7 +186,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - No two files of a version lie at the same place in the stream. Contents move from name to name between versions, so whoever takes a place from an older version asks `Older` whether it is `taken` or
   `reserved`, and what stays gets its places before anybody else does.
 - A folder that could not be made gets no attributes or times. A file may stand in its place.
-- What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one.
+- What belongs to a folder is asked of `Family`, for extracting as for deleting: for Windows "Docs/a" and "docs/b" lie in the same one. A file with the name of the folder does not belong to it: "notes/" in `UpdateRequest::remove` is the
+  folder, "notes" the file if there is one.
 
 **Files**
 - A file that has lost a part must never pass for complete. `Source::is_complete` compares what has been read of it with what should have been, at every part and in the end,

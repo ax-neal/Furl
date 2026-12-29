@@ -566,7 +566,8 @@ pub struct Stats {
 #[derive(Clone, Default, Debug)]
 pub struct UpdateRequest {
     pub add: Vec<Input>,
-    /// Archive paths; a folder path removes everything below it.
+    /// Archive paths; a folder path removes everything below it. An archive can have a file and a folder of the same name:
+    /// "notes" is the file then, "notes/" always the folder.
     pub remove: Vec<String>,
     pub comment: Option<String>,
 }
@@ -734,7 +735,7 @@ pub struct ExtractOptions<'a> {
     pub threads: u32,
     /// Asked once per existing file, never concurrently: before anything is written, and in the middle of the work about files that others have made meanwhile. None = replace.
     pub on_conflict: Option<&'a (dyn Fn(&ConflictInfo<'_>) -> Conflict + Sync)>,
-    /// Removed from entry paths, for example the folder being browsed.
+    /// A folder that is cut off the paths, for example the one being browsed. What does not lie in it is left out.
     pub strip_prefix: String,
     pub restore_times: bool,
     pub restore_attributes: bool,

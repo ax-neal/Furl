@@ -171,6 +171,15 @@ impl ArchiveList {
     pub fn set_rows(&self, rows: Vec<NodeId>, searching: bool, query: Query, keep_scroll: bool) {
         // Follow the focused file to its new place when only the order changed.
         let focused = self.focus_row().and_then(|row| self.rows.borrow().get(row).copied());
+        // What is selected can always be seen. Somebody may have clicked on one of the old rows while these were on their way.
+        {
+            let mut selection = self.selection.borrow_mut();
+            let left: Vec<NodeId> = rows.iter().copied().filter(|&id| selection.has(id)).collect();
+            if left.len() != selection.count {
+                selection.clear();
+                left.into_iter().for_each(|id| selection.set(id, true));
+            }
+        }
         *self.rows.borrow_mut() = rows;
         self.drop_row.set(None);
         self.searching.set(searching);

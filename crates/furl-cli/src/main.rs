@@ -739,7 +739,9 @@ fn delete(o: &Options) -> Code {
             if missing {
                 return 1;
             }
-            request.remove = which.iter().map(|&i| a.entries()[i as usize].path.clone()).collect();
+            let end = |e: &Entry| if e.is_folder() { "/" } else { "" };
+            request.remove =
+                which.iter().map(|&i| &a.entries()[i as usize]).map(|e| format!("{}{}", e.path, end(e))).collect();
         }
         Err(e) => return fail(e),
     }

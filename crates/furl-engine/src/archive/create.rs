@@ -121,8 +121,10 @@ fn leave_out_unreadable(
 /// replace.
 #[derive(Default)]
 pub struct Going {
-    /// Folders with everything below them.
+    /// Files or folders, these with everything below them.
     removed: Family,
+    /// What has to be a folder.
+    folders: Family,
     /// Files, exactly as they are called: for Windows "a.txt" and "A.txt" are one name, but an archive can have both.
     alone: HashSet<String>,
     /// What new files take the place of, as the system compares names, or exactly. A file only replaces a file.
@@ -145,7 +147,12 @@ impl Going {
             going.alone.make_room();
             going.alone.insert(x.path.clone());
         }
-        request.remove.iter().filter(|p| !going.alone.contains(*p)).for_each(|p| going.removed.add(p));
+        for p in request.remove.iter().filter(|p| !going.alone.contains(*p)) {
+            match p.strip_suffix('/') {
+                Some(folder) => going.folders.add(folder),
+                None => going.removed.add(p),
+            }
+        }
         for f in found {
             let by = if f.folder { &mut going.by_folders } else { &mut going.by_files };
             let (to, name) = match names.contains(&f.name) {
@@ -160,11 +167,11 @@ impl Going {
     /// `name`: as it stands in the archive, see `Originals`.
     pub fn takes(&self, folder: bool, path: &str, name: &str) -> bool {
         let by = if folder { &self.by_folders } else { &self.by_files };
-        if by.same.contains(name) || self.alone.contains(path) {
+        if by.same.contains(name) || (!folder && self.alone.contains(path)) {
             return true;
         }
         let key = io::key_of(path);
-        by.alike.contains(&key) || self.removed.has(&key)
+        by.alike.contains(&key) || self.removed.has(&key) || self.folders.has_in_folders(&key, folder)
     }
 }
 
@@ -573,6 +580,13 @@ mod tests {
         }
         for path in ["new/A.txt", "Exact"] {
             assert!(!going.takes(true, path, path), "{path}: a file does not take the place of a folder");
+        }
+        // a file and a folder with the same name
+        let items = [item("notes", false), item("notes", true), item("notes/child", false)];
+        for (asked, goes) in [("notes", [true, false, false]), ("notes/", [false, true, true])] {
+            let request = UpdateRequest { remove: vec![asked.into()], ..Default::default() };
+            let going = Going::new(&request, &[], &items, &HashSet::new());
+            assert_eq!(items.each_ref().map(|x| going.takes(x.folder, &x.path, &x.path)), goes, "{asked}");
         }
     }
 }

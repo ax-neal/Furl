@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use furl_engine::{Archive, ArchiveInfo, Entry, StopToken};
+use furl_engine::{Archive, ArchiveInfo, Entry, StopToken, key_of};
 
 use super::names::{Query, compare_names, name_key};
 use crate::base::kinds::{KINDS, Kind, KindTotals, kind_of, type_name};
@@ -175,9 +175,13 @@ impl ArchiveModel {
     pub fn find_folder(&self, path: &str) -> NodeId {
         let mut at = ROOT;
         for part in path.split('/').filter(|part| !part.is_empty()) {
-            let fits = |&&id: &&NodeId| self.node(id).folder && self.name(id) == part;
-            match self.children(at).iter().find(fits) {
-                Some(&id) => at = id,
+            let folders = || self.children(at).iter().copied().filter(|&id| self.node(id).folder);
+            let alike = || {
+                let key = key_of(part);
+                folders().find(|&id| key_of(self.name(id)) == key)
+            };
+            match folders().find(|&id| self.name(id) == part).or_else(alike) {
+                Some(id) => at = id,
                 None => break,
             }
         }
@@ -197,6 +201,8 @@ impl ArchiveModel {
         nodes.push(Node { folder: true, ..Default::default() });
         // By parent and name. Whole paths would have to be read again for each of their levels.
         let mut folders: HashMap<(NodeId, &str), NodeId> = HashMap::new();
+        // "Docs/a" and "docs/b" lie in one folder on Windows. The engine extracts and deletes them together, so they are shown that way.
+        let mut alike: HashMap<(NodeId, String), NodeId> = HashMap::new();
         // Entries come sorted by path, so the folder of one entry is nearly always the folder of the one before it.
         let mut last: (&str, NodeId) = ("", ROOT);
         for (i, e) in entries.iter().enumerate().filter(|(_, e)| !e.path.is_empty()) {
@@ -208,15 +214,17 @@ impl ArchiveModel {
                 for part in folder.split('/').take_while(|_| !folder.is_empty()) {
                     let end = from + part.len();
                     at = *folders.entry((at, part)).or_insert_with(|| {
-                        nodes.push(Node {
-                            from: i,
-                            path_end: end as u32,
-                            name_at: from as u32,
-                            parent: at,
-                            folder: true,
-                            ..Default::default()
-                        });
-                        nodes.len() as u32 - 1
+                        *alike.entry((at, key_of(part))).or_insert_with(|| {
+                            nodes.push(Node {
+                                from: i,
+                                path_end: end as u32,
+                                name_at: from as u32,
+                                parent: at,
+                                folder: true,
+                                ..Default::default()
+                            });
+                            nodes.len() as u32 - 1
+                        })
                     });
                     from = end + 1;
                 }
@@ -237,8 +245,10 @@ impl ArchiveModel {
                 continue;
             }
             let id = *folders.entry((last.1, name)).or_insert_with(|| {
-                nodes.push(Node { folder: true, ..node });
-                nodes.len() as u32 - 1
+                *alike.entry((last.1, key_of(name))).or_insert_with(|| {
+                    nodes.push(Node { folder: true, ..node });
+                    nodes.len() as u32 - 1
+                })
             });
             let known = &mut nodes[id as usize];
             known.entry = Some(i);
