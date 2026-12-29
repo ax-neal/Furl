@@ -290,8 +290,15 @@ folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.
 level is that from the settings, its kind the one chosen last. Several selected files become one archive, although Explorer starts Furl once
 for each: the first one waits a moment for more. Switching off removes exactly what was written.
 
+Windows 11 has two of these menus, one that opens first and the old one behind "Show more options". Furl is in both, once in each, with the same commands. The first one only takes what comes as a package, and Windows wants an administrator
+for that. So it is there for installed copies, for everybody who uses the PC; in any other copy the entry is in the old menu alone. If Windows does not take the package, nobody is told: the entry in the old menu is there as before. Whoever signs in
+on a PC for the very first time finds it in the first menu from the second time on. For folders alone, versions 23H2 and 24H2 of Windows need their updates: as they came out they show no app there. On Windows 10 the installer brings nothing of all this; whoever changes to Windows 11 has it from the next update of Furl on.
+
+Since the end of 2026 Windows gives this first menu another form, step by step (KB5127936): all that comes from apps is below "App extensions" there, and only Shift leads to the old menu. Furl is below "App extensions" then. Whoever wants it in the menu itself
+switches it on under "Customize menu", the last line of it. That is a choice of the person, so Furl never makes it.
+
 The entry is there for any number of files and folders. For more than 100 archives it only has "Furl here" and "Furl into an archive...", because each of them would be
-extracted in a window of its own.
+extracted in a window of its own. Where Furl is in the first menu of Windows 11 the old one does that from 16 on: otherwise Windows would show the entry twice in the first.
 
 In a copy that came with the installer the switches count for everybody who uses the PC. Their tooltip says so, and Windows asks for permission. If
 that is refused the switch goes back, with the message "Windows did not allow that change." In any other copy they count for this user only,
@@ -345,7 +352,7 @@ Versions 1.0 and 1.1 were installed for one user, in AppData. Such a copy goes w
 What it had switched on stays on, `.furl` files open with Furl from then on, and a button on the taskbar leads to the new one. If it is at
 work just then it stays, and the new copy tries again whenever it starts. Settings are in the profile of each user, as before.
 
-For all this the installer calls the app without a window: "--register" writes the Explorer entries for everybody, "--state" tells which ones
+For all this the installer calls the app without a window: "--register" writes the Explorer entries for everybody and adds the package for the menu of Windows 11, "--state" tells which ones
 there are, "--leave-old-copy" does what is said above, and "--clean-up" is for the uninstaller, which takes back everything that was written.
 
 ### Dialogs

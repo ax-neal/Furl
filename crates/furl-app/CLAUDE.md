@@ -19,7 +19,8 @@ Somebody waits for every one of these threads: what it does goes through `or_err
 ## What people want from it
 
 - Easy to read, and no space wasted. Everything that can be pressed shows clearly when the mouse is over it and when it is pressed, also with a contrast theme.
-- One entry in the right-click menu of Explorer, "Furl", with everything else in its submenu. Never a second one.
+- One entry in the right-click menu of Explorer, "Furl", with everything else in its submenu. Never a second one. Windows 11 has two such menus, and each of them has it once: `shell/explorer.rs` writes it into the registry, and
+  [crates/furl-menu](../furl-menu/CLAUDE.md) shows the same in the new menu, if `shell/package.rs` could add it to Windows.
 - "Furl here" makes an ordinary archive, and asks nothing but whether to include what lies elsewhere, if links lead there. The kind that was chosen last is remembered, but never the self-extracting one: that is for one archive only.
 - Nothing pops up by itself, nothing takes the focus, nothing is downloaded or installed without being told to.
 

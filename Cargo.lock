@@ -200,6 +200,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "furl-menu"
+version = "1.5.6"
+dependencies = [
+ "embed-resource",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "furl-tests"
 version = "1.5.6"
 dependencies = [

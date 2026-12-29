@@ -16,6 +16,9 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 - A damaged `.furl` archive: Furl extracts every file that the damage has not reached, and names the others. Until now it stopped at the first bad place. `furl t` and "Test archive" name all damaged files, also for ZIP and 7z.
 - Furl speaks Simplified Chinese (简体中文). It takes the language of Windows, and the globe in the settings changes it at once. The command line and the right-click menu stay English for now.
+- Windows 11: "Furl" is in the menu that opens with a right click, and no longer only under "Show more options". It has the same commands there, for any number of files and folders. The installer and this update bring it for everybody
+  who uses the PC, and the switch for it is the one that you know from the settings. The newest updates of Windows put the entries of all apps under "App extensions"; "Customize menu", the last line of the menu, brings Furl up from there.
+  A copy that you have only unpacked stays in the old menu, because Windows wants an administrator for that.
 - The app starts quicker: its window is there after 90 ms instead of 120 on a fast PC. Making the window larger or smaller takes less work as well.
 - A better animation while Furl works: the roll turns evenly instead of in jerks, a finished one is pulled tight, and an unfurled ribbon opens without a jump and swings until it lies still.
 - Compact UI is easier to read: text is as large as in the normal look now, and as much fits into a window as before.
@@ -50,7 +53,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - The app: if the disk is full in the middle of extracting, Furl says where that is which there was room for. An update whose download breaks off says so, instead of that the file is not what it should be, and so does a second window that wants to update at the same time.
 - The totals after a job count what was really packed or extracted, so without the files that you skip.
 - "Test archive" in the app uses no more processor threads than the settings allow.
-- Windows 11: if more than 15 files were selected, the menu could have an entry "Furl" on top that opened nothing. It is gone, but for archives.
+- Windows 11: if more than 15 files were selected, the menu could have an entry "Furl" on top that opened nothing. With the updates of Windows it is gone; only a copy that nobody has installed still has it with archives.
 
 ## 1.5.6
 

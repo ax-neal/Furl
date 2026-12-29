@@ -103,7 +103,8 @@ the PC gets the processor and the disk first, so that nothing stutters. At the e
 
 **Right-click menu.** One entry, "Furl", opens to all commands. "Furl here" packs files and folders at once, and "Furl into an archive..." asks for
 name and kind first. Archives of all kinds also have "Unfurl here" and "Unfurl to...". A job from there has a small window, which closes by itself a second after all
-went well. Windows 11 shows the entry under "Show more options".
+went well. On Windows 11 the entry is in the menu that opens first; only for a copy that nobody has installed it is under "Show more options". The newest updates of Windows put the entries of all apps under "App extensions": "Customize menu", the last line of the menu,
+brings Furl up from there.
 
 **Links.** A link in a folder can lead to something outside of it that you do not want to pass on. Before any of that gets into an archive, Furl shows you these links and what they lead
 to, and asks.
@@ -232,10 +233,10 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 ## Building
 
 Needs [Rust](https://rustup.rs) (rustup takes the version from `rust-toolchain.toml`), the C++ build tools of Visual Studio with a Windows SDK (for
-the linker, the C runtime and the resource compiler) and PowerShell 7. The installer also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+the linker, the C runtime, the resource compiler and MakeAppx) and PowerShell 7. The installer also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```
-.\build.ps1 -ProgramsOnly       target\release\FurlApp.exe, furl.exe and Furl.sfx
+.\build.ps1 -ProgramsOnly       target\release\FurlApp.exe, furl.exe, Furl.sfx and FurlMenu.dll
 .\build.ps1                     also what people get, in dist\: a folder, the same as a ZIP file, and the installer
 cargo test --profile sizes      the tests, a few minutes
 ```

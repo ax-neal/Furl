@@ -3,7 +3,7 @@ they take is known from the last time (target/suite.json). Every process has a f
 
     python tools/suite.py [--only NAME,...] [--seeds FROM-TO] [--limit SECONDS] [words of cargo...]
 
-NAME: unit, codecs, formats, inside, archives, versions, images, cli, app, or a part of the name of a test. --seeds 2-41: all that with other contents, once for
+NAME: unit, codecs, formats, inside, archives, versions, images, cli, app, menu, or a part of the name of a test. --seeds 2-41: all that with other contents, once for
 each of these numbers. The usual contents are always the same, so they never find what one folder in thirty has. What fails says with which number, and
 FURL_SEED=number shows it again, with the same build: a part of the contents comes from the test program itself.
 
@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIMES = os.path.join(ROOT, "target", "suite.json")
 ONE_BY_ONE = ("archives", "formats", "versions", "images", "codecs", "cli")  # programs whose tests get a process each
 AT_ONCE = 16
-NAMES = {"furl_engine": "unit", "FurlApp": "app", "furl-app": "app"}
+NAMES = {"furl_engine": "unit", "FurlApp": "app", "furl-app": "app", "FurlMenu": "menu"}
 # with LLVM's linker, as `cargo sizes`
 FAST = ["--profile", "sizes", *(["--config", "target.x86_64-pc-windows-msvc.linker='rust-lld'"] if os.name == "nt" else [])]
 

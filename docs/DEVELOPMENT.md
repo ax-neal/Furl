@@ -7,7 +7,7 @@ Building, testing, measuring and releasing. How the source is organised, and the
 What it takes stands in the [README](../README.md#building). The flags of all builds are in `.cargo/config.toml` (static C runtime, AVX2).
 
 ```
-.\build.ps1 -ProgramsOnly        target\release\FurlApp.exe, furl.exe and Furl.sfx; takes minutes, because all code is optimised as one
+.\build.ps1 -ProgramsOnly        target\release\FurlApp.exe, furl.exe, Furl.sfx and FurlMenu.dll; takes minutes, because all code is optimised as one
 .\build.ps1                      what people get, in dist\: folder, ZIP file, installer (Inno Setup 6), and the package for Linux
 ./build-linux.sh                 the tool for Linux alone, in dist\: furl-<version>-linux-x64.tar.gz; in Git Bash or on any Linux, with nothing but Rust
 cargo sizes -p furl-cli          target\sizes\furl.exe, 8 seconds after a change: for everything but timing. Tests and fuzzer are built like that, too
@@ -34,7 +34,7 @@ python tools/fuzz.py             the stages of the fuzzer side by side, 40 secon
 cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|leftovers|folders|versions|images|formats] [--guard]
                                  one after the other; a failure prints the command that repeats it
 .\tools\image-test.ps1           images of a drive that is in use, for real: makes a virtual disk as drive X:, and Windows mounts what comes out; administrator rights
-.\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry for itself, also over a copy of 1.1.1 (old.iss);
+.\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry and a package of its own, also over a copy of 1.1.1 (old.iss);
                                  administrator rights and what build.ps1 has made. Only needed if the installer, the updater or the entries in Explorer have changed
 python tools/sanitize.py         codecs, archives and damaged files under AddressSanitizer, four minutes; after changes to code that is `unsafe`, and before a release
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one
@@ -132,4 +132,5 @@ The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG
 - Programs for others come from `build.ps1`. It builds `-p furl-app -p furl-cli` and nothing else: cargo joins the features of all it builds at a time, and the engine's `testing`, with which memory can be refused, is for the fuzzer alone. It also takes
   the paths of this PC, with the name of its user, out of them.
 - The installer works for everybody who uses the PC. All it wants to have done in Explorer or to an old copy it leaves to the app, see `docs/DESIGN.md`.
+- `Furl.msix`, `FurlMenu.dll` and `Furl.png` bring Furl into the right-click menu of Windows 11. They are in the installer only: a copy that somebody has unpacked could not use them.
 - A new version of the format, or codecs that make something new, need examples in `crates/furl-tests/tests/released`, made with the released program (`make.py` there).

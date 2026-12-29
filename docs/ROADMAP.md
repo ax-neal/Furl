@@ -19,7 +19,7 @@ new ones. Pushing and releasing is left to the owner.
   of the format begins on `experimental`, which takes over what `dev` has.
 - **The next release, 1.5.7,** has corrections above all: last backups that `--keep` could delete, and other findings of an audit of 1.5.6 and of a review of everything that can go wrong. It also has the owner's wishes below. It waits for the owner's word.
 - **After that, 1.6** with version 5 of the format, from `experimental`.
-- **On GitHub:** #13 and #14 are planned. Pull request #15 is answered and closed.
+- **On GitHub:** #13 and #14 are on `dev`. Pull request #15 is answered and closed.
 
 ## Wishes
 
@@ -36,8 +36,8 @@ Open:
 - [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
 - [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). On `dev`: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
-- [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
-  Verify that users can start compression from a selection of files or folders without opening “Show more options”.
+- [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). On `dev`: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
+  It takes no certificate, but a way that Microsoft calls one for trying things out, see [below](#for-the-owner). Tried in virtual machines ([what and where](RESEARCH.md#the-right-click-menu-of-windows-11-29-december)); nobody has used it on a real PC yet.
 - [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The pull request is answered and closed since 29 December: it was good work, but `base/simd` on `experimental` does the same for ARM64 already, its
   `furl.exe` starts another program beside it without a look at what that is, and nobody here can test such a processor. After version 5 a build out of `base/simd` with the 16-byte instructions of x86-64 would be a small step, as a download of its own. Whether Furl is to support them is up to the owner.
 
@@ -128,6 +128,9 @@ Pull requests #1 to #8, #10 and #12 and issue #9 were checked point by point, by
 
 ## For the owner
 
+- **Is Furl to be in the menu of Windows 11 the way it is on `dev` now?** Its package is not signed. Windows takes that from an administrator, but Microsoft [says](https://learn.microsoft.com/windows/msix/package/unsigned-package) that it is for trying things out and not for giving a program to many people. If a later Windows
+  refuses it, the entry is only in the old menu, as in 1.5.6, and nothing else is lost. Without it fewer and fewer people find Furl there at all: since October 2026 updates of Windows take "Show more options" away, step by step. With a signature it would be the proper way, and the same package: only its publisher changes. That signature costs nothing at SignPath Foundation (if they take a project that is a week old, and builds have to come from GitHub instead of this PC),
+  from 69 euros a year at Certum, and the programs would be signed as well.
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
   longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.
