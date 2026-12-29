@@ -244,6 +244,9 @@ pub fn local_path(folder: &Path, name: &str) -> PathBuf {
     p
 }
 
+#[cfg(test)]
+thread_local!(static FLUSHED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
+
 /// What stands where an archive is going to be made or changed. Two jobs that change the same one at the same time both begin with what is there, and what one of them has added would be gone with the other.
 #[derive(Default)]
 pub struct Original {
@@ -398,6 +401,11 @@ impl NewFile {
     }
     /// Gives the file its name, in one step that nothing can come between. Returns the path that it has in the end.
     pub fn put_in_place(mut self, web_mark: &[u8], there: There) -> Result<PathBuf> {
+        // Windows and Linux write names to the disk before contents. If the power fails in between, the old archive is gone and the new one full of zeros,
+        // and what was in there may be nowhere else any more.
+        if let (There::IsStill(Original { facts: Some(_), .. }), Some(file)) = (&there, &self.file) {
+            file.flush()?;
+        }
         self.close();
         set_web_mark(&self.temporary, web_mark);
         let keep_existing = match there {
@@ -484,6 +492,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Who changes an archive only has the old one until the new one is on the disk, and not only in the memory of the system.
+    #[test]
+    fn a_changed_archive_is_on_the_disk() {
+        let folder = Folder::new("flushed");
+        let path = folder.0.join("a.furl");
+        let flushed = || FLUSHED.with(core::cell::Cell::get);
+        let mut before = flushed();
+        for (there, flushes) in [(false, 0), (true, 1)] {
+            let original = if there { Original::hold(&path).unwrap() } else { Original::default() };
+            let new = NewFile::new(&path).unwrap();
+            new.file().write_at(0, if there { b"two" } else { b"one" }).unwrap();
+            new.put_in_place(b"", There::IsStill(original)).unwrap();
+            assert_eq!(flushed(), before + flushes, "an old one: {there}");
+            before = flushed();
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
     }
 
     #[test]

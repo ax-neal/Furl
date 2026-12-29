@@ -257,6 +257,8 @@ impl File {
     }
     /// Does not come back before everything that has been written is on the disk, in whatever caches it was.
     pub fn flush(&self) -> Result {
+        #[cfg(test)]
+        crate::archive::io::FLUSHED.with(|n| n.set(n.get() + 1));
         if again(|| unsafe { fdatasync(self.raw()) }) != 0 { Err(last_error(&self.path)) } else { Ok(()) }
     }
     pub fn set_size(&self, n: u64) -> Result {

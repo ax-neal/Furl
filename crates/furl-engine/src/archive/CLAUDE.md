@@ -146,6 +146,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **What somebody has already**
 - A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.
+- Whoever replaces an archive by a changed one calls `flush()` first (`put_in_place`): systems write names to the disk before contents, and what was in the old one may be nowhere else. A new archive does without, as its
+  sources are still there.
 - What was free when somebody looked may be taken when it is written. Whatever has not been allowed to replace something is made in a way that fails if there is a file already (`FileTarget::make_new`), and then the question
   is asked again, or the next number tried. A look beforehand is only there to ask early. An answer is about one file as it was then (`Said`, `Occupant`): `may_go` compares that right before it is replaced (`put`), and asks again if it is another one.
 - Whoever makes an archive out of one that is there takes `Original::hold()` before anything is read from it, and gives it to `put_in_place()`. It keeps away others who want to change the archive, but nobody who reads it, and notices what other programs have done to it.
