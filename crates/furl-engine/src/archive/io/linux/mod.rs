@@ -156,7 +156,9 @@ impl File {
     fn for_us_alone(mut self) -> Result<Self> {
         let s = self.facts()?;
         self.claim = Claim::to(s.st_dev, s.st_ino);
-        let good = self.claim.is_some() && self.lock(F_WRLCK, WRITER);
+        // Somebody else may have replaced it, and be done, between the moment when it was opened and this one. Then this file has no name any more, and what is in the new one would be lost.
+        let is_still_there = || identity(&self.path) == self.identity();
+        let good = self.claim.is_some() && self.lock(F_WRLCK, WRITER) && is_still_there();
         if good { Ok(self) } else { Err(error_of(EAGAIN as u32, &self.path)) }
     }
     /// Lasts longer than the file is open, for as long as anybody has it.
@@ -648,6 +650,12 @@ mod tests {
         assert!(File::open_to_replace(&at("a")).is_err() && File::open_to_change(&at("a"), false).is_err());
         assert_eq!((old.identity(), File::open(&at("a")).is_ok()), (identity(&at("a")), true));
         drop(old);
+        // somebody opens it, and before he can say that it is his, another one has replaced it
+        let opened = File::open_there(&at("a"), O_RDWR).unwrap();
+        fs::write(at("new"), b"12").unwrap();
+        rename(&name_for(&at("new")), &name_for(&at("a")), true).unwrap();
+        assert!(opened.for_us_alone().is_err());
+        assert!(File::open_to_change(&at("a"), false).is_ok(), "the new one is free");
 
         let (from, to) = (name_for(&at("a")), name_for(&at("b")));
         fs::write(at("b"), b"b").unwrap();
