@@ -374,6 +374,39 @@ What did not:
 **Single files are another matter.** Text of 5 to 50 MB in one file takes 1.3 to 3 times as long to pack as with zstd (webster 132 against 87 ms, samba 119 against 39, dickens 62 against 59), and nci, which repeats itself all the time, 227 against 33. The archives are a third to a half smaller. Up to 64 MB of text go the thorough way, because there are not enough blocks for all threads
 otherwise, and the least it takes is one long sort. The goal of the level has never been measured there; it is a fifth of a second at most.
 
+### The branch against 1.5.6 (29 December)
+
+What people get who come from 1.5.6, all in one. Both programs built as for a release, in turns, on 8 cores of a Ryzen 9 5950X (16 threads), everything on a RAM disk, virus scanner off. The figures above compare with the state of this branch before each step, so they do not add up to these.
+
+| | size | pack, ms | unpack, ms | memory to pack / unpack, MB |
+|---|---:|---:|---:|---:|
+| **`-1`** `silesia.tar` | -5.7 % | 166 / 180 | 95 / 102 | 178 / 211, 263 / 236 |
+| py | -2.6 % | 172 / 184 | 347 / 345 | 234 / 245, 271 / 269 |
+| `media.tar` | 0.0 % | 71 / 77 | 58 / 59 | |
+| **`-2`** `silesia.tar` | -5.9 % | 368 / 356 | 241 / 241 | 365 / 328, 420 / 389 |
+| py | -1.5 % | 782 / 793 | 404 / 389 | 679 / 521, 367 / 358 |
+| `py.tar` | -0.2 % | 217 / 222 | 134 / 140 | 316 / 314, 240 / 167 |
+| x64 | -1.5 % | 158 / 162 | 115 / 115 | 261 / 225, 295 / 284 |
+| `media.tar` | -0.1 % | 78 / 78 | 91 / 74 | |
+| packages | -0.1 % | 566 / 607 | 307 / 311 | 759 / 722, 725 / 704 |
+| headers | -1.5 % | 315 / 297 | 392 / 336 | 288 / 206, 189 / 145 |
+| documents, JSON, CSS | -2.2, -1.3, -1.5 % | 209 / 191, 138 / 124, 113 / 106 | | |
+| webster | 0.0 % | 220 / 189 | | |
+| **`-3`** `silesia.tar` | -7.8 % | 1,694 / 1,497 | 416 / 418 | 1,179 / 861, 822 / 695 |
+| py | -2.4 % | 1,141 / 1,190 | 449 / 403 | 862 / 486, 521 / 488 |
+| `py.tar` | -2.8 % | 1,364 / 1,361 | 219 / 204 | 797 / 517, 623 / 514 |
+| x64 | -0.6 % | 687 / 612 | 162 / 137 | 657 / 341, 330 / 304 |
+| packages | -1.4 % | 8,334 / 8,833 | 2,464 / 2,453 | 2,832 / 1,596, 1,550 / 1,145 |
+| go, `go.tar` | -3.0, -2.9 % | | 1,041 / 945, 199 / 200 | |
+
+1.5.6 / this branch, the best of 3 to 11 runs. A few percent of time are no difference here.
+
+- **Of 36 sets** 16 get smaller at `-1`, 27 at `-2` and 25 at `-3`. One gets larger by more than 0.05 %: `photos2` at `-2`, by 0.053 % (20 KB). There a megabyte is nearly a tie between sorting and LZ, and LZ gets it since sorting has to be 3.9 instead of 3 % ahead. On the sets for choosing, 3, 3.3 and 3.6 % all make samba 0.53 % larger and
+  nothing else smaller, and 4.5 % makes `packages` 0.04 % larger, so 3.9 stays. Of 173 kinds of files the worst is `onenote` with +0.45 % at `-2`, which falls on the other side of the limit from which on data counts as dense.
+- **Against zstd** at its default, which `-2` must not fall behind for these two: packages 0.56 against 0.88 s to pack and 0.34 against 0.62 to unpack. `media.tar` takes 78 ms to pack against 71, and 74 against 47 to unpack; 1.5.6 is no quicker there. With 16 cores it was ahead.
+- **Against 7-Zip** `-mx9`, to unpack at `-3`: `py.tar` 0.20 against 0.56 s, py 0.43 against 1.71, `go.tar` 0.17 against 0.64, with only 8 cores.
+- **Ultra** needs as much memory to pack as Maximum, and less to unpack (py 529 / 354 MB, `silesia.tar` 808 / 560, packages 1,663 / 1,083).
+
 ### Eleven more kinds of files (28 December)
 
 A first look at what was added to the test data on that day from small public files (`bench/downloads.json`), nothing was tuned with it. One archive for each kind in `wide`, in KB; everything that Furl had made was unpacked and compared. The last column compares `-2` of this branch with 7-Zip.

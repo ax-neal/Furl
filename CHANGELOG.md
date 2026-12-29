@@ -4,7 +4,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ## Not released: what is new on the branch `experimental`
 
-- Smaller archives: Silesia, a well-known mixture of files, takes 6 to 7 % less at all levels, and source code 1 to 3 % less at Balanced and Maximum.
+- Smaller archives: Silesia, a well-known mixture of files, takes 6 to 8 % less at all levels, and source code 1 to 3 % less at Balanced and Maximum.
 - Programs for ARM64 (phones, newer Macs, Windows on ARM) take 5 to 6 % less, at all levels.
 - New: pictures in GIF files are opened as well, from Balanced on. They get a quarter to a third smaller; 7-Zip and zstd get nothing out of them. When you extract them they are the very same files again.
 - New: files that stand in others as letters (base64) become files again, from Balanced on: what is attached to e-mails, pictures in web pages and drawings, certificates. If something in there is packed, that is opened as well. A mailbox full of attachments gets 20 to 33 % smaller than before,
@@ -16,9 +16,9 @@ What is new in each version, for people who use Furl. The app shows these lines 
   It is extracted as a virtual disk (.vhdx). Nothing is ever written to a real drive. Drives that Windows cannot copy as they are at one moment, such as those with FAT32, are named, also with `-q`; the exit code is 1 then, and `--keep` leaves all
   earlier versions in place, because one of them may be the last good one.
 - Linux: the command line tool can be built for ARM64 as well (`./build-linux.sh --arm64`), for servers and small computers with such a processor. Archives are the same as on a PC, and those of all earlier versions can be opened.
-- Small folders with text, such as a few files of source code or translations, get up to 6 % smaller from Balanced on, and are packed up to 20 % quicker.
-- Less memory: Maximum needs a quarter to a half less to pack. Balanced needs up to 40 % less to pack folders of small files.
-- Balanced packs 4 to 11 % quicker, single files full of text up to 15 %, for archives of the same size. Fast packs programs 5 to 9 % quicker.
+- Small folders with text, such as a few files of source code or translations, get up to 6 % smaller from Balanced on, and are packed up to a tenth quicker.
+- Less memory: Maximum needs up to a half less to pack. Balanced needs a quarter to a third less to pack folders of small files.
+- Time: Maximum packs large mixed files and programs about a tenth quicker, and Balanced single files full of text. Everything else takes about as long as before. Fast takes up to 8 % longer for mixed data, which it makes 6 % smaller.
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at the higher levels. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - Folders with thousands of small files are unpacked up to 12 % quicker.
 - Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened. An archive that keeps versions gets version 5 as soon as you add something to it.

@@ -58,4 +58,4 @@ takes the settings of whoever uses this PC.
   Windows other than kernel32, user32 and the like goes into the list there.
 - It is built with the feature `extractor` and the profile `small`. There `EXTRACTOR` is true, a constant, and cuts off every way to the rest of the app where it branches, so
   that the compiler leaves it out. `extractor.rs` starts it, `views/unfurl_view.rs` is its page. The app has that page as well (`App::unpack_itself`), for tests and pictures.
-- Anything new in the app that the extractor can reach makes every such archive larger: look at the size of `Furl.sfx` (1.9 MB).
+- Anything new in the app that the extractor can reach makes every such archive larger: look at the size of `Furl.sfx` (2.1 MB; 1.9 before the decoders of version 5 of the format).

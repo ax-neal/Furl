@@ -220,9 +220,8 @@ once a file has come back under an earlier name (since 1.5.0).
 **Format 5 on `experimental`.** The branch combines PNG line filters, revised LZ models, numeric columns and a text mixer. Only Ultra selects the mixer for new blocks.
 Maximum retains the other improvements. Furl 1.5 readers cannot open format 5 archives.
 
-**Results before the split.** The [27 December trials](DREAM-SHEET.md#results) compared three levels on 12 datasets. The experimental `-3` then included the mixer.
-Against `dev`, it made source archives 11–14% smaller but took 25–233% longer to extract them on 16 cores. Those figures describe the earlier build.
-Measure today's Maximum and Ultra separately before quoting either level's performance.
+**The state of 29 December.** `dev` as of bd96a3a is in there. [Against 1.5.6](RESEARCH.md#the-branch-against-156-29-december) up to 8 % smaller, about as quick, with up to a half less memory; archives of all 16 released versions were opened, changed and given versions. Only Ultra foretells text by many contexts, so `-3` unpacks
+source code two to four times as quickly as 7-Zip.
 
 ### Release checklist
 
@@ -230,6 +229,8 @@ Measure today's Maximum and Ultra separately before quoting either level's perfo
 - **Refresh published results.** Run `bench/compare.py` for all four compression levels, including `bigfolder`. Update the README, benchmark tables, chart and figures in [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 - **Linux:** the tests have to run there once: `tools/linux/tests.sh` builds them here and runs them in WSL, in four minutes. For all of them it needs `libarchive13t64` and `7zip` there.
 - **New pictures of the app** for the README: the window of a job has a third button now.
+- **Two tests that now and then only go well alone,** both from `dev`. `at_a_terminal`: Ctrl+C in the moment between "Password:" and the reading of the line is lost on Windows, and has to be pressed once more (`answer` in `console/windows.rs`; 1 of 15 with 16 at a time). `links_and_all_else_together`: Windows refuses to rename the folder that
+  stands for a drive (1 of 100), although this process has no file open in there, and half a millisecond later it does it. Nothing was wrong in any archive.
 - **After the release:** examples of version 5 for `tests/released`, made with the released program.
 
 **Pull requests #1 to #8 and #10, and issue #9 on GitHub** came on 25 December, from audits of 1.4.1. The owner wants every claim checked, also for whether it fits the project; valid improvements are welcome. All have been checked by now, by reading and where possible by trying. Nothing of their code has been taken or run.
@@ -260,8 +261,8 @@ What is not taken, and why:
 
 Not decided: a mistake in a job of the app leaves its window working for ever (#8), and devices in 7z archives become empty files (#5).
 
-**For version 5 of the format** (#9): a longer context for encrypted blocks (kind, start of the group, number of the block), and the header as part of the context of the index. Neither is a hole: a group would need 65,537 blocks for every byte, blocks have checksums in the encrypted index, and whoever changes the header without the password
-can only keep the archive from opening, or lead to an earlier index that is still in the file.
+**In version 5 of the format** (#9), since 29 December on `experimental`: a longer context for encrypted blocks (kind, start of the group, number of the block), and the header as part of the context of the index and of the pages of archives that keep versions. Neither had been a hole: a group would have needed
+65,537 blocks for every byte, blocks have checksums in the encrypted index, and whoever changed the header without the password could only keep the archive from opening, or lead to an earlier index that was still in the file. `FORMAT.md` says under "File" how it is done.
 
 ## Tasks
 

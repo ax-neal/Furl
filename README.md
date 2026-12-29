@@ -219,7 +219,7 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 
 - New archives need Furl 1.5 or later; older versions say so. Furl opens all archives that older versions have made.
 - One archive is one file; Furl opens archives in several parts but does not make them.
-- What makes an archive self-extracting takes 1.9 MB. It needs the same processor as Furl does. Windows warns about programs from the internet that nobody
+- What makes an archive self-extracting takes 2.1 MB. It needs the same processor as Furl does. Windows warns about programs from the internet that nobody
   has signed; whoever has a certificate can sign them like any other program.
 - Links in archives of other kinds are not extracted; the list of files that were left out says so. Changing a TAR or ZIP archive
   keeps them, and everything else that Windows does not know, like owners and modes, as it was. 7z archives with links in them
