@@ -1586,6 +1586,33 @@ fn links_and_a_drive_that_goes_meanwhile() {
     }
 }
 
+/// A file that seems to be empty is not read. If its drive goes away after the listing, nobody knows whether it is: folders can be behind.
+#[test]
+fn an_empty_file_on_a_drive_that_goes_meanwhile() {
+    let _alone = alone();
+    let s = Scratch::new("empty-gone");
+    save(s.join("far/log"), "all that was in there");
+    save(s.join("last/bell"), "bell");
+    let (archive, inputs) = (s.join("a.furl"), ["far", "last"].map(|x| Input::from(s.join(x))));
+    let shot = || good(snapshot(&archive, &inputs, &at_level(Level::Fast), NO_PROGRESS, &never()), "a snapshot");
+    shot();
+    save(s.join("far/log"), "");
+    let (far, away) = (s.join("far"), s.join("away"));
+    when_listed("bell", move || fs::rename(&far, &away).unwrap());
+    let r = shot();
+    assert!(r.stale.is_some() && r.skipped.len() == 1, "{:?}, {:?}", r.stale, r.skipped);
+    let to = s.fresh();
+    good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
+    assert_eq!(load(to.join("far/log")), b"all that was in there");
+    // and when it is there again it is empty indeed
+    fs::rename(s.join("away"), s.join("far")).unwrap();
+    let r = shot();
+    assert!(r.stale.is_none() && r.skipped.is_empty(), "{:?}, {:?}", r.stale, r.skipped);
+    let to = s.fresh();
+    good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
+    assert_eq!(load(to.join("far/log")), b"");
+}
+
 /// The same behind a link in another place, which nobody follows this time as another one leads to the same place: what the version before has under its name is out of reach, and not deleted.
 #[test]
 fn two_links_and_a_drive_that_goes_meanwhile() {

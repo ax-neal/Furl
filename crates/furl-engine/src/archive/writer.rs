@@ -552,6 +552,12 @@ impl<'a> Writer<'a> {
             io::refresh(part.iter_mut().map(|s| &mut s.found));
             Ok(())
         })?;
+        // One that has gone since then, for example with its drive, would pass for empty, as nobody reads it. Then its last backup could be deleted.
+        for (i, s) in sources.iter().enumerate().filter(|(_, s)| s.found.size == 0 && s.found.unsure) {
+            if let Err(e) = s.found.open() {
+                works.fail(s, i, e);
+            }
+        }
 
         let bytes: u64 = sources.iter().map(|s| s.found.size).sum();
         let level = works.options.level;

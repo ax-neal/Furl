@@ -29,6 +29,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - Adding to an archive or deleting from it is safe if the power fails right afterwards: the old archive only goes when the new one is on the disk for sure. Archives with versions always did that.
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
+- A file that looked empty when Furl listed it, and whose drive went away before it was read, went into the archive as an empty one. Now Furl names it, and its last backup stays.
 - While Furl asks about links, a file or folder can become a link to another place. Nothing from there gets into the archive any more without a question of its own.
 - "Skip" while extracting: Furl wrote its file all the same if the one in the way was gone by the time you answered.
 - The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
