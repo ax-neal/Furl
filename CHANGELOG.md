@@ -6,6 +6,9 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Important
 
+- Security: a file that is packed with LZ4 (`.lz4`, `.tar.lz4`) could make Furl start a program. If a program called `lz4.exe` lay in the same folder, for example because both came in one download, opening the file was enough: the library of Windows that
+  Furl uses for such files starts a program for what it cannot unpack itself. On Windows 10 the same went for `.zst`, `.lz` and `.lzma` files with programs called `zstd.exe`, `lzip.exe` and `lzma.exe`. All versions of Furl since 1.0 have this mistake, the app
+  as well as the command line; this update closes it. Self-extracting archives never had it.
 - Important if you use `--keep`: the last backup of a file could be deleted while the file itself could not be read. That happened in rare cases with links to folders, with a drive that went away while Furl was at work, and with
   two folders of the same name in one backup. Now this backup stays, and so do the earlier versions.
 - Important if you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that

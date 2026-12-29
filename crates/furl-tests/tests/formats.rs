@@ -966,6 +966,23 @@ fn gzip_files() {
     }
 }
 
+/// The library of Windows cannot unpack LZ4 and would start a program of that name instead. Nobody may hear that such a file is no archive.
+#[test]
+fn files_packed_in_a_way_that_is_unknown_here() {
+    let s = Scratch::new("unknown-way");
+    // header, one block as it is, end
+    let text = b"hello, hello";
+    let mut lz4 = b"\x04\x22\x4d\x18\x60\x40\x82".to_vec();
+    lz4.extend_from_slice(&(text.len() as u32 | 1 << 31).to_le_bytes());
+    lz4.extend_from_slice(text);
+    lz4.extend_from_slice(&[0; 4]);
+    save(s.join("a.txt.lz4"), &lz4);
+    match open_with(s.join("a.txt.lz4"), "") {
+        Ok(a) => assert_eq!(good(a.whole(0), "LZ4"), text),
+        Err(e) => assert_eq!(e.code, Errc::Unsupported, "{e:?}"),
+    }
+}
+
 #[test]
 fn rar_archives() {
     let s = Scratch::new("rar");

@@ -172,7 +172,7 @@ The name of a new archive decides on its format; the app has a list to choose fr
 | 7z | yes | yes | yes, the names are encrypted as well |
 | TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST | yes | yes | |
 | RAR, ISO, CAB, LZH, WIM, XAR, CPIO, RPM, AR and DEB, ARJ, DMG, VHD, MSI, CHM, UDF, SquashFS, WARC | yes | | open |
-| single files packed with gzip, bzip2, xz, zstd, lz4, lzip, lzma, compress | yes | | |
+| single files packed with gzip, bzip2, xz, zstd, lzip, lzma, compress; lz4 on Linux | yes | | |
 
 All of them are packed with all cores, which makes TAR.GZ, TAR.BZ2 and large ZIP files several times faster than with the usual
 tools. ZIP and GZIP are read by Furl itself. For the rest it uses the library behind the `tar` command that is a part of Windows, and

@@ -40,10 +40,12 @@ macro_rules! libarchive {
             unsafe fn load() -> Option<Self> {
                 let library = system::libarchive()?;
                 let name = |s: &'static str| CStr::from_bytes_with_nul(s.as_bytes()).unwrap();
-                Some(Self {
+                let mut library = Self {
                     $($support: library.find(name(concat!("archive_", stringify!($support), "\0"))),)*
                     $($name: library.find(name(concat!("archive_", stringify!($name), "\0")))?,)*
-                })
+                };
+                library.leave_out_what_it_cannot();
+                Some(library)
             }
         }
     };
@@ -117,6 +119,30 @@ libarchive! {
 }
 
 impl Library {
+    /// Every build has a function for every filter. Those that were made without one of them say so when it is called, or start a program
+    /// of that name, "xz" or "bzip2", wherever Windows finds one, in the current folder as well. Neither is of any use here.
+    unsafe fn leave_out_what_it_cannot(&mut self) {
+        let packing =
+            [&mut self.write_add_filter_bzip2, &mut self.write_add_filter_xz, &mut self.write_add_filter_zstd];
+        for filter in packing {
+            let a = (self.write_new)();
+            *filter = filter.filter(|add| !a.is_null() && add(a) == OK);
+            (self.write_free)(a);
+        }
+        let unpacking = [
+            &mut self.read_support_filter_bzip2,
+            &mut self.read_support_filter_lzma,
+            &mut self.read_support_filter_xz,
+            &mut self.read_support_filter_lzip,
+            &mut self.read_support_filter_zstd,
+            &mut self.read_support_filter_lz4,
+        ];
+        for filter in unpacking {
+            let a = (self.read_new)();
+            *filter = filter.filter(|add| !a.is_null() && add(a) == OK);
+            (self.read_free)(a);
+        }
+    }
     /// An error if this system does not have it, or one that is too old.
     pub fn get() -> Result<&'static Library> {
         // tried once; the library stays loaded
@@ -145,4 +171,44 @@ pub unsafe fn wide_at(p: *const Wide) -> Option<String> {
 /// With a zero at the end.
 pub fn c_string(s: &str) -> std::ffi::CString {
     std::ffi::CString::new(s.replace('\0', "")).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On Windows 11 that goes for LZ4, on Windows 10 for nearly all of them.
+    #[test]
+    fn it_never_starts_other_programs() {
+        let Ok(lib) = Library::get() else { return println!("there is no libarchive here") };
+        let unpacking = [
+            ("gzip", lib.read_support_filter_gzip),
+            ("bzip2", lib.read_support_filter_bzip2),
+            ("compress", lib.read_support_filter_compress),
+            ("lzma", lib.read_support_filter_lzma),
+            ("xz", lib.read_support_filter_xz),
+            ("lzip", lib.read_support_filter_lzip),
+            ("zstd", lib.read_support_filter_zstd),
+            ("lz4", lib.read_support_filter_lz4),
+            ("rpm", lib.read_support_filter_rpm),
+        ];
+        let packing = [
+            ("gzip", lib.write_add_filter_gzip),
+            ("bzip2", lib.write_add_filter_bzip2),
+            ("xz", lib.write_add_filter_xz),
+            ("zstd", lib.write_add_filter_zstd),
+        ];
+        unsafe {
+            let (from, to) = ((lib.read_new)(), (lib.write_new)());
+            for (name, add) in unpacking {
+                assert!(add.is_none_or(|add| add(from) == OK), "unpacking {name}");
+            }
+            for (name, add) in packing {
+                assert!(add.is_none_or(|add| add(to) == OK), "packing {name}");
+            }
+            (lib.read_free)(from);
+            (lib.write_free)(to);
+        }
+        assert!(lib.read_support_filter_gzip.is_some() && lib.write_add_filter_gzip.is_some());
+    }
 }

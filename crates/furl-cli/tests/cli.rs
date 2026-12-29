@@ -16,6 +16,108 @@ fn furl(folder: &Path, args: &[impl AsRef<OsStr>]) -> (i32, String, String) {
     (done.status.code().unwrap(), text(done.stdout), text(done.stderr))
 }
 
+/// Writes down in the file `FURL_MARK` that it has been started, if it has the name of another program. That comes before anything else that a
+/// test program does, whatever it is told. So copies of this one can stand for programs that nobody may start.
+extern "C" fn say_that_it_runs() {
+    let Some(mark) = std::env::var_os("FURL_MARK") else { return };
+    let own = std::env::current_exe().unwrap_or_default();
+    let name = own.file_stem().unwrap_or_default();
+    if !name.to_string_lossy().starts_with("cli") {
+        _ = std::fs::write(mark, name.as_encoded_bytes());
+        std::process::exit(0);
+    }
+}
+#[used]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+static FIRST: extern "C" fn() = say_that_it_runs;
+
+/// libarchive can be told to start programs for what it cannot do itself, and does so without being told if it was built without a filter: any program
+/// of that name, from the current folder as well. Whoever opens a file that came with such a program must not start it.
+#[test]
+fn no_other_program_is_started() {
+    let s = Scratch::new("cli-others");
+    let (work, own, path) = (s.join("work"), s.join("own"), s.join("path"));
+    let ending = std::env::consts::EXE_SUFFIX;
+    let names = "lz4 lzop lrzip grzip zstd zstdcat unzstd pzstd xz unxz xzdec lzma unlzma lzip plzip lunzip bzip2 bunzip2 pbzip2 gzip gunzip zcat pigz compress \
+                 uncompress uudecode 7z 7za 7zr 7zz tar bsdtar zip unzip rar unrar cabextract cpio rpm2cpio sh cmd";
+    let this = std::env::current_exe().unwrap();
+    for folder in [&work, &own, &path] {
+        std::fs::create_dir_all(folder).unwrap();
+        for name in names.split_whitespace() {
+            let to = folder.join(format!("{name}{ending}"));
+            std::fs::hard_link(&this, &to).or_else(|_| std::fs::copy(&this, &to).map(|_| ())).unwrap();
+        }
+    }
+    let furl = own.join(format!("furl{ending}"));
+    std::fs::copy(env!("CARGO_BIN_EXE_furl"), &furl).unwrap();
+    // libraries that lie beside it are its own, but not those of the folder somebody is in
+    for name in ["7z.dll", "archiveint.dll", "7z.so", "libarchive.so.13"] {
+        std::fs::hard_link(&this, work.join(name))
+            .or_else(|_| std::fs::copy(&this, work.join(name)).map(|_| ()))
+            .unwrap();
+    }
+    let usual = std::env::var_os("PATH").unwrap_or_default();
+    let all = [&path].into_iter().cloned().chain(std::env::split_paths(&usual));
+    let all = std::env::join_paths(all).unwrap();
+    // what has been started by it
+    let started_by = |program: &Path, args: &[&str], mark: &str| {
+        let mark = s.join(mark);
+        let mut c = Command::new(program);
+        c.args(args).current_dir(&work).env("PATH", &all).env("FURL_MARK", &mark).stdin(std::process::Stdio::null());
+        c.output().unwrap();
+        std::fs::read(&mark).ok().map(|name| String::from_utf8(name).unwrap())
+    };
+    // they would tell
+    for (i, folder) in [&work, &own, &path].into_iter().enumerate() {
+        let said = started_by(&folder.join(format!("lz4{ending}")), &["-d", "-q"], &format!("known {i}"));
+        assert_eq!(said.as_deref(), Some("lz4"), "a program that is started does not say so");
+    }
+
+    let text = b"hello, hello, hello";
+    let begins: [(&str, &[u8]); 15] = [
+        ("lz4", b"\x04\x22\x4d\x18\x60\x40\x82\x05\0\0\x80hello\0\0\0\0"),
+        ("old.lz4", b"\x02\x21\x4c\x18\x06\0\0\0\x50hello"),
+        ("zst", b"\x28\xb5\x2f\xfd\x20\x05\x29\0\0hello"),
+        ("lz", b"LZIP\x01\x0c"),
+        ("lzma", b"\x5d\0\0\x80\0\xff\xff\xff\xff\xff\xff\xff\xff\0"),
+        ("xz", b"\xfd7zXZ\0\0\x04\xe6\xd6\xb4\x46"),
+        ("bz2", b"BZh91AY&SY"),
+        ("gz", b"\x1f\x8b\x08\0\0\0\0\0\0\x03"),
+        ("Z", b"\x1f\x9d\x90"),
+        ("lzo", b"\x89LZO\0\x0d\x0a\x1a\x0a"),
+        ("lrz", b"LRZI\0\x06"),
+        ("grz", b"GRZipII\0\x02\x04:)"),
+        ("uu", b"begin 644 a.txt\n"),
+        ("rpm", b"\xed\xab\xee\xdb\x03\0\0\0"),
+        ("cab", b"MSCF\0\0\0\0"),
+    ];
+    save(work.join("in/a.txt"), text);
+    let mut names = Vec::new();
+    for (kind, begin) in begins {
+        for name in [format!("a.txt.{kind}"), format!("a.tar.{kind}")] {
+            save(work.join(&name), [begin, &text.repeat(100)].concat());
+            names.push(name);
+        }
+    }
+    let new = "furl zip 7z tar tar.gz tar.bz2 tar.xz tar.zst tar.lz4 tar.lz tar.lzma tar.Z rar iso cab cpio";
+    names.extend(new.split_whitespace().map(|kind| format!("new.{kind}")));
+    std::thread::scope(|scope| {
+        for some in names.chunks(names.len().div_ceil(8)) {
+            let (furl, started_by) = (&furl, &started_by);
+            scope.spawn(move || {
+                for name in some {
+                    for args in [&["a", name, "in"][..], &["t", name], &["x", name, "-y", "-o", "out"]] {
+                        let started = started_by(furl, args, &format!("mark {name}"));
+                        assert_eq!(started, None, "furl {args:?} starts a program");
+                    }
+                }
+            });
+        }
+    });
+    assert!(work.join("new.zip").exists() || !furl_tests::with_library(), "nothing has been tried");
+}
+
 #[test]
 fn everyday_use() {
     let s = Scratch::new("cli");
