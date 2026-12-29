@@ -1121,10 +1121,17 @@ impl App {
         let shown = session.folder.borrow().clone();
         let inside = into.unwrap_or_else(|| shown.clone());
         let folder = model.find_folder(&inside);
-        let is_there =
-            |name: &str| model.children(folder).iter().any(|&id| compare_names(model.name(id), name).is_eq());
+        // a file only takes the place of a file, and a folder that of a folder
+        let is_there = |path: &Path, name: &str| {
+            let same = |&&id: &&NodeId| compare_names(model.name(id), name).is_eq();
+            let mut there = model.children(folder).iter().filter(same).peekable();
+            there.peek().is_some() && {
+                let is_folder = path.is_dir();
+                there.any(|&id| model.node(id).folder == is_folder)
+            }
+        };
         let names: Vec<String> = paths.iter().map(|p| name_of(p)).collect();
-        let replaced = names.iter().filter(|name| is_there(name)).count();
+        let replaced = paths.iter().zip(&names).filter(|(path, name)| is_there(path, name)).count();
         let place = |name: &str| if inside.is_empty() { name.into() } else { format!("{inside}/{name}") };
         let inputs =
             paths.iter().zip(&names).map(|(path, name)| Input { source: path.clone(), archive_path: place(name) });

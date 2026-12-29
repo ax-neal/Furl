@@ -1723,6 +1723,24 @@ fn other_archives(r: &Report) {
     s.app.delete_from_archive(vec!["docs".into()]);
     let attached = || s.app.model().is_some_and(|m| m.archive().is_some());
     r.check(!s.app.working() && attached(), "and nothing gets in or out by another way");
+    // What is there already is only replaced by something of the same sort, and only then somebody has to say so.
+    let real = std::env::temp_dir().join(format!("furl-replaces-{}", std::process::id()));
+    std::fs::create_dir_all(real.join("docs")).unwrap();
+    for (path, sort, asks) in
+        [(real.join("docs"), "folder", true), (real.join("no folder").join("docs"), "file", false)]
+    {
+        let s = stage();
+        open(&s, "D:\\Backups\\Harbour.furl");
+        s.app.add_to_archive(vec![path], None);
+        let question = top(&s).map_or(String::new(), |w| w.label());
+        r.check(
+            question.starts_with("Replace \"docs\"") == asks,
+            format!("a {sort} called like a folder in there: \"{question}\""),
+        );
+        s.app.cancel_job();
+        s.wait_for(|| !s.app.working());
+    }
+    std::fs::remove_dir_all(&real).unwrap();
     // After a change, until the file has been read again
     open(&s, "D:\\Backups\\Harbour.tar.gz");
     let old = s.app.model().unwrap().detached();
