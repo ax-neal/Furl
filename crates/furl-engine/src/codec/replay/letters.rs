@@ -187,7 +187,7 @@ pub fn runs(
     file: &[u8], stretches: impl IntoIterator<Item = Range<usize>>, from: usize, most: usize,
     mut found: impl FnMut(Run),
 ) {
-    let mut seen = from;
+    let (mut seen, mut none_before) = (from, 0);
     for s in stretches {
         let mut at = s.start;
         while at < s.end {
@@ -197,7 +197,7 @@ pub fn runs(
                 let ends = (0..32).filter(|k| letters >> k & 1 != 0 && (*k == 31 || letters >> (k + 1) & 1 == 0));
                 let lines = ends.map(|k| ((letters << (31 - k)).leading_ones(), k));
                 let (_, k) = lines.max().unwrap_or((1, 0));
-                let (run, to) = run_at(file, seen, at + k as usize, most);
+                let (run, to) = run_at(file, seen, at + k as usize, most, &mut none_before);
                 if let Some(run) = run {
                     found(run);
                 }
@@ -208,15 +208,48 @@ pub fn runs(
     }
 }
 
-/// The run that the letter at `at` belongs to, but nothing from before `from`, and hardly more than `most` bytes. Also returns from where on to look for others.
-fn run_at(file: &[u8], from: usize, at: usize, most: usize) -> (Option<Run>, usize) {
-    // The end of a line can be written like that, and then its last letter is none of these.
-    let is_written = |i: usize| i > from && file[i - 1] == b'\\' && file.get(i) == Some(&b'n');
-    let at = at + usize::from(is_written(at));
+/// The run that the letter at `at` belongs to, but nothing from before `from`, and hardly more than `most` bytes. Also returns from where on to look for others. Before
+/// `none_before` nothing is base64 that looks like a number at first.
+fn run_at(file: &[u8], from: usize, at: usize, most: usize, none_before: &mut usize) -> (Option<Run>, usize) {
+    let at = at + usize::from(is_written(file, from, at));
     let alphabet = match alphabet_at(file, from, at) {
         Ok(x) => x,
         Err(to) => return (None, to),
     };
+    let first = run_in(file, from, at, most, alphabet);
+    if alphabet == Alphabet::Base64 {
+        return first;
+    }
+    // Bytes that are all alike can look like a hexadecimal number in base64, as zeros do: "AAAA". If other letters follow, right behind it or in the next line, it was none. Whoever went on from there could begin in the
+    // middle of a group of four, and would get other bytes than those that somebody has written.
+    let all = Alphabet::Base64.values();
+    let end = first.1;
+    let next = end
+        + if file.get(end).is_some_and(|c| all[usize::from(*c)] != NONE) {
+            0
+        } else {
+            between_lines(file, end, all).map_or(0, <[u8]>::len)
+        };
+    // There can be thousands of numbers in one line. Whoever looked through the rest of it behind each of them would never come to an end, so what is no base64 is looked at once.
+    if at >= *none_before && file.get(next).is_some_and(|c| all[usize::from(*c)] != NONE) {
+        let other = run_in(file, from, at, most, Alphabet::Base64);
+        let size = |x: &(Option<Run>, usize)| x.0.as_ref().map_or(0, |run| run.size);
+        // what stands behind a number by chance is short
+        if size(&other) > 2 * size(&first) {
+            return other;
+        }
+        if other.0.is_none() {
+            *none_before = other.1;
+        }
+    }
+    first
+}
+/// The end of a line can be written like that, and then its last letter is none of these.
+fn is_written(file: &[u8], from: usize, i: usize) -> bool {
+    i > from && file[i - 1] == b'\\' && file.get(i) == Some(&b'n')
+}
+/// The same if somebody knows whose letters they are.
+fn run_in(file: &[u8], from: usize, at: usize, most: usize, alphabet: Alphabet) -> (Option<Run>, usize) {
     let (values, group) = (alphabet.values(), alphabet.group());
     let most = if alphabet == Alphabet::Base64 { most / 3 * 4 } else { most * 2 };
     let is_letter = |i: usize| file.get(i).is_some_and(|c| values[usize::from(*c)] != NONE);
@@ -237,7 +270,7 @@ fn run_at(file: &[u8], from: usize, at: usize, most: usize) -> (Option<Run>, usi
     let start_of = |i: usize, most: usize| {
         let least = from.max(i.saturating_sub(most));
         let n = file[least..i].iter().rev().take_while(|c| values[usize::from(**c)] != NONE).count();
-        i - n + usize::from(is_written(i - n))
+        i - n + usize::from(is_written(file, from, i - n))
     };
     let mut begin = start_of(at, usize::MAX);
     let mut end = end_of(begin, most);
@@ -317,11 +350,16 @@ fn alphabet_at(file: &[u8], from: usize, at: usize) -> Result<Alphabet, usize> {
     // Digits alone may be numbers as people write them. The first other letter tells, but not one that belongs to the end of a line.
     let rest = &file[at..file.len().min(at + AHEAD)];
     let is_one = |i: &usize| rest[*i].is_ascii_alphabetic() && (*i == 0 || rest[i - 1] != b'\\');
-    let Some(i) = (0..rest.len()).find(is_one) else { return Err(at + rest.len()) };
-    match rest[i] {
-        b'a'..=b'f' => Ok(Alphabet::Small),
-        b'A'..=b'F' => Ok(Alphabet::Capital),
-        _ => Err(at + i),
+    let i = (0..rest.len()).find(is_one).unwrap_or(rest.len());
+    match rest.get(i) {
+        Some(b'a'..=b'f') => return Ok(Alphabet::Small),
+        Some(b'A'..=b'F') => return Ok(Alphabet::Capital),
+        _ => {}
+    }
+    // Digits in one piece with other letters, or so many of them, are none that people write. Otherwise it goes on with the line that is not like that, from its beginning.
+    match rest[..i].iter().rposition(|c| all[usize::from(*c)] == NONE) {
+        None => Ok(Alphabet::Base64),
+        Some(k) => Err(at + k + 1),
     }
 }
 /// What stands behind a line, if letters follow.

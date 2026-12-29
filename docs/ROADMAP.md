@@ -55,6 +55,7 @@ Done on `experimental`, with what `dev` has. [Against 1.5.6](RESEARCH.md#the-bra
 **Open before a release:**
 
 - [ ] **The owner decides whether Ultra is released.** It can be left out in one place, see [Decisions](#decisions).
+- [ ] **Compiled programs take longer than with 1.5.6,** for hardly any gain: `bigfolder` +15, +10 and +35 % to pack at `-1`, `-2` and `-3`, see [the numbers](RESEARCH.md#the-branch-against-156-29-december). The new methods have to be given up earlier there.
 - [ ] **Published numbers** for all levels, `bigfolder` included, in the README, `BENCHMARKS.md` and `HOW-IT-WORKS.md`. Those there are of 1.5.6.
 - [ ] **The package for ARM64** is not part of `release.ps1`; whether it is to be is up to the owner. Nothing has ever run on several cores of such a processor, and the tests have not run on one.
 - [ ] **New pictures of the app** for the README.

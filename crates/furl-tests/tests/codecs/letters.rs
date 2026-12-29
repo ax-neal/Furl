@@ -57,6 +57,59 @@ fn numbers_that_begin_with_digits() {
         assert_eq!((all.len(), all[0].at, all[0].size), (1, 0, text.len()), "{all:?}");
     }
 }
+/// Zeros are "AAAA" in base64, and other bytes that are all alike are other hexadecimal digits. Letters that begin with many of them belong to what follows: all of it has to come out as the bytes that somebody has written,
+/// or nobody recognises the same file beside it.
+#[test]
+fn base64_that_begins_like_a_number() {
+    let mut c = Content::new("like a number");
+    let mut for_words = 0;
+    for alike in [[0; 3], [0x69, 0xa6, 0x9a], [0xd3, 0x4d, 0x34], [0x10, 0x41, 0x04]] {
+        for (width, first) in [(76, 76), (76, 41), (64, 64), (70, 33), (0, 0)] {
+            // digits alone may be numbers as people write them, so the lines before the first other letter do not count, and then it is good luck if these make whole bytes
+            if alike[0] == 0xd3 && first % 4 != 0 {
+                continue;
+            }
+            for times in [5, 20, 33, 199, 1000, 5000] {
+                let typist = Typist { width, first, ..Typist::of_mail() };
+                let bytes = [&alike.repeat(times)[..], &c.make(Kind::Program, 20_000)].concat();
+                let text = typist.set(&bytes);
+                let file = [b"Content-Transfer-Encoding: base64\r\n\r\n", &text[..], b"\r\n--next--\r\n"].concat();
+                let what = format!("{times} times {alike:?}, lines of {width}, the first one has {first}");
+                let all = runs_of_letters(&file);
+                let Some(most) = all.iter().max_by_key(|x| x.size) else {
+                    // one of a few thousand pieces of a program repeats itself as words do
+                    for_words += 1;
+                    assert!(for_words < 2, "{what}: nothing");
+                    continue;
+                };
+                assert!(bytes.ends_with(&check(&file, most, &what)), "{what}: other bytes, from {} on", most.at);
+                let few = if alike[0] == 0xd3 { 20_000 } else { bytes.len() };
+                assert!(most.bytes >= few, "{what}: {} of {} bytes", most.bytes, bytes.len());
+            }
+        }
+    }
+}
+/// Thousands of numbers in one line that other letters follow each time: whoever looks through the rest of the line behind each of them takes minutes for a file. Eight times as much may take eight times as long, and not 64 times.
+#[test]
+fn many_numbers_in_one_line() {
+    let mut c = Content::new("numbers in one line");
+    let mut line = Vec::new();
+    while line.len() < 4 << 20 {
+        let digits = 560 + c.rng.below(140);
+        line.extend((0..digits).map(|_| *c.rng.pick(Typist::SMALL.as_bytes())));
+        line.push(*c.rng.pick(b"ghijk"));
+    }
+    let time = |size: usize| {
+        let one = |_| {
+            let start = std::time::Instant::now();
+            std::hint::black_box(runs_of_letters(&line[..size]));
+            start.elapsed()
+        };
+        (0..5).map(one).min().unwrap()
+    };
+    let (little, much) = (time(line.len() / 8), time(line.len()));
+    assert!(much < little * 24, "{much:?} for eight times of what takes {little:?}");
+}
 /// Whatever stands around them and however they are cut off, nothing may get lost, and nearly all of them have to be found.
 #[test]
 fn any_form() {
@@ -78,7 +131,10 @@ fn any_form() {
         let all = runs_of_letters(&file);
         let found: usize = all.iter().map(|r| r.size).sum();
         // text in other alphabets, zeros and the like do not look like base64 or like hexadecimal numbers
-        assert!(kind != Kind::Random || found * 10 > (to - from) * 9, "{what}: {found} of {}", to - from);
+        // and of a short text, the lines at both ends that were cut off can be more than a tenth
+        let lines = 2 * (typist.width + typist.between.len()) + 16;
+        let enough = found * 10 > (to - from) * 9 || (typist.width != 0 && found + lines > to - from);
+        assert!(kind != Kind::Random || enough, "{what}: {found} of {}", to - from);
         for r in &all {
             check(&file, r, &what);
         }
@@ -115,7 +171,10 @@ fn no_letters_for_bytes() {
         assert!(all.is_empty(), "{what}: {all:?}");
     }
     for kind in [Kind::Text, Kind::Code, Kind::Program, Kind::Random, Kind::Table, Kind::Wide] {
-        assert!(runs_of_letters(&c.make(kind, 300_000)).is_empty(), "{kind:?}");
+        let all = runs_of_letters(&c.make(kind, 300_000));
+        // the machine code is that of this program, which has a list of a thousand letters with the names of what terminals can do
+        let most = if kind == Kind::Program { 2000 } else { 0 };
+        assert!(all.iter().map(|x| x.size).sum::<usize>() <= most, "{kind:?}: {all:?}");
     }
 }
 

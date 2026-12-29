@@ -1208,7 +1208,8 @@ fn attached_and_beside_it() {
     save(both.join("mail.eml"), mail);
     for way in [Balanced, Little, Folder, Maximum, Ultra] {
         let [one, both] = [&one, &both].map(|x| good(pack(&archive, x, &way.options()), "size").bytes_packed);
-        assert!(both < one * 103 / 100, "{way:?}: {one} bytes without the mail, {both} with it");
+        // the notes take the same, however little is left of the files
+        assert!(both < one + 4500, "{way:?}: {one} bytes without the mail, {both} with it");
         round_trip(&s, &s.join("both"), &way.options(), &format!("{way:?}"));
     }
 }

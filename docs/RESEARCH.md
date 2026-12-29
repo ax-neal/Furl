@@ -405,7 +405,29 @@ What people get who come from 1.5.6, all in one. Both programs built as for a re
   nothing else smaller, and 4.5 % makes `packages` 0.04 % larger, so 3.9 stays. Of 173 kinds of files the worst is `onenote` with +0.45 % at `-2`, which falls on the other side of the limit from which on data counts as dense.
 - **Against zstd** at its default, which `-2` must not fall behind for these two: packages 0.56 against 0.88 s to pack and 0.34 against 0.62 to unpack. `media.tar` takes 78 ms to pack against 71, and 74 against 47 to unpack; 1.5.6 is no quicker there. With 16 cores it was ahead.
 - **Against 7-Zip** `-mx9`, to unpack at `-3`: `py.tar` 0.20 against 0.56 s, py 0.43 against 1.71, `go.tar` 0.17 against 0.64, with only 8 cores.
-- **Ultra** needs as much memory to pack as Maximum, and less to unpack (py 529 / 354 MB, `silesia.tar` 808 / 560, packages 1,663 / 1,083).
+- **Ultra** needs about as much memory to pack as Maximum, and less to unpack. Best of 6 runs, seconds to pack / unpack and MB of memory, on the same 8 cores:
+
+  | | `-3` | s | MB | `-4` | s | MB | 7-Zip `-mx9` | s |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|
+  | `py.tar` | 17,338,473 | 1.35 / 0.21 | 502 / 599 | 15,186,397 | 2.18 / 1.10 | 594 / 429 | 20,099,252 | 25.0 / 0.60 |
+  | py | 17,127,451 | 1.18 / 0.38 | 477 / 514 | 14,988,261 | 1.84 / 1.16 | 564 / 335 | 20,021,623 | 21.1 / 1.73 |
+  | `silesia.tar` | 39,048,090 | 1.20 / 0.32 | 842 / 713 | 36,145,843 | 2.84 / 1.79 | 895 / 577 | 48,690,074 | 53.2 / 1.39 |
+  | x64 | 17,385,834 | 0.63 / 0.11 | 339 / 303 | 16,571,602 | 1.42 / 1.01 | 347 / 213 | 20,496,190 | 18.9 / 0.63 |
+  | `go.tar` | 19,738,740 | 1.28 / 0.18 | 469 / 581 | 16,933,669 | 2.28 / 1.29 | 523 / 411 | | |
+  | go | 19,267,905 | 1.28 / 1.06 | 490 / 473 | 16,613,959 | 2.07 / 1.72 | 509 / 291 | | |
+  | media | 23,274,843 | 0.68 / 0.43 | 296 / 156 | 23,265,612 | 0.65 / 0.43 | 296 / 156 | | |
+  | packages | 108,505,005 | 9.20 / 2.58 | 1,629 / 1,193 | 98,180,520 | 14.7 / 7.72 | 1,602 / 1,126 | | |
+
+- **A large folder of compiled programs takes longer.** `bigfolder`, 5.9 GB, 1.5.6 / this branch, best of 3 in turns, on an SSD:
+
+  | | size | pack, s | |
+  |---|---:|---:|---:|
+  | `-1` | 1,210,335,113 / 1,201,610,991 | 3.54 / 4.08 | +15 % |
+  | `-2` | 784,615,012 / 782,739,995 | 15.8 / 17.3 | +10 % |
+  | `-3` | 763,683,506 / 762,752,909 | 28.7 / 38.7 | +35 % |
+
+  Every kind of file that a compiler leaves there takes a quarter to a third longer at `-3`, for a size that is the same within one percent: the new methods are tried and do not win. No other set shows that. Open. One run each of the rest: `-4` 734,331,982 bytes, 84.5 s to pack, 27.6 to unpack; 7-Zip `-mx9` with 8 threads 947,484,594, 313 and 11.9; zstd 1,569,695,415, 10.0 and 12.1.
+  To pack it `-3` takes 1.8 GB of memory instead of 3.2, `-2` 1.3 instead of 1.8.
 
 ### Eleven more kinds of files (28 December)
 
@@ -668,6 +690,9 @@ runs taken out into files of their own): 45 of 329 sets have some, and get up to
   30 ms longer, as much as if their pictures were files of their own.
 - **What is known stays as it is.** An older version can have a mailbox as letters. A new e-mail of 10 KB then took 330: everything was opened, and stored once more. Now a stream or a run of which seven eighths are known stays closed, whatever it is. And letters that also stand in the contents of something packed (a page beside a ZIP file with that page) stay
   letters, so that one is a copy of the other. What is left: a page comes first, and a later version brings an archive with that page. Then its letters are stored as letters, too.
+
+**Letters that look like a number** (29 December). An attachment that begins with zeros begins with "AAAA" in base64, and that can be a hexadecimal number as well. Furl took it for one, gave it up, and went on behind it, in the middle of a group of four letters: all bytes from there on were shifted by a few bits. They came out right, but nobody recognised the same
+file beside it, or found anything in what was packed in there. One of 200 mails with other contents showed it, 285 KB instead of 134. Now such a number is base64 if other letters follow right behind it or in the next line. What turns out to be no base64 is looked at once: a look at the rest of the line behind each number made 16 MB of numbers in one line take 14.7 instead of 0.1 s. A look at a few KB is not enough, the beginning of a program can be too monotonous to tell. What remains: bytes that make nothing but digits (`D3 4D 34`), in lines of which the first one does not end with a whole group.
 
 ### Pictures in GIF files (28 December)
 
