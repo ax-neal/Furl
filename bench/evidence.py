@@ -1,12 +1,14 @@
 """Makes the graphs, sentences and tables with numbers in README.md and docs/BENCHMARKS*.md, and the tables of docs/DREAM-SHEET.md, out of what was measured.
 
-    python bench/evidence.py        docs/images/*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->" in the other pages
+    python bench/evidence.py        all of docs/images/**/*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->" in the other pages
 
 It takes docs/benchmarks.json (our own sets), docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks-threads.json (some of them with one thread and with four), all three from bench/compare.py --json, and
 docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Each set counts the same in a mean, however large it is, and all means are geometric ones of proportions. Ultra appears as soon as
-all of a kind of numbers have it ("Furl -4"). Graphs come first on every page, and tables are folded away: people want to see, and some want to check.
+all of a kind of numbers have it ("Furl -4"). Graphs come first on every page, and tables are folded away: people want to see, and some want to check. So whatever has a table has a graph above it. Two tables in docs/BENCHMARKS.md
+are written by hand, as nobody measures them again with every version: their graphs are drawn from what stands there.
 """
-import json, math, os, re, sys
+import glob, json, math, os, re, sys
+from functools import partial
 
 import behind, chart
 
@@ -38,27 +40,28 @@ REFERENCE, ZSTD, BALANCED = "7-Zip -mx9", "zstd (default, -3)", "Furl -2 (defaul
 LEVELS = [("Furl -1", "Fast"), (BALANCED, "Balanced"), ("Furl -3", "Maximum"), ("Furl -4", "Ultra")]
 MAIN = [*((name, "Furl " + called) for name, called in LEVELS), (ZSTD, "zstd"), ("7-Zip (default, -mx5)", "7-Zip"), (REFERENCE, "7-Zip Ultra")]
 ALL_PROGRAMS = [*MAIN[:5], ("zstd -19 -T0", "zstd -19"), ("lz4 (default, -1)", "LZ4"), *MAIN[5:], ("xz (default, -6)", "xz"), ("brotli (default, -11)", "Brotli"), ("7-Zip BZip2 -mx9", "BZip2"), ("7-Zip PPMd -mx9", "PPMd"), ("zpaq -m5", "ZPAQ")]
+OWN_PROGRAMS = [*MAIN[:5], ("zstd -T0", "zstd, all threads"), ("zstd -1", "zstd -1"), ("zstd -19 -T0", "zstd -19"), *MAIN[5:]]
 # what people call the public sets
 PUBLIC_NAMES = {
     "enwik8": "Wikipedia as text", "linux-6.12.tar": "Source code of Linux", "govdocs1-001": "PDF and Office files", "kodak": "Photographs (PNG)", "loghub": "Log files of servers", "covertype": "A large table of numbers",
     "minilm.safetensors": "A neural network", "vlc-3.0.21": "A program with its libraries", "ubuntu-24.04.3.tar": "A system, Ubuntu", "freedoom-0.13.0": "A game", "nsynth-test": "Recorded sounds (WAV)", "stanford-dragon": "A 3D scan",
     "github-users": "9,000 tiny files (JSON)", "flowers17": "Photographs (JPEG)",
 }
-# all kinds of files that were measured one by one, in groups that people know
-GROUPS = {
-    "Source code": "assembler basic c c-headers cmake-make build-files cpp cpp-headers csharp css editor-scripts fortran go gpu-code html java javascript kotlin-swift perl python qml rust shaders shell sql tcl-lua templates typescript interface-lists source-maps",
-    "Other text (JSON, XML, logs)": "ini-inf json latex markdown plain-text policies protobuf-text resx-xaml rst-adoc schemas svg text-foreign-utf-8 text-old-encodings text-utf-16 toml-lock translations-po xml yaml logs server-logs usd base64-hex certificates csv",
-    "Office files, PDF, mail": "pdf office-xml word-old rtf spreadsheets onenote postscript mail manuals help-files",
-    "Windows and Linux programs": "dll-x64 dll-x86 dll-dotnet drivers exe so-x64 so-x86 elf-objects coff-objects static-libraries debug-symbols type-libraries resources firmware-efi python-extensions node-extensions",
-    "Programs for ARM, Java, web": "dll-arm64 so-arm32 so-arm64 so-riscv dylib android-dex java-classes java-modules python-bytecode webassembly llvm-bitcode rust-libraries roms signatures",
-    "Packages, packed files": "jar nupkg-whl zip gzip zstd-7z-bz2 cab msi msix disk-images tar",
-    "Photographs and pictures": "jpeg jpeg-2000 png gif bmp tiff tga ppm pcx-sgi webp hdr-exr icons camera-raw metafiles colour-tables",
-    "Sound": "wav flac ogg mp3-m4a opus-aac midi-tracker sound-banks sound-other-numbers",
-    "Video": "raw-video edited-video avi bik mp4 webm-mkv",
-    "Games and 3D": "dds unity-assets unreal-assets unreal-maps game-levels game-paks old-models-maps meshes fbx materials blender trackmania effects",
-    "Databases, science, maps": "sqlite sqlite-made parquet hdf5 numpy float-fields dat-of-any-kind bin-of-any-kind genomes sequencing elevation maps-osm maps-shapes neural-onnx neural-others network-captures",
-    "Fonts and translations": "ttf otf ttc woff bitmap-fonts font-metrics dictionaries language-models locale-tables translations-mo translations-mui translations-qm time-zones",
-}
+# all kinds of files that were measured one by one, in groups and with names that people know: name of the folder=what it is
+GROUPS = {group: dict(kind.split("=") for kind in kinds.split("; ")) for group, kinds in {
+    "Source code": "assembler=Assembler; basic=Visual Basic; c=C; c-headers=C, headers; cmake-make=CMake, make; build-files=Project files of Visual Studio; cpp=C++; cpp-headers=C++, headers; csharp=C#; css=CSS, SCSS; editor-scripts=Scripts for Vim, Emacs; fortran=Fortran; go=Go; gpu-code=CUDA, OpenCL; html=HTML; java=Java; javascript=JavaScript; kotlin-swift=Kotlin, Swift, Gradle; perl=Perl; python=Python; qml=QML; rust=Rust; shaders=Shaders; shell=Shell, PowerShell, batch files; sql=SQL; tcl-lua=Tcl, Lua; templates=Templates for code; typescript=TypeScript; interface-lists=Interfaces (IDL, GIR); source-maps=Source maps (.map)",
+    "Other text (JSON, XML, logs)": "ini-inf=Settings (INI, INF); json=JSON; latex=LaTeX; markdown=Markdown; plain-text=Plain text; policies=Windows policies (ADMX); protobuf-text=Protocol buffers, text; resx-xaml=XAML, RESX; rst-adoc=reStructuredText, AsciiDoc; schemas=XML schemas; svg=Drawings (SVG); text-foreign-utf-8=Other languages, UTF-8; text-old-encodings=Other languages, old encodings; text-utf-16=Text in UTF-16; toml-lock=TOML, lock files; translations-po=Translations (.po); xml=XML; yaml=YAML; logs=Logs of programs; server-logs=Logs of servers; usd=3D scenes (USD); base64-hex=Base64, hexadecimal; certificates=Certificates, signatures; csv=CSV, TSV",
+    "Office files, PDF, mail": "pdf=PDF; office-xml=Word, Excel, PowerPoint; word-old=Office up to 2003 (.doc, .xls); rtf=RTF; spreadsheets=Spreadsheets; onenote=OneNote; postscript=PostScript, EPS; mail=Mail; manuals=Manuals of Unix; help-files=Windows help (.chm)",
+    "Windows and Linux programs": "dll-x64=Windows libraries, 64 bits; dll-x86=Windows libraries, 32 bits; dll-dotnet=.NET libraries; drivers=Windows drivers; exe=Windows programs (.exe); so-x64=Linux libraries, 64 bits; so-x86=Linux libraries, 32 bits; elf-objects=Object files, Linux; coff-objects=Object files, Windows; static-libraries=Static libraries; debug-symbols=Debug symbols (.pdb); type-libraries=Type libraries (.winmd); resources=Resources of programs; firmware-efi=Firmware (.efi); python-extensions=Extensions for Python; node-extensions=Extensions for Node.js",
+    "Programs for ARM, Java, web": "dll-arm64=Windows libraries, ARM64; so-arm32=Linux libraries, ARM, 32 bits; so-arm64=Linux libraries, ARM64; so-riscv=Linux libraries, RISC-V; dylib=macOS libraries; android-dex=Android programs (.dex); java-classes=Java classes; java-modules=Java modules; python-bytecode=Python bytecode; webassembly=WebAssembly; llvm-bitcode=LLVM bitcode; rust-libraries=Rust libraries; roms=ROMs, firmware; signatures=Catalogues of Windows (.cat)",
+    "Packages, packed files": "jar=Java packages (.jar); nupkg-whl=NuGet packages, wheels; zip=ZIP; gzip=GZIP; zstd-7z-bz2=7z, XZ, Zstandard, BZip2; cab=CAB; msi=Windows Installer (.msi); msix=MSIX, APPX, APK; disk-images=Images of disks; tar=TAR",
+    "Photographs and pictures": "jpeg=JPEG; jpeg-2000=JPEG 2000; png=PNG; gif=GIF; bmp=BMP; tiff=TIFF; tga=TGA; ppm=PPM, PGM; pcx-sgi=PCX, SGI; webp=WebP; hdr-exr=HDR, EXR; icons=Icons; camera-raw=Camera RAW; metafiles=Drawings (EMF, WMF); colour-tables=Colour tables",
+    "Sound": "wav=WAV; flac=FLAC; ogg=Ogg Vorbis; mp3-m4a=MP3, M4A; opus-aac=Opus, AAC; midi-tracker=MIDI, tracker music; sound-banks=Sound banks; sound-other-numbers=WAV and AIFF, other numbers",
+    "Video": "raw-video=Not compressed (Y4M); edited-video=For editing (MJPEG, MPEG-2); avi=AVI; bik=Bink, USM; mp4=MP4, MOV; webm-mkv=WebM, MKV",
+    "Games and 3D": "dds=Textures (DDS); unity-assets=Unity; unreal-assets=Unreal, assets; unreal-maps=Unreal, maps; game-levels=Levels of games; game-paks=Data of games (.pak); old-models-maps=Old games, models and maps; meshes=Meshes (STL, PLY, glTF); fbx=FBX; materials=Materials (MaterialX, OSL); blender=Blender; trackmania=Trackmania; effects=Effects",
+    "Databases, science, maps": "sqlite=SQLite, of programs; sqlite-made=SQLite, large tables; parquet=Parquet; hdf5=HDF5; numpy=NumPy; float-fields=Fields of numbers (.fits, .mat); dat-of-any-kind=Files called .dat; bin-of-any-kind=Files called .bin; genomes=Genomes; sequencing=Sequencing; elevation=Elevation; maps-osm=OpenStreetMap; maps-shapes=Maps (shapefiles); neural-onnx=Neural networks (ONNX); neural-others=Neural networks, others; network-captures=Recorded network traffic",
+    "Fonts and translations": "ttf=TrueType (.ttf); otf=OpenType (.otf); ttc=Collections (.ttc); woff=For the web (.woff); bitmap-fonts=Bitmap fonts; font-metrics=Font metrics (.afm); dictionaries=Dictionaries for spelling; language-models=Language models of Windows; locale-tables=Language tables (ICU, NLS); translations-mo=Translations (.mo); translations-mui=Translations of Windows (.mui); translations-qm=Translations of Qt (.qm); time-zones=Time zones",
+}.items()}
 
 
 def mean(proportions):
@@ -77,6 +80,10 @@ def signed(v):
     return "same" if abs(v) < .0005 else f"{v:+.1%}".replace("%", " %").replace("-", "\u2212")
 
 
+def than(v):
+    return f"{abs(v):.0%} {'smaller' if v < 0 else 'larger'}".replace("%", " %")
+
+
 def seconds(v):
     return f"{v:,.0f}" if v >= 99.5 else f"{v:.1f}" if v >= 9.95 else f"{v:.2f}"
 
@@ -92,6 +99,8 @@ class Numbers:
         self.public = {name: public[name] for name in self.about}  # all of them, or it is no fair list
         self.furl = next(iter(self.public.values()))["furl"].replace("furl", "Furl")
         self.cores = next(iter(self.public.values()))["threads"] // 2
+        with open(os.path.join(DOCS, "BENCHMARKS.md"), encoding="utf-8") as f:
+            self.page = f.read()
 
     def has(self, results, name, sets=None):
         return all(tool(results, s, name) for s in sets or results)
@@ -112,16 +121,36 @@ class Numbers:
 
     def groups(self, levels):
         """How much smaller or larger than with 7-Zip Ultra each group of kinds gets, in the mean of its folders, the best one first."""
-        of = {kind: group for group, names in GROUPS.items() for kind in names.split()}
-        if strange := {name.split("/")[1] for name in self.kinds} ^ set(of):
+        if strange := {name.split("/")[1] for name in self.kinds} ^ {kind for kinds in GROUPS.values() for kind in kinds}:
             sys.exit(f"evidence.py: GROUPS and the measured kinds do not agree: {sorted(strange)}")
-        ratio = lambda k, name: k[name.split(" (")[0]] / k[REFERENCE]
-        rows = [(group, [mean(ratio(k, name) for at, k in self.kinds.items() if of[at.split("/")[1]] == group) - 1 for name, _ in levels]) for group in GROUPS]
-        return sorted(rows, key=lambda row: row[1][0])
+        return sorted(((group, self.of_folders(kinds, levels)) for group, kinds in GROUPS.items()), key=lambda row: row[1][0])
+
+    def of_folders(self, kinds, levels):
+        """The same for some kinds. There are two folders of most, collected on different days."""
+        return [mean(k[name.split(" (")[0]] / k[REFERENCE] for at, k in self.kinds.items() if at.split("/")[1] in kinds) - 1 for name, _ in levels]
+
+    def results(self, results, s, programs):
+        """A row for each program that a set was measured with, the smallest archive first."""
+        rows = [(called, called.startswith("Furl"), [t["size"] / 1e6, t["pack"][0], t["unpack"][0]]) for name, called in programs if (t := tool(results, s, name))]
+        return sorted(rows, key=lambda row: row[2][0])
+
+    def by_hand(self, head):
+        """The rows of the table in docs/BENCHMARKS.md that begins like that: name and cells."""
+        lines = self.page[self.page.index(f"\n{head}\n") + 1:].split("\n")[2:]
+        table = lines[:next(i for i, line in enumerate(lines) if not line.startswith("|"))]
+        return [(cells[0], cells[1:]) for line in table for cells in [[c.strip() for c in line.strip("|").split("|")]]]
+
+
+def slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def large(b):
+    return f"{b / 1e9:.1f} GB" if b >= 1e9 else f"{b / 1e6:.0f} MB"
 
 
 def graphs(n):
-    """By name: what draws it for a theme."""
+    """By name: what draws it for a theme. Those with a folder in their name belong to a single set or group and lie next to its table."""
     after = [x for x in LEVELS[1:] if n.has(n.public, x[0])]
     of_kinds = [x for x in LEVELS[1:] if all(x[0].split(" (")[0] in k for k in n.kinds.values())]
     of_own = [x for x in after if n.has(n.own, x[0], MADE_WITH + CONFIRMED + LATER)]
@@ -134,7 +163,33 @@ def graphs(n):
     memory = [(c, c.startswith("Furl"), [mean(tool(n.public, s, name)["memory"][i] for s in n.public) for i in (0, 1)]) for name, c in MAIN if n.has(n.public, name)]
     fit = [(what, n.sizes(results, sets, of_own)) for what, results, sets in ((f"{len(MADE_WITH)} sets that it was made with", n.own, MADE_WITH), (f"{len(CONFIRMED + LATER)} other sets of ours", n.own, CONFIRMED + LATER), (f"{len(n.public)} public collections", n.public, n.public))]
     three = [("Size", "MB"), ("Time to pack", "s"), ("Time to unpack", "s")]
+    # what else it takes, for a gigabyte of each set
+    more = [(c, c.startswith("Furl"), [mean(t["cpu"] / x["bytes"] for t, x in all_) * 1e9, *(mean(t["memory"][i] for t, _ in all_) for i in (0, 1))])
+            for name, c in ALL_PROGRAMS if n.has(n.public, name) for all_ in [[(tool(n.public, s, name), x) for s, x in n.public.items()]]]
+    # each of the sets that were measured with few threads
+    each_of_few = lambda what: [row for s in few for row in [(PUBLIC_NAMES[s], False, None)] + [(c, c.startswith("Furl"), [tool(x, s, name)[what][0] for x in ways.values()]) for name, c in ((BALANCED, "Furl Balanced"), (ZSTD, "zstd"), (REFERENCE, "7-Zip Ultra"))]]
+    cores = n.by_hand("| | 8 cores | 12 cores | 16 cores |")
+    of_cores = lambda i: [(name, [float(cell.split(" / ")[i]) - 1 for cell in cells]) for name, cells in cores]
+    formats = []
+    for name, (size, pack, _, test, _) in n.by_hand("| | size | pack | MB/s | test | MB/s |"):
+        kind, by = name.split(", ")
+        formats += [(kind, False, None)] * (kind not in [x[0] for x in formats if not x[2]])
+        formats.append((by.replace("fast", "Fast").replace("balanced", "Balanced").replace("maximum", "Maximum"), by.startswith("Furl"), [int(size.replace(",", "")) / 1e6, *(float(x.removesuffix(" s")) for x in (pack, test))], kind))
+    formats = [x[:3] for kind in dict.fromkeys(x[0] for x in formats if not x[2]) for x in formats if x[0] == kind or x[3:] == (kind,)]
+    own = sorted(((OWN[s][0], n.sizes(n.own, [s], of_own)) for s in OWN if s in n.own), key=lambda row: row[1][0])
+    single = {f"own/{slug(s)}": partial(chart.beside, title=OWN[s][0], below=f"{large(n.own[s]['bytes'])}, smallest archive first", heads=three, rows=n.results(n.own, s, OWN_PROGRAMS)) for s in OWN if s in n.own}
+    single |= {f"public/{slug(s)}": partial(chart.beside, title=PUBLIC_NAMES[s], below=f"{large(x['bytes'])}, smallest archive first", heads=three, rows=n.results(n.public, s, ALL_PROGRAMS)) for s, x in n.public.items()}
+    single |= {f"kinds/{slug(group)}": partial(chart.both_sides, title=group, below=f"Size against 7-Zip Ultra, {len(kinds)} kinds of files", series=called(of_kinds), left=212,
+                                               rows=sorted(((what, n.of_folders([kind], of_kinds)) for kind, what in kinds.items()), key=lambda row: row[1][0])) for group, kinds in GROUPS.items()}
     return {
+        **single,
+        "own": lambda t: chart.both_sides(t, title, f"Our own {len(own)} sets", own, called(of_own), left=236),
+        "threads-pack-sets": lambda t: chart.beside(t, "Packing with few threads, set by set", "Seconds, the best run", [(w, "s") for w in ways], each_of_few("pack"), left=176),
+        "threads-unpack-sets": lambda t: chart.beside(t, "Unpacking with few threads, set by set", "Seconds, the best run", [(w, "s") for w in ways], each_of_few("unpack"), left=176),
+        "cores-pack": lambda t: chart.both_sides(t, "Packing on 8, 12 and 16 cores", "Time of Balanced against zstd", of_cores(0), ["8 cores", "12 cores", "16 cores"], heads=("Furl is quicker", "zstd is quicker")),
+        "cores-unpack": lambda t: chart.both_sides(t, "Unpacking on 8, 12 and 16 cores", "Time of Balanced against zstd", of_cores(1), ["8 cores", "12 cores", "16 cores"], heads=("Furl is quicker", "zstd is quicker")),
+        "formats": lambda t: chart.beside(t, "ZIP, 7z and TAR made by Furl", "The 212 MB of Silesia, version 1.5", [("Size", "MB"), ("Time to pack", "s"), ("Time to test", "s")], formats),
+        "programs-more": lambda t: chart.beside(t, "Processor time and memory", f"For 1 GB, average of {len(n.public)} public collections", [("Processor time to pack", "s"), ("Memory to pack", "MB"), ("Memory to unpack", "MB")], more),
         "overview": lambda t: chart.beside(t, "What becomes of 1 GB", f"Average of {len(n.public)} public collections that Furl was not made with", three, n.programs(MAIN)),
         "kinds": lambda t: chart.both_sides(t, title, f"Furl at Balanced, {count} kinds of files", n.groups([LEVELS[1]]), ["Balanced"]),
         "kinds-levels": lambda t: chart.both_sides(t, title, f"{count} kinds of files, in {len(n.kinds)} folders", n.groups(of_kinds), called(of_kinds)),
@@ -148,8 +203,10 @@ def graphs(n):
 
 
 def picture(name, drawn, folder):
-    """The tag for a page. What the graph says in numbers is there for those who cannot see it."""
+    """The tag for a page. What the graph says in numbers is there for those who cannot see it, unless a table with them follows."""
     said = re.search(r"<title>(.*?)</title>", drawn)[1].replace('"', "'")
+    if "/" in name:
+        said = said.split(".")[0] + ". The table below has the numbers."
     return f'<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="{folder}images/{name}-dark.svg">\n  <img alt="{said}" src="{folder}images/{name}-light.svg">\n</picture>'
 
 
@@ -157,7 +214,6 @@ def in_words(n):
     """What each level does, in the mean of the public sets."""
     pack, unpack = lambda t: t["pack"][0], lambda t: t["unpack"][0]
     size = lambda name, other: n.against(n.public, n.public, name, other) - 1
-    than = lambda v: f"{abs(v):.0%} {'smaller' if v < 0 else 'larger'}".replace("%", " %")
     quick = lambda name, what: f"{1 / n.against(n.public, n.public, name, REFERENCE, what):.0f}"
     both = all(n.against(n.public, n.public, "Furl -1", ZSTD, what) < 1 for what in (pack, unpack))
     lines = [f"- **Balanced**, the default: {than(size(BALANCED, REFERENCE))} than 7-Zip at its strongest, packed {quick(BALANCED, pack)} times as quickly and unpacked {quick(BALANCED, unpack)} times as quickly.",
@@ -201,14 +257,14 @@ def table(r):
     return "\n".join(lines)
 
 
-def folded(summary, *text):
-    return "\n".join([f"<details>\n<summary>{summary}</summary>\n", *text, "\n</details>"])
+def folded(summary, *text, shown=False):
+    return "\n".join([f"<details{' open' * shown}>\n<summary>{summary}</summary>\n", *text, "\n</details>"])
 
 
-def own_tables(n):
+def own_tables(n, pictures):
     many = lambda x: f", {x['files']:,} files" if x["files"] > 1 else ""
-    large = lambda b: f"{b / 1e9:.1f} GB" if b >= 1e9 else f"{b / 1e6:.0f} MB"
-    return "\n\n".join(folded(f"<b>{title}</b>, {large(n.own[s]['bytes'])}{many(n.own[s])}", f"{what[0].upper()}{what[1:]}.\n", table(n.own[s])) for s, (title, what) in OWN.items() if s in n.own)
+    sets = [s for s in OWN if s in n.own]
+    return "\n\n".join(folded(f"<b>{OWN[s][0]}</b>, {large(n.own[s]['bytes'])}{many(n.own[s])}", f"{OWN[s][1][0].upper()}{OWN[s][1][1:]}.\n", pictures[f"own/{slug(s)}"] + "\n", table(n.own[s]), shown=s == sets[0]) for s in sets)
 
 
 def few_threads(results):
@@ -239,6 +295,14 @@ def public_page(n, pictures):
         programs = json.load(f)
     versions = ", ".join(f"{name} {programs[key]['version']}" for key, name in (("zstd", "zstd"), ("lz4", "LZ4"), ("xz", "xz"), ("brotli", "Brotli"), ("zpaq", "ZPAQ")))
     size = grid(results, lambda s, t: signed(t["size"] / tool(results, s, REFERENCE)["size"] - 1), lambda p: signed(n.against(results, results, p, REFERENCE) - 1))
+    tables = "\n\n".join(f"**{what}**\n\n{table_}" for what, table_ in (
+        ("Size against 7-Zip Ultra, below zero is smaller", size),
+        ("Time to pack in seconds, the best run", grid(results, lambda s, t: seconds(t["pack"][0]))),
+        ("Time to unpack in seconds, the best run", grid(results, lambda s, t: seconds(t["unpack"][0]))),
+        ("Processor time to pack in seconds, all cores together", grid(results, lambda s, t: seconds(t.get("cpu") or 0))),
+        ("Memory to pack in megabytes, at most", grid(results, lambda s, t: f"{t['memory'][0]:,}"))))
+    sets = list(results)
+    each = "\n\n".join(folded(f"<b>{PUBLIC_NAMES[s]}</b>, {large(results[s]['bytes'])} ({s})", pictures[f"public/{slug(s)}"], shown=s == sets[0]) for s in sets)
     data = ["| | What | Files | Bytes | From | Terms |", "|---|---|---:|---:|---|---|"]
     data += [f"| {s} | {n.about[s]['what']} | {n.about[s]['files']:,} | {n.about[s]['bytes']:,} | [{n.about[s]['by']}]({n.about[s]['page']}) | {n.about[s]['terms']} |" for s in results]
     return f"""# Benchmarks with data that everybody can fetch
@@ -266,15 +330,17 @@ That fetches 1.2 GB, checks every file, measures, compares everything that was u
 
 {n.furl}, 7-Zip 26.06, {versions}, on a PC with {n.cores} cores.
 
-{folded("<b>Size</b> against 7-Zip Ultra", "Below zero is smaller." + chr(10), size)}
+What becomes of each collection:
 
-{folded("<b>Time to pack</b>", "In seconds, the best run." + chr(10), grid(results, lambda s, t: seconds(t["pack"][0])))}
+{each}
 
-{folded("<b>Time to unpack</b>", "In seconds, the best run." + chr(10), grid(results, lambda s, t: seconds(t["unpack"][0])))}
+What else it takes:
 
-{folded("<b>Processor time to pack</b>", "In seconds, all cores together: four cores for a second count as four. That is closer to what it costs in energy than the time on the clock." + chr(10), grid(results, lambda s, t: seconds(t.get("cpu") or 0)))}
+{pictures['programs-more']}
 
-{folded("<b>Memory to pack</b>", "In megabytes, at most." + chr(10), grid(results, lambda s, t: f"{t['memory'][0]:,}"))}
+All cores together: four cores for a second count as four. That is closer to what it costs in energy than the time on the clock.
+
+{folded("<b>Tables</b> of size, time, processor time and memory", tables)}
 
 {folded("<b>The data:</b> what it is, where it comes from, on what terms", "Nothing of it comes with Furl. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md)." + chr(10), chr(10).join(data))}
 
@@ -285,11 +351,19 @@ ZPAQ, by far the slowest, was only measured with the sets below 110 MB. zstd, LZ
 def kinds_page(n, pictures):
     raw, files = sum(k["bytes"] for k in n.kinds.values()), sum(k["files"] for k in n.kinds.values())
     levels = [x for x in LEVELS if all(x[0].split(" (")[0] in k for k in n.kinds.values())]
-    lines = ["| Kind | Files | Bytes | 7-Zip Ultra | zstd | " + " | ".join(called for _, called in levels) + " |", "|---|" + "---:|" * (4 + len(levels))]
+    head = ["| Kind | Folder | Files | Bytes | 7-Zip Ultra | zstd | " + " | ".join(called for _, called in levels) + " |", "|---|---|" + "---:|" * (4 + len(levels))]
     share = lambda v: signed(v - 1)
-    for name, k in sorted(n.kinds.items(), key=lambda x: -x[1]["Furl -2"] / x[1][REFERENCE]):
+
+    def folder(what, at, k):
         cells = [share(k[t.split(" (")[0]] / k[REFERENCE]) for t in ("zstd", *(x for x, _ in levels))]
-        lines.append(f"| {name.split('/')[1]}{' (2)' if name.startswith('blind') else ''} | {k['files']:,} | {k['bytes']:,} | {k[REFERENCE]:,} | " + " | ".join(cells) + " |")
+        return f"| {what} | {at.split('/')[1]}{' (2)' if at.startswith('blind') else ''} | {k['files']:,} | {k['bytes']:,} | {k[REFERENCE]:,} | " + " | ".join(cells) + " |"
+
+    each = []
+    for group, (size,) in n.groups([LEVELS[1]]):
+        kinds = sorted(GROUPS[group], key=lambda kind: n.of_folders([kind], [LEVELS[1]]))
+        lines = [folder(GROUPS[group][kind], at, k) for kind in kinds for at, k in n.kinds.items() if at.split("/")[1] == kind]
+        each.append(folded(f"<b>{group}</b>, {len(kinds)} kinds: {than(size)} than 7-Zip Ultra at Balanced", pictures[f"kinds/{slug(group)}"] + "\n", *head, *lines, shown=not each))
+    each = "\n\n".join(each)
     better = lambda name: sum(k[name] < k[REFERENCE] * .9995 for k in n.kinds.values())
     return f"""# Benchmarks with single kinds of files
 
@@ -304,34 +378,46 @@ The files belong to others, so they cannot be published. For numbers that you ca
 
 ## Every kind
 
-{raw / 1e6:,.0f} MB in {files:,} files. Sizes against 7-Zip Ultra, below zero is smaller. The worst ones for Balanced come first.
+{raw / 1e6:,.0f} MB in {files:,} files. Sizes against 7-Zip Ultra, below zero is smaller. There are two folders of most kinds, collected on different days; a graph shows their mean, and the table below it each of them.
 
-{folded(f"<b>All {len(n.kinds)} folders</b>", *lines)}
+{each}
 """
+
+
+def everything():
+    """Path and content of every file that this program writes."""
+    load = lambda name: json.load(open(os.path.join(DOCS, name), encoding="utf-8"))
+    n, made = Numbers(load), {}
+    drawn = graphs(n)
+    for name, draw in drawn.items():
+        for theme in chart.THEMES:
+            made[os.path.join(DOCS, "images", *f"{name}-{theme}.svg".split("/"))] = draw(theme)
+    pictures = {folder: {name: picture(name, draw("light"), folder) for name, draw in drawn.items()} for folder in ("", "docs/")}
+    made[os.path.join(DOCS, "BENCHMARKS-KINDS.md")] = kinds_page(n, pictures[""])
+    made[os.path.join(DOCS, "BENCHMARKS-PUBLIC.md")] = public_page(n, pictures[""])
+    written = {"levels": in_words(n), "own-tables": own_tables(n, pictures[""]), "threads": few_threads(n.threads), "measured-with": f"Our own sets, with {next(iter(n.own.values()))['furl'].replace('furl', 'Furl')}, 7-Zip 26.06 and zstd 1.5.7.", **behind.tables(load), **in_the_explanation(n)}
+    for path, folder in ((os.path.join(ROOT, "README.md"), "docs/"), (os.path.join(DOCS, "BENCHMARKS.md"), ""), (os.path.join(DOCS, "DREAM-SHEET.md"), ""), (os.path.join(DOCS, "HOW-IT-WORKS.md"), "")):
+        with open(path, encoding="utf-8") as f:
+            page = f.read()
+        made[path] = behind.fill(page, {**written, **{f"graph-{name}": x for name, x in pictures[folder].items()}})
+    return made
+
+
+def left_over(made):
+    """Graphs that nothing draws any more."""
+    return sorted(set(glob.glob(os.path.join(DOCS, "images", "**", "*.svg"), recursive=True)) - set(made))
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    load = lambda name: json.load(open(os.path.join(DOCS, name), encoding="utf-8"))
-    n = Numbers(load)
-
-    def put(path, content):
+    made = everything()
+    for path, content in made.items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
-
-    drawn = {name: draw for name, draw in graphs(n).items()}
-    for name, draw in drawn.items():
-        for theme in chart.THEMES:
-            put(os.path.join(DOCS, "images", f"{name}-{theme}.svg"), draw(theme))
-    pictures = {folder: {name: picture(name, draw("light"), folder) for name, draw in drawn.items()} for folder in ("", "docs/")}
-    put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), kinds_page(n, pictures[""]))
-    put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(n, pictures[""]))
-    written = {"levels": in_words(n), "own-tables": own_tables(n), "threads": few_threads(n.threads), "measured-with": f"Our own sets, with {next(iter(n.own.values()))['furl'].replace('furl', 'Furl')}, 7-Zip 26.06 and zstd 1.5.7.", **behind.tables(load), **in_the_explanation(n)}
-    for path, folder in ((os.path.join(ROOT, "README.md"), "docs/"), (os.path.join(DOCS, "BENCHMARKS.md"), ""), (os.path.join(DOCS, "DREAM-SHEET.md"), ""), (os.path.join(DOCS, "HOW-IT-WORKS.md"), "")):
-        with open(path, encoding="utf-8") as f:
-            page = f.read()
-        put(path, behind.fill(page, {**written, **{f"graph-{name}": x for name, x in pictures[folder].items()}}))
-    print(written["levels"])
+    for path in left_over(made):
+        os.remove(path)
+    print(f"{len(made)} files")
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ It opens ZIP, 7z, RAR, TAR and many other archives as well.
 <!-- evidence: graph-kinds -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kinds-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −18 %; Office files, PDF, mail: Balanced −11 %; Sound: Balanced −10 %; Photographs and pictures: Balanced −7 %; Other text (JSON, XML, logs): Balanced −6 %; Databases, science, maps: Balanced −6 %; Games and 3D: Balanced −6 %; Source code: Balanced −4 %; Windows and Linux programs: Balanced +1 %; Fonts and translations: Balanced +4 %; Video: Balanced +6 %; Programs for ARM, Java, web: Balanced +7 %" src="docs/images/kinds-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? Packages, packed files: Balanced −18 %; Office files, PDF, mail: Balanced −11 %; Sound: Balanced −10 %; Photographs and pictures: Balanced −7 %; Other text (JSON, XML, logs): Balanced −6 %; Databases, science, maps: Balanced −6 %; Games and 3D: Balanced −6 %; Source code: Balanced −4 %; Windows and Linux programs: Balanced +1 %; Fonts and translations: Balanced +4 %; Video: Balanced +6 %; Programs for ARM, Java, web: Balanced +7 %" src="docs/images/kinds-light.svg">
 </picture>
 <!-- end -->
 

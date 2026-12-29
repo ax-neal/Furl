@@ -41,7 +41,7 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 
 **Numbers that people believe.** Done: data that Furl was not made with, 14 public collections, 13 programs, memory, processor time, few cores.
 
-- [ ] Graphs in the same design for all tables of the three benchmark pages (the owner on 29 December)
+- [x] Graphs in the same design for all tables of the three benchmark pages (the owner on 29 December)
 - [ ] What each part of Furl brings, switched off one at a time
 - [ ] From 1 KB to 100 GB, and a million files (`bench/scale.py`)
 - [ ] Repeat the public benchmark on a PC that has nothing of ours

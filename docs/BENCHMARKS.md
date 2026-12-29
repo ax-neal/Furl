@@ -21,7 +21,7 @@ How small, how fast, and how much memory: Furl beside 7-Zip and zstd. Everything
 <!-- evidence: graph-kinds-levels -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/kinds-levels-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −18 %, Maximum −23 %, Ultra −30 %; Office files, PDF, mail: Balanced −11 %, Maximum −21 %, Ultra −31 %; Sound: Balanced −10 %, Maximum −10 %, Ultra −13 %; Photographs and pictures: Balanced −7 %, Maximum −10 %, Ultra −17 %; Other text (JSON, XML, logs): Balanced −6 %, Maximum −7 %, Ultra −24 %; Databases, science, maps: Balanced −6 %, Maximum −10 %, Ultra −18 %; Games and 3D: Balanced −6 %, Maximum −9 %, Ultra −19 %; Source code: Balanced −4 %, Maximum −4 %, Ultra −21 %; Windows and Linux programs: Balanced +1 %, Maximum −8 %, Ultra −20 %; Fonts and translations: Balanced +4 %, Maximum −2 %, Ultra −13 %; Video: Balanced +6 %, Maximum −3 %, Ultra −3 %; Programs for ARM, Java, web: Balanced +7 %, Maximum −3 %, Ultra −15 %" src="images/kinds-levels-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? Packages, packed files: Balanced −18 %, Maximum −23 %, Ultra −30 %; Office files, PDF, mail: Balanced −11 %, Maximum −21 %, Ultra −31 %; Sound: Balanced −10 %, Maximum −10 %, Ultra −13 %; Photographs and pictures: Balanced −7 %, Maximum −10 %, Ultra −17 %; Other text (JSON, XML, logs): Balanced −6 %, Maximum −7 %, Ultra −24 %; Databases, science, maps: Balanced −6 %, Maximum −10 %, Ultra −18 %; Games and 3D: Balanced −6 %, Maximum −9 %, Ultra −19 %; Source code: Balanced −4 %, Maximum −4 %, Ultra −21 %; Windows and Linux programs: Balanced +1 %, Maximum −8 %, Ultra −20 %; Fonts and translations: Balanced +4 %, Maximum −2 %, Ultra −13 %; Video: Balanced +6 %, Maximum −3 %, Ultra −3 %; Programs for ARM, Java, web: Balanced +7 %, Maximum −3 %, Ultra −15 %" src="images/kinds-levels-light.svg">
 </picture>
 <!-- end -->
 
@@ -32,7 +32,7 @@ Files that nobody could have made Furl for: they were collected after its method
 <!-- evidence: graph-public -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %, Ultra −53 %; Recorded sounds (WAV): Balanced −35 %, Maximum −35 %, Ultra −36 %; Photographs (PNG): Balanced −11 %, Maximum −20 %, Ultra −22 %; A large table of numbers: Balanced −10 %, Maximum −17 %, Ultra −37 %; A neural network: Balanced −7 %, Maximum −7 %, Ultra −7 %; Log files of servers: Balanced −6 %, Maximum −15 %, Ultra −52 %; PDF and Office files: Balanced −4 %, Maximum −21 %, Ultra −28 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %, Ultra −24 %; A system, Ubuntu: Balanced +1 %, Maximum −17 %, Ultra −22 %; A game: Balanced +3 %, Maximum −4 %, Ultra −16 %; A 3D scan: Balanced +4 %, Maximum +2 %, Ultra −27 %; Wikipedia as text: Balanced +5 %, Maximum −7 %, Ultra −1 %; Source code of Linux: Balanced +13 %, Maximum −2 %, Ultra −19 %; A program with its libraries: Balanced +15 %, Maximum −7 %, Ultra −10 %" src="images/public-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %, Ultra −53 %; Recorded sounds (WAV): Balanced −35 %, Maximum −35 %, Ultra −36 %; Photographs (PNG): Balanced −11 %, Maximum −20 %, Ultra −22 %; A large table of numbers: Balanced −10 %, Maximum −17 %, Ultra −37 %; A neural network: Balanced −7 %, Maximum −7 %, Ultra −7 %; Log files of servers: Balanced −6 %, Maximum −15 %, Ultra −52 %; PDF and Office files: Balanced −4 %, Maximum −21 %, Ultra −28 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %, Ultra −24 %; A system, Ubuntu: Balanced +1 %, Maximum −17 %, Ultra −22 %; A game: Balanced +3 %, Maximum −4 %, Ultra −16 %; A 3D scan: Balanced +4 %, Maximum +2 %, Ultra −27 %; Wikipedia as text: Balanced +5 %, Maximum −7 %, Ultra −1 %; Source code of Linux: Balanced +13 %, Maximum −2 %, Ultra −19 %; A program with its libraries: Balanced +15 %, Maximum −7 %, Ultra −10 %" src="images/public-light.svg">
 </picture>
 <!-- end -->
 
@@ -86,11 +86,25 @@ Nothing out of these files is built into Furl, no dictionary and no list of word
 Our own sets, with Furl 1.6.0, 7-Zip 26.06 and zstd 1.5.7.
 <!-- end -->
 
+<!-- evidence: graph-own -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own-dark.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? Sounds of games and programs: Balanced −25 %, Maximum −26 %, Ultra −26 %; A large project in Rust: Balanced −17 %, Maximum −19 %, Ultra −22 %; Windows programs as one TAR file: Balanced −17 %, Maximum −26 %, Ultra −30 %; Sounds and photographs as one TAR file: Balanced −16 %, Maximum −35 %, Ultra −35 %; Python's source code: Balanced −11 %, Maximum −14 %, Ultra −25 %; Sounds and photographs: Balanced −11 %, Maximum −31 %, Ultra −31 %; Silesia, one large file: Balanced −7 %, Maximum −20 %, Ultra −26 %; Windows programs: Balanced −5 %, Maximum −15 %, Ultra −19 %; 166 kinds of files in one folder: Balanced −4 %, Maximum −11 %, Ultra −15 %; 173 kinds of files in one folder: Balanced −4 %, Maximum −11 %, Ultra −15 %; Packages: Balanced −4 %, Maximum −52 %, Ultra −57 %; Go's source code: Balanced −3 %, Maximum −3 %, Ultra −17 %; Other packages: Balanced −0.7 %, Maximum −40 %, Ultra −47 %; Other photographs: Balanced −0.3 %, Maximum −21 %, Ultra −21 %; Another project in Rust: Balanced +2 %, Maximum −0.7 %, Ultra −8 %; Python's source code as one TAR file: Balanced +10 %, Maximum −14 %, Ultra −24 %" src="images/own-light.svg">
+</picture>
+<!-- end -->
+
+Each set by itself, the graph first and the table below it:
+
 <!-- evidence: own-tables -->
-<details>
+<details open>
 <summary><b>Silesia, one large file</b>, 212 MB</summary>
 
 The well-known mixture of texts, tables, programs and pictures as one TAR file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/silesia-tar-dark.svg">
+  <img alt="Silesia, one large file. The table below has the numbers." src="images/own/silesia-tar-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -112,6 +126,11 @@ The well-known mixture of texts, tables, programs and pictures as one TAR file.
 
 Of version 3.12.4.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/py-dark.svg">
+  <img alt="Python's source code. The table below has the numbers." src="images/own/py-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 22,012,119 | 21.79 % | 0.168 / 0.173 s | 601 | 0.973 / 1.009 s | 104 | 275 / 289 MB |
@@ -131,6 +150,11 @@ Of version 3.12.4.
 <summary><b>Packages</b>, 260 MB, 392 files</summary>
 
 60 for .NET, 119 for Java and 213 for Rust: ZIP and GZIP files, which Furl opens and makes again.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/packages-dark.svg">
+  <img alt="Packages. The table below has the numbers." src="images/own/packages-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -152,6 +176,11 @@ Of version 3.12.4.
 
 7z.dll, KernelBase.dll, Windows.UI.Xaml.dll, d3d11.dll, mshtml.dll, ntoskrnl.exe and shell32.dll.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/x64-dark.svg">
+  <img alt="Windows programs. The table below has the numbers." src="images/own/x64-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 20,829,660 | 28.87 % | 0.109 / 0.111 s | 662 | 0.074 / 0.076 s | 975 | 267 / 239 MB |
@@ -171,6 +200,11 @@ Of version 3.12.4.
 <summary><b>Sounds and photographs</b>, 50 MB, 106 files</summary>
 
 70 sounds without compression and 36 photographs (JPEG).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/media-dark.svg">
+  <img alt="Sounds and photographs. The table below has the numbers." src="images/own/media-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -192,6 +226,11 @@ Of version 3.12.4.
 
 With everything that the compiler has left there. 7-Zip Ultra had 12 threads, as it takes more memory than the PC has with 24.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/bigfolder-dark.svg">
+  <img alt="A large project in Rust. The table below has the numbers." src="images/own/bigfolder-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 1,202,509,081 | 20.46 % | 3.488 / 4.369 s | 1,685 | 5.315 / 5.581 s | 1,106 | 1,342 / 1,089 MB |
@@ -211,6 +250,11 @@ With everything that the compiler has left there. 7-Zip Ultra had 12 threads, as
 <summary><b>Python's source code as one TAR file</b>, 105 MB</summary>
 
 The same files as above.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/py-tar-dark.svg">
+  <img alt="Python's source code as one TAR file. The table below has the numbers." src="images/own/py-tar-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -232,6 +276,11 @@ The same files as above.
 
 The same files as above.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/x64-tar-dark.svg">
+  <img alt="Windows programs as one TAR file. The table below has the numbers." src="images/own/x64-tar-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 20,918,528 | 28.99 % | 0.091 / 0.094 s | 793 | 0.064 / 0.065 s | 1,127 | 173 / 166 MB |
@@ -251,6 +300,11 @@ The same files as above.
 <summary><b>Sounds and photographs as one TAR file</b>, 50 MB</summary>
 
 The same files as above.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/media-tar-dark.svg">
+  <img alt="Sounds and photographs as one TAR file. The table below has the numbers." src="images/own/media-tar-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -272,6 +326,11 @@ The same files as above.
 
 With its tests; not used for choosing methods.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/go-dark.svg">
+  <img alt="Go's source code. The table below has the numbers." src="images/own/go-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 22,943,433 | 18.00 % | 0.271 / 0.273 s | 470 | 3.068 / 3.099 s | 42 | 329 / 366 MB |
@@ -291,6 +350,11 @@ With its tests; not used for choosing methods.
 <summary><b>Other packages</b>, 140 MB, 315 files</summary>
 
 For .NET, Java and Rust; not used for choosing methods.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/packages2-dark.svg">
+  <img alt="Other packages. The table below has the numbers." src="images/own/packages2-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -312,6 +376,11 @@ For .NET, Java and Rust; not used for choosing methods.
 
 JPEG; not used for choosing methods.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/photos2-dark.svg">
+  <img alt="Other photographs. The table below has the numbers." src="images/own/photos2-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 37,928,728 | 97.04 % | 0.059 / 0.061 s | 662 | 0.087 / 0.089 s | 449 | 174 / 116 MB |
@@ -331,6 +400,11 @@ JPEG; not used for choosing methods.
 <summary><b>Sounds of games and programs</b>, 60 MB, 196 files</summary>
 
 WAV files; not used for choosing methods.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/everyday-wav-dark.svg">
+  <img alt="Sounds of games and programs. The table below has the numbers." src="images/own/everyday-wav-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -352,6 +426,11 @@ WAV files; not used for choosing methods.
 
 Not used for choosing methods. 7-Zip Ultra had 12 threads.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/bigfolder2-dark.svg">
+  <img alt="Another project in Rust. The table below has the numbers." src="images/own/bigfolder2-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 841,747,738 | 22.70 % | 2.787 / 5.757 s | 1,330 | 4.177 / 4.288 s | 888 | 1,290 / 764 MB |
@@ -371,6 +450,11 @@ Not used for choosing methods. 7-Zip Ultra had 12 threads.
 <summary><b>173 kinds of files in one folder</b>, 279 MB, 3,444 files</summary>
 
 Collected after the methods had been released.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/wide-dark.svg">
+  <img alt="173 kinds of files in one folder. The table below has the numbers." src="images/own/wide-light.svg">
+</picture>
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -392,6 +476,11 @@ Collected after the methods had been released.
 
 Collected after the methods had been released.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/own/blind-dark.svg">
+  <img alt="166 kinds of files in one folder. The table below has the numbers." src="images/own/blind-light.svg">
+</picture>
+
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Furl -1 | 116,880,059 | 47.43 % | 0.292 / 0.303 s | 844 | 0.643 / 0.703 s | 383 | 531 / 375 MB |
@@ -411,7 +500,23 @@ Collected after the methods had been released.
 <details>
 <summary><b>One thread and four</b></summary>
 
-Four of the public collections. Seconds, the best run.
+Four of the public collections.
+
+<!-- evidence: graph-threads-pack-sets -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/threads-pack-sets-dark.svg">
+  <img alt="Packing with few threads, set by set. Wikipedia as text; Furl Balanced: 1 thread 1.91 s, 4 threads 0.52 s, all 24 0.18 s; zstd: 1 thread 0.51 s, 4 threads 0.16 s, all 24 0.16 s; 7-Zip Ultra: 1 thread 74.9 s, 4 threads 55.0 s, all 24 52.2 s; A program with its libraries; Furl Balanced: 1 thread 4.18 s, 4 threads 1.17 s, all 24 0.42 s; zstd: 1 thread 0.72 s, 4 threads 0.36 s, all 24 0.41 s; 7-Zip Ultra: 1 thread 54.8 s, 4 threads 31.1 s, all 24 30.1 s; A system, Ubuntu; Furl Balanced: 1 thread 1.58 s, 4 threads 0.44 s, all 24 0.15 s; zstd: 1 thread 0.30 s, 4 threads 0.11 s, all 24 0.11 s; 7-Zip Ultra: 1 thread 27.3 s, 4 threads 15.0 s, all 24 14.5 s; A large table of numbers; Furl Balanced: 1 thread 1.96 s, 4 threads 0.63 s, all 24 0.41 s; zstd: 1 thread 0.21 s, 4 threads 0.14 s, all 24 0.14 s; 7-Zip Ultra: 1 thread 26.4 s, 4 threads 20.8 s, all 24 19.5 s" src="images/threads-pack-sets-light.svg">
+</picture>
+<!-- end -->
+
+<!-- evidence: graph-threads-unpack-sets -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/threads-unpack-sets-dark.svg">
+  <img alt="Unpacking with few threads, set by set. Wikipedia as text; Furl Balanced: 1 thread 1.20 s, 4 threads 0.33 s, all 24 0.11 s; zstd: 1 thread 0.13 s, 4 threads 0.13 s, all 24 0.12 s; 7-Zip Ultra: 1 thread 0.89 s, 4 threads 0.85 s, all 24 0.80 s; A program with its libraries; Furl Balanced: 1 thread 2.50 s, 4 threads 0.80 s, all 24 0.36 s; zstd: 1 thread 0.70 s, 4 threads 0.71 s, all 24 0.69 s; 7-Zip Ultra: 1 thread 1.72 s, 4 threads 2.05 s, all 24 1.92 s; A system, Ubuntu; Furl Balanced: 1 thread 0.82 s, 4 threads 0.23 s, all 24 0.09 s; zstd: 1 thread 0.09 s, 4 threads 0.09 s, all 24 0.09 s; 7-Zip Ultra: 1 thread 0.66 s, 4 threads 0.66 s, all 24 0.64 s; A large table of numbers; Furl Balanced: 1 thread 0.65 s, 4 threads 0.18 s, all 24 0.07 s; zstd: 1 thread 0.11 s, 4 threads 0.11 s, all 24 0.11 s; 7-Zip Ultra: 1 thread 0.41 s, 4 threads 0.41 s, all 24 0.39 s" src="images/threads-unpack-sets-light.svg">
+</picture>
+<!-- end -->
+
+Seconds, the best run:
 
 <!-- evidence: threads -->
 | | Threads | Pack: Balanced | zstd | 7-Zip Ultra | Unpack: Balanced | zstd | 7-Zip Ultra |
@@ -433,6 +538,20 @@ Four of the public collections. Seconds, the best run.
 
 How long Balanced takes to pack / to unpack, as a part of the time of zstd; below 1.00 Furl is quicker. 8 and 16 cores are another PC than 12 (Ryzen 9 5950X) and older versions, so this only shows the direction.
 
+<!-- evidence: graph-cores-pack -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/cores-pack-dark.svg">
+  <img alt="Packing on 8, 12 and 16 cores. Python's source code: 8 cores +40 %, 12 cores +19 %, 16 cores −9 %; Windows programs: 8 cores +22 %, 12 cores +4 %, 16 cores −28 %; Sounds and photographs: 8 cores −12 %, 12 cores −24 %, 16 cores −51 %; Packages: 8 cores +67 %, 12 cores +32 %, 16 cores −2 %; The large folder: 8 cores +69 %, 12 cores +34 %, 16 cores −41 %; Silesia: 8 cores +42 %, 12 cores +4 %, 16 cores −1 %; Source code, one tar file: 8 cores +62 %, 12 cores +38 %, 16 cores +5 %; Programs, one tar file: 8 cores +28 %, 12 cores +11 %, 16 cores −21 %; Media, one tar file: 8 cores +12 %, 12 cores −3 %, 16 cores −28 %" src="images/cores-pack-light.svg">
+</picture>
+<!-- end -->
+
+<!-- evidence: graph-cores-unpack -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/cores-unpack-dark.svg">
+  <img alt="Unpacking on 8, 12 and 16 cores. Python's source code: 8 cores −62 %, 12 cores −54 %, 16 cores −53 %; Windows programs: 8 cores +27 %, 12 cores −2 %, 16 cores −51 %; Sounds and photographs: 8 cores −22 %, 12 cores −40 %, 16 cores −64 %; Packages: 8 cores −10 %, 12 cores −38 %, 16 cores −56 %; The large folder: 8 cores −33 %, 12 cores −67 %, 16 cores −76 %; Silesia: 8 cores +12 %, 12 cores −16 %, 16 cores −22 %; Source code, one tar file: 8 cores +34 %, 12 cores −3 %, 16 cores −6 %; Programs, one tar file: 8 cores +18 %, 12 cores −8 %, 16 cores −20 %; Media, one tar file: 8 cores +42 %, 12 cores +15 %, 16 cores −8 %" src="images/cores-unpack-light.svg">
+</picture>
+<!-- end -->
+
 | | 8 cores | 12 cores | 16 cores |
 |---|---:|---:|---:|
 | Python's source code | 1.40 / 0.38 | 1.19 / 0.46 | 0.91 / 0.47 |
@@ -451,6 +570,13 @@ How long Balanced takes to pack / to unpack, as a part of the time of zstd; belo
 <summary><b>ZIP, 7z and TAR made by Furl</b></summary>
 
 The 212 MB of Silesia, best of three runs with version 1.5.
+
+<!-- evidence: graph-formats -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/formats-dark.svg">
+  <img alt="ZIP, 7z and TAR made by Furl. ZIP; Furl Fast: size 75.9 MB, time to pack 0.41 s, time to test 0.15 s; Furl Balanced: size 68.3 MB, time to pack 0.73 s, time to test 0.15 s; Furl Maximum: size 67.7 MB, time to pack 1.40 s, time to test 0.14 s; 7-Zip -mx1: size 70.3 MB, time to pack 0.86 s, time to test 0.84 s; 7-Zip -mx5: size 65.6 MB, time to pack 4.27 s, time to test 0.81 s; 7-Zip -mx9: size 64.7 MB, time to pack 29.2 s, time to test 0.81 s; 7z; Furl Fast: size 58.8 MB, time to pack 1.55 s, time to test 0.18 s; Furl Balanced: size 49.6 MB, time to pack 9.50 s, time to test 0.24 s; Furl Maximum: size 48.8 MB, time to pack 33.5 s, time to test 0.59 s; 7-Zip -mx1: size 59.1 MB, time to pack 0.62 s, time to test 0.17 s; 7-Zip -mx5: size 49.6 MB, time to pack 22.8 s, time to test 0.96 s; 7-Zip -mx9: size 48.7 MB, time to pack 49.2 s, time to test 1.45 s; TAR.GZ; Furl Fast: size 76.0 MB, time to pack 0.45 s, time to test 0.97 s; Furl Balanced: size 68.3 MB, time to pack 0.78 s, time to test 0.91 s; Furl Maximum: size 67.7 MB, time to pack 1.50 s, time to test 0.90 s; TAR.XZ; Furl Fast: size 58.8 MB, time to pack 1.41 s, time to test 0.36 s; Furl Balanced: size 49.7 MB, time to pack 9.47 s, time to test 0.48 s; Furl Maximum: size 48.8 MB, time to pack 33.4 s, time to test 1.19 s; TAR.ZST; Furl Fast: size 66.2 MB, time to pack 0.21 s, time to test 0.48 s; Furl Balanced: size 59.2 MB, time to pack 0.80 s, time to test 0.45 s; Furl Maximum: size 54.2 MB, time to pack 13.5 s, time to test 0.45 s; TAR.BZ2; Furl Fast: size 60.5 MB, time to pack 1.08 s, time to test 3.33 s; Furl Balanced: size 54.6 MB, time to pack 1.34 s, time to test 4.32 s; Furl Maximum: size 54.6 MB, time to pack 1.35 s, time to test 4.31 s" src="images/formats-light.svg">
+</picture>
+<!-- end -->
 
 | | size | pack | MB/s | test | MB/s |
 |---|---:|---:|---:|---:|---:|

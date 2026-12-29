@@ -137,6 +137,18 @@ def behind(work):
     check("docs/DREAM-SHEET.md does not have the latest numbers: python bench/evidence.py", tool.fill(page, tool.tables(numbers)) == page)
 
 
+def evidence(work):
+    """Whoever changes a number, a graph or a page without the program that makes them leaves pages behind that say two different things."""
+    tool = load("bench/evidence.py")
+    made = tool.everything()
+
+    def content(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    stale = [path for path, text in made.items() if not os.path.exists(path) or content(path) != text] + tool.left_over(made)
+    check(f"{len(stale)} graphs or pages are not what the numbers say: python bench/evidence.py; {[os.path.relpath(path, ROOT) for path in stale[:4]]}", not stale)
+
+
 def linux(work):
     """The programs are listed by hand there: one that is missing would never run, and nobody would hear of it."""
     with open(os.path.join(ROOT, "tools", "linux", "tests.sh"), encoding="utf-8") as f:
@@ -464,7 +476,7 @@ def trial(work):
 
 
 def main():
-    for tool in [suite, fuzz, linux, check_all, app_test, corpora, disks, readers, public, behind, *([compare, trial, scale, benchlock] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, fuzz, linux, check_all, app_test, corpora, disks, readers, public, behind, evidence, *([compare, trial, scale, benchlock] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

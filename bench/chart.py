@@ -38,23 +38,25 @@ def begin(title, below):
 
 
 def beside(theme, title, below, heads, rows, left=112, note="Shorter bars are better"):
-    """Bars from zero, some columns of them next to each other. `heads`: what a column has, and its unit. `rows`: name, whether it is Furl, a value for each column (None: there is none)."""
+    """Bars from zero, some columns of them next to each other. `heads`: what a column has, and its unit. `rows`: name, whether it is Furl, a value for each column (None: there is none).
+    A row without any values is a heading for those below it."""
     c, top = THEMES[theme], 74
+    inside = 12 if any(values is None for _, _, values in rows) else 0
     column = (WIDTH - left - (len(heads) - 1) * GAP) / len(heads)
     out = begin(title, below) + ([words(WIDTH, 18, note, end=True)] if note else [])
     for i, (head, unit) in enumerate(heads):
         x = left + i * (column + GAP)
         out.append(words(x, top - 9, head, "head"))
-        most = max(values[i] for _, _, values in rows if values[i] is not None)
+        most = max(values[i] for _, _, values in rows if values and values[i] is not None)
         for k, (_, is_furl, values) in enumerate(rows):
-            if values[i] is None:
+            if not values or values[i] is None:
                 continue
             y, w = top + k * ROW + (ROW - BAR) / 2, values[i] / most * (column - VALUE)
             out += [bar(x, y, w, c["furl" if is_furl else "other"]), words(x + max(w, 1.5) + 6, y + BAR - 2, number(values[i], unit), "furl" if is_furl else "value")]
         out.append(f'<path stroke="{c["line"]}" d="M{x - .5:.1f} {top}v{len(rows) * ROW}"/>')
-    out += [words(0, top + k * ROW + ROW / 2 + 4, name, "furl" if is_furl else "value") for k, (name, is_furl, _) in enumerate(rows)]
-    said = "; ".join(f"{name}: " + ", ".join(f"{head.lower()} {number(v, unit)}" for (head, unit), v in zip(heads, values) if v is not None) for name, _, values in rows)
-    return page(top + len(rows) * ROW + 4, theme, f"{title}. {said}", out)
+    out += [words(inside if values else 0, top + k * ROW + ROW / 2 + 4, name, "furl" if is_furl or not values else "value") for k, (name, is_furl, values) in enumerate(rows)]
+    said = "; ".join(f"{name}: " + ", ".join(f"{head.lower()} {number(v, unit)}" for (head, unit), v in zip(heads, values) if v is not None) if values else name for name, _, values in rows)
+    return page(top + len(rows) * ROW + 4, theme, f"{title}{'' if title.endswith('?') else '.'} {said}", out)
 
 
 def both_sides(theme, title, below, rows, series, left=196, heads=("Furl is smaller", "7-Zip is smaller")):
@@ -83,7 +85,7 @@ def both_sides(theme, title, below, rows, series, left=196, heads=("Furl is smal
         out.append(f'<path stroke="{c["line"]}" d="M{zero:.1f} {top - 2}v{len(rows) * row + 4}"/>')
     out += [words(0, top + k * row + row / 2 + 4, name, "furl" if all_[0] < 0 else "value") for k, (name, all_) in enumerate(rows)]
     said = "; ".join(f"{name}: " + ", ".join(f"{s} {signed(v)}" for s, v in zip(series, all_) if v is not None) for name, all_ in rows)
-    return page(top + len(rows) * row + 6, theme, f"{title}. {said}", out)
+    return page(top + len(rows) * row + 6, theme, f"{title}{'' if title.endswith('?') else '.'} {said}", out)
 
 
 def page(height, theme, said, out):

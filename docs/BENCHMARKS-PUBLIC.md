@@ -4,7 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %, Ultra −53 %; Recorded sounds (WAV): Balanced −35 %, Maximum −35 %, Ultra −36 %; Photographs (PNG): Balanced −11 %, Maximum −20 %, Ultra −22 %; A large table of numbers: Balanced −10 %, Maximum −17 %, Ultra −37 %; A neural network: Balanced −7 %, Maximum −7 %, Ultra −7 %; Log files of servers: Balanced −6 %, Maximum −15 %, Ultra −52 %; PDF and Office files: Balanced −4 %, Maximum −21 %, Ultra −28 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %, Ultra −24 %; A system, Ubuntu: Balanced +1 %, Maximum −17 %, Ultra −22 %; A game: Balanced +3 %, Maximum −4 %, Ultra −16 %; A 3D scan: Balanced +4 %, Maximum +2 %, Ultra −27 %; Wikipedia as text: Balanced +5 %, Maximum −7 %, Ultra −1 %; Source code of Linux: Balanced +13 %, Maximum −2 %, Ultra −19 %; A program with its libraries: Balanced +15 %, Maximum −7 %, Ultra −10 %" src="images/public-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %, Ultra −53 %; Recorded sounds (WAV): Balanced −35 %, Maximum −35 %, Ultra −36 %; Photographs (PNG): Balanced −11 %, Maximum −20 %, Ultra −22 %; A large table of numbers: Balanced −10 %, Maximum −17 %, Ultra −37 %; A neural network: Balanced −7 %, Maximum −7 %, Ultra −7 %; Log files of servers: Balanced −6 %, Maximum −15 %, Ultra −52 %; PDF and Office files: Balanced −4 %, Maximum −21 %, Ultra −28 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %, Ultra −24 %; A system, Ubuntu: Balanced +1 %, Maximum −17 %, Ultra −22 %; A game: Balanced +3 %, Maximum −4 %, Ultra −16 %; A 3D scan: Balanced +4 %, Maximum +2 %, Ultra −27 %; Wikipedia as text: Balanced +5 %, Maximum −7 %, Ultra −1 %; Source code of Linux: Balanced +13 %, Maximum −2 %, Ultra −19 %; A program with its libraries: Balanced +15 %, Maximum −7 %, Ultra −10 %" src="images/public-light.svg">
 </picture>
 
 <picture>
@@ -29,10 +29,161 @@ That fetches 1.2 GB, checks every file, measures, compares everything that was u
 
 Furl 1.6.0, 7-Zip 26.06, zstd 1.6.0, LZ4 1.12.0, xz 5.8.5, Brotli 1.2.1, ZPAQ 7.15, on a PC with 12 cores.
 
-<details>
-<summary><b>Size</b> against 7-Zip Ultra</summary>
+What becomes of each collection:
 
-Below zero is smaller.
+<details open>
+<summary><b>Wikipedia as text</b>, 100 MB (enwik8)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/enwik8-dark.svg">
+  <img alt="Wikipedia as text. The table below has the numbers." src="images/public/enwik8-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Source code of Linux</b>, 1.5 GB (linux-6.12.tar)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/linux-6-12-tar-dark.svg">
+  <img alt="Source code of Linux. The table below has the numbers." src="images/public/linux-6-12-tar-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>PDF and Office files</b>, 649 MB (govdocs1-001)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/govdocs1-001-dark.svg">
+  <img alt="PDF and Office files. The table below has the numbers." src="images/public/govdocs1-001-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Photographs (PNG)</b>, 15 MB (kodak)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/kodak-dark.svg">
+  <img alt="Photographs (PNG). The table below has the numbers." src="images/public/kodak-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Log files of servers</b>, 278 MB (loghub)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/loghub-dark.svg">
+  <img alt="Log files of servers. The table below has the numbers." src="images/public/loghub-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>A large table of numbers</b>, 75 MB (covertype)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/covertype-dark.svg">
+  <img alt="A large table of numbers. The table below has the numbers." src="images/public/covertype-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>A neural network</b>, 91 MB (minilm.safetensors)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/minilm-safetensors-dark.svg">
+  <img alt="A neural network. The table below has the numbers." src="images/public/minilm-safetensors-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>A program with its libraries</b>, 189 MB (vlc-3.0.21)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/vlc-3-0-21-dark.svg">
+  <img alt="A program with its libraries. The table below has the numbers." src="images/public/vlc-3-0-21-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>A system, Ubuntu</b>, 84 MB (ubuntu-24.04.3.tar)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/ubuntu-24-04-3-tar-dark.svg">
+  <img alt="A system, Ubuntu. The table below has the numbers." src="images/public/ubuntu-24-04-3-tar-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>A game</b>, 62 MB (freedoom-0.13.0)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/freedoom-0-13-0-dark.svg">
+  <img alt="A game. The table below has the numbers." src="images/public/freedoom-0-13-0-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Recorded sounds (WAV)</b>, 527 MB (nsynth-test)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/nsynth-test-dark.svg">
+  <img alt="Recorded sounds (WAV). The table below has the numbers." src="images/public/nsynth-test-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>A 3D scan</b>, 43 MB (stanford-dragon)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/stanford-dragon-dark.svg">
+  <img alt="A 3D scan. The table below has the numbers." src="images/public/stanford-dragon-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>9,000 tiny files (JSON)</b>, 7 MB (github-users)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/github-users-dark.svg">
+  <img alt="9,000 tiny files (JSON). The table below has the numbers." src="images/public/github-users-light.svg">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Photographs (JPEG)</b>, 61 MB (flowers17)</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public/flowers17-dark.svg">
+  <img alt="Photographs (JPEG). The table below has the numbers." src="images/public/flowers17-light.svg">
+</picture>
+
+</details>
+
+What else it takes:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/programs-more-dark.svg">
+  <img alt="Processor time and memory. Furl Fast: processor time to pack 21.9 s, memory to pack 241 MB, memory to unpack 179 MB; Furl Balanced: processor time to pack 58.8 s, memory to pack 388 MB, memory to unpack 237 MB; Furl Maximum: processor time to pack 151 s, memory to pack 602 MB, memory to unpack 320 MB; Furl Ultra: processor time to pack 229 s, memory to pack 480 MB, memory to unpack 248 MB; zstd: processor time to pack 5.71 s, memory to pack 75.8 MB, memory to unpack 13.5 MB; zstd -19: processor time to pack 382 s, memory to pack 467 MB, memory to unpack 19.8 MB; LZ4: processor time to pack 3.53 s, memory to pack 23.7 MB, memory to unpack 36.0 MB; 7-Zip: processor time to pack 223 s, memory to pack 599 MB, memory to unpack 159 MB; 7-Zip Ultra: processor time to pack 269 s, memory to pack 1,151 MB, memory to unpack 158 MB; xz: processor time to pack 296 s, memory to pack 622 MB, memory to unpack 197 MB; Brotli: processor time to pack 1,856 s, memory to pack 214 MB, memory to unpack 26.6 MB; BZip2: processor time to pack 1,129 s, memory to pack 230 MB, memory to unpack 13.9 MB; PPMd: processor time to pack 161 s, memory to pack 267 MB, memory to unpack 264 MB" src="images/programs-more-light.svg">
+</picture>
+
+All cores together: four cores for a second count as four. That is closer to what it costs in energy than the time on the clock.
+
+<details>
+<summary><b>Tables</b> of size, time, processor time and memory</summary>
+
+**Size against 7-Zip Ultra, below zero is smaller**
 
 | | Furl Fast | Furl Balanced | Furl Maximum | Furl Ultra | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -52,12 +203,7 @@ Below zero is smaller.
 | flowers17 | −1.2 % | −0.7 % | −24.2 % | −24.2 % | +0.1 % | −0.3 % | +1.7 % | same | same | +0.3 % | −0.7 % | +0.6 % | −1.1 % | −3.4 % |
 | **Mean** | **+9.0 %** | **−6.6 %** | **−16.2 %** | **−26.9 %** | **+38.7 %** | **+11.2 %** | **+97.2 %** | **+3.8 %** | **same** | **+8.5 %** | **+4.0 %** | **+18.3 %** | **+7.4 %** |  |
 
-</details>
-
-<details>
-<summary><b>Time to pack</b></summary>
-
-In seconds, the best run.
+**Time to pack in seconds, the best run**
 
 | | Furl Fast | Furl Balanced | Furl Maximum | Furl Ultra | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -76,12 +222,7 @@ In seconds, the best run.
 | github-users | 0.13 | 0.14 | 0.15 | 0.29 | 0.76 | 3.89 | 0.76 | 0.99 | 1.23 | 1.86 | 14.6 | 1.32 | 1.23 | 9.70 |
 | flowers17 | 0.17 | 0.12 | 0.49 | 0.65 | 0.25 | 7.91 | 0.23 | 4.96 | 5.18 | 6.47 | 159 | 5.00 | 24.3 | 204 |
 
-</details>
-
-<details>
-<summary><b>Time to unpack</b></summary>
-
-In seconds, the best run.
+**Time to unpack in seconds, the best run**
 
 | | Furl Fast | Furl Balanced | Furl Maximum | Furl Ultra | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -100,12 +241,7 @@ In seconds, the best run.
 | github-users | 2.75 | 2.72 | 2.76 | 2.72 | 3.64 | 3.49 | 3.49 | 5.20 | 5.29 | 3.48 | 3.44 | 5.21 | 5.57 | 19.4 |
 | flowers17 | 0.46 | 0.42 | 0.45 | 0.45 | 0.71 | 0.69 | 0.66 | 2.01 | 2.02 | 0.92 | 1.00 | 1.79 | 27.5 | 209 |
 
-</details>
-
-<details>
-<summary><b>Processor time to pack</b></summary>
-
-In seconds, all cores together: four cores for a second count as four. That is closer to what it costs in energy than the time on the clock.
+**Processor time to pack in seconds, all cores together**
 
 | | Furl Fast | Furl Balanced | Furl Maximum | Furl Ultra | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -124,12 +260,7 @@ In seconds, all cores together: four cores for a second count as four. That is c
 | github-users | 1.00 | 1.27 | 1.80 | 2.09 | 0.86 | 3.89 | 0.77 | 1.44 | 2.06 | 2.61 | 14.6 | 4.67 | 1.23 | 9.67 |
 | flowers17 | 3.03 | 2.14 | 9.06 | 9.48 | 0.45 | 15.3 | 0.28 | 8.91 | 9.34 | 15.4 | 158 | 107 | 24.2 | 203 |
 
-</details>
-
-<details>
-<summary><b>Memory to pack</b></summary>
-
-In megabytes, at most.
+**Memory to pack in megabytes, at most**
 
 | | Furl Fast | Furl Balanced | Furl Maximum | Furl Ultra | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
