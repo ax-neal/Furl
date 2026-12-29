@@ -293,6 +293,14 @@ fn select(a: &dyn Archive, names: &[OsString]) -> (Vec<u32>, bool) {
     (found, missing)
 }
 
+/// Whether each of them is the name of something in the archive, and none only stands for what lies below it.
+fn lists_names(a: &dyn Archive, names: &[OsString]) -> bool {
+    names.iter().all(|name| {
+        let name = pattern_for(name);
+        a.entries().iter().any(|e| matches(name.trim_end_matches('/'), &e.path))
+    })
+}
+
 // ---- the commands
 
 fn add(o: &Options) -> Code {
@@ -507,11 +515,16 @@ fn versions(o: &Options) -> Code {
         out.push('\n');
     }
     show!("{out}");
-    if i.damaged {
-        complain!("furl: a newer version than these is damaged");
-        return 1;
+    tell_damage(i)
+}
+/// Whoever reads a list, or a script that does, has to know that something may be missing in it.
+fn tell_damage(i: &ArchiveInfo) -> Code {
+    match (i.damaged, i.versions.is_empty()) {
+        (false, _) => return 0,
+        (_, true) => complain!("furl: this archive is damaged, and something may be missing in this list"),
+        (_, false) => complain!("furl: a newer version than these is damaged"),
     }
-    0
+    1
 }
 
 fn extract(o: &Options) -> Code {
@@ -561,6 +574,14 @@ fn extract(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     report_skipped(&r.skipped);
+    // of a folder the engine knows that something may be missing, but it never hears of a pattern
+    let i = a.info();
+    let by_pattern =
+        o.names[1..].iter().any(|n| n.to_string_lossy().contains(['*', '?'])) || !lists_names(&*a, &o.names[1..]);
+    let lacks = i.damaged && i.versions.is_empty() && r.skipped.is_empty() && by_pattern;
+    if lacks {
+        complain!("furl: this archive is damaged, and something may be missing");
+    }
     let left = left.into_inner();
     if left != 0 {
         complain!("furl: {left} files were there already and stay as they are; -y replaces them");
@@ -568,7 +589,7 @@ fn extract(o: &Options) -> Code {
     if !o.quiet {
         say!("{} files, {}, {}", r.files, bytes(r.bytes_in), speed(&r));
     }
-    Code::from(!r.skipped.is_empty() || missing || left != 0)
+    Code::from(!r.skipped.is_empty() || missing || lacks || left != 0)
 }
 
 fn list(o: &Options) -> Code {
@@ -591,7 +612,7 @@ fn list(o: &Options) -> Code {
     let (before, after) = (bytes(i.bytes_unpacked), bytes(i.bytes_packed));
     let gain = gain(i.bytes_unpacked, i.bytes_packed);
     say!("{out}{} files, {} folders, {before} -> {after} ({gain})", i.files, i.folders);
-    0
+    tell_damage(i)
 }
 
 fn test(o: &Options) -> Code {

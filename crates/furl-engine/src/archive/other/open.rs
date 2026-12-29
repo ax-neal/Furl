@@ -74,6 +74,9 @@ impl Kind for Other {
     fn tells_in_the_end(&self) -> bool {
         self.kind().tells_in_the_end()
     }
+    fn may_lack(&self) -> Option<Error> {
+        self.kind().may_lack()
+    }
 }
 fn other<K>(c: Contents<K>, which: fn(K) -> Other) -> Contents<Other> {
     Contents { list: c.list, kind: which(c.kind) }

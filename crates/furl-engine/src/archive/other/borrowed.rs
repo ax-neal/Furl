@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, TryLockError};
 
 use super::Receiver;
-use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, name_without_ending, share_out};
+use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, may_lack, name_without_ending, share_out};
 use super::seven_zip::{Opened, SevenZip};
 use super::volumes::Volumes;
 use crate::archive::contents::{Contents, Kind, Listing, Request};
@@ -259,6 +259,9 @@ impl Receiver for Unpacking<'_> {
 }
 
 impl Kind for BorrowedArchive {
+    fn may_lack(&self) -> Option<Error> {
+        may_lack(&self.damage)
+    }
     fn sizes_are_certain(&self) -> bool {
         false
     }

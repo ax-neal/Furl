@@ -68,6 +68,49 @@ fn exit_codes() {
     assert_eq!(run(&["a", "a.furl", "missing.txt"]).0, 1);
 }
 
+/// Where something may be missing, nobody gets a 0 and no word.
+#[test]
+fn what_damage_leaves_out() {
+    let s = Scratch::new("cli-damage");
+    let run = |args: &[&str]| furl(s.path(), args);
+    if furl_tests::with_library() {
+        let all = tar(&["a.txt", "docs/b.txt", "docs/c.txt"].map(|name| entry(name, name)));
+        save(s.join("cut.tar"), &all[..2500]);
+        for (args, code) in [
+            (&["l", "cut.tar"][..], 1),
+            (&["x", "cut.tar", "-o", "1"], 1),
+            (&["x", "cut.tar", "docs", "-o", "2"], 1),
+            (&["x", "cut.tar", "docs/*", "-o", "3"], 1),
+            (&["x", "cut.tar", "a.txt", "-o", "4"], 0), // this one is there for sure
+        ] {
+            let (got, _, complaint) = run(args);
+            assert_eq!((got, complaint.contains("damaged")), (code, code == 1), "{args:?}: {complaint}");
+        }
+        assert_eq!(files_in(&s.join("3")).len(), 1);
+    }
+    // the newest version is damaged, those before it are not
+    save(s.join("in/a.txt"), "one");
+    assert_eq!(run(&["s", "v.furl", "in"]).0, 0);
+    let first = load(s.join("v.furl")).len();
+    save(s.join("in/a.txt"), "two and more");
+    assert_eq!(run(&["s", "v.furl", "in"]).0, 0);
+    let mut bytes = load(s.join("v.furl"));
+    let last = bytes.len() - 1;
+    assert!(last > first);
+    bytes[last] ^= 1;
+    save(s.join("v.furl"), bytes);
+    for (args, code) in [
+        (&["l", "v.furl"][..], 1),
+        (&["x", "v.furl", "-o", "5"], 1),
+        (&["x", "v.furl", "in", "-o", "6"], 1),
+        (&["x", "v.furl", "-v", "1", "-o", "7"], 0), // whoever asks for it gets what they want
+    ] {
+        let (got, _, complaint) = run(args);
+        assert_eq!((got, complaint.contains("damaged")), (code, code == 1), "{args:?}: {complaint}");
+    }
+    assert_eq!(load(s.join("5/in/a.txt")), b"one");
+}
+
 /// `-p` protects what it is given for, or nothing happens at all.
 #[test]
 fn passwords() {

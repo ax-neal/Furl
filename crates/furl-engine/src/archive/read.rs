@@ -387,6 +387,13 @@ impl Kind for Own {
     fn decode(&self, list: &Listing, request: Request) -> Res {
         decode_items(&self.c, &list.items, list.info.level == Level::Maximum, request)
     }
+    fn may_lack(&self) -> Option<Error> {
+        let book = self.c.book.as_ref().filter(|book| self.whole && book.lost_the_newest)?;
+        let number = book.versions.last().map_or(0, |v| v.about.number);
+        let detail = format!("There is a newer version than number {number}, but it is damaged.");
+        // not `Corrupt`: what has been extracted is in order
+        Some(Error::new(Errc::NotFound, detail, self.c.file.path()))
+    }
     fn all_there_is(&self) -> Res<Option<Vec<Item>>> {
         let all = self.c.versions.filter(|_| self.whole && self.c.book.is_some()).map(|v| (v.all_files)(&self.c));
         all.transpose()

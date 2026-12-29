@@ -122,6 +122,10 @@ pub trait Kind: Send + Sync {
     fn tells_in_the_end(&self) -> bool {
         false
     }
+    /// For whoever wants all of it, or a whole folder: why something may be missing in what the archive lists, if `decode()` does not say so.
+    fn may_lack(&self) -> Option<Error> {
+        None
+    }
     /// The files that the archive lies in besides the first one, as far as their names do not tell.
     fn more_files(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -353,6 +357,11 @@ impl<K: Kind> Contents<K> {
         stats.folders = folder_items.len() as u32;
         stats.bytes_packed = list.info.bytes_packed;
         stats.skipped.append(&mut lock(&target.skipped));
+        if (which.is_empty() || !folder_items.is_empty())
+            && let Some(reason) = self.kind.may_lack()
+        {
+            stats.skipped.add(Skipped { path: list.path.clone(), reason });
+        }
         stats.seconds = status.seconds();
         Ok(stats)
     }
