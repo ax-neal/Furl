@@ -82,7 +82,17 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 | **Tables as text** | covertype **2.3** / 0.44 | covertype **2.8** / 0.77<br>stanford-dragon **2.5** / 0.97 | Fast takes a gigabyte of memory for the 75 MB of `covertype`, and 0.1 for 100 MB of other text. Find out what for |
 | **Single large files** | sounds and photographs as one TAR file 0.89 / **1.13** | minilm.safetensors **2.4** / **1.73**<br>linux-6.12.tar **1.79** / 0.88<br>ubuntu-24.04.3.tar **1.48** / **1.04**<br>Python as one TAR file **1.38** / 0.97<br>freedoom-0.13.0 **1.25** / **1.07**<br>sounds and photographs as one TAR file 0.97 / **1.15**<br>enwik8 **1.12** / 0.86<br>Windows programs as one TAR file **1.11** / 0.92<br>silesia.tar **1.04** / 0.84 | zstd needs a sixth to a ninth of the processor time. Quicker sorts, more to do for threads that wait |
 | **Folders** |  | another compiled project **1.49** / 0.57<br>vlc-3.0.21 **1.42** / 0.58<br>nsynth-test **1.38** / 0.54<br>a compiled project **1.34** / 0.33<br>Python as a folder **1.19** / 0.46<br>Windows programs **1.04** / 0.98 | Trials that do not win have to be given up sooner, above all in compiled projects ([open for 1.6](ROADMAP.md#version-5-of-the-format)) |
-| **One thread, and four** | covertype, 1 thread **6.8** / 0.88<br>ubuntu-24.04.3.tar, 1 thread **2.6** / **4.6**<br>covertype, 4 threads **3.5** / 0.36<br>vlc-3.0.21, 1 thread **2.8** / **2.1**<br>enwik8, 1 thread **1.29** / **2.5**<br>ubuntu-24.04.3.tar, 4 threads **2.1** / **1.40**<br>vlc-3.0.21, 4 threads **1.48** / 0.70<br>enwik8, 4 threads **1.19** / 0.78 | covertype, 1 thread **9.3** / **5.1**<br>enwik8, 1 thread **3.7** / **9.0**<br>vlc-3.0.21, 1 thread **9.0** / **3.7**<br>ubuntu-24.04.3.tar, 1 thread **5.4** / **8.9**<br>covertype, 4 threads **4.6** / **1.52**<br>vlc-3.0.21, 4 threads **4.4** / **1.12**<br>ubuntu-24.04.3.tar, 4 threads **4.1** / **2.5**<br>enwik8, 4 threads **3.3** / **2.6** | Furl does four to nine times as much with a byte. Only quicker code for the same archive helps: undoing the sort, the coder behind it, the search |
+<!-- end -->
+
+**With one thread and with four,** for every program. Furl does four to nine times as much with a byte as zstd, so only quicker code for the same archive helps here: undoing the sort, the coder behind it, the search.
+
+<!-- evidence: few-threads -->
+| | Fast, 1 thread | Fast, 4 threads | Balanced, 1 thread | Balanced, 4 threads |
+|---|---:|---:|---:|---:|
+| enwik8 | **1.29** / **2.5** | **1.19** / 0.78 | **3.7** / **9.0** | **3.3** / **2.6** |
+| vlc-3.0.21 | **2.8** / **2.1** | **1.48** / 0.70 | **9.0** / **3.7** | **4.4** / **1.12** |
+| ubuntu-24.04.3.tar | **2.6** / **4.6** | **2.1** / **1.40** | **5.4** / **8.9** | **4.1** / **2.5** |
+| covertype | **6.8** / 0.88 | **3.5** / 0.36 | **9.3** / **5.1** | **4.6** / **1.52** |
 <!-- end -->
 
 ## What each level is to reach

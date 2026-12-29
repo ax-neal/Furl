@@ -60,7 +60,6 @@ SLOWER = [
     ("Single large files", ["enwik8", "linux-6.12.tar", "ubuntu-24.04.3.tar", "minilm.safetensors", "freedoom-0.13.0", "silesia.tar", "py.tar", "x64.tar", "media.tar"], "zstd needs a sixth to a ninth of the processor time. Quicker sorts, more to do for threads that wait"),
     ("Folders", ["vlc-3.0.21", "bigfolder", "bigfolder2", "py", "x64", "go", "loghub", "nsynth-test", "media", "photos2", "everyday-wav", "github-users", "flowers17"], "Trials that do not win have to be given up sooner, above all in compiled projects ([open for 1.6](ROADMAP.md#version-5-of-the-format))"),
 ]
-FEW = ("One thread, and four", "Furl does four to nine times as much with a byte. Only quicker code for the same archive helps: undoing the sort, the coder behind it, the search")
 
 
 def mean(proportions):
@@ -81,7 +80,7 @@ class Numbers:
     def __init__(self, load):
         read = lambda inputs: {name: {plain(t): x for t, x in set_["tools"].items()} for name, set_ in inputs.items()}
         self.public, self.own = read(load("benchmarks-public.json")["inputs"]), read(load("benchmarks.json")["inputs"])
-        self.few = {f"{name}, {threads} thread{'s' * (threads != '1')}": x for threads, inputs in load("benchmarks-threads.json").items() for name, x in read(inputs).items()}
+        self.few = {threads: read(inputs) for threads, inputs in load("benchmarks-threads.json").items()}
         self.sets = {**self.public, **self.own}
         both = {**load("benchmarks-public.json")["inputs"], **load("benchmarks.json")["inputs"]}
         self.bytes, self.files = ({name: x[what] for name, x in both.items()} for what in ("bytes", "files"))
@@ -153,20 +152,35 @@ def larger(numbers):
     return "\n".join(lines), "\n".join(each)
 
 
+def times(x, level):
+    """To pack / to unpack against zstd, bold where Furl takes longer; nothing if that has not been measured."""
+    both = [against(x, level, ZSTD, what) for what in ("pack", "unpack")]
+    return "" if None in both else " / ".join(f"**{pace(t)}**" if behind(t, NOISE) else pace(t) for t in both)
+
+
 def slower(numbers):
     """What Fast or Balanced takes longer for than zstd."""
-    levels, both = list(LEVELS)[:2], {**numbers.sets, **numbers.few}
-    names = [n for n, x in both.items() if any(behind(against(x, level, ZSTD, what), NOISE) for level in levels for what in ("pack", "unpack"))]
+    levels = list(LEVELS)[:2]
+    longest = lambda x, level: max(against(x, level, ZSTD, what) or 0 for what in ("pack", "unpack"))
+    names = [n for n, x in numbers.sets.items() if any(behind(longest(x, level), NOISE) for level in levels)]
     lines = ["| What | Fast | Balanced | Plan |", "|---|---|---|---|"]
-    for what, mine, plan in rows([(w, [], s, p) for w, s, p in [*SLOWER, (FEW[0], list(numbers.few), FEW[1])]], names):
+    for what, mine, plan in rows([(w, [], s, p) for w, s, p in SLOWER], names):
         if not mine:
             continue
         cells = []
         for level in levels:
-            times = {n: (against(both[n], level, ZSTD, "pack"), against(both[n], level, ZSTD, "unpack")) for n in mine}
-            slow = sorted((n for n in mine if any(behind(t, NOISE) for t in times[n])), key=lambda n: -max(times[n]))
-            cells.append("<br>".join(f"{label(n)} " + " / ".join(f"**{pace(t)}**" if behind(t, NOISE) else pace(t) for t in times[n]) for n in slow))
+            slow = sorted((n for n in mine if behind(longest(numbers.sets[n], level), NOISE)), key=lambda n: -longest(numbers.sets[n], level))
+            cells.append("<br>".join(f"{label(n)} {times(numbers.sets[n], level)}" for n in slow))
         lines.append(f"| **{what}** | " + " | ".join(cells) + f" | {plan} |")
+    return "\n".join(lines)
+
+
+def with_few_threads(numbers):
+    """The same if all programs may only use so many threads, for whatever has been measured in that way."""
+    levels = list(LEVELS)[:2]
+    lines = ["| | " + " | ".join(f"{LEVELS[level]}, {threads} thread{'s' * (threads != '1')}" for level in levels for threads in numbers.few) + " |", "|---|" + "---:|" * len(levels) * len(numbers.few)]
+    names = list(dict.fromkeys(n for inputs in numbers.few.values() for n in inputs))
+    lines += [f"| {label(n)} | " + " | ".join(times(inputs.get(n, {}), level) for level in levels for inputs in numbers.few.values()) + " |" for n in names]
     return "\n".join(lines)
 
 
@@ -281,7 +295,7 @@ def tables(load):
     table, each = larger(numbers)
     brings, known = ultra(numbers)
     versions = ", ".join(v.replace("furl", "Furl") for v in numbers.versions)
-    return {"measured": f"Measured with {versions} on a PC with 12 cores.", "behind": in_short(numbers), "larger": table, "larger-each": each, "slower": slower(numbers), "standing": standing(numbers), "aims": aims(numbers), "ultra": brings, "smallest": known}
+    return {"measured": f"Measured with {versions} on a PC with 12 cores.", "behind": in_short(numbers), "larger": table, "larger-each": each, "slower": slower(numbers), "few-threads": with_few_threads(numbers), "standing": standing(numbers), "aims": aims(numbers), "ultra": brings, "smallest": known}
 
 
 def fill(page, written):

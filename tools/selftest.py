@@ -125,7 +125,7 @@ def behind(work):
         ("what is as large", "json" not in text["larger"] + text["larger-each"]),
         ("a level that nobody has measured", all("| not measured |" in text[table] for table in ("behind", "larger", "standing"))),
         ("a set that takes longer", "nobody-knows-me **1.50** / **1.50**" in row("slower", "No plan yet") and "silesia" not in text["slower"]),
-        ("a few threads", "enwik8, 1 thread **4.0** / **4.0**" in row("slower", "One thread, and four")),
+        ("a few threads", "| enwik8 | 0.50 / 0.50 | **4.0** / **4.0** |" in text["few-threads"]),
     ]:
         check(f"behind.py, {what}: {text}", good)
     with open(os.path.join(ROOT, "docs", "DREAM-SHEET.md"), encoding="utf-8") as f:
