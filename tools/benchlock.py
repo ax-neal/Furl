@@ -8,6 +8,9 @@ Several people and agents benchmark on this PC. Wrap every timing run in this so
 Keep each locked run short. After the limit (90 seconds unless given) the command and everything it started is ended. The
 priority is only slightly raised; never use the high or realtime class for something that keeps all processors busy, or
 nothing else on the machine will respond.
+
+Tests that may only use one half of the processors do not wait for those on the other half. Whatever measures times always
+waits for everybody.
 """
 import ctypes, os, subprocess, sys
 from ctypes import wintypes
@@ -67,17 +70,27 @@ def run(cmd, limit, memory_gb, measures):
         return 124
 
 
+def locks(measures):
+    """One for each half of the processors, always in the same order."""
+    ours, all_of_them = ctypes.c_size_t(), ctypes.c_size_t()
+    k32.GetProcessAffinityMask(ctypes.c_void_p(-1), ctypes.byref(ours), ctypes.byref(all_of_them))
+    lower = (1 << all_of_them.value.bit_length() // 2) - 1
+    return [name for name, half in (("Local\\FurlBenchLock", ~lower), ("Local\\FurlBenchLock.lower", lower)) if measures or ours.value & half]
+
+
 def run_alone(cmd, limit, memory_gb, measures=True):
     """`measures`: it is about times. Everything else, such as tests, lets those go first who work on this PC."""
     if os.path.exists(cmd[0]):
         cmd[0] = os.path.abspath(cmd[0])  # Windows may be told not to search the current folder
-    mutex = k32.CreateMutexW(None, False, "Local\\FurlBenchLock")
-    k32.WaitForSingleObject(mutex, 0xFFFFFFFF)
+    held = [k32.CreateMutexW(None, False, name) for name in locks(measures)]
+    for mutex in held:
+        k32.WaitForSingleObject(mutex, 0xFFFFFFFF)
     normal_io_priority()
     try:
         return run(cmd, limit, memory_gb, measures)
     finally:
-        k32.ReleaseMutex(mutex)
+        for mutex in held:
+            k32.ReleaseMutex(mutex)
 
 
 def main():
