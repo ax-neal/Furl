@@ -280,8 +280,19 @@ def compare(work):
         check(f"compare.py, {what}: {r}", len(turns) == 2 and (r is None if what == "good" else "in run 2" in str(r)))
 
 
+def benchlock(work):
+    """What takes the lock and is started below somebody who has it goes on at once. With names of its own, as others may hold the real ones."""
+    lock = os.path.join(ROOT, "tools", "benchlock.py")
+    names = [f"Local\\FurlSelfTest{os.getpid()}.{half}" for half in ("upper", "lower")]
+    inner = f"import sys; sys.path.insert(0, {os.path.dirname(lock)!r}); import benchlock as b; b.locks = lambda measures: {names!r} if measures else {names[:1]!r}; b.normal_io_priority = lambda: None; "
+    run = lambda first, second: subprocess.run([sys.executable, "-c", inner + f"import sys; sys.exit(b.run_alone([sys.executable, '-c', {inner + f'sys.exit(b.run_alone([sys.executable, {chr(34)}-c{chr(34)}, {chr(34)}print(7){chr(34)}], 20, 1, {second}))'!r}], 30, 1, {first}))"], capture_output=True, text=True, timeout=60)
+    for first, second, good in [(True, True, True), (True, False, True), (False, False, True), (False, True, False)]:
+        r = run(first, second)
+        check(f"benchlock.py, {second} below {first}: {r.returncode}, {r.stdout!r}, {r.stderr[-300:]}", (r.returncode == 0 and "7" in r.stdout) == good and ("one half" in r.stderr) != good)
+
+
 def main():
-    for tool in [suite, check_all, app_test, corpora, disks, readers, public, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, check_all, app_test, corpora, disks, readers, public, *([compare, benchlock] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

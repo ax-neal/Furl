@@ -10,12 +10,14 @@ priority is only slightly raised; never use the high or realtime class for somet
 nothing else on the machine will respond.
 
 Tests that may only use one half of the processors do not wait for those on the other half. Whatever measures times always
-waits for everybody.
+waits for everybody. What is started below a command that holds the lock does not wait for it once more: suite.py, app-test.py
+and others take it themselves.
 """
 import ctypes, os, subprocess, sys
 from ctypes import wintypes
 
 ABOVE_NORMAL, BELOW_NORMAL = 0x8000, 0x4000
+HELD = "FURL_BENCHLOCK"  # tells the commands which locks somebody above them holds
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.CreateMutexW.restype = k32.CreateJobObjectW.restype = wintypes.HANDLE
@@ -82,13 +84,21 @@ def run_alone(cmd, limit, memory_gb, measures=True):
     """`measures`: it is about times. Everything else, such as tests, lets those go first who work on this PC."""
     if os.path.exists(cmd[0]):
         cmd[0] = os.path.abspath(cmd[0])  # Windows may be told not to search the current folder
-    held = [k32.CreateMutexW(None, False, name) for name in locks(measures)]
+    before = os.environ.get(HELD, "")
+    above = [name for name in before.split(",") if name]
+    names = [name for name in locks(measures) if name not in above]
+    if above and names:
+        # to wait for the other half while holding one could mean that two wait for each other for ever
+        raise SystemExit("benchlock: this needs all processors, but was started below something that holds the lock for one half of them")
+    held = [k32.CreateMutexW(None, False, name) for name in names]
     for mutex in held:
         k32.WaitForSingleObject(mutex, 0xFFFFFFFF)
     normal_io_priority()
+    os.environ[HELD] = ",".join(above + names)
     try:
         return run(cmd, limit, memory_gb, measures)
     finally:
+        os.environ[HELD] = before
         for mutex in held:
             k32.ReleaseMutex(mutex)
 
