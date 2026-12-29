@@ -24,7 +24,7 @@ author of #10), background mode, and corrections. Its archives have the size of 
 After that, an external review (task 18) and the first six [tests that were missing](#tests-that-are-missing) led to a dozen corrections on the same day. Two of these mistakes were in what had been published before: a password protects nothing that is added to an archive without one (since 1.0.0, tried with 1.0.0 to 1.5.5), and no version can be added any more
 once a file has come back under an earlier name (since 1.5.0).
 
-**Not answered yet:** issues #13 and #14 and pull request #15, see [Requests](#requests). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead, and 1.5.6 asks about those that lead outside.
+**On GitHub:** issues #13 and #14 are planned, pull request #15 is answered and closed, see [Requests](#requests). Pull request #10, which asked for links to be left out, is closed since 27 December: 1.5.5 follows them instead, and 1.5.6 asks about those that lead outside.
 
 **No speed limit:** the owner on 26 December 2026: it is not in scope for this project. Issue 11 is closed, the pause is what came of it (task 12).
 
@@ -97,14 +97,8 @@ can only keep the archive from opening, or lead to an earlier index that is stil
   Check menus, dialogs and error messages on Chinese Windows. Keep filename and archive encoding behaviour unchanged.
 - [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
   Verify that users can start compression from a selection of files or folders without opening “Show more options”.
-- [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. A pull request against `dev` since 28 December, with a second build of Furl for these; `furl.exe` and the app start that one
-  if they find such a processor. It has been read here, but neither tried nor answered. First the owner decides whether Furl is to support them at all. Then there is to check:
-  - **It would be there twice.** On `experimental`, `base/simd` takes the place of the same instructions already, for ARM64, and in the same way: one of 32 bytes is two of 16 (`wide`). Both change the import in the same 37 files, so only one can stay. With the 16-byte instructions of x86-64 below
-    `wide`, a build for these processors may take little more than that. Tests that compare every instruction with the real one are there as well.
-  - **What its author could not measure:** whether everything is as quick as before with AVX2. Of 325 tests 13 fail on the author's PC, 12 of them because the library of that Windows cannot make 7z and TAR.XZ files, as the text says.
-  - **A program that starts another one beside it,** before anything else runs: who may have put `furl-avx.exe` there, and what Ctrl+C does.
-  - **Who gets it.** The installer, the updater and `release.ps1` know nothing of the second build. Whoever has it would be offered updates without it.
-  - **How to test it before every release.** Nobody here has such a processor, so that takes an emulator.
+- [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The pull request is answered and closed since 29 December: it was good work, but `base/simd` on `experimental` does the same for ARM64 already, its
+  `furl.exe` starts another program beside it without a look at what that is, and nobody here can test such a processor. After version 5 a build out of `base/simd` with the 16-byte instructions of x86-64 would be a small step, as a download of its own. Whether Furl is to support them is up to the owner.
 
 ## Tests that are missing
 
