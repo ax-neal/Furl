@@ -168,6 +168,29 @@ def in_words(n):
     return "\n".join(lines)
 
 
+def in_the_explanation(n):
+    """The passages with numbers in docs/HOW-IT-WORKS.md."""
+    own, mb = n.own, lambda b: f"{b / 1e6:,.0f} MB" if b >= 1e8 else f"{b / 1e6:.1f} MB"
+    took = lambda s: f"{s:.{2 if s < 9.995 else 1 if s < 99.95 else 0}f} s"
+    result = lambda name, of: f"{mb(tool(own, name, of)['size'])} in {took(tool(own, name, of)['pack'][0])}"
+    than = lambda v, more, less: f"{abs(v):.0%}".replace("%", " %") + " " + (more if v > 0 else less)
+    levels = [x for x in LEVELS if tool(own, "py", x[0]) and tool(own, "bigfolder", x[0])]
+    rows = ["| | " + " | ".join(f"{called} (`{of[5:7]}`)" for of, called in levels) + " | zstd | 7-Zip Ultra |", "|---|" + "---:|" * (len(levels) + 2)]
+    for name, called in (("py", "101 MB of source code"), ("bigfolder", "A folder of 5.9 GB")):
+        rows.append(f"| {called} | " + " | ".join(result(name, of) for of in [x[0] for x in levels] + [ZSTD, REFERENCE]) + " |")
+    program = next(iter(own.values()))["furl"].replace("furl", "Furl")
+    rows += ["", f"Measured with {program} on a PC with 12 cores. zstd is made for speed and runs at its default here, 7-Zip Ultra is 7-Zip at its strongest (`-mx9`). [BENCHMARKS.md](BENCHMARKS.md) has all numbers."]
+    packed = f"Of {own['packages']['bytes'] / 1e6:.0f} MB of software packages Balanced makes {result('packages', BALANCED)}, Maximum {result('packages', 'Furl -3')}, and 7-Zip at its strongest {result('packages', REFERENCE)}."
+    others = [x for x in CONFIRMED + LATER if x in own]
+    size = n.against(own, others, BALANCED, REFERENCE) - 1
+    times = sorted(tool(own, x, BALANCED)["pack"][0] / tool(own, x, ZSTD)["pack"][0] - 1 for x in own)
+    catch = f"In the [benchmarks](BENCHMARKS.md) Balanced makes archives that are {than(size, 'larger', 'smaller')} than those of 7-Zip at its strongest, on average for data that its methods were not chosen with. Packing takes from {than(times[0], 'more', 'less')} to {than(times[-1], 'more', 'less')} time than with zstd at its default. Four things make that possible:"
+    tar = [tool(own, "py.tar", BALANCED)[k] if k == "size" else tool(own, "py.tar", BALANCED)[k][0] for k in ("size", "pack")]
+    size, time = tar[0] / tool(own, "py.tar", REFERENCE)["size"] - 1, tar[1] / tool(own, "py.tar", ZSTD)["pack"][0] - 1
+    weak = f"- **Source code in one `tar` file:** Balanced makes it {than(size, 'larger', 'smaller')} than 7-Zip at its strongest, and takes {than(time, 'longer', 'less time')} than zstd."
+    return {"how-levels": "\n".join(rows), "how-packed": packed, "how-catch": catch, "how-tar": weak}
+
+
 def table(r):
     raw = r["bytes"]
     lines = ["| | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
@@ -303,8 +326,8 @@ def main():
     pictures = {folder: {name: picture(name, draw("light"), folder) for name, draw in drawn.items()} for folder in ("", "docs/")}
     put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), kinds_page(n, pictures[""]))
     put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(n, pictures[""]))
-    written = {"levels": in_words(n), "own-tables": own_tables(n), "threads": few_threads(n.threads), "measured-with": f"Our own sets, with {next(iter(n.own.values()))['furl'].replace('furl', 'Furl')}, 7-Zip 26.06 and zstd 1.5.7.", **behind.tables(load)}
-    for path, folder in ((os.path.join(ROOT, "README.md"), "docs/"), (os.path.join(DOCS, "BENCHMARKS.md"), ""), (os.path.join(DOCS, "DREAM-SHEET.md"), "")):
+    written = {"levels": in_words(n), "own-tables": own_tables(n), "threads": few_threads(n.threads), "measured-with": f"Our own sets, with {next(iter(n.own.values()))['furl'].replace('furl', 'Furl')}, 7-Zip 26.06 and zstd 1.5.7.", **behind.tables(load), **in_the_explanation(n)}
+    for path, folder in ((os.path.join(ROOT, "README.md"), "docs/"), (os.path.join(DOCS, "BENCHMARKS.md"), ""), (os.path.join(DOCS, "DREAM-SHEET.md"), ""), (os.path.join(DOCS, "HOW-IT-WORKS.md"), "")):
         with open(path, encoding="utf-8") as f:
             page = f.read()
         put(path, behind.fill(page, {**written, **{f"graph-{name}": x for name, x in pictures[folder].items()}}))

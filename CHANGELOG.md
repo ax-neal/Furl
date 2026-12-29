@@ -28,7 +28,6 @@ What is new in each version, for people who use Furl. The app shows these lines 
 ### Fixed
 
 - An archive with two versions: if the 4 KB that tell of the second one were damaged, Furl showed the first one as if there had never been another. Now it says so.
-- To forget versions of an archive whose list of files is damaged: Furl deleted them and did not say that something is wrong. Now it says that the archive is damaged, and leaves it as it is.
 - An archive with more than a hundred million files could be made, but not opened again.
 - Right-click menu ("Show more options"): Windows asked "Do you want to open this file?" when you packed a script or a program from the internet. It no longer does.
 

@@ -113,6 +113,8 @@ Furl goes into Program Files. The installer asks about the right-click menu, ope
 
 At most once a day Furl asks GitHub for the newest version, and sends nothing but its own number. Nothing is downloaded before you press the button, and nothing is installed whose signature is not right. A switch in the settings turns that off.
 
+To go back to an older version, uninstall the newer one first. Archives made with 1.6 or later need 1.6.
+
 ## Linux
 
 The command line tool runs on every distribution with glibc 2.17 or newer (nearly all since 2014, but not Alpine). `.furl` needs nothing else. Other kinds of archives take `libarchive.so.13` and `7z.so`, if the system has them. Rights of files and symbolic links are kept, owners and access lists are not.
