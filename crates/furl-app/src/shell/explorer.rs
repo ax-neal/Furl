@@ -746,7 +746,11 @@ mod tests {
         let names: Vec<_> = folders.iter().map(|f| format!("'{}'", f.display())).collect();
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "\\..\\..\\installer\\menu.ps1");
         let ask = format!("& '{script}' 'HKCU:\\{below}\\Classes' {}", names.join(","));
-        let said = std::process::Command::new("pwsh").args(["-NoProfile", "-STA", "-Command", &ask]).output();
+        // this program has no console, and without the flag Windows would open a window for one
+        let mut shell = std::process::Command::new("pwsh");
+        let hidden = windows::Win32::System::Threading::CREATE_NO_WINDOW.0;
+        std::os::windows::process::CommandExt::creation_flags(&mut shell, hidden);
+        let said = shell.args(["-NoProfile", "-STA", "-Command", &ask]).output();
         apply(&mut store, ExplorerWish::default(), exe());
         assert_eq!(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&below)) }, ERROR_SUCCESS);
         std::fs::remove_dir_all(&base).unwrap();
