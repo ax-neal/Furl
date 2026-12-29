@@ -1,5 +1,6 @@
 //! Entry point: the command line, and handing files to a window that is already collecting them.
-#![windows_subsystem = "windows"]
+// The tests are a console program: whatever they start uses their console. Without one Windows opens a window for each console program.
+#![cfg_attr(not(test), windows_subsystem = "windows")]
 // Some of it is only there for the tools in dev/; with them the compiler knows best what nobody needs.
 #![cfg_attr(not(feature = "mock"), allow(dead_code))]
 #[macro_use]
