@@ -1649,6 +1649,37 @@ fn two_links_and_a_drive_that_goes_meanwhile() {
     assert_eq!(shot("it is back"), (false, below("a")));
 }
 
+/// If a version has been taken out there can be contents that nobody needs any more. When these are damaged every file comes out, but whoever tests the archive hears of it.
+#[test]
+fn damage_that_nobody_needs() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("nobody"), Content::new("nobody"));
+    let (folder, archive, bad_file) = (s.join("in"), s.join("a.furl"), s.join("bad.furl"));
+    (0..12).for_each(|i| save(folder.join(format!("stays {i}")), c.make(Kind::Random, 90_000)));
+    save(folder.join("goes"), c.make(Kind::Random, 50_000));
+    let shot =
+        || good(snapshot(&archive, &inputs_in(&folder), &at_level(Level::Fast), NO_PROGRESS, &never()), "a version");
+    shot();
+    save(folder.join("goes"), "it is gone");
+    shot();
+    good(drop_versions(&archive, &[1], &at_level(Level::Fast)), "without the first one");
+    let (all, sound) = (files_in(&folder), load(&archive));
+    let mut quiet = 0;
+    for i in 0..60 {
+        let (mut bad, at) = (sound.clone(), sound.len() * i / 60);
+        bad[at] ^= 1;
+        save(&bad_file, &bad);
+        let Ok(a) = open_with(&bad_file, "") else { continue };
+        if a.info().flaw.is_empty() {
+            let to = s.fresh();
+            let lost = all_that_is_left(&*a, &all, &to, true).unwrap_or_else(|e| panic!("byte {at}: {e}"));
+            remove_all(&to).unwrap();
+            quiet += usize::from(lost.is_empty() && a.check().is_err());
+        }
+    }
+    assert!(quiet > 0, "every bad place was needed by somebody, so this says nothing");
+}
+
 // ---- all of it together
 
 fn real(path: &Path) -> Option<PathBuf> {

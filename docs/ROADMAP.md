@@ -82,6 +82,7 @@ What tests and reviews have shown, and what is not closed yet:
 - **Two inputs of the same name,** one out of reach while files of that name in the other one change again and again: so that there is not one more every time, no more than twice as many old copies stay in the newest version as there are inputs. If the other input goes away later, its last copy may only be in an
   earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.
 - **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before, and 100 if each of them has a folder of its own, because every folder is opened for that. Not measured on a cold disk, a network drive or a pool.
+- **Sectors that a disk cannot read.** From an archive with damaged bytes Furl gets all that is left. If the disk refuses to read a place, Furl ends there, for all kinds of archives: it cannot tell a bad sector from a drive that has gone.
 
 ## Research list
 
@@ -127,8 +128,6 @@ Pull requests #1 to #8, #10 and #12 and issue #9 were checked point by point, by
 
 ## For the owner
 
-- **Is Furl to go on when a `.furl` archive is damaged?** To extract everything ends at the first damaged part, and then even files that are in order do not come out, unless somebody names them one by one. From ZIP and 7z files Furl gets all that can be had and says what is missing. The README and
-  `HOW-IT-WORKS.md` name this limit. To do the same for `.furl` would be a task of its own, in the unpacker.
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
   longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.

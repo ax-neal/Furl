@@ -212,8 +212,9 @@ impl Kind for ZipArchive {
                 let (e, record) = entry_of(i as u32);
                 if headers_agree(&self.file, e, record)? { Ok(()) } else { outcome.close(i as u32, false) }
             })?;
+            let is_good = outcome.is_good();
             outcome.result()?;
-            if self.directory.behind {
+            if self.directory.behind && is_good {
                 let detail = "Something follows behind the end of the archive.";
                 return Err(Error::new(Errc::Corrupt, detail, &self.path).into());
             }

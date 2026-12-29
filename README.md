@@ -67,7 +67,7 @@ The last two sets are 339 folders with 175 kinds of files. They were collected *
 - **Source code in one `tar` file** comes out 10 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
 - **Memory.** Balanced took 620 MB to pack and 430 MB to unpack on average, and up to 3 GB for a folder of 5.9 GB; Maximum up to 3.8 GB. zstd takes 100 MB, and 7-Zip at its strongest took up to 16 GB.
 - **Few cores.** Furl uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
-- **A damaged archive.** To extract everything ends at the damage. What is not touched by it comes out if you name it. From ZIP and 7z files Furl gets all that is left.
+- **A damaged archive.** Files share what they have in common, and are packed together. So one bad place can cost several files, where a ZIP file loses only one. Furl extracts all others and names what is lost.
 - **A young format.** Version 1.0 is from December 2026, and only Furl opens `.furl`. Keep the originals of what you cannot lose.
 
 ### What is built in
@@ -226,8 +226,8 @@ quarter of the free memory in addition, 4 GB at most; with less it only takes lo
 - On Windows, links are followed: what they lead to goes into the archive. If that lies outside of what you have chosen, the app asks first, and on the command line `--links-outside skip` leaves such links out. Those that lead to nothing, to a whole drive or back to a folder that they lie in are left out, and Furl names them, unless
   what they lead to is packed anyway. Behind a link to a folder, each place that others lead to comes once. Other names of the same file (hard links) become files of their own, which take next to
   no space in the archive.
-- If a part of an archive is damaged, to extract all of it stops there. Files that do not depend on that part still come out if you name them, or choose them
-  in the app. There is no recovery record.
+- If a part of an archive is damaged, every file that does not need that part still comes out, and Furl names the others. There is no recovery record, and if the list of the files itself
+  is damaged, the archive cannot be opened.
 
 ## Building
 

@@ -1,5 +1,5 @@
 //! Furl's own archives: listing and decoding.
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -11,6 +11,7 @@ use super::group::Job;
 use super::index::{Group, Item, LANES, LiveMap, Repeat, group_at};
 use super::io;
 use super::progress::Status;
+use super::salvage;
 use crate::base::hash::{HASH_LEAF, hash_combine, hash_leaf};
 use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::memory;
@@ -398,8 +399,22 @@ impl Kind for Own {
         all.transpose()
     }
 }
-/// Restores some files. `chained`: see `decode_group()`.
+/// Restores some files. `chained`: see `decode_group()`. Ends at the first mistake, unless the target keeps a list of those.
 pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Request) -> Res {
+    if request.target.keeps_a_list() && request.limit.is_none() {
+        return salvage::decode(c, items, chained, request);
+    }
+    decode_on(c, items, chained, request, Way { at: &AtomicUsize::new(0), groups: None })
+}
+/// What `salvage` has to know, and what it knows.
+pub struct Way<'a> {
+    /// The group that is being restored; behind the last one when all of them are done.
+    pub at: &'a AtomicUsize,
+    /// Instead of those in the index.
+    pub groups: Option<&'a [Group]>,
+}
+/// Ends at the first mistake.
+pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request, way: Way) -> Res {
     let _span = trace::span("(contents)");
     let Request { items: mut wanted, target, job, status, limit } = request;
     let item = |i: u32| &items[i as usize];
@@ -429,7 +444,7 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
         }
         parts
     };
-    let groups = &c.index.groups;
+    let groups = way.groups.unwrap_or(&c.index.groups);
     let bytes: u64 = wanted.iter().map(|&i| size_of(item(i))).sum();
     let help = Help::ask(symbols_for_card(groups).min(bytes));
     let mut lending = Lending::new(groups);
@@ -445,6 +460,7 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
     }
     let mut first = 0;
     for (k, g) in groups.iter().enumerate() {
+        way.at.store(k, Ordering::Relaxed);
         job.check()?;
         let parts = parts_of(g, &mut first);
         if parts.is_empty() && lending.of(k).is_none() {
@@ -466,9 +482,11 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
                 }
             });
             for (from, which) in missing {
+                way.at.store(from, Ordering::Relaxed);
                 lending.kept[from] = Some(restore(c, &groups[from], &which, job, chained)?);
                 again.add(from);
             }
+            way.at.store(k, Ordering::Relaxed);
         }
         let keep = lending.of(k).is_some() && lending.has_room_for(k);
         if parts.is_empty() && !keep {
@@ -516,6 +534,7 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
             }
         }
     }
+    way.at.store(groups.len(), Ordering::Relaxed);
     job.pool.trim_memory();
     for (s, &i) in states.iter().zip(&wanted) {
         let path = Path::new(&item(i).path);

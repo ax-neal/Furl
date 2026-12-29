@@ -766,6 +766,27 @@ fn hostile_names() {
     let have = salvage(&s, &*good(open_with(s.join("c.zip"), ""), "endless name")).0;
     assert_eq!(have.get("ok"), Some(&b"3".to_vec()), "endless name: the others are extracted");
 }
+/// A test names everything that is not in order, each once, and counts the rest. In a ZIP file that can be a folder as well.
+#[test]
+fn a_test_names_all_that_is_damaged() {
+    let s = Scratch::new("names-all");
+    let names = ["a folder/", "a folder/one", "good", "three", "two"];
+    let sound = zip(&names.map(|name| member(name, if name.ends_with('/') { "" } else { name })));
+    // the name of the folder in front of it, and the contents of two files
+    let mut bad = sound.clone();
+    for (what, skip) in [("a folder/", 0), ("a folder/one", 12), ("two", 3)] {
+        let at = sound.windows(what.len()).position(|x| x == what.as_bytes()).unwrap();
+        bad[at + skip] ^= 1;
+    }
+    save(s.join("a.zip"), &bad);
+    let a = good(open_with(s.join("a.zip"), ""), "open");
+    let r = good(a.test(NO_PROGRESS, &never()), "test");
+    let named: Vec<_> = r.skipped.iter().map(|x| x.path.to_string_lossy().into_owned()).collect();
+    assert_eq!(named, ["a folder", "a folder/one", "two"]);
+    assert_eq!((r.files, r.bytes_in), (2, 9), "the good ones");
+    // one that is damaged says so with everything that asks whether all is good
+    assert_eq!(a.check().unwrap_err().code, Errc::Corrupt);
+}
 /// Files that are in the way get another name, which must not be that of a file yet to come.
 #[test]
 fn names_that_are_taken() {

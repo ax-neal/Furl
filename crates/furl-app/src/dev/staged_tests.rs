@@ -1797,8 +1797,9 @@ fn other_archives(r: &Report) {
         "one without is read, and that is what it says",
     );
     r.check(
-        verdict("D:\\Backups\\quick damaged.zip").starts_with("This archive is damaged. "),
-        "a damaged one is called that",
+        verdict("D:\\Backups\\quick damaged.zip")
+            == "This archive is damaged. 2,614 files in order. 1 file is damaged.",
+        "a damaged one is called that, with what is left and what is not",
     );
 
     // Extracting from a damaged one: there is something, but it may not be everything.
@@ -1823,6 +1824,16 @@ fn other_archives(r: &Report) {
     s.click("done");
     s.advance(0.3);
     r.check(s.app.view_as::<ArchiveView>().is_some() && !enabled(&s, "add"), "and leads back to it");
+    let damaged = unfurl("D:\\Backups\\quick clean damaged.furl");
+    r.check(
+        damaged.headline() == "Not everything was extracted"
+            && damaged.outcome().ends_with(", extracted to Harbour. 1 file was skipped.")
+            && damaged.skipped().starts_with("04 Fog signal.flac")
+            && s.find("show").is_some(),
+        "and if it is known which files are lost, they are named",
+    );
+    s.click("done");
+    s.advance(0.3);
     let sound = unfurl("D:\\Backups\\quick clean.zip");
     r.check(
         sound.headline().starts_with("Unfurled in ")

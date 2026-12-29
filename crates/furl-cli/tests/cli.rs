@@ -145,6 +145,54 @@ fn what_damage_leaves_out() {
     assert_eq!(load(s.join("5/in/a.txt")), b"one");
 }
 
+/// From a damaged archive everything comes out that the damage has not reached. The rest is named, with the reason, and the exit code says that something is missing. What was there before stays.
+#[test]
+fn what_is_left_of_a_damaged_archive() {
+    let (s, mut c) = (Scratch::new("cli-leftover"), Content::new("cli-leftover"));
+    let names = ["1 first", "2 lost", "3 its copy", "4 last"];
+    let lost = c.make(Kind::Random, 700_000);
+    for password in [&[][..], &["-p", "secret"]] {
+        let run = |args: &[&str]| furl(s.path(), &[args, password].concat());
+        // An encrypted block is good or not, with all that is in there. So the others get one of their own: text is not stored as it is.
+        let others = if password.is_empty() { Kind::Random } else { Kind::Text };
+        let (first, last) = (c.make(others, 300_000), c.make(others, 200_000));
+        let data = [&first, &lost, &lost, &last];
+        names.iter().zip(data).for_each(|(name, data)| save(s.join("in").join(name), data));
+        let why = if password.is_empty() {
+            "A checksum does not agree."
+        } else {
+            "is damaged in a place that this file needs."
+        };
+        assert_eq!(run(&["a", "a.furl", "in", "-1"]).0, 0);
+        let mut bad = load(s.join("a.furl"));
+        // most of the archive is what cannot be packed, and that is in the middle
+        let middle = bad.len() / 2;
+        bad[middle] ^= 1;
+        save(s.join("a.furl"), &bad);
+        save(s.join("out/in/2 lost"), "mine");
+        let (code, said, complaint) = run(&["x", "a.furl", "-o", "out", "-y"]);
+        let there = files_in(&s.join("out/in"));
+        assert_eq!((code, there.len()), (1, 3), "{complaint}");
+        assert!(there[names[0]] == *data[0] && there[names[1]] == b"mine" && there[names[3]] == *data[3]);
+        let lines: Vec<&str> = complaint.lines().collect();
+        let named = |line: &str, name| line.starts_with("skipped: ") && line.contains(name) && line.contains(why);
+        assert!(lines.len() == 2 && named(lines[0], names[1]) && named(lines[1], names[2]), "{complaint}");
+        assert!(said.starts_with("2 files, 500.0 KB"), "{said}");
+        let (code, said, complaint) = run(&["t", "a.furl"]);
+        let lines: Vec<&str> = complaint.lines().collect();
+        assert!(code == 1 && said.is_empty() && lines.len() == 3, "{code}: {said}{complaint}");
+        assert!(lines[0].starts_with("damaged: in") && lines[0].contains(names[1]) && lines[1].contains(names[2]));
+        assert!(lines[2].contains("2 files are in order"), "{complaint}");
+        std::fs::remove_dir_all(s.join("out")).unwrap();
+        // somebody who does not know the password gets nothing, and no list
+        if !password.is_empty() {
+            let (code, said, complaint) = furl(s.path(), &["x", "a.furl", "-o", "out", "-p", "wrong"]);
+            assert!(code != 0 && said.is_empty() && complaint.contains("password"), "{code}: {said}{complaint}");
+            assert!(!s.join("out").exists());
+        }
+        std::fs::remove_file(s.join("a.furl")).unwrap();
+    }
+}
 /// The page with the newest state of an archive with versions cannot be read. Whether the power went off or something is damaged, everybody hears of it, and nothing goes that
 /// somebody may want.
 #[test]

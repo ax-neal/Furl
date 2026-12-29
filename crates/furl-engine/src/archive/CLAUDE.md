@@ -74,6 +74,10 @@ finished parts are let go of while others are still in work (`Needed`). Otherwis
 (`base/agenda.rs`): the longest tasks first, but whatever a finished one leads to before the next long one, and block sorts as soon as an L3 cache has room for their
 tables; threads with nothing else to do join them. There are no phases with a wait at their end.
 
+All of that takes it for granted that the archive is in order, and ends at the first mistake. If the target keeps a list (`Target::keeps_a_list`: extracting and testing), `salvage.rs` goes on then: `lost_blocks` finds what is wrong in the group where it
+happened, the index tells how far that reaches, the files that it reaches are refused, and all that are still to come go the same way once more. So nothing about damage belongs into the usual way. Whoever checks what Furl itself has just made
+(`read_back`), or compares with old contents (`older.rs`), keeps no list, and hears of the first mistake: that must stay so.
+
 ## Versions (`ledger.rs`, `versions.rs`, `older.rs`, `forget.rs`)
 
 An archive that keeps versions grows in place.

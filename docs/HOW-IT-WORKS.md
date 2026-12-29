@@ -290,8 +290,9 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
   not keep owners, access lists or the date when a file was made.
 - On Windows, a link counts as what it leads to. Some lead out of the folder that you pack, and then the archive has more in it than that folder. The app shows
   you these and asks; `furl` says so, and leaves them out with `--links-outside skip`. On Linux links go into archives as links.
-- If a part of an archive gets damaged later, to extract all of it stops there. Files that do not need that part still come out if you name them, or choose them
-  in the app.
+- If a part of an archive gets damaged later, every file that does not need that part still comes out, and Furl names the others. Several files can need the same part: those that were packed together, copies of each other,
+  and files that have pieces in common. What cannot get any smaller, such as photos and videos at Balanced, is stored as it is, and there a bad place only costs the file that it lies in, unless the archive has a password. A lost file never takes the place of an older one on the disk. `furl t` names all that are lost, without extracting anything. A bad sector that the disk cannot read at all is another matter:
+  Furl ends there and says so.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
   complete and has been checked. If you add to an archive or delete from it, the old one only goes when the new one is on the disk for sure, so a power failure costs neither.
 - Tests pack made-up files of every kind at all levels, unpack them and compare every byte. They change archives, cancel jobs at any moment, and break off

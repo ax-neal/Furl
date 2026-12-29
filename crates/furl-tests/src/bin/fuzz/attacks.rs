@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use std::{panic, thread};
 
 use furl_engine::archive::attributes::{A_LINK, HAS_MODE};
-use furl_engine::archive::container::Header;
+use furl_engine::archive::container::{Container, Header};
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::index::{CODE, Codec, Group, Index, Item, Lane, REPEATS, Remake, Repeat, WORDS};
 use furl_engine::archive::io::{self, Mapping};
@@ -1218,6 +1218,82 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
     let card = Pretended::card(Some(Mistake::None), 0, Program::GoesOn { note: None });
     attempt("test with a card", 400, &|| code(&opened.check()));
     drop(card);
+
+    // No memory is no damage: whoever looks for what is left of a damaged archive must not call more of it lost.
+    let (folder, damaged) = (Inputs::new(desk), desk.more.join("damaged.furl"));
+    for i in 0..12 {
+        let kind = [Kind::Random, Kind::Program, Kind::Text][i % 3];
+        save_file(&folder.join(format!("{i:02}")), &c.make(kind, 300_000));
+    }
+    // and one that is put together from another, so that the lists of the group become long
+    let first = fs::read(folder.join("00")).unwrap();
+    let mut mosaic = Vec::new();
+    for _ in 0..8000 {
+        let at = c.rng.below(first.len() - 1500);
+        mosaic.extend_from_slice(&first[at..at + 1500]);
+    }
+    save_file(&folder.join("12"), &mosaic);
+    let made = make(&damaged, &[input(folder.as_path(), "in")], &CreateOptions { threads, ..Default::default() });
+    let index = Container::open(&damaged, "", &StopToken::new()).map(|c| c.index);
+    let (true, Ok(index)) = (made.is_ok(), index) else {
+        check(false, "the archive to be damaged cannot be made");
+        return;
+    };
+    let long = index.groups.iter().any(|g| g.repeats.len() > 6000);
+    let mut bytes = fs::read(&damaged).unwrap();
+    let blocks = || index.groups.iter().flat_map(|g| g.blocks.iter().map(move |b| (g.at + b.at, b)));
+    // several files share it, and only one of them is lost
+    let stored = blocks().find(|(_, b)| b.codec == Codec::Stored && b.pieces.len() > 1);
+    let packed = blocks().find(|(_, b)| !matches!(b.codec, Codec::Stored | Codec::Dictionary));
+    for (at, b) in stored.into_iter().chain(packed) {
+        bytes[at as usize + b.size as usize / 4] ^= 1;
+    }
+    save_file(&damaged, &bytes);
+    let opened = open_with(&damaged, "").unwrap_or_else(|e| panic!("{}", full(&e)));
+    let lost = |r: &Result<Stats>| -> Option<Vec<String>> {
+        let bad = r.as_ref().ok()?.skipped.iter().filter(|x| x.reason.code == Errc::Corrupt);
+        let mut names: Vec<_> = bad.map(|x| x.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.sort();
+        Some(names)
+    };
+    let right = lost(&opened.test(NO_PROGRESS, &StopToken::new())).unwrap_or_default();
+    check(long && stored.is_some() && packed.is_some(), "the archive has not got what this is about");
+    check((2..13).contains(&right.len()), format!("lost are {right:?}"));
+    let judged = |r: Result<Stats>| match (lost(&r), r) {
+        (None, r) => code(&r),
+        (Some(names), Ok(r)) if names.len() < r.skipped.len() => {
+            // some had no memory
+            if names.iter().all(|x| right.contains(x)) { Some(Errc::OutOfMemory) } else { Some(Errc::Corrupt) }
+        }
+        (Some(names), _) => (names != right).then_some(Errc::Corrupt),
+    };
+    attempt("test of a damaged one", 400, &|| judged(opened.test(NO_PROGRESS, &StopToken::new())));
+    let to = desk.out.join("damaged");
+    attempt("extract a damaged one", 400, &|| {
+        let r = opened.extract(&[], &to, &o, NO_PROGRESS, &StopToken::new());
+        clear(&desk.out);
+        judged(r)
+    });
+    // Nor is a disk that is away for a moment.
+    let test = || judged(opened.test(NO_PROGRESS, &StopToken::new()));
+    faults::begin(READ, Fault::None);
+    test();
+    let calls = faults::end().calls;
+    for which in 0..calls.min(400) {
+        begin_story(&format!("{before}; test of a damaged one, call {which} of {calls} and the next fail"));
+        begin_case();
+        faults::begin(READ, Fault::Twice(which));
+        let r = test();
+        faults::end();
+        end_case();
+        check(r != Some(Errc::Corrupt), "a disk that is away for a moment makes other files count as lost");
+        count(format!(
+            "no disk for a moment, test of a damaged one: {}",
+            if r.is_none() { "succeeds" } else { "gives up" }
+        ));
+    }
+    drop(opened);
+    _ = fs::remove_file(&damaged);
 
     // several threads look at what each of them has found
     let mut stream = c.make(Kind::Table, 12_000_000);

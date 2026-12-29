@@ -226,15 +226,15 @@ is never a third one: it is about all that are left, however deep they lie. So n
 A new archive only replaces a file when somebody has said so. If another one with its name has appeared in the meantime, that one stays and the
 new archive gets a number; the result says which.
 
-From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, "What
-could be read is in Harbour, but something may be missing", and `Show in folder`. If the disk is full, it is "What there was room for is in Harbour, but the rest is missing". Files dragged out come as far as they
+From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, with a warning, and a list of the files that are lost, each with the reason. If Furl cannot tell which files these are, as with some other
+kinds of archives, it says "What could be read is in Harbour, but something may be missing". Both have `Show in folder`. If the disk is full, it is "What there was room for is in Harbour, but the rest is missing". Files dragged out come as far as they
 could be read, with a short message about the rest. A single damaged file is not opened; a message says why. If the newest version of an archive is
 damaged, or the page with the newest state cannot be read, the state before comes out: the headline is **An older state was unfurled**, with a warning, the summary says why, and the small window stays. The page
 of the archive says "Its newest state cannot be read", the list of versions why, and a test ends with **The newest state cannot be read**.
 
 A test ends with **No problems found**. TAR, ISO and a few others have no checksums; for them it is **Everything could be
 read**, and "This archive has no checksums, so damage inside a file would not show." A test that fails says **This archive
-is damaged** only when it is. Anything else that keeps Furl from reading it is **This archive could not be tested**, with
+is damaged** only when it is, "2,614 files in order", and lists the damaged ones. Anything else that keeps Furl from reading it is **This archive could not be tested**, with
 the reason.
 
 ### The small window

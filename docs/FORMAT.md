@@ -129,6 +129,11 @@ of far copies count in the same way, so contents can be copied from other groups
 bytes it restores, how many bytes it has inside the block, and which transforms were applied, in this order: 16 = UTF-16
 narrowed (then the size after that follows), 1 = reversed, 2 = words, 4 = repeats removed, 8 = operands taken out.
 
+**What damage reaches.** Whoever opens an archive needs the header and the index. Behind that every block stands for itself: if its checksum is wrong, or it cannot be decrypted, only what needs it is lost. That is its own pieces; LZ
+blocks of the same lane that copy from it, directly or by way of others; all pieces with words, if it is the dictionary; whatever is copied from these bytes, in the group and in later ones; and streams that are made again from such contents or notes. All
+of it stands in the index, but for what LZ blocks need of each other, which only decoding them tells. Stored bytes do not need each other, so in such a block the checksums of the files tell which of them are good, unless it is encrypted.
+Every file that has none of the lost bytes comes out whole, and its own checksum says so.
+
 ## Archives that keep versions
 
 `archive/ledger.rs`, `archive/older.rs`; version 4 only

@@ -866,14 +866,16 @@ impl Archive for MockArchive {
         if says(&self.path, "torn") || !info.flaw.is_empty() {
             return failed(Errc::Corrupt, &info.flaw, &self.path, 0);
         }
+        let mut skipped = Vec::new();
         if says(&self.path, "damaged") {
-            let why = "Block 17 of 26 does not match its checksum.";
-            return failed(Errc::Corrupt, why, Path::new(DAMAGED_FILE), 0);
+            let reason = error(Errc::Corrupt, "The archive is damaged in a place that this file needs.", &self.path, 0);
+            skipped.push(Skipped { path: DAMAGED_FILE.into(), reason });
         }
         Ok(Stats {
             bytes_in: info.bytes_unpacked,
             bytes_packed: info.bytes_packed,
-            files: info.files,
+            files: info.files - skipped.len() as u32,
+            skipped,
             folders: info.folders,
             seconds: start.elapsed().as_secs_f64(),
             ..Default::default()

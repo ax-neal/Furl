@@ -805,6 +805,9 @@ Not everything was extracted
 This archive is damaged
 此压缩包已损坏
 
+{} in order
+{}完好
+
 The newest state cannot be read
 无法读取最新状态
 
@@ -1387,6 +1390,9 @@ This link leads nowhere.
 A checksum does not agree.
 校验和不匹配。
 
+The archive is damaged in a place that this file needs.
+此文件所需的压缩包部分已损坏。
+
 This name cannot be used in an archive.
 此名称不能用于压缩包。
 
@@ -1927,6 +1933,9 @@ CPU {}，最高 {}。
 
 {} files were skipped
 已跳过 {} 个文件
+
+{} files are damaged
+{} 个文件已损坏
 
 {} matches
 {} 个匹配项

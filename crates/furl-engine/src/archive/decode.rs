@@ -136,6 +136,67 @@ pub fn decode_group(
     d.make_again(copies.remakes)
 }
 
+/// Which blocks of a group cannot be restored: those whose bytes are not what they were, and LZ blocks that need one of these. Reads all of the group.
+pub fn lost_blocks(group: &Group, payload: &(dyn Fn(usize) -> Res<Buffer<u8>> + Sync), job: Job) -> Res<Vec<bool>> {
+    let nothing = || Err(Fault::Damaged);
+    let ends = Ends { raw: &nothing, payload, ready: &|_, _| Ok(()), earlier: &|_, _| Err(Fault::Damaged) };
+    let d = Decoder {
+        group,
+        ends,
+        job,
+        live: LiveMap::new(&group.repeats, group.whole()),
+        wanted: Ranges::default(),
+        everything: true,
+        words: OnceLock::new(),
+        samples_space: Stock::new(),
+        photos_space: Stock::new(),
+        sort_space: Stock::new(),
+        help: None,
+    };
+    let lost: Vec<AtomicBool> = heap::gather(group.blocks.iter().map(|_| AtomicBool::new(false)));
+    let is_lost = |r: Res| match r {
+        Err(e) if e.is_damage() => Ok(true),
+        r => r.map(|()| false),
+    };
+    job.pool.each(lost.len(), Priority::Normal, |i| {
+        lost[i].store(is_lost(d.checked(i).map(|_| ()))?, Ordering::Relaxed);
+        Ok(())
+    })?;
+    for which in [Lane::Code, Lane::Text] {
+        let of_lane =
+            |(b, lost): (&Block, &AtomicBool)| b.codec == Codec::Lz && b.lane == which && lost.load(Ordering::Relaxed);
+        if !group.blocks.iter().zip(&lost).any(of_lane) {
+            continue;
+        }
+        let lane = LzLane::new(&d, which)?;
+        // What each of them needs is known when it has been decoded by itself. That is always something before it.
+        let mut needs: Vec<Vec<usize>> = heap::filled(Vec::new(), lane.blocks.len());
+        let filled = lane.filled();
+        job.pool.each_of(&mut needs, Priority::Normal, |i, needs| {
+            let x = &lane.blocks[i];
+            if !lost[x.index].load(Ordering::Relaxed) {
+                let r = lane.decode_one(x).map(|done| {
+                    // nobody else has it
+                    let copies = unsafe { done.copies.see() };
+                    lane.sources(x, copies, &filled, |k| {
+                        if needs.last() != Some(&k) {
+                            needs.add(k);
+                        }
+                    });
+                });
+                lost[x.index].store(is_lost(r)?, Ordering::Relaxed);
+            }
+            Ok(())
+        })?;
+        for (x, needs) in lane.blocks.iter().zip(needs) {
+            if needs.iter().any(|&k| lost[lane.blocks[k].index].load(Ordering::Relaxed)) {
+                lost[x.index].store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    Ok(heap::gather(lost.into_iter().map(AtomicBool::into_inner)))
+}
+
 /// Disjoint stretches of the group. There can be as many as there are copies, each of which adds one.
 #[derive(Clone, Default)]
 pub struct Ranges(BTreeMap<u64, u64>); // beginnings and ends
@@ -1144,10 +1205,29 @@ impl<'a> LzLane<'a> {
         }
         Ok(Decoded { payload: Handed::new(payload), sides, copies: Handed::new(copies), open, restored: false })
     }
+    /// Blocks that can be referred to: some have nothing in the lane.
+    fn filled(&self) -> Vec<usize> {
+        heap::gather((0..self.blocks.len()).filter(|&i| self.blocks[i].size != 0))
+    }
+    /// Calls f for every block that these copies of another one take something from.
+    fn sources(&self, x: &LzBlock, copies: &[lz::Sequence], filled: &[usize], mut f: impl FnMut(usize)) {
+        let (begin, mut pos) = (x.at, x.at);
+        for s in copies {
+            pos += s.literals as usize;
+            let (distance, length) = (s.distance as usize, s.length as usize);
+            if length != 0 && pos - distance < begin {
+                let from = pos - distance;
+                let to = (from + length).min(begin);
+                let first = filled.partition_point(|&k| self.blocks[k].at <= from) - 1;
+                let last = filled.partition_point(|&k| self.blocks[k].at < to);
+                filled[first..last].iter().for_each(|&k| f(k));
+            }
+            pos += length;
+        }
+    }
     /// When only some blocks are wanted, their references lead to the others they depend on. Decodes all of them.
     fn follow_references(&mut self) -> Res {
-        // blocks that can be referred to: some have nothing in the lane
-        let filled: Vec<usize> = heap::gather((0..self.blocks.len()).filter(|&i| self.blocks[i].size != 0));
+        let filled = self.filled();
         let mut fresh: Vec<usize> = heap::gather((0..self.blocks.len()).filter(|&i| self.blocks[i].take));
         while !fresh.is_empty() {
             self.d.job.pool.each(fresh.len(), Priority::Normal, |k| {
@@ -1161,22 +1241,16 @@ impl<'a> LzLane<'a> {
                     Some(done) if done.open => core::mem::take(unsafe { done.copies.get() }),
                     _ => continue,
                 };
-                let (begin, mut pos) = (self.blocks[i].at, self.blocks[i].at);
-                for s in &copies[..] {
-                    pos += s.literals as usize;
-                    let (distance, length) = (s.distance as usize, s.length as usize);
-                    if length != 0 && pos - distance < begin {
-                        let from = pos - distance;
-                        let to = (from + length).min(begin);
-                        let first = filled.partition_point(|&k| self.blocks[k].at <= from) - 1;
-                        let last = filled.partition_point(|&k| self.blocks[k].at < to);
-                        for &k in &filled[first..last] {
-                            if !core::mem::replace(&mut self.blocks[k].take, true) {
-                                next.add(k);
-                            }
-                        }
+                let mut needed = Vec::new();
+                self.sources(&self.blocks[i], &copies, &filled, |k| {
+                    if needed.last() != Some(&k) {
+                        needed.add(k);
                     }
-                    pos += length;
+                });
+                for k in needed {
+                    if !core::mem::replace(&mut self.blocks[k].take, true) {
+                        next.add(k);
+                    }
                 }
                 *unsafe { self.blocks[i].done.get_mut().unwrap().copies.get() } = copies;
             }

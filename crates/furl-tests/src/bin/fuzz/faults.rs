@@ -10,6 +10,8 @@ use crate::system;
 /// Calls into the system since `begin()`, and the one that fails.
 static COUNT: AtomicI64 = AtomicI64::new(0);
 static FAILS_AT: AtomicI64 = AtomicI64::new(-1);
+/// Whether the next one fails as well.
+static TWICE: AtomicBool = AtomicBool::new(false);
 static FAILED: Mutex<&str> = Mutex::new("");
 /// Pages of the mappings since then, one behind the other, and the bad one.
 static PAGES: AtomicI64 = AtomicI64::new(0);
@@ -21,12 +23,15 @@ static ACCESS: AtomicU32 = AtomicU32::new(system::READ);
 pub enum Fault {
     None,
     Call(i64),
+    /// This one and the next: what is tried again fails again.
+    Twice(i64),
     Page(i64),
 }
 pub fn begin(access: u32, fault: Fault) {
+    TWICE.store(matches!(fault, Fault::Twice(_)), Relaxed);
     let (call, page) = match fault {
         Fault::None => (-1, -1),
-        Fault::Call(n) => (n, -1),
+        Fault::Call(n) | Fault::Twice(n) => (n, -1),
         Fault::Page(n) => (-1, n),
     };
     *FAILED.lock().unwrap() = "";
@@ -59,7 +64,9 @@ pub fn never_works(name: &'static str) {
     *NEVER_WORKS.lock().unwrap() = name;
 }
 pub fn hit(name: &'static str) -> bool {
-    if COUNT.fetch_add(1, Relaxed) != FAILS_AT.load(Relaxed) && *NEVER_WORKS.lock().unwrap() != name {
+    let (n, at) = (COUNT.fetch_add(1, Relaxed), FAILS_AT.load(Relaxed));
+    let fails = n == at || (at >= 0 && n == at + 1 && TWICE.load(Relaxed));
+    if !fails && *NEVER_WORKS.lock().unwrap() != name {
         return false;
     }
     *FAILED.lock().unwrap() = name;

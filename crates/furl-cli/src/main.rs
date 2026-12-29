@@ -224,7 +224,10 @@ impl Options {
 }
 fn report_skipped(skipped: &[Skipped]) {
     for s in skipped {
-        complain!("skipped: {}: {}", path_of(&s.path), plain(&s.reason.to_string()));
+        // of damage the text only names the file once more
+        let is_damage = s.reason.code == Errc::Corrupt && !s.reason.detail.is_empty();
+        let why = if is_damage { s.reason.detail.clone() } else { s.reason.to_string() };
+        complain!("skipped: {}: {}", path_of(&s.path), plain(&why));
     }
 }
 
@@ -645,6 +648,13 @@ fn test(o: &Options) -> Code {
         }
         Err(e) => return fail(e),
     };
+    if !r.skipped.is_empty() {
+        for x in &r.skipped {
+            complain!("damaged: {}: {}", path_of(&x.path), plain(&x.reason.detail));
+        }
+        complain!("furl: this archive is damaged. {} files are in order, those named here are not", r.files);
+        return 1;
+    }
     if !o.quiet {
         let verdict = if a.info().has_checksums {
             "Everything is in order."
