@@ -63,20 +63,22 @@ done
 one() {
     read -r b d t <<< "$1"
     own=$(mktemp -d "$room/t/XXXXXX")
-    if (cd "$room/crates/$d" && TMPDIR=$own timeout 600 "$room/bin/$b" --exact "$t") > "$own.out" 2>&1; then
+    # one that was not found is none that went well
+    if (cd "$room/crates/$d" && TMPDIR=$own timeout 600 "$room/bin/$b" --exact "$t") > "$own.out" 2>&1 &&
+        grep -qE '^test result: ok\. (1 passed; 0 failed; 0|0 passed; 0 failed; 1) ignored' "$own.out"; then
         echo "good $b: $t"
     else
-        echo "FAILED $b: $t: $(grep -m 1 -A 3 panicked "$own.out" | tail -n +2 | grep -v RUST_BACKTRACE | tr '\n' ' ' | cut -c1-200)"
+        echo "FAILED $b: $t: $(grep -m 1 -A 3 panicked "$own.out" | tail -n +2 | grep -v RUST_BACKTRACE | tr '\n' ' ' | cut -c1-400)"
     fi
     rm -rf "$own" "$own.out"
 }
 export -f one
 xargs -a "$room/list" -d '\n' -P 12 -I{} bash -c 'one "$1"' _ {} > "$room/out"
 grep '^FAILED' "$room/out" | sort
-# what needs a library that is not installed here cannot work, which is no fault of Furl
+# What needs a library that is not installed here cannot work, which is no fault of Furl. It says so itself: the name of a test says nothing about why it has failed.
 excused='^FAILED for want of nothing$'
-PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q 'libarchive\.so\.13' || excused+='\|^FAILED.*libarchive'
-ls /usr/{lib,libexec,lib64,local/lib}/7zip/7z.so 2> /dev/null | grep -q . || excused+='\|^FAILED.*7z'
+PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q 'libarchive\.so\.13' || excused+='\|^FAILED [^ ]*: [^ ]*: .*need the library libarchive\.so\.13'
+ls /usr/{lib,libexec,lib64,local/lib}/7zip/7z.so 2> /dev/null | grep -q . || excused+='\|^FAILED [^ ]*: [^ ]*: a\.7z.*This archive is encrypted in a way that Furl does not support'
 good=$(grep -c '^good' "$room/out") bad=$(grep -c '^FAILED' "$room/out") wanting=$(grep -c "$excused" "$room/out") count=$(wc -l < "$room/list")
 echo "$good of $count passed, $bad failed, of these $wanting for want of a library that is not installed"
 [ "$bad" = "$wanting" ] && [ $((good + bad)) = "$count" ]

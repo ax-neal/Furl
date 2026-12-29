@@ -2,7 +2,7 @@
 
     python tools/selftest.py
 """
-import contextlib, importlib.util, io, json, os, pathlib, stat, sys, tempfile, zipfile
+import contextlib, importlib.util, io, json, os, pathlib, stat, subprocess, sys, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wrong = []
@@ -60,6 +60,48 @@ def suite(work):
     ]:
         r = ends(tool.run_all, programs, only, [])
         check(f"suite.py, {what}: {r}", r == right if isinstance(right, int) else right in str(r))
+    # what failed is run once more: a test counts as good if it has run then, and gone well
+    for what, again, right in [("goes well alone", "1 passed; 0 failed; 0 ignored", 0), ("is not found again", "0 passed; 0 failed; 0 ignored", 1)]:
+        path, folder = program("again", "a: test\n\n1 test, 0 benchmarks", said=again)
+        ran = os.path.join(work, "ran")
+        with open(os.path.join(work, "again.py")) as f:
+            script = f.read()
+        with open(os.path.join(work, "again.py"), "w") as f:
+            f.write(script + f"import os\nif not os.path.exists({ran!r}): open({ran!r}, 'w').close(); print('test a ... FAILED'); sys.exit(101)\n")
+        r = ends(tool.run_all, {"unit": (path, folder)}, [], [])
+        check(f"suite.py, a test that fails and then {what}: {r}", r == right and os.path.exists(ran))
+        os.remove(ran)
+
+
+def check_all(work):
+    """tools/check.py only shows the last line of what is good. That one of the tests has failed at first must be seen all the same."""
+    for what, said, right in ("good", "5 passed, 1 s", False), ("a test that went well alone", "unit: a went well alone\n5 passed, 1 s", True):
+        real, words, code, out = subprocess.run, sys.argv, None, io.StringIO()
+        subprocess.run, sys.argv = lambda *_, **__: subprocess.CompletedProcess([], 0, said + "\n", ""), ["check.py", "--only", "unit"]
+        try:
+            with contextlib.redirect_stdout(out):
+                load("tools/check.py")
+        except SystemExit as e:
+            code = e.code
+        finally:
+            subprocess.run, sys.argv = real, words
+        check(f"check.py, {what}: {code}, {out.getvalue()!r}", not code and "all good" in out.getvalue() and ("a went well alone" in out.getvalue()) == right)
+
+
+def app_test(work):
+    """An app that crashes when it is to list its parts has told some of them already, and these are all good."""
+    tool = load("tools/app-test.py")
+    said = lambda code, out: tool.subprocess.CompletedProcess([], code, out, "")
+    tool.BUILT = os.path.join(work, "app")
+    open(tool.BUILT, "w").close()
+    real = tool.subprocess.run
+    try:
+        for what, code, right in ("good", 0, 0), ("a crash when it lists them", 101, 2):
+            tool.subprocess.run = lambda command, **_: said(code, "one\n") if "--names" in command else said(0, "1 passed, 0 failed")
+            r = ends(tool.run_all, [])
+            check(f"app-test.py, {what}: {r}", r == right)
+    finally:
+        tool.subprocess.run = real
 
 
 def corpora(work):
@@ -191,7 +233,7 @@ def compare(work):
 
 
 def main():
-    for tool in [suite, corpora, disks, readers, public, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, check_all, app_test, corpora, disks, readers, public, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")
