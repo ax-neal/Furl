@@ -27,6 +27,7 @@ use crate::{Errc, Error, StopToken};
 type Status = i32;
 const S_OK: Status = 0;
 const S_FALSE: Status = 1;
+const E_NOTIMPL: Status = 0x8000_4001u32 as i32;
 const E_NOINTERFACE: Status = 0x8000_4002u32 as i32;
 const E_ABORT: Status = 0x8000_4004u32 as i32;
 const E_OUTOFMEMORY: Status = 0x8007_000eu32 as i32;
@@ -94,6 +95,11 @@ struct SequentialInTable {
 struct CoderTable {
     unknown: Unknown,
     code: unsafe extern "system" fn(This, This, This, *const u64, *const u64, This) -> Status,
+}
+#[repr(C)]
+struct ProgressTable {
+    unknown: Unknown,
+    ratio: unsafe extern "system" fn(This, *const u64, *const u64) -> Status,
 }
 #[repr(C)]
 struct PropertiesTable {
@@ -679,7 +685,10 @@ impl MoreCodecs {
         // nobody has put anything in there yet
         out.write(match what {
             0 => of(21, Self::ZSTANDARD),
-            1 => of(TEXT, make_text("ZSTD") as u64),
+            1 => match make_text(ZSTANDARD) {
+                name if name.is_null() => Value::new(),
+                name => of(TEXT, name as u64),
+            },
             7 => of(11, 0xffff), // it unpacks
             _ => Value::new(),
         });
@@ -723,20 +732,23 @@ impl ZstandardStream {
     unsafe extern "system" fn set(_: This, _: *const u8, _: u32) -> Status {
         S_OK
     }
-    /// Whoever cancels does so in the streams, so what they say goes back as it is.
-    unsafe extern "system" fn code(this: This, from: This, to: This, _: *const u64, _: *const u64, _: This) -> Status {
+    /// Whoever cancels does so in the streams or when he hears of the progress, so what they say goes back as it is.
+    unsafe extern "system" fn code(
+        this: This, from: This, to: This, _: *const u64, _: *const u64, progress: This,
+    ) -> Status {
         let mut archive = null_mut();
         let r = (object::<Self, 0>(this).create)(&format_id(ZST), &IN_ARCHIVE, &mut archive);
+        // before 7-Zip 24.01 the library knows nothing of Zstandard. For any other answer than this one the archive would be damaged.
         if archive.is_null() {
-            return if r == E_OUTOFMEMORY { r } else { E_NOINTERFACE };
+            return if r == E_OUTOFMEMORY { r } else { E_NOTIMPL };
         }
         let archive = Ref(archive);
-        let Some(opens) = archive.also(&OPENS_STREAM) else { return E_NOINTERFACE };
+        let Some(opens) = archive.also(&OPENS_STREAM) else { return E_NOTIMPL };
         let r = (opens.table::<TakesTable>().take)(opens.0, from);
         if r != S_OK {
             return r;
         }
-        let passing = Passing { table: Passing::TABLE, count: AtomicU32::new(1), to, result: DONE };
+        let passing = Passing { table: Passing::TABLE, count: AtomicU32::new(1), to, progress, result: DONE };
         let passing = Ref::new(passing);
         // all there is
         let r = (archive.table::<ArchiveTable>().extract)(archive.0, core::ptr::null(), u32::MAX, 0, passing.0);
@@ -749,8 +761,10 @@ impl ZstandardStream {
 struct Passing {
     table: *const ExtractTable,
     count: AtomicU32,
-    /// Lives until the call that uses this returns.
+    /// Both live until the call that uses this returns.
     to: This,
+    /// Nobody, if somebody else reports it.
+    progress: This,
     result: i32,
 }
 impl Object for Passing {
@@ -771,8 +785,13 @@ impl Passing {
     unsafe extern "system" fn set_total(_: This, _: u64) -> Status {
         S_OK
     }
-    unsafe extern "system" fn set_completed(_: This, _: *const u64) -> Status {
-        S_OK
+    /// While files are passed over that nobody wants, whoever cancels is only heard here.
+    unsafe extern "system" fn set_completed(this: This, read: *const u64) -> Status {
+        let progress = object::<Self, 0>(this).progress;
+        if progress.is_null() {
+            return S_OK;
+        }
+        ((**progress.cast::<*const ProgressTable>()).ratio)(progress, read, core::ptr::null())
     }
     unsafe extern "system" fn stream(this: This, _: u32, out: *mut This, _: i32) -> Status {
         let to = object::<Self, 0>(this).to;
@@ -789,13 +808,16 @@ impl Passing {
     }
 }
 
-/// What a method is called that the library does not know. `methods`: "BCJ 3F6AB3E446D10005", with its number.
+/// How the library calls the method that it gets from here.
+const ZSTANDARD: &str = "ZSTD";
+/// What a method is called that the library does not know. `methods`: "BCJ 3F6AB3E446D10005", with its number, whose digits come in pairs.
 fn name_of_unknown(methods: &str) -> Option<&'static str> {
-    const NAMES: [(&str, &str); 6] = [
-        ("4F71102", "Brotli"),
-        ("4F71104", "LZ4"),
-        ("4F71105", "LZ5"),
-        ("4F71106", "Lizard"),
+    const NAMES: [(&str, &str); 7] = [
+        (ZSTANDARD, "Zstandard"),
+        ("04F71102", "Brotli"),
+        ("04F71104", "LZ4"),
+        ("04F71105", "LZ5"),
+        ("04F71106", "Lizard"),
         ("3F3CEFAE0460", "Density"),
         ("3F6AB3E446D1", "ZPAQ"),
     ];
@@ -1171,5 +1193,23 @@ impl SevenZip {
         opened.comment = comment;
         opened.is_damaged = is_damaged;
         Ok(opened)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Older libraries know no .zst files. That is no damage, and only this answer says so.
+    #[test]
+    fn a_library_without_zstandard() {
+        unsafe extern "system" fn nothing(_: *const Guid, _: *const Guid, _: *mut This) -> Status {
+            0x8004_0111u32 as i32
+        }
+        let (coder, set) = (ZstandardStream::CODER, ZstandardStream::SET);
+        let stream = Ref::new(ZstandardStream { coder, set, count: AtomicU32::new(1), create: nothing });
+        let (none, no_size) = (null_mut(), core::ptr::null());
+        let r = unsafe { (stream.table::<CoderTable>().code)(stream.0, none, none, no_size, no_size, none) };
+        assert_eq!(r, E_NOTIMPL);
     }
 }

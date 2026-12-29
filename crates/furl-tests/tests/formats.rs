@@ -1646,6 +1646,43 @@ fn archives_with_additional_codecs() {
     if with_7zip() {
         assert_eq!(x.reason.detail, "This archive is packed with ZPAQ, which Furl does not support.");
     }
+    // all that have a name, and one that has none
+    let with_method = |number: &[u8]| {
+        let bytes = b"whatever";
+        let head = [
+            &[1, 4, 6, 0, 1, 9, 8, 0, 7, 11, 1, 0, 1, number.len() as u8][..],
+            number,
+            &[12, 8, 10, 1],
+            &archive::other::crc32(0, bytes).to_le_bytes(),
+            &[0, 0, 5, 1, 17, 5, 0, b'a', 0, 0, 0, 0, 0],
+        ]
+        .concat();
+        let place = [
+            &8u64.to_le_bytes()[..],
+            &(head.len() as u64).to_le_bytes(),
+            &archive::other::crc32(0, &head).to_le_bytes(),
+        ]
+        .concat();
+        [&b"7z\xbc\xaf\x27\x1c\0\x04"[..], &archive::other::crc32(0, &place).to_le_bytes(), &place, bytes, &head]
+            .concat()
+    };
+    for (number, name) in [
+        (&[4, 0xf7, 0x11, 2][..], "is packed with Brotli, which"),
+        (&[4, 0xf7, 0x11, 4], "is packed with LZ4, which"),
+        (&[4, 0xf7, 0x11, 5], "is packed with LZ5, which"),
+        (&[4, 0xf7, 0x11, 6], "is packed with Lizard, which"),
+        (&[0x3f, 0x3c, 0xef, 0xae, 4, 0x60], "is packed with Density, which"),
+        (&[0x3f, 0x11, 0x22, 0x33], "uses a method that"),
+    ] {
+        save(s.join("a.7z"), with_method(number));
+        let r = good(open_with(s.join("a.7z"), ""), name);
+        let r = good(r.test(NO_PROGRESS, &never()), name);
+        let [x] = &r.skipped[..] else { panic!("{name}: {:?}", r.skipped) };
+        assert!(x.reason.is_unknown_method(), "{:?}", x.reason);
+        if with_7zip() {
+            assert_eq!(x.reason.detail, format!("This archive {name} Furl does not support."));
+        }
+    }
 }
 
 /// Devices, pipes and sockets are said to be there and not made, in all kinds of archives alike. In ZIP and 7z files they look like empty files.
