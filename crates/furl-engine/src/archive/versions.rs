@@ -82,6 +82,8 @@ struct Looks {
     seen: HashMap<(u64, u64), Look>,
     /// One has a number now that none had then.
     came: bool,
+    /// A name that one had then is free now, so others may have moved up.
+    went: bool,
 }
 #[derive(Default)]
 struct Look {
@@ -142,6 +144,7 @@ impl Shared {
             let look =
                 looks.seen.entry((x.size, x.modified)).or_insert(Look { checksum: x.checksum, ..Default::default() });
             look.then += 1;
+            looks.went |= !self.files.contains_key(key);
             look.differs |= look.checksum != x.checksum;
         }
         for (key, file) in &self.files {
@@ -154,16 +157,17 @@ impl Shared {
         all
     }
     /// Whether a file is as the version before has it, if size and date say so. In that version its name may have been that of another input's file, and files that come from the same place often have the same date. So
-    /// that is only certain if all copies that look like this have the same contents, if there are no more files now that do, and if none of them has got a number that nobody had then.
+    /// that is only certain if all copies that look like this have the same contents, if there are no more files now that do, and if no numbers have moved.
     /// `lacks`: something was out of reach when that version was made, so some names in there may be those of others.
     fn is_certain(&self, key: &str, x: &Item, looks: &HashMap<String, Looks>, lacks: bool) -> bool {
         let Some(file) = self.files.get(key) else { return true };
         let (mut then, mut now) = (0, 0);
+        let has_number = key != io::key_of(&file.wants);
         // a file that is really called "a (2)" can have the name that one had who is called "a", and has another number now
         let mut wants = Some(io::key_of(&file.wants));
         while let Some(name) = wants {
             if let Some(looks) = looks.get(&name) {
-                if looks.came {
+                if looks.came || (looks.went && has_number) {
                     return false;
                 }
                 if let Some(look) = looks.seen.get(&(x.size, x.modified)) {

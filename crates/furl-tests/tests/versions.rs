@@ -1360,6 +1360,15 @@ fn the_same_size_and_date_among_others() {
     write("F/jobs/item", "foxtrot and more", 1_500_000_000);
     assert_eq!(shot("3.furl", ["E/jobs", "F/jobs"]), these(&["echo!", "foxtrot and more"]));
 
+    // The one between them goes, so the last one gets another number, and looks like the one that had it.
+    for (x, text, date) in [("G/jobs/n", "golf 1", 1), ("G/jobs/n (2)", "golf 2", 2), ("H/jobs/n", "hotel, long", 3)] {
+        write(x, text, 1_500_000_000 + date);
+    }
+    assert_eq!(shot("4.furl", ["G/jobs", "H/jobs"]), these(&["golf 1", "golf 2", "hotel, long"]));
+    fs::remove_file(s.join("G/jobs/n (2)")).unwrap();
+    write("H/jobs/n", "hotel!", 1_500_000_002);
+    assert_eq!(shot("4.furl", ["G/jobs", "H/jobs"]), these(&["golf 1", "hotel!"]));
+
     // One is locked that has never been in the archive, and gets the name that another one had. So the copy of that one stays under this name, as it may be its own.
     write("C/jobs/a", "alpha", 1_600_000_000);
     write("D/jobs/a", "delta and more", 1_500_000_000);
