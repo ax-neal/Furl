@@ -93,7 +93,8 @@ pub fn answer(secret: bool) -> Option<String> {
             if CANCELLED.load(Ordering::Acquire) {
                 return None;
             }
-            if unsafe { poll(&mut keys, 1, 50) } != 0 {
+            // -1 after a signal, and nobody has typed anything then
+            if unsafe { poll(&mut keys, 1, 50) } > 0 {
                 break;
             }
         }
