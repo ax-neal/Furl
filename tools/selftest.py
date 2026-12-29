@@ -109,6 +109,34 @@ def fuzz(work):
         tool.subprocess.run = real
 
 
+def behind(work):
+    """Where others are ahead must not get lost: something larger that nobody has a plan for, a level that nobody has measured, new numbers that nobody has written into the page."""
+    tool = load("bench/behind.py")
+    program = lambda size, seconds: {"size": size, "pack": [seconds, 9], "unpack": [seconds, 9], "memory": [1, 1]}
+    inputs = lambda name, ours, seconds: {"inputs": {name: {"bytes": 9, "files": 1, "furl": "furl 0", "tools": {"Furl -1": program(80, 1), "Furl -2 (default)": program(ours, seconds), "Furl -3": program(90, 9), "tar + zstd (default, -3)": program(100, 2), "7-Zip -mx9": program(100, 9)}}}}
+    kind = lambda ours: {"files": 1, "bytes": 9, "Furl -1": 90, "Furl -2": ours, "Furl -3": 90, "7-Zip -mx9": 100, "zstd": 100}
+    made = {"benchmarks-public.json": inputs("nobody-knows-me", 107, 3), "benchmarks.json": inputs("silesia.tar", 90, 1), "benchmarks-threads.json": {"1": inputs("enwik8", 90, 8)["inputs"]},
+            "benchmarks-kinds.json": {"wide/csv": kind(103), "wide/new-kind": kind(120), "blind/json": kind(100)}}
+    text = tool.tables(made.get)
+    row = lambda table, what: next((line for line in text[table].split("\n") if line.startswith(f"| **{what}**")), "")
+    for what, good in [
+        ("a set and a kind without a plan", "nobody-knows-me +7.0 %<br>1 folder, +20.0 % (new-kind)" in row("larger", "No plan yet")),
+        ("a kind with a plan", "+3.0 % (csv)" in row("larger", "Numbers written as text")),
+        ("what is as large", "json" not in text["larger"] + text["larger-each"]),
+        ("a level that nobody has measured", all("| not measured |" in text[table] for table in ("behind", "larger", "standing"))),
+        ("a set that takes longer", "nobody-knows-me **1.50** / **1.50**" in row("slower", "No plan yet") and "silesia" not in text["slower"]),
+        ("a few threads", "enwik8, 1 thread **4.0** / **4.0**" in row("slower", "One thread, and four")),
+    ]:
+        check(f"behind.py, {what}: {text}", good)
+    with open(os.path.join(ROOT, "docs", "DREAM-SHEET.md"), encoding="utf-8") as f:
+        page = f.read()
+
+    def numbers(name):
+        with open(os.path.join(ROOT, "docs", name), encoding="utf-8") as f:
+            return json.load(f)
+    check("docs/DREAM-SHEET.md does not have the latest numbers: python bench/evidence.py", tool.fill(page, tool.tables(numbers)) == page)
+
+
 def linux(work):
     """The programs are listed by hand there: one that is missing would never run, and nobody would hear of it."""
     with open(os.path.join(ROOT, "tools", "linux", "tests.sh"), encoding="utf-8") as f:
@@ -436,7 +464,7 @@ def trial(work):
 
 
 def main():
-    for tool in [suite, fuzz, linux, check_all, app_test, corpora, disks, readers, public, *([compare, trial, scale, benchlock] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, fuzz, linux, check_all, app_test, corpora, disks, readers, public, behind, *([compare, trial, scale, benchlock] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

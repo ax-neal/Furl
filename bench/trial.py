@@ -3,7 +3,7 @@
     python bench/trial.py OLD.exe NEW.exe [...] [--sets NAME,...] [--levels 2,3] [-n RUNS] [--threads N,...] [--work FOLDER] [--data FOLDER] [--json FILE]
 
 A build may be followed by settings, as in "new.exe NAME=VALUE". Everything is unpacked to files and compared with the original, once for each build. Inputs are copied to
---data first if that is given (a RAM disk), and taken from there. The table has old / new pairs, as docs/DREAM-SHEET.md wants them; times are the middle of all runs,
+--data first if that is given (a RAM disk), and taken from there. The table has old / new pairs; times are the middle of all runs,
 with the best ones behind them. Memory: the most that was in use at a time (working set, with the parts of files that are mapped), and the most that was asked for
 (private bytes); the largest of all runs.
 

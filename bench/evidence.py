@@ -1,14 +1,14 @@
 """Draws the bars in the README: what becomes of a gigabyte with every program, and how many kinds of files come out smaller or larger than with 7-Zip. Writes the tables that belong to them.
 
-    python bench/evidence.py        docs/images/overview-*.svg, docs/images/unseen-*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->"
+    python bench/evidence.py        docs/images/overview-*.svg, docs/images/unseen-*.svg, docs/BENCHMARKS-KINDS.md, docs/BENCHMARKS-PUBLIC.md, and what stands between "<!-- evidence: NAME -->" and "<!-- end -->" in README.md, BENCHMARKS.md and DREAM-SHEET.md (bench/behind.py)
 
 Takes docs/benchmarks-public.json (the public sets of bench/public.py), docs/benchmarks-threads.json (some of them with one thread and with four, `compare.py --threads`), docs/benchmarks.json (both from bench/compare.py --json) and docs/benchmarks-kinds.json: for each folder with one kind of files the size that every program makes of it. Every set counts the same, however large it is, so
 all means are geometric ones of proportions. The bars themselves come from bench/chart.py: from zero, with a number on each, because people have to understand them at first sight.
 """
-import json, math, os, re, sys
+import json, math, os, sys
 from xml.sax.saxutils import escape
 
-import chart
+import behind, chart
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
@@ -195,11 +195,11 @@ def main():
     put(os.path.join(DOCS, "BENCHMARKS-KINDS.md"), all_kinds(kinds))
     if public:
         put(os.path.join(DOCS, "BENCHMARKS-PUBLIC.md"), public_page(public, listed))
-    written = {**tables(results, kinds), "threads": few_threads(load("benchmarks-threads.json"))}
-    for path in (os.path.join(ROOT, "README.md"), os.path.join(DOCS, "BENCHMARKS.md")):
+    written = {**tables(results, kinds), "threads": few_threads(load("benchmarks-threads.json")), **behind.tables(load)}
+    for path in (os.path.join(ROOT, "README.md"), os.path.join(DOCS, "BENCHMARKS.md"), os.path.join(DOCS, "DREAM-SHEET.md")):
         with open(path, encoding="utf-8") as f:
             page_ = f.read()
-        put(path, re.sub(r"(<!-- evidence: (\S+) -->)\n.*?(<!-- end -->)", lambda m: f"{m[1]}\n{written[m[2]]}\n{m[3]}", page_, flags=re.S))
+        put(path, behind.fill(page_, written))
     print(f"{len(sets)} sets, {sum(results[s]['bytes'] for s in sets) / 1e9:.1f} GB in {sum(results[s]['files'] for s in sets):,} files; {len(kinds)} kinds")
     print(chart.describe(overview, "mean", "What becomes of 1 GB"))
     print(written["sets"])
