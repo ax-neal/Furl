@@ -1,12 +1,23 @@
-# Benchmarks: single kinds of files
+# Benchmarks with single kinds of files
 
-339 folders with one kind of files each, 525,241,162 bytes in 6,303 files: how large the archives of Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 are. `bench/evidence.py` writes this page from `docs/benchmarks-kinds.json`.
+339 folders, each with one kind of files and nothing else.
 
-**Nobody could have made Furl for these.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files. The methods of 1.5.6 are those of 1.5.0, which had been released on 25 December. Whoever has both versions can see it: 1.5.0 makes the same archives out of them, but for 11 bytes in 222 MB.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/kinds-levels-dark.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −17 %, Maximum −22 %; Sound: Balanced −10 %, Maximum −10 %; Office files, PDF, mail: Balanced −9 %, Maximum −20 %; Databases, science, maps: Balanced −5 %, Maximum −9 %; Photographs and pictures: Balanced −4 %, Maximum −7 %; Games and 3D: Balanced −3 %, Maximum −6 %; Other text (JSON, XML, logs): Balanced −1 %, Maximum −2 %; Source code: Balanced −1 %, Maximum −2 %; Windows and Linux programs: Balanced +2 %, Maximum −7 %; Fonts and translations: Balanced +5 %, Maximum −0.8 %; Video: Balanced +6 %, Maximum −3 %; Programs for ARM, Java, web: Balanced +9 %, Maximum −1 %" src="images/kinds-levels-light.svg">
+</picture>
 
-The folders are small, most of them with a megabyte or two, because each is to show what Furl makes of one kind of files and nothing else. In a large folder there is more that repeats, and that is where Furl gains most. What the files are cannot be published: they belong to others. So these numbers show what to expect, but nobody can repeat them. For that there is public data: `python bench/public.py list`.
+Balanced makes 186 of them smaller than 7-Zip Ultra, Maximum 233. What we do about the others stands on the [dream sheet](DREAM-SHEET.md).
 
-Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Furl is smaller. The list begins with those where Balanced does worst.
+**Nobody could have made Furl for these files.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files, after the methods of Furl 1.5 had been released. Most folders have a megabyte or two; in a large folder more repeats, and that is where Furl gains most.
+The files belong to others, so they cannot be published. For numbers that you can check there are the [public collections](BENCHMARKS-PUBLIC.md).
+
+## Every kind
+
+525 MB in 6,303 files. Sizes against 7-Zip Ultra, below zero is smaller. The worst ones for Balanced come first.
+
+<details>
+<summary><b>All 339 folders</b></summary>
 
 | Kind | Files | Bytes | 7-Zip Ultra | zstd | Fast | Balanced | Maximum |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -108,7 +119,7 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | typescript (2) | 4 | 45,813 | 11,546 | +13.8 % | +7.2 % | +2.6 % | +2.4 % |
 | base64-hex | 6 | 1,425,112 | 409,376 | +22.9 % | +16.9 % | +2.5 % | +1.4 % |
 | bmp | 40 | 1,660,158 | 140,837 | +41.5 % | +13.2 % | +2.5 % | +1.8 % |
-| bik (2) | 7 | 1,329,883 | 1,116,096 | +5.8 % | +4.3 % | +2.5 % | −0.0 % |
+| bik (2) | 7 | 1,329,883 | 1,116,096 | +5.8 % | +4.3 % | +2.5 % | same |
 | old-models-maps | 40 | 793,597 | 52,451 | +23.7 % | +14.8 % | +2.3 % | +2.1 % |
 | python-bytecode (2) | 40 | 761,626 | 202,479 | +27.4 % | +13.7 % | +2.2 % | +1.9 % |
 | sql (2) | 16 | 113,856 | 11,423 | +28.5 % | +12.5 % | +2.2 % | +1.9 % |
@@ -124,7 +135,7 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | svg (2) | 23 | 1,316,720 | 241,838 | +16.7 % | +16.4 % | +1.2 % | +0.4 % |
 | translations-po (2) | 3 | 92,626 | 18,889 | +21.9 % | +8.2 % | +1.2 % | +1.2 % |
 | spreadsheets (2) | 3 | 1,531,394 | 1,316,971 | +4.0 % | +2.5 % | +1.2 % | −82.0 % |
-| cab | 17 | 1,473,503 | 1,338,770 | +0.3 % | +1.5 % | +1.2 % | −0.0 % |
+| cab | 17 | 1,473,503 | 1,338,770 | +0.3 % | +1.5 % | +1.2 % | same |
 | bitmap-fonts (2) | 9 | 154,544 | 70,687 | +17.5 % | +3.7 % | +1.1 % | +0.8 % |
 | unity-assets | 5 | 1,301,084 | 156,120 | +42.2 % | +34.8 % | +1.1 % | −1.2 % |
 | roms (2) | 4 | 771,584 | 533,587 | +1.4 % | +1.5 % | +1.0 % | +0.1 % |
@@ -145,7 +156,7 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | midi-tracker (2) | 19 | 207,937 | 55,978 | +28.0 % | +8.9 % | +0.5 % | +0.6 % |
 | disk-images | 6 | 5,129,079 | 3,859,093 | +3.3 % | +3.2 % | +0.5 % | −0.4 % |
 | resx-xaml (2) | 40 | 514,259 | 172,193 | +6.9 % | +1.2 % | +0.5 % | +0.5 % |
-| webp | 23 | 2,094,264 | 2,022,935 | −0.0 % | +0.6 % | +0.5 % | −0.1 % |
+| webp | 23 | 2,094,264 | 2,022,935 | same | +0.6 % | +0.5 % | −0.1 % |
 | c (2) | 40 | 349,145 | 64,046 | +32.7 % | +7.5 % | +0.5 % | +0.1 % |
 | json | 35 | 1,319,083 | 196,756 | +26.6 % | +7.8 % | +0.3 % | +0.2 % |
 | hdr-exr | 9 | 1,323,557 | 1,140,047 | +2.2 % | +2.0 % | +0.3 % | −2.4 % |
@@ -155,16 +166,16 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | kotlin-swift | 33 | 177,900 | 39,255 | +20.5 % | +7.1 % | +0.1 % | −0.3 % |
 | javascript | 28 | 1,736,890 | 433,852 | +22.7 % | +18.8 % | +0.1 % | −0.7 % |
 | gif (2) | 11 | 1,263,708 | 1,109,398 | +2.4 % | +1.7 % | +0.1 % | +1.7 % |
-| help-files | 11 | 1,230,713 | 1,088,328 | +0.2 % | +0.5 % | +0.0 % | −0.0 % |
-| zstd-7z-bz2 (2) | 15 | 1,293,103 | 1,293,743 | +0.2 % | +0.0 % | +0.0 % | +0.1 % |
-| font-metrics | 40 | 648,922 | 84,341 | +65.5 % | +28.8 % | +0.0 % | +0.0 % |
-| webm-mkv (2) | 4 | 2,790,341 | 2,119,442 | +0.1 % | −0.1 % | −0.0 % | +0.0 % |
-| edited-video (2) | 6 | 1,829,683 | 1,519,441 | +1.4 % | +2.0 % | −0.0 % | −9.7 % |
-| cab (2) | 4 | 1,768,323 | 1,766,915 | +0.3 % | −0.0 % | −0.0 % | +0.1 % |
-| onenote (2) | 1 | 292,674 | 289,931 | +1.3 % | −0.1 % | −0.0 % | −0.0 % |
-| zstd-7z-bz2 | 11 | 1,439,232 | 1,218,415 | +0.3 % | −0.0 % | −0.0 % | −0.2 % |
+| help-files | 11 | 1,230,713 | 1,088,328 | +0.2 % | +0.5 % | same | same |
+| zstd-7z-bz2 (2) | 15 | 1,293,103 | 1,293,743 | +0.2 % | same | same | +0.1 % |
+| font-metrics | 40 | 648,922 | 84,341 | +65.5 % | +28.8 % | same | same |
+| webm-mkv (2) | 4 | 2,790,341 | 2,119,442 | +0.1 % | −0.1 % | same | same |
+| edited-video (2) | 6 | 1,829,683 | 1,519,441 | +1.4 % | +2.0 % | same | −9.7 % |
+| cab (2) | 4 | 1,768,323 | 1,766,915 | +0.3 % | same | same | +0.1 % |
+| onenote (2) | 1 | 292,674 | 289,931 | +1.3 % | −0.1 % | same | same |
+| zstd-7z-bz2 | 11 | 1,439,232 | 1,218,415 | +0.3 % | same | same | −0.2 % |
 | ogg (2) | 7 | 1,532,117 | 1,501,914 | +0.9 % | −0.1 % | −0.1 % | −0.3 % |
-| webp (2) | 13 | 1,233,214 | 1,227,372 | −0.0 % | −0.1 % | −0.1 % | −0.1 % |
+| webp (2) | 13 | 1,233,214 | 1,227,372 | same | −0.1 % | −0.1 % | −0.1 % |
 | trackmania (2) | 25 | 1,292,031 | 1,214,785 | +1.6 % | +3.3 % | −0.1 % | −4.5 % |
 | mp4 | 10 | 1,319,064 | 1,235,579 | +0.1 % | −0.1 % | −0.1 % | −0.2 % |
 | latex (2) | 5 | 776,539 | 671,192 | +3.4 % | +2.3 % | −0.1 % | −0.2 % |
@@ -183,7 +194,7 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | latex | 5 | 689,115 | 676,086 | +1.0 % | −0.4 % | −0.4 % | −0.4 % |
 | webm-mkv | 8 | 1,404,029 | 1,381,506 | +0.1 % | −0.4 % | −0.4 % | −0.3 % |
 | opus-aac | 23 | 570,612 | 561,749 | +0.1 % | −0.3 % | −0.4 % | −0.3 % |
-| hdf5 | 2 | 2,104,981 | 1,019,799 | +0.0 % | −0.0 % | −0.4 % | −1.4 % |
+| hdf5 | 2 | 2,104,981 | 1,019,799 | same | same | −0.4 % | −1.4 % |
 | qml (2) | 40 | 205,378 | 28,517 | +29.9 % | +9.6 % | −0.4 % | −0.9 % |
 | mp3-m4a | 17 | 1,288,593 | 1,105,096 | +0.8 % | −0.2 % | −0.5 % | −0.5 % |
 | shell | 40 | 447,500 | 124,907 | +18.8 % | +4.6 % | −0.5 % | −0.8 % |
@@ -196,7 +207,7 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | cpp | 40 | 577,240 | 105,059 | +24.1 % | +7.6 % | −0.7 % | −1.3 % |
 | network-captures (2) | 2 | 499,910 | 468,863 | −0.1 % | −0.8 % | −0.8 % | −0.4 % |
 | perl | 40 | 656,884 | 139,022 | +26.9 % | +7.9 % | −0.8 % | −1.2 % |
-| msi | 3 | 1,683,456 | 1,159,953 | +6.8 % | +1.9 % | −0.9 % | −0.0 % |
+| msi | 3 | 1,683,456 | 1,159,953 | +6.8 % | +1.9 % | −0.9 % | same |
 | xml (2) | 39 | 1,241,591 | 148,512 | +26.7 % | +6.2 % | −0.9 % | −2.0 % |
 | so-arm32 | 39 | 1,243,096 | 319,262 | +27.5 % | +11.5 % | −1.0 % | −1.1 % |
 | network-captures | 3 | 1,353,449 | 1,265,300 | −0.3 % | −1.0 % | −1.0 % | −0.6 % |
@@ -343,9 +354,11 @@ Percentages are the size against 7-Zip at its strongest (`-mx9`); below zero Fur
 | pdf (2) | 11 | 2,227,448 | 1,944,179 | +0.9 % | +0.4 % | −34.5 % | −44.8 % |
 | elevation (2) | 3 | 1,518,898 | 510,336 | +30.1 % | −18.0 % | −34.9 % | −32.8 % |
 | gzip (2) | 13 | 1,270,679 | 1,261,717 | +0.6 % | +0.2 % | −35.1 % | −35.6 % |
-| java-modules (2) | 9 | 1,231,734 | 1,069,079 | −0.0 % | +0.7 % | −36.0 % | −45.0 % |
+| java-modules (2) | 9 | 1,231,734 | 1,069,079 | same | +0.7 % | −36.0 % | −45.0 % |
 | office-xml (2) | 14 | 2,123,340 | 1,770,157 | +3.2 % | +3.5 % | −36.4 % | −44.2 % |
 | jar | 17 | 1,256,519 | 1,047,783 | +0.5 % | +2.7 % | −37.3 % | −51.7 % |
 | sound-other-numbers | 7 | 7,845,748 | 2,477,233 | +44.6 % | −41.1 % | −41.1 % | −41.2 % |
 | nupkg-whl | 6 | 1,284,086 | 1,123,748 | +0.5 % | +0.6 % | −43.3 % | −49.4 % |
 | elevation | 2 | 1,279,110 | 539,353 | +26.0 % | −27.3 % | −53.2 % | −53.9 % |
+
+</details>

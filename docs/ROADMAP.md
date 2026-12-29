@@ -81,13 +81,13 @@ What could still make archives smaller stands in the [dream sheet](DREAM-SHEET.m
 
 Many people who read about Furl do not believe the numbers: they suspect that it was made to fit the data of its benchmarks. The owner passed on a review of these comments on 28 December 2026. What it asks for, in its order, and how far that is:
 
-- [x] **Data that Furl was not made with.** 339 folders with one kind of files each, collected after the methods had been released; [the README](../README.md#how-it-compares) and [BENCHMARKS.md](BENCHMARKS.md) show all of them, also where Furl loses.
+- [x] **Data that Furl was not made with.** 339 folders with one kind of files each, collected after the methods had been released; [the benchmarks](BENCHMARKS.md) show all of them, also where Furl loses.
 - [x] **Data that others have chosen,** picked after a release: 14 public sets with sources and checksums, [all results](BENCHMARKS-PUBLIC.md) with 1.5.6. Balanced is 6 % smaller than 7-Zip at its strongest on average, but larger for 6 of the 14; Maximum is smaller for 13.
   What that shows for the next methods: programs with many libraries (VLC) and source code in one file.
 - [x] **Not only size:** size, time to pack and time to unpack stand side by side, and the memory that it takes in the tables.
 - [x] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
 - [ ] **Everybody can repeat it:** `python bench/public.py measure FOLDER` fetches, checks, measures and compares. It has to run once on a PC that has nothing of this.
-- [x] **Processor time,** not only time and memory: on that page now, and [one thread and four](BENCHMARKS.md#one-thread-and-four). With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.
+- [x] **Processor time,** not only time and memory: on that page now, and [one thread and four](BENCHMARKS.md#few-cores). With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.
 - [ ] **What each part of Furl brings:** the same data with one part switched off at a time (repeats, methods for text, programs, sound and photographs, packed files).
 - [ ] **From 1 KB to 100 GB, and up to a million files.** `bench/scale.py` is there and comes after that run.
 - [x] **A page about safety:** [SAFETY.md](SAFETY.md) says what a hostile archive can try, what stops it, what has been tested, and what Furl does not do.
@@ -160,7 +160,7 @@ Pull requests #1 to #8, #10 and #12 and issue #9 were checked point by point, by
 ## For the owner
 
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
-  longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
+  longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#few-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.
 - **A signature for the programs** would make Furl quicker for many small files. The virus scanner of Windows looks longer at files from programs that nobody has signed: 0.6 ms for each file from Furl and 0.63 from 7-Zip, 0.38 from Python and
   0.41 from Windows' own `tar.exe`, which are signed (4,498 files, one after the other). After the first thousand files it gets worse: 11,476 files take 9.2 s with the scanner and 2.7 without. That takes a certificate, which costs money every year.

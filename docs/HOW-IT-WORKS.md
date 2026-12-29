@@ -430,7 +430,7 @@ What you pay:
   Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "Processor use" in the settings) and 330 with one; at Fast 560, 340 and 280.
   If there is not enough, Furl says so and leaves nothing half done.
 - **A busy PC.** Furl keeps all cores busy; `-t 4` limits it to four threads. The fewer cores there are, the less there is of its lead in time: with 8 of
-  them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#the-number-of-cores)).
+  them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#few-cores)).
 - **A young format.** Version 1.0 came out in December 2026; ZIP and 7z have been in use for decades. Do not expect other programs to open `.furl` files.
 
 Where others are better:
@@ -493,7 +493,7 @@ python bench\compare.py --furl path\to\furl.exe --zstd path\to\zstd.exe D:\Photo
 ```
 
 It packs and unpacks the folder with all three in turns, compares what comes out with the original, and prints sizes, times and memory. More about the
-[published numbers](BENCHMARKS.md#how-to-repeat-this) and about [measuring](DEVELOPMENT.md#measuring).
+[published numbers](BENCHMARKS.md#do-it-yourself) and about [measuring](DEVELOPMENT.md#measuring).
 
 ## Words
 

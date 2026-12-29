@@ -87,7 +87,7 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 
 ## What each level is to reach
 
-**Today.** The first number is the mean over the 14 [public sets](BENCHMARKS-PUBLIC.md), the second one over seven [sets of our own](BENCHMARKS.md#data-that-furls-methods-were-not-chosen-with) that nothing was chosen with. Every set counts the same.
+**Today.** The first number is the mean over the 14 [public sets](BENCHMARKS-PUBLIC.md), the second one over seven [sets of our own](BENCHMARKS.md#was-furl-made-to-fit-its-benchmarks) that nothing was chosen with. Every set counts the same.
 
 <!-- evidence: standing -->
 | | Size against 7-Zip Ultra | Size against zstd | Time, zstd = 1:<br>to pack, to unpack | Times as quick as 7-Zip Ultra:<br>to pack, to unpack | Memory in MB:<br>to pack, to unpack |

@@ -1,21 +1,38 @@
-# Benchmarks: data that everybody can fetch
+# Benchmarks with data that everybody can fetch
 
-14 public collections, 3.7 GB in 17,179 files, measured with Furl 1.5.6 on a PC with 12 cores, beside 7-Zip 26.06, zstd 1.6.0, LZ4 1.12.0, xz 5.8.5, Brotli 1.2.1, ZPAQ 7.15. `bench/evidence.py` writes this page from `docs/benchmarks-public.json`.
+14 public collections, 3.7 GB in 17,179 files. Others have chosen what is in them, not we.
 
-**How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list with all checksums was written down before anything of it had been measured, and nothing was taken out afterwards. The methods of Furl 1.5.6 had been released three days before. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md). The Canterbury Corpus would have been on the list, but its server did not answer.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra?. 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %; Recorded sounds (WAV): Balanced −35 %, Maximum −36 %; Photographs (PNG): Balanced −12 %, Maximum −15 %; A large table of numbers: Balanced −10 %, Maximum −17 %; A neural network: Balanced −7 %, Maximum −7 %; Log files of servers: Balanced −6 %, Maximum −15 %; PDF and Office files: Balanced −3 %, Maximum −19 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %; A system, Ubuntu: Balanced +2 %, Maximum −16 %; A 3D scan: Balanced +3 %, Maximum +2 %; A game: Balanced +4 %, Maximum −3 %; Wikipedia as text: Balanced +5 %, Maximum −7 %; Source code of Linux: Balanced +13 %, Maximum −1 %; A program with its libraries: Balanced +18 %, Maximum −6 %" src="images/public-light.svg">
+</picture>
 
-**To repeat it,** with Python 3.12 or newer, 7-Zip, and Furl:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/programs-dark.svg">
+  <img alt="All programs. Furl Maximum: size 199 MB, time to pack 9.48 s, time to unpack 3.63 s; Furl Balanced: size 221 MB, time to pack 3.36 s, time to unpack 2.48 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; Brotli: size 245 MB, time to pack 1,858 s, time to unpack 6.35 s; PPMd: size 253 MB, time to pack 161 s, time to unpack 194 s; xz: size 255 MB, time to pack 75.3 s, time to unpack 5.94 s; Furl Fast: size 257 MB, time to pack 1.45 s, time to unpack 1.43 s; zstd -19: size 262 MB, time to pack 129 s, time to unpack 3.15 s; BZip2: size 278 MB, time to pack 63.6 s, time to unpack 16.9 s; zstd: size 326 MB, time to pack 2.36 s, time to unpack 2.92 s; LZ4: size 464 MB, time to pack 1.97 s, time to unpack 2.57 s" src="images/programs-light.svg">
+</picture>
+
+**How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list was written down before anything of it had been measured, three days after the methods of Furl 1.5.6 had been released, and nothing was taken out afterwards.
+
+## Do it yourself
+
+With Python 3.12 or newer, 7-Zip, and Furl:
 
 ```
 python bench/public.py programs programs
 python bench/public.py measure data -- --programs programs --furl furl.exe
 ```
 
-That fetches 1.2 GB, checks every file by SHA-256, measures, compares everything that was unpacked with the original, and puts your sizes beside these. Sizes are the same on every PC. All of it takes hours, because of the slow programs; `python bench/public.py measure data enwik8 kodak -- ...` only takes two sets.
+That fetches 1.2 GB, checks every file, measures, compares everything that was unpacked with the original, and puts your sizes beside these. Sizes are the same on every PC. All of it takes hours, because of the slow programs; `python bench/public.py measure data enwik8 kodak -- ...` only takes two sets.
 
-## Size
+## All numbers
 
-Against 7-Zip at its strongest (`-mx9`); below zero is smaller.
+Furl 1.5.6, 7-Zip 26.06, zstd 1.6.0, LZ4 1.12.0, xz 5.8.5, Brotli 1.2.1, ZPAQ 7.15, on a PC with 12 cores.
+
+<details>
+<summary><b>Size</b> against 7-Zip Ultra</summary>
+
+Below zero is smaller.
 
 | | Furl Fast | Furl Balanced | Furl Maximum | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -35,7 +52,10 @@ Against 7-Zip at its strongest (`-mx9`); below zero is smaller.
 | flowers17 | −0.7 % | −0.7 % | −24.2 % | +0.1 % | −0.3 % | +1.7 % | same | same | +0.3 % | −0.7 % | +0.6 % | −1.1 % | −3.4 % |
 | **Mean** | **+9.4 %** | **−6.2 %** | **−15.3 %** | **+38.7 %** | **+11.2 %** | **+97.2 %** | **+3.8 %** | **same** | **+8.5 %** | **+4.0 %** | **+18.3 %** | **+7.4 %** |  |
 
-## Time to pack
+</details>
+
+<details>
+<summary><b>Time to pack</b></summary>
 
 In seconds, the best run.
 
@@ -56,7 +76,10 @@ In seconds, the best run.
 | github-users | 0.12 | 0.14 | 0.14 | 0.76 | 3.89 | 0.76 | 0.99 | 1.23 | 1.86 | 14.6 | 1.32 | 1.23 | 9.70 |
 | flowers17 | 0.17 | 0.12 | 0.48 | 0.23 | 7.91 | 0.23 | 4.96 | 5.18 | 6.47 | 159 | 5.00 | 24.3 | 204 |
 
-## Time to unpack
+</details>
+
+<details>
+<summary><b>Time to unpack</b></summary>
 
 In seconds, the best run.
 
@@ -77,9 +100,12 @@ In seconds, the best run.
 | github-users | 2.48 | 2.55 | 2.80 | 3.41 | 3.49 | 3.49 | 5.20 | 5.29 | 3.48 | 3.44 | 5.21 | 5.57 | 19.4 |
 | flowers17 | 0.42 | 0.40 | 0.52 | 0.66 | 0.69 | 0.66 | 2.01 | 2.02 | 0.92 | 1.00 | 1.79 | 27.5 | 209 |
 
-## Processor time to pack
+</details>
 
-In seconds, all cores together. What takes four cores for a second counts as four. That is closer to what it costs in energy than the time on the clock.
+<details>
+<summary><b>Processor time to pack</b></summary>
+
+In seconds, all cores together: four cores for a second count as four. That is closer to what it costs in energy than the time on the clock.
 
 | | Furl Fast | Furl Balanced | Furl Maximum | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -98,7 +124,10 @@ In seconds, all cores together. What takes four cores for a second counts as fou
 | github-users | 1.33 | 1.30 | 1.53 | 0.77 | 3.89 | 0.77 | 1.44 | 2.06 | 2.61 | 14.6 | 4.67 | 1.23 | 9.67 |
 | flowers17 | 2.64 | 2.02 | 9.12 | 0.39 | 15.3 | 0.28 | 8.91 | 9.34 | 15.4 | 158 | 107 | 24.2 | 203 |
 
-## Memory to pack
+</details>
+
+<details>
+<summary><b>Memory to pack</b></summary>
 
 In megabytes, at most.
 
@@ -119,11 +148,12 @@ In megabytes, at most.
 | github-users | 44 | 94 | 104 | 27 | 110 | 14 | 105 | 105 | 123 | 147 | 87 | 150 | 197 |
 | flowers17 | 227 | 236 | 226 | 88 | 302 | 31 | 403 | 628 | 423 | 217 | 277 | 279 | 939 |
 
-ZPAQ, by far the slowest, was only measured with the sets below 110 MB. zstd, LZ4, xz and Brotli only know single files and got folders by way of the `tar.exe` of Windows. BZip2 and PPMd are the methods of 7-Zip. Programs without another word ran with their default settings.
+</details>
 
-## The data
+<details>
+<summary><b>The data:</b> what it is, where it comes from, on what terms</summary>
 
-Nothing of it comes with Furl. Whose it is and on what terms stands beside each.
+Nothing of it comes with Furl. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md).
 
 | | What | Files | Bytes | From | Terms |
 |---|---|---:|---:|---|---|
@@ -141,3 +171,7 @@ Nothing of it comes with Furl. Whose it is and on what terms stands beside each.
 | stanford-dragon | a scanned figure as a mesh of points and triangles, in four resolutions, PLY as text | 5 | 43,189,125 | [Stanford 3D Scanning Repository](https://graphics.stanford.edu/data/3Dscanrep/) | free for research, not for commercial use without asking |
 | github-users | records about users of GitHub, a small JSON file each | 9,114 | 7,484,607 | [the zstd project, as a sample for its dictionaries](https://github.com/facebook/zstd/releases/tag/v1.1.3) | published with zstd 1.1.3, without terms of its own |
 | flowers17 | 1,360 photographs of flowers, JPEG | 1,362 | 60,640,185 | [Visual Geometry Group, University of Oxford](https://www.robots.ox.ac.uk/~vgg/data/flowers/17/) | for research; the photographs belong to those who took them |
+
+</details>
+
+ZPAQ, by far the slowest, was only measured with the sets below 110 MB. zstd, LZ4, xz and Brotli only know single files and got folders by way of the `tar.exe` of Windows. BZip2 and PPMd are the methods of 7-Zip. Programs without another word ran with their default settings.
