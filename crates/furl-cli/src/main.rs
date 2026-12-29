@@ -717,6 +717,9 @@ fn info(o: &Options) -> Code {
     say!("Archive    {}", path_of(&std::path::absolute(a.path()).unwrap_or(a.path().into())));
     if own {
         say!("Format     {}, version {}, {} blocks", i.format_name, i.format_version, i.blocks);
+        if !i.program.is_empty() {
+            say!("Written    by Furl {}", i.program);
+        }
     } else {
         say!("Format     {}", plain(&i.format_name));
     }

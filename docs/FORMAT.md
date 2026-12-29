@@ -35,7 +35,8 @@ both when packing and when unpacking.
 | At | Size | |
 |---:|---:|---|
 | 0 | 8 | signature `46 55 52 4C 1A 0D 0A`, format version `01` to `05` |
-| 8 | 4 | flags: 1 = encrypted, 2 = keeps versions, see "Archives that keep versions" (from version 4 on) |
+| 8 | 1 | flags: 1 = encrypted, 2 = keeps versions, see "Archives that keep versions" (from version 4 on). A reader refuses all others |
+| 9 | 3 | from version 5 on, which Furl has written the archive last: 0, 6, 1 are 1.6.0. Before that these are flags as well, and zero |
 | 12 | 4 | rounds of the password function |
 | 16 | 8 | position of the index |
 | 24 | 8 | its size |
@@ -46,6 +47,8 @@ both when packing and when unpacking.
 
 A new archive is written to a temporary file and renamed when it is complete, so there is never a half-written one. The same goes for an archive that
 is changed, unless it keeps versions.
+
+**Which Furl.** The three bytes behind the flags are for people, and for a later Furl that knows of a mistake of an earlier one. They are no reason to refuse an archive, whatever they are. In archives that keep versions the header says who has written it, and its copy on each page who has written that page.
 
 **Versions.** Furl reads all versions and writes the latest one, 5; no released version of Furl does that yet, 1.5 writes version 4. Older versions of Furl say that such an archive was made by
 a newer one. Up to 1.4 an archive had the first version that could say all there was to say: version 2 (Furl 1.3) as soon as a
@@ -80,7 +83,7 @@ What something is and where it belongs is authenticated along with it, so nothin
 
 "The header" is its first 56 bytes without the checksum of the index, so six numbers. Nobody can change it without the password then, or say that the index lies elsewhere. An update keeps old groups as they are, so for
 blocks it is the vintage of their group that counts, 2 or an older one. A page of version 4 has zeros where later ones have the copy, and can still be the one that counts when the header says 5 already. The copy on an encrypted page has to be the
-header of the archive, but its version may be a lower one. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it. The other page counts then. Was that one the older one, which a higher
+header of the archive, but its version may be a lower one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it. The other page counts then. Was that one the older one, which a higher
 count tells, or that the file goes on behind what it knows of, there was a newer state that nobody can read, as with a page whose checksum is wrong. What none of this prevents:
 whoever has a copy of an earlier state of an archive can put that back as a whole.
 

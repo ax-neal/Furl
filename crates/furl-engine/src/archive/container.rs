@@ -3,6 +3,7 @@
 //! ```text
 //!   0  signature "FURL" 1A 0D 0A, format version
 //!   8  flags: 1 = encrypted, 2 = keeps versions, see `ledger.rs`: then there is something else behind the header
+//!   9  from version 5 of the format on: which Furl has written this, 0 6 1 for 1.6.0
 //!  12  rounds of the password function
 //!  16  position of the index     24  its size     32  its checksum
 //!  40  salt (16 bytes)
@@ -22,7 +23,7 @@ use super::ledger::{Book, VERSIONS, copy_of_header, is_book, pieces_of};
 use super::program::archive_behind;
 use crate::base::hash::hash_leaf;
 use crate::base::{Buffer, Fault, Res};
-use crate::{Errc, Error, StopToken};
+use crate::{Errc, Error, PROGRAM, StopToken};
 
 pub const HEADER_SIZE: usize = 64;
 /// PBKDF2-HMAC-SHA512
@@ -30,6 +31,12 @@ const PASSWORD_ROUNDS: u32 = 210_000;
 /// A few seconds, which nobody can cancel.
 const MOST_ROUNDS: u32 = 10_000_000;
 pub const SIGNATURE: [u8; 7] = *b"FURL\x1a\x0d\x0a";
+
+/// What `PROGRAM` is for people: "1.6.0". Nothing if nobody knows.
+pub fn name_of_program(program: u32) -> String {
+    let [_, major, minor, patch] = program.to_be_bytes();
+    if program == 0 { String::new() } else { format!("{major}.{minor}.{patch}") }
+}
 
 fn error(code: Errc, path: &Path) -> Fault {
     Error { code, path: path.to_path_buf(), ..Default::default() }.into()
@@ -43,6 +50,8 @@ pub struct Header {
     pub version: u8,
     pub encrypted: bool,
     pub keeps_versions: bool,
+    /// Which Furl has written it, like `PROGRAM`. 0: one that did not say so, up to 1.5. If a mistake of a certain one comes to light, a later one knows where to look for it. It is no reason to refuse anything.
+    pub program: u32,
     pub rounds: u32,
     pub index_at: u64,
     pub index_size: u64,
@@ -55,6 +64,7 @@ impl Default for Header {
             version: LATEST_VERSION,
             encrypted: false,
             keeps_versions: false,
+            program: PROGRAM,
             rounds: PASSWORD_ROUNDS,
             index_at: 0,
             index_size: 0,
@@ -68,7 +78,9 @@ impl Header {
         let mut h = [0; HEADER_SIZE];
         h[..7].copy_from_slice(&SIGNATURE);
         h[7] = self.version;
-        h[8..12].copy_from_slice(&(u32::from(self.encrypted) | u32::from(self.keeps_versions) << 1).to_le_bytes());
+        let program = if self.version < WITH_FORETELLING { 0 } else { self.program };
+        let flags = u32::from(self.encrypted) | u32::from(self.keeps_versions) << 1 | program << 8;
+        h[8..12].copy_from_slice(&flags.to_le_bytes());
         h[12..16].copy_from_slice(&self.rounds.to_le_bytes());
         h[16..24].copy_from_slice(&self.index_at.to_le_bytes());
         h[24..32].copy_from_slice(&self.index_size.to_le_bytes());
@@ -92,7 +104,8 @@ impl Header {
         if u64_at(56) != hash_leaf(&h[..56], 0) {
             return Err(corrupt(path));
         }
-        let flags = u32_at(8);
+        let all = u32_at(8);
+        let (flags, program) = if h[7] < WITH_FORETELLING { (all, 0) } else { (all & 0xff, all >> 8) };
         if flags > if h[7] < WITH_VINTAGES { 1 } else { 3 } {
             return Err(error(Errc::UnsupportedVersion, path));
         }
@@ -100,6 +113,7 @@ impl Header {
             version: h[7],
             encrypted: flags & 1 != 0,
             keeps_versions: flags & 2 != 0,
+            program,
             rounds: u32_at(12),
             index_at: u64_at(16),
             index_size: u64_at(24),
@@ -340,6 +354,36 @@ mod tests {
         assert_eq!(of(Vintage::First, (7, 3)), [7 * 65537 + 3]);
     }
 
+    /// Up to version 4 of the format there is no room for it, and those numbers are flags. Nobody minds one that is higher than his own.
+    #[test]
+    fn who_has_written_a_header() {
+        assert_eq!(name_of_program(PROGRAM), crate::VERSION);
+        assert_eq!((name_of_program(0x0a_0b_0c), name_of_program(0)), ("10.11.12".into(), String::new()));
+        let open = |mut h: [u8; HEADER_SIZE]| {
+            let check = hash_leaf(&h[..56], 0);
+            h[56..].copy_from_slice(&check.to_le_bytes());
+            match Header::unpack(&h, Path::new("")) {
+                Ok(x) => Some((x.program, x.encrypted, x.keeps_versions)),
+                Err(e) => {
+                    assert!(matches!(e, Fault::Error(e) if e.code == Errc::UnsupportedVersion));
+                    None
+                }
+            }
+        };
+        for (version, program, there) in
+            [(5, PROGRAM, PROGRAM), (5, 0xff_ff_ff, 0xff_ff_ff), (5, 0, 0), (4, PROGRAM, 0)]
+        {
+            let h = Header { version, program, encrypted: true, ..Default::default() }.pack();
+            assert_eq!(open(h), Some((there, true, false)), "{version}, {program}");
+            // flags that nobody knows
+            for bit in 2..32 {
+                let mut other = h;
+                other[8 + bit / 8] ^= 1 << (bit % 8);
+                assert_eq!(open(other).is_some(), version == 5 && bit >= 8, "{version}, bit {bit}");
+            }
+        }
+    }
+
     /// All that stands in the header counts, but for the checksums.
     #[test]
     fn the_index_knows_its_header() {
@@ -351,6 +395,7 @@ mod tests {
             Header { encrypted: false, ..header.clone() },
             Header { keeps_versions: true, ..header.clone() },
             Header { rounds: 1, ..header.clone() },
+            Header { program: PROGRAM + 1, ..header.clone() },
             Header { index_at: 1001, ..header.clone() },
             Header { index_size: 501, ..header.clone() },
             Header { salt: [8; Cipher::SALT], ..header.clone() },

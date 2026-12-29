@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use super::container::{Container, Versions};
+use super::container::{Container, Versions, name_of_program};
 use super::contents::{Contents, Kind, Listing, Request, Target, not_good};
 use super::decode::{Ends, Ranges, Stretch, decode_group, needed_from_earlier, symbols_for_card};
 use super::group::Job;
@@ -40,6 +40,7 @@ pub fn open(
     let mut info = ArchiveInfo {
         bytes_packed: c.file_size,
         format_version: c.header.version.into(),
+        program: name_of_program(c.header.program),
         level: c.index.level,
         encrypted: c.header.encrypted,
         created: c.index.created,
@@ -47,6 +48,7 @@ pub fn open(
         ..Default::default()
     };
     if let Some(book) = &c.book {
+        info.program = name_of_program(book.ledger.program);
         info.versions = heap::gather(book.versions.iter().map(|v| v.about.clone()));
         let last = info.versions.last().map(|v| v.number);
         info.version = version.or(last).unwrap_or(0);

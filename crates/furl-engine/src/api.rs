@@ -10,6 +10,21 @@ use crate::base::pool::{lock, wait};
 use crate::base::system::message_of;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The same as a number, for archives: 0x010600 is 1.6.0.
+pub const PROGRAM: u32 = {
+    let all = VERSION.as_bytes();
+    let (mut program, mut part, mut i) = (0, 0, 0);
+    while i < all.len() {
+        if all[i] == b'.' {
+            (program, part) = (program << 8 | part, 0);
+        } else {
+            part = part * 10 + (all[i] - b'0') as u32;
+        }
+        assert!(part < 256);
+        i += 1;
+    }
+    program << 8 | part
+};
 pub const EXTENSION: &str = ".furl";
 /// Of an archive that unpacks itself. Windows usually hides the last part, so that it looks like any other of Furl's, but for the icon.
 pub const SELF_EXTRACTING: &str = ".furl.exe";
@@ -345,13 +360,13 @@ pub static ARCHIVE_EXTENSIONS: [(&str, Format); 43] = {
     ]
 };
 /// Most programs are no archives, see `is_archive()`. But a new archive that somebody gives such a name is to be one that unpacks itself.
-static PROGRAM: (&str, Format) = (PROGRAM_EXTENSION, Format::SelfExtracting);
+static AS_PROGRAM: (&str, Format) = (PROGRAM_EXTENSION, Format::SelfExtracting);
 /// A name that is nothing but an extension does not count: that is a hidden file.
 fn extension_of(name: &str) -> Option<&'static (&'static str, Format)> {
     let name = &name.as_bytes()[name.rfind(['/', '\\']).map_or(0, |i| i + 1)..];
     ARCHIVE_EXTENSIONS
         .iter()
-        .chain([&PROGRAM]) // comes last: it is the end of a longer one
+        .chain([&AS_PROGRAM]) // comes last: it is the end of a longer one
         .find(|(end, _)| name.len() > end.len() && name[name.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes()))
 }
 /// The format of a new archive with this name. Nothing if the name does not say.
@@ -684,6 +699,8 @@ pub struct ArchiveInfo {
     pub blocks: u32,
     /// Of Furl's own archives, like the level.
     pub format_version: u32,
+    /// Which Furl has written it, or its latest version: "1.6.0". Empty for all up to 1.5, which did not say so.
+    pub program: String,
     pub level: Level,
     pub encrypted: bool,
     /// FILETIME, UTC
@@ -712,6 +729,7 @@ impl Default for ArchiveInfo {
             folders: 0,
             blocks: 0,
             format_version: 0,
+            program: String::new(),
             level: Level::Balanced,
             encrypted: false,
             created: 0,

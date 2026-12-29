@@ -1354,11 +1354,16 @@ fn pages_know_their_header() {
             );
         };
         changed("no copy", &|b| b[copy..copy + HEADER].fill(0));
+        // version 4 did not say which Furl it was
+        let as_older = |header: &mut [u8]| {
+            header[7] = 4;
+            header[9..12].fill(0);
+        };
         changed("another copy", &|b| {
-            b[copy + 7] = 4;
+            as_older(&mut b[copy..copy + HEADER]);
             seal(b, copy, copy + 56, copy + 56);
         });
-        changed("an older header", &|b| b[7] = 4);
+        changed("an older header", &|b| as_older(b));
     }
     // Power that fails is no damage: the page of this version is not complete, the older one is there, and the header is the newer one already.
     let mut half = after.clone();

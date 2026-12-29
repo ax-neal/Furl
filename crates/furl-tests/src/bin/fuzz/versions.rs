@@ -156,6 +156,7 @@ fn check_versions(archive: &Path) -> Option<Known> {
 /// Turns an archive into one of those that Furl 1.5 has made: their header is written once more by whoever changes them, and there is no copy of it. What is in it stays as it is.
 fn as_an_older_one(file: &mut [u8]) {
     file[7] = 4;
+    file[9..12].fill(0); // it did not say which Furl it was
     let check = hash_leaf(&file[..HEADER_SIZE - 8], 0);
     file[HEADER_SIZE - 8..HEADER_SIZE].copy_from_slice(&check.to_le_bytes());
     for page in file[PAGE..3 * PAGE].chunks_mut(PAGE) {

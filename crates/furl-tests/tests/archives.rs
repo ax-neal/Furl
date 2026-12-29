@@ -235,12 +235,14 @@ fn a_header_that_somebody_has_changed() {
             fails(elsewhere, Errc::WrongPassword, "the index lies elsewhere");
             assert_eq!(sound[7], 5);
             for version in 1..5 {
-                fails(
-                    with(&format!("version {version}"), &|b| b[7] = version),
-                    Errc::WrongPassword,
-                    "an older version",
-                );
+                // there was nothing yet where it says which Furl has written it
+                let older = |b: &mut Vec<u8>| {
+                    b[7] = version;
+                    b[9..12].fill(0);
+                };
+                fails(with(&format!("version {version}"), &older), Errc::WrongPassword, "an older version");
             }
+            fails(with("another Furl", &|b| b[9] ^= 1), Errc::WrongPassword, "that another one has written it");
         } else {
             good(elsewhere, "nobody can tell in old archives");
             fails(with("version 5", &|b| b[7] = 5), Errc::WrongPassword, "a newer version");
@@ -956,6 +958,55 @@ fn released_archives() {
     assert_eq!(count, 24);
 }
 
+/// The header says which Furl has written an archive, and if that keeps versions, every page does. That is for people, and for a later Furl that knows of a mistake of an earlier one. A number that is higher than the own one is no
+/// reason to refuse anything, nor to leave the archive as it is.
+#[test]
+fn who_has_written_an_archive() {
+    const PAGE: usize = 4096;
+    let _alone = alone();
+    let (s, own) = (Scratch::new("written-by"), env!("CARGO_PKG_VERSION"));
+    let (archive, folder) = (s.join("a.furl"), s.join("in"));
+    save(folder.join("one"), "one");
+    for (password, versions) in [("", false), ("", true), ("secret", false), ("secret", true)] {
+        let what = format!("password {password:?}, versions: {versions}");
+        let options = CreateOptions { password: password.into(), ..Fast.options() };
+        fs::remove_file(&archive).ok();
+        let make = if versions { snapshot } else { create };
+        good(make(&archive, &inputs_in(&folder), &options, NO_PROGRESS, &never()), &what);
+        assert_eq!(good(open_with(&archive, password), &what).info().program, own, "{what}");
+        for (program, name) in [([9, 90, 200], "200.90.9"), ([0; 3], "")] {
+            let mut bytes = load(&archive);
+            // in the header, and in its copy on the page that counts
+            let copy = 3 * PAGE - 64;
+            for header in [Some(0), versions.then_some(copy)].into_iter().flatten() {
+                bytes[header + 9..header + 12].copy_from_slice(&program);
+                let check = hash_leaf(&bytes[header..header + 56], 0);
+                bytes[header + 56..header + 64].copy_from_slice(&check.to_le_bytes());
+            }
+            if versions {
+                let check = hash_leaf(&bytes[2 * PAGE + 8..3 * PAGE], 0);
+                bytes[2 * PAGE..2 * PAGE + 8].copy_from_slice(&check.to_le_bytes());
+            }
+            let other = s.join("other.furl");
+            save(&other, &bytes);
+            if !password.is_empty() {
+                assert!(open_with(&other, password).is_err(), "{what}: nobody notices that somebody has changed that");
+                continue;
+            }
+            let a = good(open_with(&other, password), &what);
+            assert_eq!(a.info().program, name, "{what}");
+            good(a.check(), &what);
+            drop(a);
+            let more = UpdateRequest { add: vec![input("Cargo.toml", "one more")], ..Default::default() };
+            good(change(&other, &more, &options), &what);
+            let a = good(open_with(&other, password), &what);
+            assert_eq!((&a.info().program[..], a.info().files), (own, 2), "{what}, changed");
+            good(a.check(), &what);
+        }
+    }
+    // those of version 4 and before do not say it
+    assert_eq!(good(open_with(Path::new("tests/released/1.5.0-1.furl"), ""), "1.5.0").info().program, "");
+}
 /// What nobody needs any more goes, and what others copy from stays.
 #[test]
 fn groups_that_others_need() {

@@ -33,7 +33,7 @@ use crate::base::hash::hash_leaf;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::Pool;
 use crate::base::{Buffer, Fault, Res};
-use crate::{Errc, Error, Level, StopToken, Version};
+use crate::{Errc, Error, Level, PROGRAM, StopToken, Version};
 
 /// Of a page, which is not to share anything that a disk writes at once with something else.
 pub const PAGE: usize = 4096;
@@ -93,6 +93,8 @@ pub struct Ledger {
     pub versions: Vec<Sheet>,
     pub groups: Vec<Sheet>,
     pub prints: Vec<Sheet>,
+    /// Which Furl has written this page, as in `Header`.
+    pub program: u32,
 }
 /// What is authenticated along with a page that is encrypted. `header`: the copy on it. Pages of version 4 have none and say so with a zero.
 fn page_context(count: u64, header: Option<&[u8; HEADER_SIZE]>) -> Vec<u64> {
@@ -161,10 +163,10 @@ impl Ledger {
             if !cipher.open(&data, &page_context(count, copy), &mut plain) {
                 return Err(Error { code: Errc::WrongPassword, path: path.to_path_buf(), ..Default::default() }.into());
             }
-            // The page knows its copy of the header, so that has to be the header, but for the version: a later one may have been written since.
+            // The page knows its copy of the header, so that has to be the header, but for the version, as a later one may have been written since, and for the Furl that has written it.
             if let Some(copy) = copy {
                 let own = Header::unpack(copy, path)?;
-                let same = Header { version: own.version, ..header.clone() }.pack() == *copy;
+                let same = Header { version: own.version, program: own.program, ..header.clone() }.pack() == *copy;
                 if !same || own.version > header.version {
                     return Err(corrupt(path));
                 }
@@ -176,6 +178,8 @@ impl Ledger {
             Self { count, stream: r.number_up_to(MOST_RAW), held: r.number_up_to(MOST_RAW), ..Default::default() };
         (x.next_version, x.next_serial, x.end) =
             (r.number_up_to(u32::MAX.into()), r.number(), r.number_up_to(MOST_RAW));
+        let copy = page.last_chunk().filter(|h| Header::is_whole(h));
+        x.program = copy.and_then(|h| Header::unpack(h, path).ok()).map_or(0, |h| h.program);
         for shelf in [&mut x.versions, &mut x.groups, &mut x.prints] {
             let n = r.number_up_to(MOST_SHEETS as u64);
             *shelf = heap::gather((0..n).map(|_| Sheet::read(&mut r)));
@@ -255,8 +259,13 @@ pub struct Fresh<'a> {
 /// Makes a page the one that counts. Everything that it knows of has been written by then: somebody reads what is fresh, because after that
 /// there is no way back.
 pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>, fresh: Fresh) -> Res {
-    let header = Header { version: LATEST_VERSION, ..Header::read(file, 0)? }.pack();
-    let page = ledger.page(&header, cipher.as_deref())?;
+    let mut header = Header::read(file, 0)?;
+    if header.version != LATEST_VERSION {
+        (header.version, header.program) = (LATEST_VERSION, PROGRAM);
+    }
+    // The header stays what it is, and the copy on the page says who has written that.
+    let copy = Header { program: PROGRAM, ..header.clone() }.pack();
+    let (header, page) = (header.pack(), ledger.page(&copy, cipher.as_deref())?);
     let look = || {
         let mut index = Index::default();
         let (file_size, header) = (file.size()?, Header::default());
@@ -851,7 +860,7 @@ fn write_groups(groups: &[Group]) -> Vec<u8> {
 
 /// The header of a new one.
 pub fn new_header(header: &mut Header) {
-    header.version = LATEST_VERSION;
+    (header.version, header.program) = (LATEST_VERSION, PROGRAM);
     header.keeps_versions = true;
     (header.index_at, header.index_size, header.index_check) = (PAGE as u64, PAGE as u64, 0);
 }
@@ -869,8 +878,9 @@ mod tests {
         let sheet = Sheet { at: u64::MAX, size: u64::MAX, check: 1, serial: u64::MAX, plain: u64::MAX };
         let shelf = || vec![sheet; MOST_SHEETS];
         let (n, versions, groups, prints) = (u64::MAX, shelf(), shelf(), shelf());
+        let (count, stream, held, next_version, next_serial, end) = (n, n, n, n, n, n);
         let ledger =
-            Ledger { count: n, stream: n, held: n, next_version: n, next_serial: n, end: n, versions, groups, prints };
+            Ledger { count, stream, held, next_version, next_serial, end, versions, groups, prints, program: 0 };
         let (header, cipher) = (Header::default().pack(), Cipher::new("secret", &[0; Cipher::SALT], 1).ok());
         for cipher in [None, cipher.as_ref()] {
             let page = ledger.page(&header, cipher).ok().unwrap();
