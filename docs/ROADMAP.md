@@ -14,12 +14,12 @@ new ones. Pushing and releasing is left to the owner.
 
 ## Where things are (29 December 2026)
 
-- **Published:** 1.5.6, on 28 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
+- **Published:** 1.5.7, on 29 December. What each version has brought stands in [CHANGELOG.md](../CHANGELOG.md).
 - **Three branches** (the owner on 26 December): `main` is what has been released, `dev` is the next release and could go out at any time, `experimental` is what is not good enough for that yet. Work on `dev`; whatever needs more than a few days or another version
   of the format begins on `experimental`, which takes over what `dev` has.
-- **The next release, 1.5.7,** goes out on 29 December. It closes holes through which a download could start a program, and has corrections above all: last backups that `--keep` could delete, archives inside of archives, and other findings of two audits and three reviews. It also has the owner's wishes below.
-- **After that, 1.6** with [version 5 of the format](#version-5-of-the-format), from `experimental`, which this roadmap belongs to. It has all of 1.5.7.
-- **On GitHub:** #13 and #14 are on `dev`. #18 and #19 come from the pull requests #15 to #17. A pull request stays open until its issue is fixed.
+- **Next: 1.6 with version 5 of the format and Ultra,** from `experimental`. The owner on 29 December: today, if it is stable enough. What it takes stands [below](#version-5-of-the-format). Version 5 is final from then on; new methods come with a version 6.
+- **On GitHub:** #13 is out and waits for somebody who reads Chinese. #18 is open together with the pull request #16, which it comes from. A pull request stays open until its issue is fixed.
+- **Research goes on all the time, for all kinds of files** (the owner on 29 December). First where 7-Zip or zstd is better than Furl: the [dream sheet](DREAM-SHEET.md) begins with that list, made out of the measured numbers, and has Ultra as a level of its own. What is tried next follows from it.
 
 ## Wishes
 
@@ -34,6 +34,7 @@ Open:
 
 - [ ] **The app is to get quicker still** (the owner on 29 December). Done: from a double click to the contents of an archive it takes 47 ms instead of 129 ([how](RESEARCH.md#the-pace-of-the-app)), and "Furl here" begins at once. Still to be looked at: archives with a million files, what the window costs a running job, and what the app needs while it does nothing. From the audit of 29 December: sorting with as many threads as the process may use
   (four instead of sixteen on four processors: a search in 30,000 files took 1.0 ms instead of 2.2), the first rows of a very large folder in the very first picture, and less to copy when an archive changes.
+- [ ] **README and benchmark pages that people like to read** (the owner on 29 December): short, in plain words, with graphs that are easy to read. The tables on the `BENCHMARKS` pages are fine, but the graphs come first. [How it works](HOW-IT-WORKS.md) has the right tone. For 1.6, whose numbers are new anyway.
 - [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
 - [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). In 1.5.7: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
@@ -105,6 +106,11 @@ What tests and reviews have shown, and what is not closed yet:
 - **Two inputs of the same name,** one out of reach while files of that name in the other one change again and again: so that there is not one more every time, no more than twice as many old copies stay in the newest version as there are inputs. If the other input goes away later, its last copy may only be in an
   earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.
 - **Two inputs of the same name, and only one of them has a certain file.** If that one goes, or is out of reach, and at the same time the other input gets a file with the same name, size and date but other contents, the new version takes it for the one that it knows. The same goes for any file that somebody replaces by such a one; `--read-all` reads them all.
+- **Backups that 1.5.6 or an older version has mixed up do not heal by themselves.** Up to 1.5.6 a file could get the contents of another one with the same name, size and date from another input (see 1.5.7 in the changelog). Name, size and date still fit, so later versions keep that until somebody uses `--read-all`. Nothing in version 4 of the format says which program has made a
+  version. But the first snapshot that takes an archive to version 5 is a moment that comes once: there Furl can read all files whose names several inputs have, whatever their size and date say. That takes no new field, costs reading them once, and only for such backups. To compare with what earlier versions have under these names would find less: once `--keep` has
+  deleted those versions, nothing tells any more.
+- **A second version whose page is lost** looks like an archive that never had one: if that page is full of zeros, Furl says that everything is in order, and gives the number 2 once more. When the power goes off before the page of the second version is written, the file looks the same, so nobody can tell from it which of the two has happened. What can be told is that the file goes on behind what
+  the first page knows of, and then Furl has to say what it says in all other cases: that a newer state cannot be read, for one of these two reasons. With version 5 it can be certain: a new archive gets a second page with the count 0 and a right checksum, instead of zeros. Then zeros are damage, and a page with the count 0 is a second version that never came to its end.
 - **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before, and 100 if each of them has a folder of its own, because every folder is opened for that. Not measured on a cold disk, a network drive or a pool.
 - **Sectors that a disk cannot read.** From an archive with damaged bytes Furl gets all that is left. If the disk refuses to read a place, Furl ends there, for all kinds of archives: it cannot tell a bad sector from a drive that has gone.
 

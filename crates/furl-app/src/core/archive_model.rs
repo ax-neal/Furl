@@ -104,6 +104,22 @@ fn sort_fast<T: Copy + Send + Sync>(items: &mut [T], less: impl Fn(&T, &T) -> st
     }
 }
 
+/// A list of what is made for each number, by several threads if that is worth it.
+fn make_fast<T: Send>(count: usize, make: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
+    if count < PARALLEL_FROM || threads < 2 {
+        return (0..count).map(make).collect();
+    }
+    let (size, make) = (count.div_ceil(threads), &make);
+    std::thread::scope(|s| {
+        let part = |i: usize| (i * size).min(count)..((i + 1) * size).min(count);
+        let parts: Vec<_> = (0..threads).map(|i| s.spawn(move || part(i).map(make).collect::<Vec<_>>())).collect();
+        let mut all = Vec::with_capacity(count);
+        parts.into_iter().for_each(|made| all.append(&mut made.join().unwrap()));
+        all
+    })
+}
+
 impl ArchiveModel {
     /// None when stopped.
     pub fn build(archive: Box<dyn Archive>, stop: &StopToken) -> Option<Arc<Self>> {
@@ -241,7 +257,7 @@ impl ArchiveModel {
             };
             let name = &e.path[name_at..];
             if !e.is_folder() {
-                nodes.push(Node { size: e.size, packed: e.packed, kind: kind_of(name), ..node });
+                nodes.push(Node { size: e.size, packed: e.packed, ..node });
                 continue;
             }
             let id = *folders.entry((last.1, name)).or_insert_with(|| {
@@ -272,6 +288,11 @@ impl ArchiveModel {
             parent.count += 1;
         }
         self.nodes = nodes;
+        let kinds = make_fast(self.nodes.len(), |i| {
+            let id = i as NodeId;
+            if self.node(id).folder { Kind::default() } else { kind_of(self.name(id)) }
+        });
+        self.nodes.iter_mut().zip(kinds).for_each(|(node, kind)| node.kind = kind);
     }
     fn build_totals(&mut self) {
         let mut stripes = StripeBuilder::default();
@@ -293,8 +314,8 @@ impl ArchiveModel {
         }
     }
     fn build_ranks(&mut self) {
-        let mut items: Vec<(u64, NodeId)> =
-            (0..self.nodes.len() as NodeId).map(|i| (name_key(self.name(i)), i)).collect();
+        let mut items: Vec<(u128, NodeId)> =
+            make_fast(self.nodes.len(), |i| (name_key(self.name(i as NodeId)), i as NodeId));
         sort_fast(&mut items, |a, b| {
             a.0.cmp(&b.0).then_with(|| compare_names(self.name(a.1), self.name(b.1))).then(a.1.cmp(&b.1))
         });

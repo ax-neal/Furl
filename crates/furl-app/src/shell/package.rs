@@ -115,6 +115,7 @@ mod tests {
     fn addresses() {
         let text = |path| address(Path::new(path)).unwrap().AbsoluteUri().unwrap().to_string_lossy();
         assert_eq!(text("C:\\Program Files\\Furl"), "file:///C:/Program%20Files/Furl");
-        assert_eq!(text("D:\\100 % #1\\Furl.msix"), "file:///D:/100%20%25%20%231/Furl.msix");
+        // of a # some versions of Windows say "%23", others "#", for the same address
+        assert_eq!(text("D:\\100 % A&B\\Furl.msix"), "file:///D:/100%20%25%20A&B/Furl.msix");
     }
 }
