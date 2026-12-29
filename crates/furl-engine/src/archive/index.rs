@@ -434,8 +434,11 @@ pub const WITH_FAR_COPIES: u8 = 2;
 pub const WITH_REMAKES: u8 = 3;
 /// Groups say of which vintage the codecs were, from Furl 1.5 on. Archives may keep versions, and photographs have a codec of their own.
 pub const WITH_VINTAGES: u8 = 4;
-/// Text foretold by many contexts, programs bit by bit, tables column by column, pictures without the filters of their lines, and other models for LZ.
-pub const LATEST_VERSION: u8 = 5;
+/// Text foretold by many contexts, programs bit by bit, tables column by column, pictures without the filters of their lines, other models for LZ, and
+/// more that is authenticated along with what is encrypted.
+pub const WITH_FORETELLING: u8 = 5;
+/// The one that is written. Whatever a version has brought asks for the name of that version, never for this: the next one has it as well.
+pub const LATEST_VERSION: u8 = WITH_FORETELLING;
 /// Together with the vintage of a group: some of what has been opened are pictures whose lines have lost their filters.
 const WITH_PICTURES: u8 = 0x80;
 /// Furl 1.5.0 has made archives of this version in which copies overlap, see `cut_overlaps()`.
@@ -446,7 +449,7 @@ pub fn oldest_version_for(groups: &[Group]) -> u8 {
         g.blocks.iter().any(|b| matches!(b.codec, Codec::Mixed | Codec::Columns | Codec::Foretold | Codec::Weighed))
     };
     if groups.iter().any(|g| g.vintage == Vintage::Latest || g.has_pictures() || is_new(g)) {
-        LATEST_VERSION
+        WITH_FORETELLING
     } else if groups.iter().any(|g| g.vintage != Vintage::First) {
         WITH_VINTAGES
     } else if groups.iter().any(|g| g.opened != 0 || g.held != g.start) {
@@ -625,7 +628,7 @@ impl Index {
                 out.number_signed(i64::from(s) - i64::from(last));
                 last = s;
             }
-            if version < LATEST_VERSION || !g.has_pictures() {
+            if version < WITH_FORETELLING || !g.has_pictures() {
                 continue;
             }
             let mut last = None;
@@ -700,7 +703,7 @@ impl Index {
     fn parse_groups(&mut self, data: &[u8], payload_end: u64, version: u8, overlaps: bool) -> Option<()> {
         let mut r = ByteReader::new(data);
         self.level = *Level::ALL.get(usize::from(r.byte()))?;
-        (self.level < Level::Ultra || version >= LATEST_VERSION).then_some(())?;
+        (self.level < Level::Ultra || version >= WITH_FORETELLING).then_some(())?;
         self.created = r.fixed64();
         self.comment = String::from_utf8_lossy(r.sized()).into_owned();
         r.ok().then_some(())?;
@@ -734,7 +737,7 @@ impl Index {
                 let x = r.byte();
                 with_pictures = x & WITH_PICTURES != 0;
                 g.vintage = *Vintage::ALL.get(usize::from(x & !WITH_PICTURES))?;
-                check(version >= LATEST_VERSION || !with_pictures && g.vintage != Vintage::Latest)?;
+                check(version >= WITH_FORETELLING || !with_pictures && g.vintage != Vintage::Latest)?;
             }
             *held_end = g.held_end();
             let whole = g.whole();
@@ -802,7 +805,7 @@ impl Index {
                 check(b.codec != Codec::Mixed || b.lane == Lane::Text)?;
                 let allowed = match b.codec {
                     Codec::Sorted | Codec::Weighed => REVERSED | WORDS | REPEATS | NARROW,
-                    Codec::Lz | Codec::Quick | Codec::Foretold if version >= LATEST_VERSION => {
+                    Codec::Lz | Codec::Quick | Codec::Foretold if version >= WITH_FORETELLING => {
                         CODE | WORDS | NARROW | TARGETS
                     }
                     Codec::Lz | Codec::Quick => CODE | WORDS | NARROW,
@@ -825,17 +828,17 @@ impl Index {
                 }
                 check(match b.codec {
                     Codec::Sorted => content <= bwt::MAX_BLOCK,
-                    Codec::Weighed => version >= LATEST_VERSION && content <= bwt::MAX_BLOCK,
+                    Codec::Weighed => version >= WITH_FORETELLING && content <= bwt::MAX_BLOCK,
                     Codec::Lz => content <= lz::MAX_BLOCK,
                     Codec::Quick => content <= quick::MAX_BLOCK,
                     Codec::Stored => content == b.size as usize,
                     Codec::Dictionary => true,
                     Codec::Samples => b.pieces.len() == 1 && content != 0 && content <= samples::MAX_BLOCK,
                     Codec::Photos => version >= WITH_VINTAGES && content <= jpeg::MAX_BLOCK,
-                    Codec::Mixed => version >= LATEST_VERSION && content <= mix::MAX_BLOCK,
-                    Codec::Foretold => version >= LATEST_VERSION && content <= foretell::MAX_BLOCK,
+                    Codec::Mixed => version >= WITH_FORETELLING && content <= mix::MAX_BLOCK,
+                    Codec::Foretold => version >= WITH_FORETELLING && content <= foretell::MAX_BLOCK,
                     Codec::Columns => {
-                        version >= LATEST_VERSION
+                        version >= WITH_FORETELLING
                             && b.pieces.len() == 1
                             && content != 0
                             && content <= columns::MAX_BLOCK

@@ -139,6 +139,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Version 4 is out with Furl 1.5.0 and stays as it is. Version 5 is what this branch writes: LZ of the latest `Vintage`, `Codec::Mixed`, `Codec::Columns`, pictures without the filters of their lines, metadata of kind `MATCHED`. Until a released version writes it, it may still change; its frozen
   examples are written anew with `FURL_FREEZE=1` then.
 
+- `LATEST_VERSION` is only for what is written, and for what this Furl does not know. Whoever asks whether an archive can have something uses the name of the version that has brought it (`WITH_...`), or the next version takes it away from old archives.
 - `cut_overlaps()` opens archives of 1.5.0 in which copies overlap a little. That is only for whoever opens an archive.
 - Before an archive takes its place, `can_be_opened()` reads what stands in the file with the strict rules, and archives that keep versions do so in `turn_page`. Never make that lenient, or mistakes of
   the packer show nowhere.
