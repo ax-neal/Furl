@@ -64,7 +64,7 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **On other disks as well.** What NTFS can do is not what every disk can do. For some hours before 1.5.6 was done Furl could change no archive on a pool of disks, because it had the old one open itself while it replaced it; nearly 350 tests on an
   ordinary disk had been good. `never_map` and `pretend` make tests on an ordinary disk go the ways of others, and `tools/disks.py` tries real ones.
 - **"Went well alone" is a finding, not a success.** `suite.py` runs once more what has failed, because a busy PC makes some tests wait too long. But the two that said so before 1.5.6 were real: a change to an archive that got lost in one of thirty runs, and only under load.
-  Look for the reason, with many copies of the test at once.
+  Look for the reason, with many copies of the test at once. And it only counts if every test of the program had come to an end the first time: one that crashes in the middle has said nothing about the others.
 - **What works by itself has to work together.** A declined link, a drive that is away and `--keep` were each tested, and together they lost the last copy of a file. Whatever has to do with which files get into an archive
   that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, hard links, copies, drives that come and go (also between the listing and the reading), two inputs of one name, ordinary archives that begin to keep versions, names that are left out, open files, listings that break off and cancelled jobs at random, and compares every version with
   what a simple walk through the folders finds. After changes there: `python tools/suite.py --only together --seeds 2-60`.

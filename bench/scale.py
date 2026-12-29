@@ -3,10 +3,10 @@
     python bench/scale.py PUBLIC WORK [--furl PATH] [--7z PATH] [--zstd PATH] [--json FILE] [--only "NAME;..."] [-n RUNS]
 
 PUBLIC is the folder of bench/public.py: all contents come from the Linux kernel and VLC in there. To get more than there is, copies are made in which all letters have changed places with each other, and all digits: then nothing
-repeats that did not repeat before, and it is as easy or as hard to pack. Everything is the same on every PC. WORK needs up to 250 GB for the largest one. What comes out is compared with what went in; of the
+repeats that did not repeat before, and it is as easy or as hard to pack. Everything is the same on every PC. WORK needs up to 250 GB for the largest one, in a new folder that is gone afterwards. What comes out is compared with what went in, every time; of the
 largest sets, which would write hundreds of gigabytes, only Furl makes an archive, and `furl t` reads it.
 """
-import argparse, json, os, random, shutil, string, subprocess, sys, tarfile, time
+import argparse, json, os, random, shutil, string, subprocess, sys, tarfile, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compare
@@ -90,9 +90,8 @@ def main():
     for name, size, files in SETS:
         if o.only and name not in o.only.split(";"):
             continue
-        work = os.path.join(o.work, "scale")
-        shutil.rmtree(work, ignore_errors=True)
-        os.makedirs(work)
+        os.makedirs(o.work, exist_ok=True)
+        work = tempfile.mkdtemp(prefix="furl-scale-", dir=o.work)  # nobody else's: it is deleted in the end
         source, archive, folder = (os.path.join(work, x) for x in ("in", "archive", "out"))
         try:
             many_files(o.public, source, files) if files else one_file(o.public, source, size)
@@ -118,8 +117,8 @@ def main():
                     r["memory"][1] = round(memory / 1e6)
                     if tested:
                         r["tested"] = True
-                    elif turn == 0 and not same(source, os.path.join(folder, "in")):
-                        sys.exit(f"{name}, {tool}: what was unpacked differs from the original")
+                    elif os.listdir(folder) != ["in"] or not same(source, os.path.join(folder, "in")):
+                        sys.exit(f"{name}, {tool}: what was unpacked differs from the original in run {turn + 1}")
                     os.remove(archive + end)
                     shutil.rmtree(folder)
             for r in tools.values():

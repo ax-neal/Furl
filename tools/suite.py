@@ -9,7 +9,7 @@ FURL_SEED=number shows it again, with the same build: a part of the contents com
 
 Builds with the profile `sizes`, which is there 8 seconds after a change in the engine; `quick`, with optimisation across crates, takes two minutes. It holds the
 lock of tools/benchlock.py while the tests run, not while they are built. What fails is run once more by itself in the end, because a busy PC can make a test
-fail that only waited for too long. Temporary files go to TEMP, which should lie on an ordinary disk, not in a pool.
+fail that only waited for too long. A program that ends before all of its tests have come to an end is wrong, whatever a second try says. Temporary files go to TEMP, which should lie on an ordinary disk, not in a pool.
 """
 import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile, time
 
@@ -51,8 +51,12 @@ def run_one(job):
     p = subprocess.run([exe, *(["--exact", *tests] if tests else [])], cwd=folder, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=dict(os.environ, TMP=temp, TEMP=temp, **({"FURL_SEED": str(seed)} if seed else {})))
     shutil.rmtree(temp, ignore_errors=True)
-    passed, ignored = (sum(int(n) for n in re.findall(rf"(\d+) {what}", p.stdout)) for what in ("passed", "ignored"))
     failed = re.findall(r"^test (\S+) \.\.\. FAILED", p.stdout, re.M)
+    # The last line of all, which is only there if every test has come to an end. What tests print can look like that as well, but it comes before.
+    said = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", p.stdout, re.M)
+    passed, wrong, ignored = map(int, said[-1]) if said else (0, 0, 0)
+    if wrong != len(failed):
+        passed = ignored = 0
     return name, exe, folder, time.perf_counter() - start, p.returncode, passed, ignored, failed, p.stdout + p.stderr
 
 
@@ -98,7 +102,10 @@ def run_all(programs, only, seeds):
             if code == 0 and passed + ignored != expected:
                 code, text = 1, f"{passed} passed and {ignored} ignored, but there are {expected}\n{text}"
             if code:
-                bad.append((name, exe, folder, failed, job[4], text))
+                done = passed + ignored + len(failed)
+                if failed and done != expected:
+                    text = f"only {done} of {expected} tests have come to an end, so nobody knows about the others\n{text}"
+                bad.append((name, exe, folder, failed, done == expected, job[4], text))
                 print(f"FAILED: {', '.join(failed) or key(name, job[3])}" + (f" with FURL_SEED={job[4]}" if job[4] else ""), flush=True)
             elif job[3] is None or name in ONE_BY_ONE:  # some tests of a program say nothing about how long all of it takes
                 known[key(name, job[3])] = round(took, 1)
@@ -109,9 +116,11 @@ def run_all(programs, only, seeds):
     with open(TIMES, "w", encoding="utf-8") as f:
         json.dump(known, f, indent=1)
     really = 0
-    for name, exe, folder, failed, seed, text in bad:
-        again = [run_one((name, exe, folder, [t], seed, os.path.join(temp, "again"))) for t in failed]
-        if failed and all(r[4] == 0 and r[5] == 1 for r in again):  # one that has not run at all is not good either
+    for name, exe, folder, failed, is_complete, seed, text in bad:
+        # one that is good now says nothing about those that have never run
+        again = [run_one((name, exe, folder, [t], seed, os.path.join(temp, "again"))) for t in failed if is_complete]
+        count += sum(r[5] for r in again)
+        if again and all(r[4] == 0 and r[5] == 1 for r in again):  # one that has not run at all is not good either
             print(f"---- {name}, the first time\n{text[-4000:]}")  # all there is to go by when somebody looks for the reason
             print(f"{name}: {', '.join(failed)} went well alone")
             continue

@@ -7,7 +7,7 @@ Every stage but `attacks`, which takes as long as it takes, runs for so many sec
 runs, and to repeat a single case, there is `cargo fuzz`; a failure prints the command for that. --guard: every block of memory ends at a page that
 nobody may touch and is gone when it is given back. That finds whoever reads or writes in the wrong place, and takes longer.
 """
-import concurrent.futures, json, os, shutil, subprocess, sys, tempfile, time
+import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import benchlock, suite
@@ -24,19 +24,26 @@ def stage(name, seconds, seed, more, temp):
     return name, p.returncode, p.stdout + p.stderr, time.perf_counter() - start
 
 
+def run_all(names, seconds, seed, more):
+    temp, bad = tempfile.mkdtemp(prefix="furl-fuzz-"), 0
+    with concurrent.futures.ThreadPoolExecutor(len(names)) as pool:
+        for name, code, text, took in pool.map(lambda n: stage(n, seconds, seed, more, temp), names):
+            lines = text.strip().splitlines()
+            last = lines[-1] if lines else "nothing"
+            print(f"{name:10}{took:6.1f} s  {last}", flush=True)
+            if code:
+                bad += 1
+                print("\n".join(l[:1500] for l in lines if "FAILED" in l or l.startswith("    fuzz") or "panicked" in l)[:6000] or text[-3000:])
+            elif not re.match(r"all [1-9]\d* checks passed", last):  # a stage that it does not know, or one that has ended somewhere
+                bad += 1
+                print(f"---- {name}: FAILED, it has not checked anything or not come to its end")
+    shutil.rmtree(temp, ignore_errors=True)
+    return int(bad != 0)
+
+
 def main():
     if sys.argv[1:2] == ["--run"]:
-        names, seconds, seed, more = json.loads(sys.argv[2])
-        temp, bad = tempfile.mkdtemp(prefix="furl-fuzz-"), 0
-        with concurrent.futures.ThreadPoolExecutor(len(names)) as pool:
-            for name, code, text, took in pool.map(lambda n: stage(n, seconds, seed, more, temp), names):
-                lines = text.strip().splitlines()
-                print(f"{name:10}{took:6.1f} s  {lines[-1] if lines else 'nothing'}", flush=True)
-                if code:
-                    bad += 1
-                    print("\n".join(l[:1500] for l in lines if "FAILED" in l or l.startswith("    fuzz") or "panicked" in l)[:6000] or text[-3000:])
-        shutil.rmtree(temp, ignore_errors=True)
-        sys.exit(bad != 0)
+        sys.exit(run_all(*json.loads(sys.argv[2])))
     names, seconds, seed, more, rest = "attacks,codecs,archives,leftovers,folders,versions,images,formats", "40", "1", [], sys.argv[1:]
     while rest:
         word = rest.pop(0)
@@ -59,4 +66,5 @@ def main():
     sys.exit(benchlock.run_alone([sys.executable, os.path.abspath(__file__), "--run", plan], float(seconds) + 300, 40.0, False))
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -8,7 +8,7 @@ Inputs are files or folders, or names of sets in bench/sets.json. For each of th
 -mx9, and quicker than zstd at its default in both directions (best times).
 
 For checks while something is being worked on, results of the other tools need not be measured again. They are kept in bench/others.json, and used as long as
-an input has the same name, size and number of files. --reuse takes those of the slow ones from there, zstd at its default takes turns with Furl. --quick
+an input has the same name, size and number of files, and they were measured with as many processors, the same --threads and --mmt, and the virus scanner on or off as it is now. --reuse takes those of the slow ones from there, zstd at its default takes turns with Furl. --quick
 takes all of them from there and only runs Furl: then their times are a rough guide, because the PC was in another state. What is missing there is
 measured and written down. Numbers for the documentation come from runs without either.
 
@@ -92,6 +92,10 @@ def allowed():
     return [i for i in range(64) if ours.value >> i & 1]
 
 
+# the one that --mmt is for
+LIMITED = "7-Zip -mx9"
+
+
 def processors():
     return len(allowed())
 
@@ -110,18 +114,27 @@ def goal(results):
     return missing
 
 
-def stored(path, name, raw, files):
-    """Results of the other tools for the same input, with as many processors as there are now."""
+def stored(path, name, raw, files, limit=0, mmt=None, scan=None):
+    """Results of the other tools for the same input, measured under the same conditions: with as many processors as there are now, as many threads for each program, and the virus scanner as it is."""
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
         x = json.load(f)["inputs"].get(name, {})
-    if (x.get("bytes"), x.get("files"), x.get("threads")) != (raw, files, processors()):
+    if (x.get("bytes"), x.get("files"), x.get("threads"), x.get("limit", 0), x.get("scanner")) != (raw, files, processors(), limit, scan or scanner()):
         return {}
     # the best and the middle time are all that is left of the runs: like this they come out of `min` and `median` again as they were
     times = lambda x: [x[0], x[1], x[1]]
-    return {tool: dict(size=t["size"], pack=times(t["pack"]), unpack=times(t["unpack"]), cpu=t.get("cpu"), memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"])
-            for tool, t in x["tools"].items()}
+    return {tool: dict(size=t["size"], pack=times(t["pack"]), unpack=times(t["unpack"]), cpu=t.get("cpu"), memory=t["memory"][0] * 1e6, memory_x=t["memory"][1] * 1e6, runs=0, count=t["runs"], mmt=t.get("mmt"))
+            for tool, t in x["tools"].items() if tool != LIMITED or t.get("mmt") == mmt}
+
+
+def is_limited_otherwise(path, name, limit):
+    """Whether there are numbers of this input with another limit. They stay: whoever measures with a single thread for once must not take away what everybody else compares with."""
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as f:
+        x = json.load(f)["inputs"].get(name)
+    return x is not None and x.get("limit", 0) != limit
 
 
 def write_down(path, name, raw, files, results, o):
@@ -132,7 +145,7 @@ def write_down(path, name, raw, files, results, o):
             everything = json.load(f)
     version = subprocess.run([o.furl, "--version"], capture_output=True, text=True).stdout.strip()
     rounded = lambda times: [round(min(times), 3), round(statistics.median(times), 3)]
-    tools = {tool: dict(size=r["size"], pack=rounded(r["pack"]), unpack=rounded(r["unpack"]), memory=[round(r["memory"] / 1e6), round(r["memory_x"] / 1e6)], **({"cpu": r["cpu"]} if r.get("cpu") else {}),
+    tools = {tool: dict(size=r["size"], pack=rounded(r["pack"]), unpack=rounded(r["unpack"]), memory=[round(r["memory"] / 1e6), round(r["memory_x"] / 1e6)], **({"cpu": r["cpu"]} if r.get("cpu") else {}), **({"mmt": r["mmt"]} if r.get("mmt") else {}),
                         runs=r.get("count") or len(r["pack"])) for tool, r in results.items()}
     new = dict(bytes=raw, files=files, furl=version, day=time.strftime("%Y-%m-%d"), threads=processors(), scanner=scanner(), tools=tools, **({"limit": o.threads} if o.threads else {}))
     old = everything["inputs"].get(name, {})
@@ -197,7 +210,8 @@ def main():
     # With tar, the first one of them for a file and the second one for a folder.
     tar = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")
     limit = lambda word: [f"{word}{o.threads}"] if o.threads else []
-    furl = lambda level: ([[o.furl, "a", "-q", level, *limit("-t"), "{o}.furl", "{i}"]], [[o.furl, "x", "-q", "-y", *limit("-t"), "{o}.furl", "-o", "{d}"]], ".furl")
+    own = ["-t", str(o.threads)] if o.threads else []  # Furl wants it as a word of its own
+    furl = lambda level: ([[o.furl, "a", "-q", level, *own, "{o}.furl", "{i}"]], [[o.furl, "x", "-q", "-y", *own, "{o}.furl", "-o", "{d}"]], ".furl")
     seven = lambda *s: ([[o.seven, "a", *s, *limit("-mmt="), "-bso0", "-bsp0", "-y", "{o}.7z", "{i}"]], [[o.seven, "x", *limit("-mmt="), "-bso0", "-bsp0", "-y", "{o}.7z", "-o{d}"]], ".7z")
     zstd = lambda *s: (([[o.zstd, "-q", "-f", *s, "{i}", "-o", "{o}.zst"]], [[tar, "-cf", "-", "-C", "{p}", "{n}"], [o.zstd, "-q", "-f", *s, "-", "-o", "{o}.zst"]]),
                        ([[o.zstd, "-q", "-f", "-d", "{o}.zst", "-o", "{d}/{n}"]], [[o.zstd, "-q", "-d", "-c", "{o}.zst"], [tar, "-xf", "-", "-C", "{d}"]]), ".zst")
@@ -211,7 +225,7 @@ def main():
     elif o.zstd:
         tools += [("zstd (default, -3)", zstd(), 1), ("zstd -T0", zstd("-T0"), 1), ("zstd -1", zstd("-1"), 1),
                   ("zstd -19 -T0", zstd("-19", "-T0"), .12)]
-    tools += [("7-Zip (default, -mx5)", seven("-mx5"), .12), ("7-Zip -mx9", seven("-mx9", *([f"-mmt={o.mmt}"] if o.mmt else [])), .01)]
+    tools += [("7-Zip (default, -mx5)", seven("-mx5"), .12), (LIMITED, seven("-mx9", *([f"-mmt={o.mmt}"] if o.mmt else [])), .01)]
     if o.slow:
         if o.zstd:
             tools += [("zstd --ultra -22 -T0", zstd("--ultra", "-22", "-T0"), .01)]
@@ -228,9 +242,9 @@ def main():
         label = source if source in sets and not os.path.exists(source) else os.path.basename(os.path.abspath(source))
         source = os.path.abspath(data.path_of(source, sets) if label == source and source in sets else source)
         raw, files = size_of(source)
-        known = stored(o.others, label, raw, files)
-        work = tempfile.mkdtemp(prefix="furl-compare-", dir=o.work)
         before, scan = processors(), scanner()
+        known = stored(o.others, label, raw, files, o.threads, o.mmt, scan)
+        work = tempfile.mkdtemp(prefix="furl-compare-", dir=o.work)
         try:
             results = {}
             for name, (pack, unpack, end), share in tools:
@@ -241,7 +255,7 @@ def main():
                 if name in known and not ours and (o.quick or (o.reuse and "zstd (default" not in name)):
                     results[name] = known[name]
                     continue
-                results[name] = dict(pack=[], unpack=[], size=0, memory=0, runs=max(1, round(o.n * share)), commands=(pack, unpack, end))
+                results[name] = dict(pack=[], unpack=[], size=0, memory=0, runs=max(1, round(o.n * share)), commands=(pack, unpack, end), **({"mmt": o.mmt} if name == LIMITED and o.mmt else {}))
             for turn in range(o.n):
                 for name, r in results.items():
                     if turn >= r["runs"]:
@@ -285,7 +299,7 @@ def main():
             if o.json:
                 write_down(o.json, label, raw, files, results, o)
             others = {n: r for n, r in results.items() if not n.startswith("Furl")}
-            if not o.cores and any(r["runs"] for r in others.values()):
+            if not o.cores and any(r["runs"] for r in others.values()) and not is_limited_otherwise(o.others, label, o.threads):
                 write_down(o.others, label, raw, files, {**known, **others}, o)
         finally:
             shutil.rmtree(work, ignore_errors=True)
