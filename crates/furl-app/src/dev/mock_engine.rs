@@ -6,6 +6,7 @@
 //! any.rar       and of a kind that can only be read: any.iso, any.tar.lz4, any.gz ...
 //! huge.*        1,000,000 entries, half of them in one folder
 //! empty.*       nothing at all
+//! odd.*         two files with names that Windows does not take
 //! locked.*      needs the password "furl"
 //! broken.*      fails with Errc::Corrupt
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
@@ -437,6 +438,12 @@ fn huge() -> Vec<Entry> {
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
+}
+
+fn odd() -> Vec<Entry> {
+    let mut t = Tree { random: Random::new(7), entries: Vec::new() };
+    ["aux.txt", "the end."].iter().for_each(|name| t.file(*name, 9_000.0, 0.4));
+    t.take()
 }
 
 // ---- pretend work
@@ -895,6 +902,7 @@ pub fn open(path: &Path, password: &str, version: Option<u32>, _: &StopToken) ->
     let mut entries = match &stem[..] {
         "huge" => huge(),
         "empty" => Vec::new(),
+        "odd" => odd(),
         _ => project().to_vec(),
     };
     let (versions, encrypted) = (versions_of(path), !nature.password.is_empty());

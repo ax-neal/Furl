@@ -610,6 +610,21 @@ fn background(r: &Report) {
     }
 }
 
+/// What Windows does not take has another name on the disk than in the archive.
+fn odd_names(r: &Report) {
+    r.section("Odd names");
+    let s = stage();
+    open(&s, "D:\\Backups\\odd.tar");
+    let model = s.app.model().unwrap();
+    for (name, there) in [("aux.txt", "aux_.txt"), ("the end.", "the end_")] {
+        let id = (1..model.len() as u32).find(|&id| model.name(id) == name).unwrap();
+        s.app.open_entry(id);
+        s.wait_for(|| !s.app.working());
+        let opened = s.host.opened.borrow().file_name().unwrap_or_default().to_string_lossy().into_owned();
+        r.check(opened == there, format!("\"{name}\" is opened as {opened}"));
+    }
+}
+
 /// Whatever goes wrong inside of Furl, nobody waits for ever.
 fn mistakes(r: &Report) {
     r.section("Mistakes in Furl itself");
@@ -1553,6 +1568,7 @@ fn versions(r: &Report) {
 
 /// Archives that others have made.
 fn other_archives(r: &Report) {
+    odd_names(r);
     r.section("Archives of other kinds");
     let s = stage();
     let said = listen(&s);

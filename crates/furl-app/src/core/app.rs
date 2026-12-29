@@ -930,13 +930,12 @@ impl App {
             // for when somebody comes back to the page
             (wishes.folder, wishes.leave_closed) = (Some(folder.into()), !open);
         }
-        let on_disk = |path: &str| path.split('/').fold(folder.to_path_buf(), |at, name| at.join(name));
         let entry = self.opened_afterwards(&archive, &model).filter(|_| open);
         let opens = entry.as_ref().map_or(String::new(), |e| e.path.clone());
         // as the engine calls it: Windows takes "a.exe." for "a.exe", which can be another file
         *self.open_after.borrow_mut() = entry.map(|e| (local_path(folder, &e.path), e.size, e.modified));
         let result = match model.children(ROOT) {
-            &[one] => on_disk(model.name(one)),
+            &[one] => local_path(folder, model.name(one)),
             _ => folder.to_path_buf(),
         };
         self.start(JobPlan {
@@ -1153,7 +1152,8 @@ impl App {
         };
         const FAILURE: &str = "The file could not be opened";
         let name = model.name(id).to_string();
-        let (me, file, from) = (self.me.clone(), destination.join(&name), archive.clone());
+        // the engine may have to call it something else there: "aux.txt" is a device for Windows
+        let (me, file, from) = (self.me.clone(), local_path(&destination, &name), archive.clone());
         let then = move |result: &Result<Stats>| {
             let (Some(app), Ok(stats)) = (me.upgrade(), result) else { return };
             if let Some(skipped) = stats.skipped.first() {

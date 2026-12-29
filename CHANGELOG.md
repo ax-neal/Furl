@@ -31,6 +31,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.
 - `furl f`: a range such as `4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - The app: should Furl come upon a mistake of its own during a job, while it opens an archive or while it looks for updates, it says so now. Its window would have waited for ever.
+- The app: files whose names Windows does not take, such as `aux.txt` or `notes.` from an archive that was made elsewhere, can be opened with a double click and dragged out. Until now nothing happened, or they were missing.
 
 ## 1.5.6
 

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use furl_engine::archive::io::local_path;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
@@ -220,7 +221,7 @@ impl Dragged {
         // Some targets look at the names while the drag is still going on; the files come later.
         let there = |path: &PathBuf| folder.is_none() || path.symlink_metadata().is_ok(); // damaged; the app has said so
         let base = folder.clone().unwrap_or_else(|| std::env::temp_dir().join("Furl\\dragging"));
-        let paths = self.names.iter().map(|name| base.join(name.replace('/', "\\")));
+        let paths = self.names.iter().map(|name| local_path(&base, name));
         let paths: Vec<PathBuf> = paths.filter(there).collect();
         if paths.is_empty() { failure(E_ABORT) } else { file_list(&paths) }
     }
