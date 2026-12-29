@@ -483,16 +483,6 @@ folder again and again:
 - **Windows has a mode of its own for that** (`PROCESS_MODE_BACKGROUND_BEGIN`). It leaves a process 32 MB of memory at a time: to write to one gigabyte five times took 2.1 s instead of 0.26, with a
   million page faults. Useless for Furl.
 
-## The pace of the app (28 December)
-
-What the window's thread does for one step, in ms of the processor, on a quiet PC (the part `pace` of the self-test; the best of four runs): the mouse over a list 0.9, the wheel 1.1, a whole page
-further 2.2, a letter in the search 1.4, a new size of the window 2.0, a frame of a running job 0.7. A monitor with 144 Hz leaves 6.9. With other programs at work it is two to three times as much.
-
-- **The start** was the slow part: 119 ms from the start of the program to its window. 64 of them went into creating the graphics device, which another thread does now, and 30 into the helper for drag and
-  drop, which loads libraries of Explorer and now waits until somebody drags something. 88 ms are left, and the device still decides about them.
-- **Keeping the glyphs of a text** instead of drawing its layout anew: pictures the same to the pixel, 0.1 ms less for a frame, and 127 lines. Left out.
-- **Texts that fit are shaped without regard to the room there is.** Otherwise each new width of the window or a column shapes them all again.
-
 ### A changed archive waits for the disk (29 December)
 
 Whoever adds to an ordinary archive waits until the new one is on the disk before the old one goes. What that costs, when a few bytes are added to an archive that holds one file that cannot be made smaller, on an NVMe SSD, with and
@@ -506,6 +496,16 @@ without the wait in turns, median of 7, 5 and 3 (others were at work on the PC):
 
 It is the time that the disk needs to write the archive, which it would need afterwards anyway. The counters of Windows show that nothing of 512 MB was on its way to the disk when they had been written, and all of it after the flush.
 New archives do not wait. With the lowest disk priority, as programs have it that were started in the background, Windows writes everything through at once: there a flush takes no time, and measurements say nothing.
+
+## The pace of the app (28 December)
+
+What the window's thread does for one step, in ms of the processor, on a quiet PC (the part `pace` of the self-test; the best of four runs): the mouse over a list 0.9, the wheel 1.1, a whole page
+further 2.2, a letter in the search 1.4, a new size of the window 2.0, a frame of a running job 0.7. A monitor with 144 Hz leaves 6.9. With other programs at work it is two to three times as much.
+
+- **The start** was the slow part: 119 ms from the start of the program to its window. 64 of them went into creating the graphics device, which another thread does now, and 30 into the helper for drag and
+  drop, which loads libraries of Explorer and now waits until somebody drags something. 88 ms are left, and the device still decides about them.
+- **Keeping the glyphs of a text** instead of drawing its layout anew: pictures the same to the pixel, 0.1 ms less for a frame, and 127 lines. Left out.
+- **Texts that fit are shaped without regard to the room there is.** Otherwise each new width of the window or a column shapes them all again.
 
 ## The graphics card
 

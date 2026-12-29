@@ -73,8 +73,7 @@ What tests and reviews have shown, and what is not closed yet:
 
 - **On Linux, a folder that becomes a link** while Furl extracts into it. That takes somebody who may write to these folders at just that time. Closing it takes `openat2`, `renameat2` and `fchmod` with open folders for every file (Linux 5.6 and later), a task of its own. On Windows the same goes for a
   link that is changed after the last question and before its files are read.
-- **Disks that cannot replace a file while it is open:** another PC or another program could come in between at that moment. Copies of Furl on the same PC wait for their turn. `tools/disks.py` tries such disks. It has been run on NTFS, a pool of DrivePool and the folders of WSL, but not on FAT, exFAT or
-  the drive of another PC.
+- **Disks that cannot replace a file while it is open:** another PC or another program could come in between at that moment. Copies of Furl on the same PC wait for their turn. `tools/disks.py` tries such disks. It has been run on NTFS, FAT32, exFAT, a pool of DrivePool and the folders of WSL, but not on the drive of another PC.
 - **On Linux disks that know neither `RENAME_NOREPLACE` nor hard links,** another program can come in between the last look and the renaming, and its file is replaced. Copies of Furl on the same PC wait for their turn.
 - **On Linux, containers with a network of their own** do not see the claims of others (`io/linux/claim.rs`). Between them only the lock counts, which takes the right to write to the archive.
 - **Extracting:** a moment is left between the last look at a file that may be replaced and the replacement.
