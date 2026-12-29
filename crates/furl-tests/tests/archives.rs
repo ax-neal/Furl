@@ -18,6 +18,7 @@ use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
 use furl_engine::base::hash::hash_leaf;
 use furl_engine::card::{Program, has_failed};
+use furl_engine::codec::lz::MOST_SAMPLES;
 use furl_engine::*;
 use furl_tests::system::{
     LOCKS_FILES, busy_time, hide_link, junction_to, link_to, modified, open_to_write, set_attributes, write_at,
@@ -4275,6 +4276,35 @@ fn with_any_number_of_threads((way, small): (Way, bool)) {
     });
     for (what, content) in &archives[1..] {
         assert!(*content == archives[0].1, "{what}: another archive than with one");
+    }
+}
+
+/// The search for repeats that are far apart goes through all of the data several times if there is little memory for it. The archive is the same.
+#[test]
+fn the_same_archive_with_little_memory() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("little-memory"), Content::new("little-memory"));
+    let folder = s.join("in");
+    for (name, kind) in [("a.dll", Kind::Program), ("b.so", Kind::Arm), ("c.bin", Kind::Repeats), ("d.txt", Kind::Text)]
+    {
+        let data = c.make(kind, 2 << 20);
+        save(folder.join(name), &data);
+        // the same once more, but for a byte now and then
+        let changed = data.iter().enumerate().map(|(i, b)| if i % 9973 == 0 { !b } else { *b });
+        save(folder.join(format!("again {name}")), changed.collect::<Vec<u8>>());
+    }
+    let usual = MOST_SAMPLES.load(Relaxed);
+    for way in [Little, Folder, Maximum, Ultra] {
+        let made = |name: &str, most: usize| {
+            MOST_SAMPLES.store(most, Relaxed);
+            let done = pack(s.join(name), &folder, &way.options());
+            MOST_SAMPLES.store(usual, Relaxed);
+            contents_of(&good(done, &format!("{way:?}, {most} bytes at a time")).archive)
+        };
+        assert!(
+            made("much.furl", usual) == made("little.furl", 1 << 20),
+            "{way:?}: another archive with little memory"
+        );
     }
 }
 

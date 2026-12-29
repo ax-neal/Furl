@@ -17,6 +17,7 @@ use std::thread::ThreadId;
 
 use super::{Effort, FarMatch, HINT_REACH, MAX_DISTANCE};
 use crate::base::heap::{self, Roomy};
+use crate::base::memory;
 use crate::base::pool::{Pool, Priority, lock};
 use crate::base::trace::span;
 use crate::base::{Buffer, Res, SLACK, Sent, load, log2_floor, store, unlikely};
@@ -283,8 +284,11 @@ unsafe fn stream_out(to: *mut u8, from: *const u8, bytes: usize) {
 /// A sample in five bytes: position in its chunk, then what the partition does not tell about the hash.
 const SAMPLE_BYTES: usize = 5;
 const KEY_MASK: u32 = (1 << (40 - CHUNK_BITS)) - 1;
-/// So much all samples of a pass may take, up to twice. Whatever it is, the same is found.
-pub static MOST_SAMPLES: AtomicUsize = AtomicUsize::new(64 << 20);
+/// So much all samples of a pass may take, up to twice, if the PC has that much to spare. Whatever it is, the same is found. But every pass goes through all of the stream: with 64 MB large folders took eight of them, and a third
+/// longer at `-3`.
+pub static MOST_SAMPLES: AtomicUsize = AtomicUsize::new(512 << 20);
+/// A pass may take that much however little there is.
+const LEAST_SAMPLES: u64 = 64 << 20;
 
 /// A piece of a block. Samples are sorted by partition; within one they keep their order.
 struct Chunk {
@@ -307,7 +311,7 @@ const fn samples_at(partition_bits: u32) -> usize {
     ((1 << partition_bits) + 1) * size_of::<u32>()
 }
 
-/// Samples are several times as large as the stream. So a long one is gone through several times, each time for a part of all hashes: then the samples
+/// Samples are several times as large as the stream. So a very long one, or one for which there is little memory, is gone through several times, each time for a part of all hashes: then the samples
 /// of the next pass use the same memory. What is found stays the same.
 #[derive(Clone, Copy)]
 struct Pass {
@@ -682,7 +686,9 @@ impl FarIndex {
         let all_bits = log2_floor(((stream.len() >> 13) / row) as u32).clamp(MIN_PARTITION_BITS, MAX_PARTITION_BITS);
         type Sampler = unsafe fn(*const u8, usize, &mut Chunk, Pass, &mut Scratch);
         let mut scratch = Scratches::default();
-        let most = MOST_SAMPLES.load(Ordering::Relaxed);
+        // that is a lot for a small PC, and for one that has other things to do as well
+        let there = (memory::available() / 8).min(memory::installed() / 32).max(LEAST_SAMPLES);
+        let most = MOST_SAMPLES.load(Ordering::Relaxed).min(there as usize);
         let mut look = |kind: usize, sample: Sampler, near: u32, every: usize| -> Res {
             // how much the samples take together
             let size = stream.len() / every * SAMPLE_BYTES;

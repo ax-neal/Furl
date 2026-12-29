@@ -17,7 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 
 #[cfg(feature = "testing")]
 use super::guard;
-pub use super::system::{available, left_to_ask_for};
+pub use super::system::{available, installed, left_to_ask_for};
 use super::{Sent, heap, system, trace};
 
 /// Smaller requests go to the normal heap.

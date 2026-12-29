@@ -80,6 +80,10 @@ pub fn available() -> u64 {
     let all = told_by("/proc/meminfo").unwrap_or_default();
     number_after(&all, "MemAvailable:").unwrap_or(0).min(left_in_group())
 }
+/// All that the PC has.
+pub fn installed() -> u64 {
+    number_after(&told_by("/proc/meminfo").unwrap_or_default(), "MemTotal:").unwrap_or(0)
+}
 /// What programs can still ask for before the system refuses, on the disk as well.
 pub fn left_to_ask_for() -> u64 {
     let all = told_by("/proc/meminfo").unwrap_or_default();

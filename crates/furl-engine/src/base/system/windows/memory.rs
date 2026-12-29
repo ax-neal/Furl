@@ -93,6 +93,10 @@ pub unsafe fn give_back(at: *mut u8, _bytes: usize) {
 pub fn available() -> u64 {
     status().ullAvailPhys
 }
+/// All that the PC has.
+pub fn installed() -> u64 {
+    status().ullTotalPhys
+}
 /// What programs can still ask for before the system refuses, on the disk as well.
 pub fn left_to_ask_for() -> u64 {
     status().ullAvailPageFile

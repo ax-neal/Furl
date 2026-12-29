@@ -425,6 +425,8 @@ chosen with), and packs in about the time of zstd at its default: from two fifth
 What you pay:
 
 - **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 2.3 and 3.0 GB, Maximum 3.8 and 2.6 GB. zstd needed about 0.1 GB.
+  A part of what Maximum takes to pack large folders is only there to save time: up to half a gigabyte for the search for repeats that are far apart. On a PC with 8 GB, or if other programs need the memory, it makes do with less and goes
+  through the data several times instead. The archive is the same.
   Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "Processor use" in the settings) and 330 with one; at Fast 560, 340 and 280.
   If there is not enough, Furl says so and leaves nothing half done.
 - **A busy PC.** Furl keeps all cores busy; `-t 4` limits it to four threads. The fewer cores there are, the less there is of its lead in time: with 8 of

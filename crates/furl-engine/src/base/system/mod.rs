@@ -91,7 +91,7 @@ mod tests {
             *p.add(65536 + 65535) = 1;
             give_back(p, 1 << 20);
         }
-        assert!(available() != 0 && left_to_ask_for() != 0);
+        assert!(available() != 0 && available() <= installed() && left_to_ask_for() != 0);
 
         let number = AtomicU32::new(0);
         std::thread::scope(|scope| {
