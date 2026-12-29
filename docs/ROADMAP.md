@@ -37,7 +37,7 @@ Open:
 - [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). On `dev`: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
 - [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). On `dev`: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
-  It takes no certificate, but a way that Microsoft calls one for trying things out, see [below](#for-the-owner). Tried in virtual machines ([what and where](RESEARCH.md#the-right-click-menu-of-windows-11-29-december)); nobody has used it on a real PC yet.
+  It takes no certificate, but a way that Microsoft calls one for trying things out, see [below](#decisions). Tried in virtual machines ([what and where](RESEARCH.md#the-right-click-menu-of-windows-11-29-december)); nobody has used it on a real PC yet.
 - [ ] [#18 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/issues/18): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The owner decided on 29 December: Furl runs there as well, **with the same download,
   and falls back by itself.** It comes with 1.6, on the layer `base/simd` of `experimental`: the program looks at the processor first, as it does now, and instead of giving up loads a second build of itself as a library, in the same process. It comes from the pull requests #15 and #16, whose author has such a processor and offers to run the tests there before the release. #16 stays open until then.
 - [ ] [#19 — Windows 10 cannot make 7z and TAR.XZ, and TAR archives only with Latin names](https://github.com/rockenrooster/Furl/issues/19). The library of Windows 10 is too old for that, which nobody here had noticed. The coders in `7z.dll`, which comes with Furl anyway, take its place, and no new library does. For 1.5.7. Reported in pull request #17, which stays open until then.
@@ -107,6 +107,8 @@ What tests and reviews have shown, and what is not closed yet:
 
 ## Decisions
 
+- **The menu of Windows 11 comes with a package that nobody has signed** (the owner on 29 December). Windows takes that from an administrator, although Microsoft [means it](https://learn.microsoft.com/windows/msix/package/unsigned-package) for trying things out. If a later Windows refuses it, the entry is only in the old menu, as in 1.5.6, and nothing
+  else is lost. Without it fewer and fewer people would find Furl there at all: since October 2026 updates of Windows take "Show more options" away, step by step. With a signature only its publisher would change: SignPath Foundation signs open source for nothing, if they take so young a project and builds come from GitHub; Certum takes from 69 euros a year.
 - **New archives are always of the latest version** of the format. Every group says of which *vintage* the codecs were that made it (`Vintage` in `index.rs`): an update keeps old groups as they are, so both kinds stand next to each other in one archive.
 - **Self-extracting archives of older versions** get the program of this version when they are changed. The old one in front could not read what they become.
 - **Linux: the command line tool and the engine first.** The app is made of Direct2D, DirectComposition and Explorer, none of which is there.
@@ -137,9 +139,6 @@ Pull requests #1 to #8, #10 and #12 and issue #9 were checked point by point, by
 
 ## For the owner
 
-- **Is Furl to be in the menu of Windows 11 the way it is on `dev` now?** Its package is not signed. Windows takes that from an administrator, but Microsoft [says](https://learn.microsoft.com/windows/msix/package/unsigned-package) that it is for trying things out and not for giving a program to many people. If a later Windows
-  refuses it, the entry is only in the old menu, as in 1.5.6, and nothing else is lost. Without it fewer and fewer people find Furl there at all: since October 2026 updates of Windows take "Show more options" away, step by step. With a signature it would be the proper way, and the same package: only its publisher changes. That signature costs nothing at SignPath Foundation (if they take a project that is a week old, and builds have to come from GitHub instead of this PC),
-  from 69 euros a year at Certum, and the programs would be signed as well.
 - **For how many cores does the goal of `-2` count?** "No slower than zstd at its default" was measured with 16 cores, and holds there on eight of the nine sets. The published numbers come from a PC with 12 cores since 28 December 2026. There `-2` unpacks quicker than zstd nearly everywhere, but takes 5 to 40 %
   longer to pack on six of the nine, and with 8 cores longer on eight of them ([numbers](BENCHMARKS.md#the-number-of-cores)). zstd uses four threads by default, Furl all of them, so this is no loss of version 1.5.6. To reach it with 8 cores would cost size, or need quicker code for the same size.
 - **Is Furl to refuse old versions of 7-Zip's library?** `furl.exe` by itself, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. That of 22.01 crashes with some damaged ZIP files (PPMd), and Furl with it. The one that comes with Furl says that the file is damaged.
