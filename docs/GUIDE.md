@@ -116,7 +116,7 @@ At most once a day Furl asks GitHub for the newest version, and sends nothing bu
 ## Linux
 
 The command line tool runs on every distribution with glibc 2.17 or newer (nearly all since 2014, but not Alpine). `.furl` needs nothing else. Other kinds of archives take `libarchive.so.13` and `7z.so`, if the system has them. Rights of files and symbolic links are kept, owners and access lists are not.
-For ARM64, `./build-linux.sh --arm64` builds the program.
+There is a package for ARM64 as well, for servers and small computers with such a processor.
 
 ## Limits
 
