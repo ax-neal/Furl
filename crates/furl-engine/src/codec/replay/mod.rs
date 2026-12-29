@@ -302,6 +302,34 @@ impl Workspace {
         }
         best
     }
+    /// Where nothing comes again, all manners do the same, and a stream can begin with a good deal of that. So if the one that was chosen by the beginning does not suit the rest, those that suit the
+    /// beginning as well have a go at all of it. None if there are no others.
+    fn manner_for_all(&mut self, unit: &Unit) -> Option<usize> {
+        let (some, all) = (self.enough_tokens(), self.log.tokens.len());
+        if some == all {
+            return None;
+        }
+        let mut enough = 1;
+        while self.is_good(enough, some) {
+            enough += 1;
+        }
+        let alike: Vec<usize> =
+            heap::gather((0..MANNERS.len()).filter(|&m| self.misses(m, unit, some, enough) < enough));
+        if alike.len() < 2 {
+            return None;
+        }
+        let (mut best, mut least) = (None, all / 2 + 1);
+        for manner in alike {
+            let wrong = self.misses(manner, unit, all, least);
+            if wrong < least {
+                (best, least) = (Some(manner), wrong);
+            }
+            if self.is_good(least, all) {
+                break;
+            }
+        }
+        best
+    }
     /// How many tokens it takes for so much content.
     fn tokens_in(&self, bytes: usize) -> usize {
         let mut left = bytes as u64;
@@ -464,6 +492,12 @@ pub fn note(
                 *manner = better;
                 notes = space.note(data, unit, better, false).0.filter(fits);
             }
+        }
+        if notes.is_none()
+            && let Some(other) = space.manner_for_all(unit).filter(|m| m != manner)
+        {
+            *manner = other;
+            notes = space.note(data, unit, other, false).0.filter(fits);
         }
         let notes = notes?;
         // whoever unpacks it does exactly this, but has to find out once more what was foretold

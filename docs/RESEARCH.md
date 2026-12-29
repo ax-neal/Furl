@@ -619,6 +619,9 @@ program of 56 MB with the same files in it once more, and another program, packe
 - **How long to search.** Most streams take less than five places for every byte of content then, some pictures and packages 30. More than 48 is refused, or a small archive could keep a reader busy for minutes.
 
 **No waiting for the slowest packer** (27 December). First all packers were recognised, then all notes taken. One stream of py took 46 to 57 ms to find out about, the other 19 were done after 13, and 790 units waited. Now every stream goes on as soon as its own packer is known: 5 % less time for py and go at `-2`, 3 % for packages.
+- **Streams that say nothing in the beginning** (29 December). One in 2,500 made-up streams stayed closed. A packer is recognised by the first 24,000 tokens at most. Where nothing comes again, all manners do the same, and the first one of them was taken; if the rest showed that it was another one, nobody chose again. Now all manners
+  that suit the beginning have a go at the whole unit, but only if the notes would be too long otherwise, so it costs nothing where all is well. Such a stream of 400 KB with 46 bytes of notes had stayed as it was. What still stays closed in 180,000 streams are pieces that only the test makes, of single blocks: there nobody knows what the packer remembered,
+  not even who knows the packer.
 
 ### Little text goes all ways (28 December)
 
