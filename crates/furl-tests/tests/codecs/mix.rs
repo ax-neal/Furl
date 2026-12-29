@@ -1,5 +1,7 @@
 //! Text foretold by many contexts.
-use furl_engine::base::SLACK;
+use furl_engine::StopToken;
+use furl_engine::base::pool::{attempt, works_for};
+use furl_engine::base::{Fault, SLACK};
 use furl_engine::codec::mix::{MAX_BLOCK, Workspace, decode, encode};
 use furl_tests::{Content, Guarded, Kind, Rng, hard_content, or_long};
 
@@ -119,6 +121,46 @@ fn damaged_input() {
         // nobody may take a stream with something behind it for a complete one
         assert!(bad.len() <= packed.len() || unpack(&bad, n, n, &mut space).is_none());
     }
+}
+
+/// A block can take half a second, and nobody waits that long for a job to end: in both directions somebody looks after every segment, which is a few hundredths.
+#[test]
+fn ends_when_it_is_cancelled() {
+    let mut space = Workspace::default();
+    let text = Content::new("cancelled mix").make(Kind::Code, 2_000_000);
+    let packed = pack(&text, 0, &mut space);
+    let (from, input) = ([&packed[..], &[0; SLACK]].concat(), [&text[..], &[0; SLACK]].concat());
+    let mut out = vec![0; text.len() + SLACK];
+    // how often somebody hears that something is ready, if the job is cancelled at the first time or never
+    let mut decode_until = |most: usize| {
+        let (stop, mut calls) = (StopToken::new(), 0);
+        let r = attempt(|| {
+            works_for(&stop);
+            let mut ready = |_| {
+                calls += 1;
+                if calls == most {
+                    stop.stop();
+                }
+            };
+            let n = text.len();
+            assert!(unsafe { decode(from.as_ptr(), packed.len(), out.as_mut_ptr(), n, n, &mut space, &mut ready) });
+            Ok(())
+        });
+        (r.is_ok(), calls)
+    };
+    let (good, all) = decode_until(usize::MAX);
+    assert!(good && all > 5, "{all} segments");
+    for most in [1, 2, all] {
+        // behind the last one there is nothing to cancel
+        assert_eq!(decode_until(most), (most == all, most));
+    }
+    let stop = StopToken::new();
+    stop.stop();
+    let r = attempt(|| {
+        works_for(&stop);
+        Ok(unsafe { encode(input.as_ptr(), text.len(), out.as_mut_ptr(), &mut Workspace::default()) })
+    });
+    assert!(matches!(r, Err(Fault::Cancelled)));
 }
 
 /// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.

@@ -8,7 +8,7 @@ use furl_engine::archive::index::{
 use furl_engine::base::Buffer;
 use furl_engine::codec::lines::{Lines, MOST_STEP};
 use furl_engine::codec::quick::odd::odd_block;
-use furl_engine::codec::{bwt, foretell, lz, quick};
+use furl_engine::codec::{bwt, foretell, lz, mix, quick};
 use furl_tests::Rng;
 
 use crate::damage::{odd_number, spoil_bytes};
@@ -352,7 +352,28 @@ impl<'a> Vandal<'a> {
             }
         };
         match k.codec {
-            Codec::Stored | Codec::Samples | Codec::Photos | Codec::Mixed | Codec::Columns => spoil_bytes(p, rng),
+            Codec::Stored | Codec::Samples | Codec::Photos | Codec::Columns => spoil_bytes(p, rng),
+            Codec::Mixed => {
+                let mut z = Matched::parse(p, inside.len());
+                if rng.one_in(3) {
+                    note("mixed data");
+                    spoil_bytes(&mut z.body, rng);
+                    z.packed = z.body.len();
+                } else {
+                    note("mixed content");
+                    spoil_inside(&mut inside, rng);
+                    if inside.is_empty() || inside.len() > mix::MAX_BLOCK {
+                        return;
+                    }
+                    let (from, mut out) = (with_slack(&inside), Buffer::<u8>::with_size(inside.len()));
+                    let space = &mut mix::Workspace::default();
+                    let size = unsafe { mix::encode(from.ptr(), inside.len(), out.mut_ptr(), space) };
+                    refit(k, inside.len());
+                    // what gets no smaller lies there as it is
+                    (z.packed, z.body) = if size == 0 { (0, inside) } else { (size, out[..size].to_vec()) };
+                }
+                *p = z.join();
+            }
             Codec::Dictionary => {
                 note("words");
                 spoil_inside(&mut inside, rng);

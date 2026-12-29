@@ -137,6 +137,14 @@ impl Codecs {
         let size = 1 + rng.size(most);
         self.content.any(size)
     }
+    /// Now and then enough for several segments, so that one of them can be damaged when those before it were good.
+    fn data_in_segments(&mut self, rng: &mut Rng) -> Bytes {
+        if rng.one_in(8) {
+            let size = MOST / 2 + rng.below(MOST / 2);
+            return self.content.any(size);
+        }
+        self.some_data(rng, 60_000)
+    }
     fn one(&mut self, rng: &mut Rng) {
         let cases = [
             Self::runs,
@@ -550,7 +558,7 @@ impl Codecs {
     /// Text that many contexts foretell, all of it or the first part.
     unsafe fn mixed(&mut self, rng: &mut Rng) {
         note("mixed");
-        let data = self.some_data(rng, 60_000);
+        let data = self.data_in_segments(rng);
         let (size, input, mut space) = (data.len(), with_slack(&data), mix::Workspace::default());
         let mut out = Buffer::<u8>::with_size(size);
         let coded_size = mix::encode(input.ptr(), size, out.mut_ptr(), &mut space);
@@ -582,7 +590,7 @@ impl Codecs {
     /// Programs and tables that are foretold bit by bit.
     unsafe fn foretold(&mut self, rng: &mut Rng) {
         note("foretold");
-        let data = self.some_data(rng, 60_000);
+        let data = self.data_in_segments(rng);
         let (size, input, mut space) = (data.len(), with_slack(&data), foretell::Workspace::default());
         let mut out = Buffer::<u8>::with_size(size);
         let coded_size = foretell::encode(input.ptr(), size, rng.below(foretell::SIZES), out.mut_ptr(), &mut space);

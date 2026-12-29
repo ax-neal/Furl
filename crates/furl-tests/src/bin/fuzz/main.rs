@@ -41,6 +41,7 @@ use std::time::Instant;
 use std::{env, fs, path::PathBuf};
 
 use furl_engine::Level;
+use furl_engine::archive::index::Codec;
 use furl_engine::archive::io;
 use furl_engine::archive::program::{MARK, PLACE};
 use furl_engine::archive::read::KEEP_AT_MOST;
@@ -102,6 +103,28 @@ fn bases(c: &mut Content, rng: &mut Rng) -> (Vec<Base>, usize) {
     list.push(make_base("holes", &holes, Balanced, ""));
     let folders = ["a/", "a/b/", "nothing", "c/d"].map(|name| NewFile::new(name, Vec::new()));
     list.push(make_base("folders", &folders, Balanced, ""));
+    // Text with fields in a fixed order, as in JSON. That is what goes to the codec that mixes contexts; what the other kinds make up goes elsewhere.
+    let mut records = |lines: usize, noise: usize, wide: bool| -> Vec<u8> {
+        let mut text = String::new();
+        for i in 0..lines {
+            let (a, b, on) = (rng.below(100_000), rng.below(500), rng.one_in(3));
+            text += &format!("{{\"id\": {i}, \"user\": \"name{b}\", \"score\": {a}, \"active\": {on}, \"hash\": \"");
+            (0..noise).for_each(|_| text += &format!("{:016x}", rng.number()));
+            text += "\"},\n";
+        }
+        if wide { text.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { text.into_bytes() }
+    };
+    let several = (0..6).map(|i| NewFile::new(format!("{i}.json"), records(300 + 200 * i, i % 2, i % 3 == 2)));
+    let few = make_base("records", &several.collect::<Vec<_>>(), Ultra, "");
+    let large: Vec<_> = (0..4).map(|i| NewFile::new(format!("{i}.json"), records(8000, i % 2, i == 3))).collect();
+    let small_groups = SmallGroups::of(1);
+    let many = make_base("records in several groups", &large, Ultra, "secret");
+    drop(small_groups);
+    for (b, least) in [(&few, 1), (&many, 2)] {
+        let mixed = b.model.index.groups.iter().flat_map(|g| &g.blocks).filter(|k| k.codec == Codec::Mixed).count();
+        watch::check(mixed >= least, format!("only {mixed} blocks of \"{}\" are mixed", b.name));
+    }
+    list.extend([few, many]);
     // enough programs for several LZ blocks, most of which a single file does not need
     let libraries: Vec<_> =
         (0..8).map(|i| NewFile::new(format!("lib {i}.dll"), c.make(Program, 300_000 + 25_000 * i))).collect();
