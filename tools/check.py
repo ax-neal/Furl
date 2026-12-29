@@ -36,6 +36,9 @@ def main():
         else:
             last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "good"
             print(f"{name:8}{time.perf_counter() - begin:6.0f} s   {last}", flush=True)
+            for line in p.stdout.splitlines():
+                if line.endswith("went well alone"):  # good in the end, but somebody has to look for the reason
+                    print(f"{'':8}{line}", flush=True)
 
     python = lambda tool, *more: [sys.executable, os.path.join(ROOT, "tools", tool), *more]
     step("format", ["cargo", "fmt", "--all", "--", "--check"])
