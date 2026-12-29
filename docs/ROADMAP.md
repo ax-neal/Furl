@@ -23,7 +23,7 @@ new ones. Pushing and releasing is left to the owner.
 
 ## Wishes
 
-Done on `dev`, all from the owner on 28 December:
+Done on `dev`, from the owner on 28 December:
 
 - [x] **The app reacts more quickly.** What people do all the time took about 1 ms already; the start was slow and is a quarter quicker ([numbers](RESEARCH.md#the-pace-of-the-app-28-december)).
 - [x] **A better animation for furling and unfurling.** Even, tied to the real speed, without a jump at the end.
@@ -32,6 +32,8 @@ Done on `dev`, all from the owner on 28 December:
 
 Open:
 
+- [ ] **The app is to get quicker still** (the owner on 29 December). Measured first, in this order: how long it takes from a double click until an archive can be seen, archives with very many files, what the window costs a running job, and what the app needs while it does nothing.
+- [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
 - [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). On `dev`: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
 - [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.

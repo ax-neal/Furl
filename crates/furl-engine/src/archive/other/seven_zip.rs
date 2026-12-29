@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::Receiver;
 use super::library::{KIND_MASK, LINK, wide_at};
 use super::volumes::Volumes;
-use crate::archive::attributes::{HAS_MODE, REPARSE_POINT, is_device};
+use crate::archive::attributes::{A_FILE, A_FOLDER, A_LINK, HAS_MODE, REPARSE_POINT, is_device};
 use crate::archive::io::{File, HAS_LINKS, HAS_MODES};
 use crate::base::heap;
 use crate::base::pool::{attempt, lock};
@@ -759,8 +759,11 @@ impl SevenZip {
         let mut items = heap::list(count as usize);
         for i in 0..count {
             let attributes = property(i, ATTRIBUTES).number().unwrap_or(0) as u32;
+            // Without a mark the upper half may be more attributes of Windows, and some of these look like a device. They never look like the other kinds.
+            let above = attributes >> 16;
+            let is_mode = attributes & HAS_MODE != 0 || matches!(above & KIND_MASK, A_FILE | A_FOLDER | A_LINK);
             let unix_mode = property(i, UNIX_MODE).number().map(|mode| mode as u32);
-            let mode = unix_mode.unwrap_or(attributes >> 16);
+            let mode = unix_mode.unwrap_or(if is_mode { above } else { 0 });
             let (leads_to, size) = (property(i, LINK_TO).text(), property(i, SIZE).number());
             // these are extracted like files
             let has_target = HAS_LINKS && mode & KIND_MASK == LINK && leads_to.is_empty() && size.unwrap_or(0) != 0;
@@ -772,10 +775,7 @@ impl SevenZip {
                     || (mode & KIND_MASK == LINK && !has_target)
                     || attributes & REPARSE_POINT != 0
                     || property(i, REMOVES).yes(),
-                // some attributes of Windows look like that unless it is said that there is a mode
-                device: size.unwrap_or(0) == 0
-                    && is_device(mode)
-                    && (unix_mode.is_some() || attributes & HAS_MODE != 0),
+                device: size.unwrap_or(0) == 0 && is_device(mode),
                 encrypted: property(i, ENCRYPTED).yes(),
                 size,
                 packed: property(i, PACKED).number().unwrap_or(0),

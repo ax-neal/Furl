@@ -36,6 +36,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - ZIP files in parts (`.zip.001`): if only the last part is missing, Furl notices that now. It said that everything is in order when all files happened to lie in the others.
 - 7z and ZIP files from Linux: devices and pipes in there no longer come out as empty files without a word. Furl names them and leaves them out, as it always did for TAR.
 - Linux: files in `/proc`, `/sys` and the like went into archives as empty files. They have no size and lie on no disk, so Furl names them and leaves them out. A snapshot with `--keep` goes on as before.
+- Linux: when Furl changed a 7z archive from Windows, files with rarer attributes, such as those that OneDrive always keeps on the PC, got rights of Linux that nobody had given them. They stay as they are now.
 - If the PC is shut down while the app is at work, it clears up first and leaves no unfinished file behind.
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.

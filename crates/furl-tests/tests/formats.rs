@@ -1383,16 +1383,25 @@ fn devices() {
         with_mode("terminal", "", 0o020_620),
         // for Windows this is something else: a file with no content that is there as a whole
         Member { outside: 0x2000_0020, ..member("other", "") },
+        // and one that OneDrive always keeps on the PC
+        Member { outside: 0x0008_0020, ..member("kept", "here") },
         with_mode("x.txt", "content", 0o100_644),
     ];
+    // where there are modes, none is made up out of these attributes
+    let of_windows = |a: &dyn Archive, what: &str| {
+        for x in a.entries().iter().filter(|x| ["other", "kept"].contains(&&x.path[..])) {
+            assert_eq!(x.attributes & 0x8000, 0, "{what}: {} has a mode: {:x}", x.path, x.attributes);
+        }
+    };
     save(s.join("new"), "more");
     for (name, format, bytes) in
         [("a.zip", Format::Zip, zip(&members)), ("a.7z", Format::SevenZip, seven_zip(&members))]
     {
         let p = s.join(name);
         save(&p, bytes);
-        let mut want = files([("empty", ""), ("other", ""), ("x.txt", "content")]);
+        let mut want = files([("empty", ""), ("other", ""), ("kept", "here"), ("x.txt", "content")]);
         let a = expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name);
+        of_windows(&*a, name);
         let can_change = a.info().can_change;
         assert!(can_change || !with_7zip(), "{name}");
         drop(a);
@@ -1407,7 +1416,7 @@ fn devices() {
                 name,
             );
             want.insert("new".into(), b"more".to_vec());
-            expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name);
+            of_windows(&*expect(&s, &p, Expected { refused: 4, ..of(&want, format) }, name), name);
         }
     }
 }
