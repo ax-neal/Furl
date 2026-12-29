@@ -464,6 +464,9 @@ Found on the way, while asking why some sets grew:
 - With all threads at work an eighth of the time goes into fresh pages. Most of that is the memory itself, which is busy; to have
   other threads touch the pages beforehand changes nothing.
 
+- **Threads that only start when there is something for them to do** (29 December): each one that takes a task starts another if more are waiting. With 32 processors, 30 files with 1.4 MB are packed in 37 instead of 41 ms and tested in 11.5 instead of 14; a single small file
+  gains nothing, as that is the start of the program. The tests, which make thousands of small archives, were to get a fifth quicker by that and did not (263 s against 241 and 281 for `archives`). Left out.
+
 ### Beside other programs (28 December)
 
 `run_in_background()` puts the whole process into the lowest class for the processor, and its reading and writing behind that of all others. Measured on a PC with 16 cores, while `furl a -3` packs the same

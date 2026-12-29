@@ -80,7 +80,6 @@ What tests and reviews have shown, and what is not closed yet:
 - **Two inputs of the same name,** one out of reach while files of that name in the other one change again and again: so that there is not one more every time, no more than twice as many old copies stay in the newest version as there are inputs. If the other input goes away later, its last copy may only be in an
   earlier version (`many_changes_beside_one_that_is_away`). None of these is deleted by `--keep` as long as that lasts, so a file that is always locked can keep all of them.
 - **What it costs to ask every file for its size and date** when another version is made is only known for a RAM disk: about 20 ms more for 20,000 unchanged files, which took 70 before. Not measured on a cold disk, a network drive or a pool.
-- **Every job starts as many threads as there are processors,** however little it has to do. To start them only when there is something for them to do would be better for people and for the tests. That is a change of `base/pool.rs` that nobody has tried.
 
 ## Research list
 
