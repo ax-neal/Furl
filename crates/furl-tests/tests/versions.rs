@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::container::{Container, HEADER_SIZE};
 use furl_engine::archive::crypto::Cipher;
@@ -1733,6 +1733,13 @@ fn another_way_to_what_nobody_can_read() {
         );
     }
 }
+/// Furl reads a file that looks as before once more if its date is less than two seconds before the last version, as it could have changed since without another date. A test must not depend on how long that takes
+/// on this PC: with a date to come a file is always read, and with an old one never, unless there is another reason.
+fn date(path: &Path, is_old: bool) {
+    let hour = Duration::from_secs(3600);
+    let time = if is_old { SystemTime::now() - hour } else { SystemTime::now() + hour };
+    fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+}
 /// Folders of the same name come together in an archive, and files that want the same name get numbers there. If one of the folders or files is out of reach, others get its name. Its last good copy stays all the
 /// same, next to theirs, for as long as that lasts.
 #[test]
@@ -1781,6 +1788,7 @@ fn several_inputs_of_one_name() {
                 save(s.join(input).join("jobs/sub").join(format!("0-{input}")), "the first one");
             }
             old.iter().for_each(|x| write(&s, &mut there, x, "old"));
+            date(&s.join(out), false);
             let archive = s.join("a.furl");
             let inputs: [Input; 3] = ["A/jobs", "B/jobs", "C/jobs"].map(|x| s.join(x).into());
             let options = CreateOptions { read_all, ..at_level(Level::Fast) };
@@ -1859,18 +1867,22 @@ fn several_files_of_one_name() {
         ("without an ending", &["A/item", "B/item"], "B/item"),
     ];
     for (what, all, out) in cases {
-        for (is_away, changes, read_all) in [
-            (false, true, false),
-            (false, false, false),
-            (true, true, false),
-            (true, false, false),
-            (false, false, true),
+        for (is_away, changes, read_all, is_old) in [
+            (false, true, false, false),
+            (false, false, false, false),
+            (true, true, false, false),
+            (true, false, false, false),
+            (false, false, true, false),
+            (false, true, false, true),
+            (false, false, false, true),
         ] {
-            let what = format!("{what}, away: {is_away}, others change: {changes}, read all: {read_all}");
+            let what =
+                format!("{what}, away: {is_away}, others change: {changes}, read all: {read_all}, old: {is_old}");
             let (s, options) = (Scratch::new("files"), CreateOptions { read_all, ..at_level(Level::Fast) });
             let path = |x: &str| s.join(if x.starts_with('D') { format!("{x}/inside") } else { x.into() });
             let mut there: BTreeMap<&str, String> = all.iter().map(|&x| (x, format!("{x}: old"))).collect();
             there.iter().for_each(|(x, text)| save(path(x), text));
+            date(&path(out), is_old);
             let (archive, inputs) = (s.join("a.furl"), all.iter().map(|x| Input::from(s.join(x))).collect::<Vec<_>>());
             let shot = || {
                 let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), &what);
@@ -1894,7 +1906,12 @@ fn several_files_of_one_name() {
                     }
                 }
                 let (stale, now) = shot();
-                assert_eq!(stale, Some(s.join(out)), "{what}, round {round}: versions could go now");
+                // nothing is lost if one that nobody can read is known by its old date: the newest version has it as well
+                let is_known = is_old && stale.is_none();
+                assert!(
+                    is_known || stale == Some(s.join(out)),
+                    "{what}, round {round}: versions could go now, {stale:?}"
+                );
                 for text in there.values() {
                     assert!(now.contains(text), "{what}, round {round}: \"{text}\" is missing in {now:?}");
                 }

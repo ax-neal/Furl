@@ -141,6 +141,8 @@ pub fn lets_others_go_first(program: &std::process::Child) -> bool {
 }
 
 const PAGE: usize = 4096;
+/// What the places are called in that table where the loader puts the address of a function: GLOB_DAT and JUMP_SLOT.
+const PLACES: [u32; 2] = if cfg!(target_arch = "aarch64") { [1025, 1026] } else { [6, 7] };
 // ---- the table through which the calls of a program into libraries go, which the loader fills in
 
 /// What the loader has read of this program: where it lies, and its own list of tables.
@@ -180,7 +182,7 @@ unsafe fn each_place(name: &str, mut f: impl FnMut(*mut *const c_void)) {
         for r in 0..size / 24 {
             let [place, info, _] = *(at as *const [u64; 3]).add(r);
             let (kind, symbol) = (info as u32, (info >> 32) as usize);
-            if matches!(kind, 6 | 7)
+            if PLACES.contains(&kind)
                 && CStr::from_ptr(names.add((*symbols.add(symbol))[0] as usize)).to_bytes() == name.as_bytes()
             {
                 f((p.base + place as usize) as *mut *const c_void);
