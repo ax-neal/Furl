@@ -59,6 +59,30 @@ pub struct Ends<'a> {
     pub earlier: &'a (dyn Fn(u64, &mut [u8]) -> Res + Sync),
 }
 
+/// What stands in front of samples: what they are like.
+fn read_shape(r: &mut ByteReader, vintage: Vintage) -> Option<samples::Shape> {
+    let kind = r.byte();
+    let mut s = samples::Shape::default();
+    let mut more = 0;
+    if vintage == Vintage::First {
+        (s.width, s.big, s.negative, s.channels) = (1 + (kind & 1), kind & 2 != 0, kind & 4 != 0, 1 + (kind >> 3));
+    } else {
+        (s.width, s.big, s.negative) = (1 + (kind & 3), kind & 4 != 0, kind & 8 != 0);
+        s.channels = 1 + (kind >> 4);
+        if s.width > 2 {
+            more = r.byte();
+            (s.float, s.rest, s.scale) = (more & 1 != 0, more & 2 != 0, r.byte() as i8);
+            if more & 4 != 0 {
+                s.gain = r.bytes(8).try_into().map_or(0, u64::from_le_bytes);
+            }
+        }
+    }
+    s.row = r.number_up_to(samples::MAX_ROW.into()) as u32;
+    s.skip = r.number_up_to(63) as u32;
+    // Nobody has written any other bit so far. Whoever comes upon one must not make something else of the samples.
+    (r.ok() && s.valid() && more < 8).then_some(s)
+}
+
 /// Copies that it takes to restore the parts of a group that somebody wants.
 struct Copies<'a> {
     /// What has been opened and is to be made again.
@@ -480,24 +504,7 @@ impl Decoder<'_> {
         let data = self.checked(index)?;
         let mut r = ByteReader::new(&data);
         let vintage = self.group.vintage;
-        let kind = r.byte();
-        let mut s = samples::Shape::default();
-        if vintage == Vintage::First {
-            (s.width, s.big, s.negative, s.channels) = (1 + (kind & 1), kind & 2 != 0, kind & 4 != 0, 1 + (kind >> 3));
-        } else {
-            (s.width, s.big, s.negative) = (1 + (kind & 3), kind & 4 != 0, kind & 8 != 0);
-            s.channels = 1 + (kind >> 4);
-            if s.width > 2 {
-                let more = r.byte();
-                (s.float, s.rest, s.scale) = (more & 1 != 0, more & 2 != 0, r.byte() as i8);
-                if more & 4 != 0 {
-                    s.gain = r.bytes(8).try_into().map_or(0, u64::from_le_bytes);
-                }
-            }
-        }
-        s.row = r.number_up_to(samples::MAX_ROW.into()) as u32;
-        s.skip = r.number_up_to(63) as u32;
-        good(r.ok() && s.valid())?;
+        let s = read_shape(&mut r, vintage).ok_or(Fault::Damaged)?;
         let body = r.rest();
         let _span = trace::span("samples");
         let mut space = self.samples_space.take();
@@ -1513,6 +1520,20 @@ mod tests {
                 let _ = unpack_small(&broken);
                 let _ = unpack_small(&packed[..i]);
             }
+        }
+    }
+
+    #[test]
+    fn heads_of_samples() {
+        let read = |bytes: &[u8]| read_shape(&mut ByteReader::new(bytes), Vintage::Latest);
+        // signed, two channels: 24 bits of which the lowest four are zero, and floats
+        let (whole, floats) = (read(&[0x1a, 0, 4, 0, 5]).unwrap(), read(&[0x1b, 3, 15, 0, 0]).unwrap());
+        assert_eq!((whole.width, whole.negative, whole.channels, whole.scale, whole.skip), (3, true, 2, 4, 5));
+        assert_eq!((floats.width, floats.float, floats.rest, floats.scale), (4, true, true, 15));
+        for more in 0..=255 {
+            let gain = if more & 4 != 0 { &0.5f64.to_le_bytes()[..] } else { &[] };
+            let there = read(&[&[0x1b, more, 0][..], gain, &[0, 0]].concat()).is_some();
+            assert_eq!(there, matches!(more, 0 | 1 | 3 | 5), "{more}");
         }
     }
 

@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 
 use super::classify::{Survey, count_words};
 use super::container::{
-    Container, HEADER_SIZE, Header, block_context, corrupt, index_context, read_index, stored_size,
+    Container, HEADER_SIZE, Header, block_context, corrupt, index_context, join_halves, read_index, stored_size,
 };
 use super::crypto::{Cipher, random};
 use super::earlier::{Earlier, Knife, Piece};
@@ -767,7 +767,7 @@ impl<'a> Writer<'a> {
         let Self { works, mut header, updates, index, position, .. } = self;
         let Works { status, stop, out, cipher, pool, .. } = works;
         status.phase(Phase::Finishing);
-        let mut packed = Vec::new();
+        let mut packed;
         {
             let _span = trace::span("(pack index)");
             let mut plain = ByteWriter::new();
@@ -775,10 +775,7 @@ impl<'a> Writer<'a> {
             #[cfg(test)]
             let index = tests::perhaps_wrong(index);
             index.serialize_groups(&mut plain, header.version);
-            let groups = pack_in_parts(plain.data(), pool)?;
-            packed.add_all(&(groups.len() as u32).to_le_bytes());
-            packed.add_all(&groups);
-            packed.add_all(&items);
+            packed = join_halves(&pack_in_parts(plain.data(), pool)?, &items, header.version);
         }
         header.index_at = position - out.start;
         header.index_size = packed.len() as u64;

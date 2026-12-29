@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use furl_engine::archive::container::{Container, HEADER_SIZE, Header, block_context, index_context, stored_size};
+use furl_engine::archive::container::{
+    Container, HEADER_SIZE, Header, block_context, index_context, join_halves, stored_size,
+};
 use furl_engine::archive::crypto::Cipher;
 use furl_engine::archive::decode::unpack_small;
 use furl_engine::archive::group::{IN_PARTS, pack_small};
@@ -278,9 +280,7 @@ pub fn write(m: &mut Model, lie: &mut dyn FnMut(Part)) -> Bytes {
         w.sized(&first);
         first = w.into_data();
     }
-    let mut packed = (first.len() as u32).to_le_bytes().to_vec();
-    packed.extend_from_slice(&first);
-    packed.extend_from_slice(&second);
+    let mut packed = join_halves(&first, &second, version);
     lie(Part::Packed(&mut packed));
     h.index_at = file.len() as u64;
     h.index_size = (packed.len() + if h.encrypted { Cipher::OVERHEAD } else { 0 }) as u64;

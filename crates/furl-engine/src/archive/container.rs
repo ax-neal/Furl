@@ -21,6 +21,7 @@ use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION, Vintage, W
 use super::io::{File, IN_USE, error_of};
 use super::ledger::{Book, VERSIONS, copy_of_header, is_book, pieces_of};
 use super::program::archive_behind;
+use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::hash::hash_leaf;
 use crate::base::{Buffer, Fault, Res};
 use crate::{Errc, Error, PROGRAM, StopToken};
@@ -198,9 +199,7 @@ impl Container {
             // somebody may have moved things until now
             header = Header::read(&file, start)?;
         }
-        let (at, size) = (header.index_at, header.index_size);
-        let there = file_size.saturating_sub(start);
-        if at < HEADER_SIZE as u64 || at > there || size > there - at || size > 1 << 31 {
+        if !has_room_for_index(&header, file_size.saturating_sub(start)) {
             return Err(corrupt(path));
         }
         let mut cipher = None;
@@ -274,12 +273,42 @@ impl Container {
     }
 }
 
+/// An index consists of the groups and the items, each packed on its own, with the size of the first one in front.
+pub fn join_halves(groups: &[u8], items: &[u8], version: u8) -> Vec<u8> {
+    let mut w = ByteWriter::new();
+    if version < WITH_FORETELLING {
+        // that was enough for some 40 TB
+        w.bytes(&(groups.len() as u32).to_le_bytes());
+    } else {
+        w.number(groups.len() as u64);
+    }
+    [groups, items].iter().for_each(|half| w.bytes(half));
+    w.into_data()
+}
+fn halves_of(packed: &[u8], version: u8) -> Option<(&[u8], &[u8])> {
+    let mut r = ByteReader::new(packed);
+    let size = if version < WITH_FORETELLING {
+        r.bytes(4).try_into().map_or(0, u32::from_le_bytes).into()
+    } else {
+        r.number()
+    };
+    let groups = r.bytes(size);
+    r.ok().then(|| (groups, r.rest()))
+}
+/// Whether the index can lie where the header says, in an archive of so many bytes. There is no other limit for its size: a large archive has a large one, and whoever claims that has to have a file as large as that.
+fn has_room_for_index(header: &Header, archive_size: u64) -> bool {
+    let (at, size) = (header.index_at, header.index_size);
+    at >= HEADER_SIZE as u64 && at <= archive_size && size <= archive_size - at
+}
 /// The index of an archive that keeps no versions, with everything that whoever opens it looks at. `start`: of the archive in the file. `overlaps`: see
 /// `Index::parse`.
 pub fn read_index(
     file: &File, start: u64, header: &Header, cipher: Option<&Cipher>, overlaps: bool, stop: &StopToken,
 ) -> Res<Index> {
     let path = file.path();
+    if !has_room_for_index(header, file.size()?.saturating_sub(start)) {
+        return Err(corrupt(path));
+    }
     // the checksum covers the stored bytes, so damage and a wrong password can be told apart
     let mut packed = Buffer::<u8>::with_size(header.index_size as usize);
     let n = file.read_at(start + header.index_at, &mut packed)?;
@@ -298,8 +327,7 @@ pub fn read_index(
         return Err(Fault::Cancelled);
     }
     let parse = || {
-        let (first, rest) = packed.split_first_chunk::<4>()?;
-        let (groups, items) = rest.split_at_checked(u32::from_le_bytes(*first) as usize)?;
+        let (groups, items) = halves_of(&packed, header.version)?;
         let packed_items = items.len() as u64;
         let unpack = if header.version == FIRST_VERSION { unpack_small } else { unpack_parts };
         Index::parse(&unpack(groups)?, &unpack(items)?, header.index_at, packed_items, header.version, overlaps)
@@ -381,6 +409,40 @@ mod tests {
                 other[8 + bit / 8] ^= 1 << (bit % 8);
                 assert_eq!(open(other).is_some(), version == 5 && bit >= 8, "{version}, bit {bit}");
             }
+        }
+    }
+
+    /// Archives of more than a hundred million files have an index of several gigabytes. Until 1.5.7 everybody refused one of more than two, and nobody had told whoever packed it.
+    #[test]
+    fn an_index_may_be_as_large_as_the_file() {
+        let fits = |index_at, index_size, archive| {
+            has_room_for_index(&Header { index_at, index_size, ..Default::default() }, archive)
+        };
+        for size in [0, 1, 2 << 30, (2 << 30) + 1, 90 << 30] {
+            assert!(fits(64, size, 64 + size) && fits(1 << 40, size, (1 << 40) + size), "{size}");
+            assert!(!fits(64, size + 1, 64 + size) && !fits(65, size, 64 + size), "{size}");
+        }
+        assert!(!fits(63, 1, 1000) && !fits(0, 0, 1000) && !fits(1001, 0, 1000));
+        assert!(!fits(u64::MAX, 1, 1000) && !fits(64, u64::MAX, 1000) && !fits(u64::MAX, u64::MAX, u64::MAX - 1));
+    }
+
+    #[test]
+    fn both_halves_come_back() {
+        for (groups, items) in [(0, 0), (0, 9), (9, 0), (127, 5), (128, 5), (70_000, 100_000)] {
+            let (groups, items) = (vec![1; groups], vec![2; items]);
+            for version in FIRST_VERSION..=LATEST_VERSION {
+                let packed = join_halves(&groups, &items, version);
+                assert_eq!(halves_of(&packed, version), Some((&groups[..], &items[..])), "version {version}");
+                let short = &packed[..packed.len() - items.len()];
+                assert!(groups.is_empty() || halves_of(&short[..short.len() - 1], version).is_none());
+            }
+        }
+        // no size may lead beyond the end, whatever it is
+        for size in [1u64, 1 << 31, 1 << 40, u64::MAX] {
+            let mut w = ByteWriter::new();
+            w.number(size);
+            assert!(halves_of(w.data(), LATEST_VERSION).is_none());
+            assert!(halves_of(&(size as u32).to_le_bytes(), 4).is_none_or(|x| x == (&[][..], &[][..])));
         }
     }
 

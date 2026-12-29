@@ -64,9 +64,8 @@ both can stand next to each other.
 Version 5 has all that version 4 has. New are the models of LZ (vintage 2), text that is foretold by many contexts (codec 7), tables that go column by column (codec 8), programs that are foretold bit by bit (codec 9), another coder behind the block sort (codec 10), and pictures whose lines have lost their filters: a group with some of these has 128 more in the byte with its
 vintage, see "Streams that are made again", as well as pictures of GIF files and letters that stand for bytes, and more that is authenticated along with what is encrypted. Codecs 7 to 10 can stand in groups of any vintage.
 
-Checksums are 64 bits, not cryptographic (`base/hash.rs`); of those of the blocks the index keeps the lower 32. They cover
-stored bytes, so damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of
-every megabyte, combined.
+Checksums are 64 bits, not cryptographic (`base/hash.rs`). Those of the index, the sheets and the pages cover the bytes in the file. That of a block covers what the codec has made, before that is encrypted, and the index
+keeps the lower 32 bits. So damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of every megabyte, combined with the size.
 
 **Encryption** (optional) covers contents, names, sizes and all other metadata. Every block and the index are sealed on
 their own with AES-256-GCM: 12 random bytes of nonce, ciphertext, 16 bytes of tag. The key comes from the password (UTF-8)
@@ -103,13 +102,21 @@ file, do not matter. Such a signature is taken out of the program's header when 
 
 `archive/index.rs`
 
-Four bytes with the size of the first half, then the two halves, each packed on its own (first byte: 0 plain, 1 block
-sorted, 2 LZ, 4 LZ with the models of vintage 2, from version 5 on). Numbers of one kind stand next to each other, which packs much better than records. In version 2 a half
+The size of the first half (up to version 4 as four bytes, which was enough for some 40 TB, from then on as a number), then the two halves, each packed on its own. The first byte says how: 0 plain, 1 block
+sorted (then the size, the starting point and the runs, as in codec 1), 2 LZ (the size and the LZ data, as in codec 2), 4 LZ with the models of vintage 2, from version 5 on. From version 2 on a half
 can also consist of parts (first byte 3): the size of all together, then size and content of every part, packed in one of
-the other ways. All parts but the last hold 1 MB.
+the other ways. All parts but the last hold 1 MB. Numbers of one kind stand next to each other, which packs much better than records: "for each" below means one list with an entry for each. All are numbers if nothing else is said.
 
-*First half:* level, time of creation, comment, then the groups. *Second half:* the items (files and folders): paths
-as differences from the previous one, attributes, times, sizes, positions in the stream, checksums.
+*First half:* a byte with the level (0 to 4), the time of creation (8 bytes, in 100 ns since 1601 as in Windows), size and text of the comment, how many groups there are, then one group after the other:
+
+- where it begins in the stream, and how much of that it has; from version 3 on how much lies behind that, and the gap to the group before in memory, see "Contents behind files" (the first one of a list counts from 0);
+- from version 4 on a byte with the vintage, see "File"; position and size of its payload; from version 4 on how many cuts that has, and for one after the other from which byte on, and at which position it goes on;
+- how many blocks it has. For each a byte with the codec and 16 times the lane (0 stored, 1 text, 2 tables, 3 programs, 4 samples); for each the size of its payload; for each its checksum (4 bytes); for each how many pieces it has;
+- for each piece of all blocks its position, as the signed difference to the end of the piece before; for each a byte with its transforms; for each its size; then for one after the other the size inside the block, and with transform 16 the size after that, if these are there at all, see "Blocks and pieces";
+- how many copies it has, and these, see "Copies"; from version 3 on the streams that are made again, and with + 128 in the byte with the vintage the pictures among them, see there.
+
+*Second half:* how many items there are (files and folders), then for one after the other how many bytes its path has in common with the one before, and how many more it has; the size of these and all of them; for each twice its attributes, + 1 for a folder; for each its time,
+as the signed difference to the one before; for each file its size; for each file that is not empty the gap between the end of the one before in the stream and its beginning; for each file its checksum (8 bytes).
 
 **Attributes** (`archive/attributes.rs`). The lower 16 bits are those of Windows. If bit 15 (`8000`) is set and the upper 16 bits are the mode that Linux has
 for a file, a folder or a link (octal 100000, 040000 or 120000 under the mask 170000), these say who may do what with it. The usual ones, 644 for files and
@@ -248,7 +255,7 @@ A block is a series of segments of up to 48,000 symbols. A segment begins with 8
 - In groups of vintage 0 the shape is one byte: bytes per sample - 1 (one bit), + 2 if big endian, + 4 if signed, + 8 for every channel but the first.
 - In all others: bytes per sample - 1 (two bits), + 4 if big endian, + 8 if signed, + 16 for every channel but the first. If a sample has three or four bytes, two
   more follow. The first: 1 floats, 2 they have something behind the point even when they are doubled as often as the second byte says, 4 all of them are multiples of a number, which follows
-  as an `f64`. The second, signed: how many of the lowest bits are zero, or how often floats are doubled to become whole numbers. Samples of three and four bytes have no rows.
+  both as an `f64`, and nothing else. The second, signed: how many of the lowest bits are zero, or how often floats are doubled to become whole numbers. Samples of three and four bytes have no rows.
 - The coded samples begin with the bytes before the first sample and those behind the last one as they are. With three or four bytes comes a list of the samples that do not fit into all this, such as the
   head of a file: how many there are, and for each how many lie between it and the one before, and its bytes.
 
@@ -460,6 +467,7 @@ go out as they are. All of this is IEEE arithmetic in a fixed order.
 | Piece | 16 MB |
 | Sorted block | 16 MB |
 | LZ block, block of mixed text, table | 4 MB |
+| Block that is foretold bit by bit | 8 MB |
 | Record of a table | 256 bytes |
 | Quick block | 1 MB |
 | Block of photos | 16 MB; 2^19 blocks of 8 x 8 for a picture with several scans |
