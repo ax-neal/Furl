@@ -12,7 +12,7 @@ bench/public.json is the list. Nothing in there is ours, and nothing of it is pa
 the size and the checksum of the list before it is opened. If a server packs its files anew, the contents still tell: `check` looks at names, sizes and contents, not at dates.
 Needs Python 3.12 or newer and nothing else; `measure` needs Windows, 7-Zip and at least zstd of the programs.
 """
-import bz2, concurrent.futures, contextlib, gzip, hashlib, json, lzma, os, shutil, subprocess, sys, tarfile, urllib.request, zipfile
+import bz2, concurrent.futures, contextlib, gzip, hashlib, http.client, json, lzma, os, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.path.join(HERE, "public.json")
@@ -34,8 +34,15 @@ def fetch(part, to):
     """A file from the network, complete and right, or none at all."""
     new = to + ".part"
     ask = urllib.request.Request(part["url"], headers={"User-Agent": "Mozilla/5.0 (benchmark data)"})
-    with urllib.request.urlopen(ask, timeout=120) as r, open(new, "wb") as f:
-        shutil.copyfileobj(r, f, STEP)
+    for wait in (5, 30, 120, None):  # a server that is busy, or a connection that breaks off
+        try:
+            with urllib.request.urlopen(ask, timeout=120) as r, open(new, "wb") as f:
+                shutil.copyfileobj(r, f, STEP)
+            break
+        except (OSError, http.client.HTTPException) as e:
+            if wait is None or isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429:
+                raise
+            time.sleep(wait)
     found = {"bytes": os.path.getsize(new), "sha256": digest(new)}
     if "sha256" in part and any(part[k] != v for k, v in found.items()):
         os.remove(new)
