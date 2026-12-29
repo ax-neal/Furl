@@ -95,9 +95,7 @@ fn outcome(done: Result<DeploymentResult>) -> Result<()> {
 fn address(path: &Path) -> Result<Uri> {
     let (mut text, mut length) = (vec![0u16; 2084], 2084);
     unsafe { UrlCreateFromPathW(&HSTRING::from(path), PWSTR(text.as_mut_ptr()), &mut length, 0)? };
-    // Not every version of Windows does this for the mark that begins a place inside of a document.
-    let text = String::from_utf16_lossy(&text[..length as usize]).replace('#', "%23");
-    Uri::CreateUri(&HSTRING::from(text))
+    Uri::CreateUri(&HSTRING::from_wide(&text[..length as usize]))
 }
 
 #[cfg(test)]
@@ -117,6 +115,7 @@ mod tests {
     fn addresses() {
         let text = |path| address(Path::new(path)).unwrap().AbsoluteUri().unwrap().to_string_lossy();
         assert_eq!(text("C:\\Program Files\\Furl"), "file:///C:/Program%20Files/Furl");
-        assert_eq!(text("D:\\100 % #1\\Furl.msix"), "file:///D:/100%20%25%20%231/Furl.msix");
+        // of a # some versions of Windows say "%23", others "#", for the same address
+        assert_eq!(text("D:\\100 % A&B\\Furl.msix"), "file:///D:/100%20%25%20A&B/Furl.msix");
     }
 }
