@@ -50,6 +50,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - The app: if the disk is full in the middle of extracting, Furl says where that is which there was room for. An update whose download breaks off says so, instead of that the file is not what it should be, and so does a second window that wants to update at the same time.
 - The totals after a job count what was really packed or extracted, so without the files that you skip.
 - "Test archive" in the app uses no more processor threads than the settings allow.
+- Windows 11: if more than 15 files were selected, the menu could have an entry "Furl" on top that opened nothing. It is gone, but for archives.
 
 ## 1.5.6
 

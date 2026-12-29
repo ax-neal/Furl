@@ -154,6 +154,11 @@ const ENTRY: &str = "Furl";
 /// entries that are COM objects, and one passes for that if it names a class. Nobody ever starts this one, as it only opens to the others, so there
 /// is no such class. What is in there comes with it, however many are selected.
 const FOR_ANY_NUMBER: &str = "{00E36403-C5F9-45DF-A98B-665020582836}";
+/// If the program of some files does not take more than 15 of them, Windows takes the next best entry for what a double click does, and that is this one. The menu of
+/// Windows 11 then has it on top, where it opens nothing. This forbids it.
+///
+/// Those of archives do not have it: from 16 archives on Windows would prefer the entry of all files, which cannot extract.
+const NEVER_DEFAULT: &str = "NeverDefault";
 /// Name, text, argument, and whether it takes any number of files. Windows sorts by the names.
 type Command = (&'static str, &'static str, &'static str, bool);
 const EXTRACT: [Command; 2] =
@@ -259,6 +264,7 @@ impl Out {
         // entry of all files instead, which has only what takes them together.
         if commands.iter().all(|c| c.3) {
             self.class(&format!("{key}{COMMAND}"), "DelegateExecute", FOR_ANY_NUMBER);
+            self.class(&key, NEVER_DEFAULT, "");
         }
         for (name, text, argument, many) in commands {
             self.verb(&format!("{key}\\shell\\{name}"), text, argument, *many);
@@ -621,6 +627,16 @@ mod tests {
             assert!(renew(&mut store, exe()) && store == fresh);
             assert!(!renew(&mut store, exe()) && store == fresh, "once is enough");
         }
+    }
+
+    /// With more than 15 files the menu of Windows 11 had an entry on top that opened nothing.
+    #[test]
+    fn never_on_top() {
+        let mut store = Pretend::default();
+        assert!(apply(&mut store, ALL, exe()));
+        let marked =
+            store.keys.iter().filter(|(_, values)| values.contains_key(NEVER_DEFAULT)).map(|(key, _)| key.as_str());
+        assert_eq!(marked.collect::<Vec<_>>(), ["Classes\\*\\shell\\Furl", "Classes\\Directory\\shell\\Furl"]);
     }
 
     /// Up to 1.5.5 the entry was not there for more than 100 selected files or folders.
