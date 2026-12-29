@@ -2,31 +2,35 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
-## Not released: what is new on the branch `experimental`
+## 1.6.0
 
-- Smaller archives: Silesia, a well-known mixture of files, takes 6 to 8 % less at all levels, and source code 1 to 3 % less at Balanced and Maximum.
-- Programs for ARM64 (phones, newer Macs, Windows on ARM) take 5 to 6 % less, at all levels.
-- New: pictures in GIF files are opened as well, from Balanced on. They get a quarter to a third smaller; 7-Zip and zstd get nothing out of them. When you extract them they are the very same files again.
-- New: files that stand in others as letters (base64) become files again, from Balanced on: what is attached to e-mails, pictures in web pages and drawings, certificates. If something in there is packed, that is opened as well. A mailbox full of attachments gets 20 to 33 % smaller than before,
-  and a third smaller than with 7-Zip at its strongest setting.
-- New: tables of numbers are packed column by column, at all levels. Tracks of GPS receivers, lists of prices and catalogues of stars take about half as much as before, other tables up to a third less.
-- New, as an experiment: the level Ultra makes files smaller still, source code another 10 to 12 %, large programs 5 to 9 %, books 2 to 4 %, small databases up to a third. It takes longer for that, also to extract: up to five times as long, and more so on processors with few cores. A switch in
-  the settings brings it into the app, for `.furl` archives; on the command line it is `-4`.
-- New in the command line, as an experiment: `furl m system.furl C: --disk` keeps an image of the whole disk that a drive lies on, with all its partitions as they were at the same moment, and with what a PC needs to start.
-  It is extracted as a virtual disk (.vhdx). Nothing is ever written to a real drive. Drives that Windows cannot copy as they are at one moment, such as those with FAT32, are named, also with `-q`; the exit code is 1 then, and `--keep` leaves all
-  earlier versions in place, because one of them may be the last good one.
-- Linux: the command line tool can be built for ARM64 as well (`./build-linux.sh --arm64`), for servers and small computers with such a processor. Archives are the same as on a PC, and those of all earlier versions can be opened.
-- Small folders with text, such as a few files of source code or translations, get up to 6 % smaller from Balanced on, and are packed up to a tenth quicker.
-- Less memory: Maximum needs up to a half less to pack. Balanced needs a quarter to a third less to pack folders of small files.
+### Important
+
+- New: the level **Ultra**, for what is to be as small as possible. Source code gets another 10 to 12 % smaller than with Maximum, large programs 5 to 9 %, books 2 to 4 %, small databases up to a third. It takes its time for that, also to extract: up to eight times as long as Maximum.
+  A switch in the settings brings it into the app, for `.furl` archives; on the command line it is `-4`. It is new, so test an archive that matters once you have made it ("Test archive", or `furl t`).
+- New archives need Furl 1.6. Older versions say that they come from a newer one. The other way around, Furl opens all archives that older versions have made. One that keeps versions of a folder takes the new form as soon as you add something to it.
+- If you keep versions of two folders with the same name in one archive, and Furl 1.5.7 or an older one has begun it: Furl reads all files in both of them once more, as soon as both are there. That puts right what Furl up to 1.5.6 may have mixed up in there.
+
+### Better
+
+- Smaller archives at every level: Silesia, a well-known mixture of files, takes 6 to 8 % less than with 1.5.7, programs for ARM64 (phones, newer Macs, Windows on ARM) 5 to 6 %, source code 1 to 3 %.
+- Tables of numbers, such as tracks of GPS receivers, lists of prices and catalogues of stars, take about half as much as before, others up to a third less.
+- From Balanced on, Furl also opens pictures in GIF files, and files that stand in others as letters (base64), such as the attachments of e-mails and pictures in web pages. GIF files get a quarter to a third smaller, a mailbox full of attachments 20 to 33 %. When you extract them they are the very same files again.
 - Programs with many small pictures inside, as most have today, are packed much quicker from Balanced on: Notepad++ in a tenth of the time, VLC in two thirds of it.
-- Time: Maximum packs large mixed files and programs about a tenth quicker, and Balanced single files full of text. Everything else takes about as long as before. Fast takes up to 8 % longer for mixed data, which it makes 6 % smaller.
-- Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at the higher levels. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
-- Folders with thousands of small files are unpacked up to 12 % quicker.
-- Archives have version 5 of the format. Furl 1.5 and older cannot open them; the other way around, all older archives can be opened. An archive that keeps versions gets version 5 as soon as you add something to it.
-- Archives with a password: Furl notices if somebody has changed the beginning of the file, which says where everything lies, and refuses the archive. Contents and names were safe before as well. That goes for archives that this version makes or changes.
-- Archives that keep versions stand more damage: they have copies of their beginning, without which nobody could open them. So they can still be opened if just that gets damaged. And if an archive has two versions and the 4 KB that tell of the second one are damaged, Furl says so. Until now it showed the
-  first version as if there had never been another one.
-- If two folders with the same name go into one backup that Furl 1.5.7 or an older version has begun: Furl reads all files in these folders once more, whatever their size and date say, as soon as both are there. That puts right what may have been mixed up in there, see 1.5.7.
+- Maximum packs large mixed files, programs and folders of source code up to 15 % quicker, and needs a sixth to a third less memory. Balanced needs up to a third less for folders of small files. Everything else takes about as long as before, Fast up to 5 % longer.
+- Folders with thousands of small files are extracted up to 12 % quicker, and archives with very many files open in two thirds of the time. On a PC that has hardly any memory free, everything takes up to a third less time.
+- Archives that keep versions stand more damage: without their first 64 bytes nobody could open them, so there are two copies of these now.
+- Archives with a password: Furl also notices if somebody has changed the beginning of the file, which says where everything lies. Contents and names were safe before as well.
+- `furl i` says which Furl has written an archive.
+- Experimental, on the command line: `furl m system.furl C: --disk` keeps an image of the whole disk that a drive lies on, with everything that a PC needs to start. It is extracted as a virtual disk (.vhdx); nothing is ever written to a real drive.
+- Linux: there is a package for processors with ARM64 as well. It makes the same archives.
+
+### Fixed
+
+- An archive with two versions: if the 4 KB that tell of the second one were damaged, Furl showed the first one as if there had never been another. Now it says so.
+- To forget versions of an archive whose list of files is damaged: Furl deleted them and did not say that something is wrong. Now it says that the archive is damaged, and leaves it as it is.
+- An archive with more than a hundred million files could be made, but not opened again.
+- Right-click menu ("Show more options"): Windows asked "Do you want to open this file?" when you packed a script or a program from the internet. It no longer does.
 
 ## 1.5.7
 

@@ -24,8 +24,8 @@ that they cannot drift apart. `cdf.rs` holds the shared models, mixing and the r
 Archives of every released version have to open for ever, so what a released decoder expects of its data stays. `released_archives` in `tests/archives.rs` tries some of
 each version, and the `frozen_*` tests in `tests/codecs` some data of each codec. If one of them fails, the change is wrong.
 
-- **Whoever changes what a codec expects** does that for the latest `Vintage` (`archive/index.rs`) alone: every group says with which one it was made. Once a released
-  version has made archives with that vintage, the next change needs another.
+- **Whoever changes what a codec expects** does that for the latest `Vintage` (`archive/index.rs`) alone: every group says with which one it was made. The
+  present one, 2, is out with Furl 1.6.0, so the next change needs another, and version 6 of the format.
 - **`exe`** is frozen: old side streams must decode to the same bytes (`frozen-main.bin`, `frozen-side.bin`, and `frozen-jumps.bin`, which tells sooner). Its detection may change.
 - **`replay`:** notes only make sense together with exactly the guesses of `foresight.rs`. Never change what a manner in `MANNERS` does, nor their order (`frozen_notes`). New
   ones come at the end.

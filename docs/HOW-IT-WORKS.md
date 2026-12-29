@@ -91,8 +91,8 @@ Measured with version 1.5.6 on a PC with 12 cores. Two well-known programs for c
 programmers write) into 26.5 MB in 0.54 s. 7-Zip, made for small archives, needs 23.8 s at its strongest setting and gets to 20.0 MB.
 [BENCHMARKS.md](BENCHMARKS.md) has all numbers.
 
-A fourth level, **Ultra** (`-4`), is an experiment. It does what Maximum does and also foretells text letter by letter and programs bit by bit. That makes
-source code another tenth smaller, and programs 5 to 9 %. But packing takes longer, and so does unpacking, up to five times as long. The app only offers it
+A fourth level, **Ultra** (`-4`), is new with version 1.6. It does what Maximum does and also foretells text letter by letter and programs bit by bit. That makes
+source code another tenth smaller, and programs 5 to 9 %. But packing takes longer, and so does unpacking, up to eight times as long. The app only offers it
 after you have switched it on in the settings.
 
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to pack them nearly as thoroughly as Maximum.
@@ -424,7 +424,7 @@ chosen with), and packs in about the time of zstd at its default: from two fifth
 
 What you pay:
 
-- **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 2.3 and 3.0 GB, Maximum 3.8 and 2.6 GB. zstd needed about 0.1 GB.
+- **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 1.5 and 2.1 GB, Maximum 2.0 and 2.3 GB. zstd needed about 0.1 GB.
   A part of what Maximum takes to pack large folders is only there to save time: up to half a gigabyte for the search for repeats that are far apart. On a PC with 8 GB, or if other programs need the memory, it makes do with less and goes
   through the data several times instead. The archive is the same.
   Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "Processor use" in the settings) and 330 with one; at Fast 560, 340 and 280.

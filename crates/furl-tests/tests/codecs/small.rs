@@ -153,7 +153,7 @@ fn runs_to_weigh() {
         assert!((1..1500).contains(&size), "{letters} letters by turns: {size} bytes");
     }
 }
-/// Archives have such parts in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
+/// Archives have such parts in them: they can be read for ever. Furl 1.6.0 has made the first ones, so nobody writes this file anew.
 #[test]
 fn frozen_weights() {
     let mut rng = Rng::from(19);
@@ -273,7 +273,7 @@ fn numbers() {
     });
 }
 
-/// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
+/// Archives have such blocks in them: they can be read for ever. Furl 1.5.0 has made the first ones, so nobody writes this file anew.
 /// Those of versions up to 1.4 are in `released/`.
 #[test]
 fn frozen_samples() {

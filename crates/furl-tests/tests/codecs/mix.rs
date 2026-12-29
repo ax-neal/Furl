@@ -163,7 +163,7 @@ fn ends_when_it_is_cancelled() {
     assert!(matches!(r, Err(Fault::Cancelled)));
 }
 
-/// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
+/// Archives have such blocks in them: they can be read for ever. Furl 1.6.0 has made the first ones, so nobody writes this file anew.
 #[test]
 fn frozen_text() {
     // by whole numbers alone: lines that are like those above, long repeats, and bytes that nobody can foretell

@@ -35,7 +35,7 @@ Open:
 - [ ] **The app is to get quicker still** (the owner on 29 December). Done: from a double click to the contents of an archive it takes 47 ms instead of 129 ([how](RESEARCH.md#the-pace-of-the-app)), and "Furl here" begins at once. Still to be looked at: archives with a million files, what the window costs a running job, and what the app needs while it does nothing. From the audit of 29 December: sorting with as many threads as the process may use
   (four instead of sixteen on four processors: a search in 30,000 files took 1.0 ms instead of 2.2), the first rows of a very large folder in the very first picture, and less to copy when an archive changes.
 - [ ] **README and benchmark pages that people like to read** (the owner on 29 December): short, in plain words, with graphs that are easy to read. The tables on the `BENCHMARKS` pages are fine, but the graphs come first. [How it works](HOW-IT-WORKS.md) has the right tone. For 1.6, whose numbers are new anyway.
-- [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. First what changes the format, as version 5 is not out yet: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
+- [ ] **What nobody has tried yet on the [dream sheet](DREAM-SHEET.md)** (the owner on 29 December), on `experimental`, whose sheet is further along. What changes the format comes with version 6, as 5 is final with 1.6.0: textures of games, fields that tell each other, letters inside of something packed. Each one is either taken over or left out with its numbers.
 - [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). In 1.5.7: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
   Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
 - [x] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). In 1.5.7: installed copies have "Furl" in the menu that opens first, with the same commands as behind "Show more options", for any number of files and folders and for everybody who uses the PC.
@@ -49,13 +49,13 @@ Proposed by Claude on 29 December, after the owner had asked for ideas that fit.
 
 - [x] **"Furl here" begins at once.** It waited 0.4 seconds for more files, and a second if there were several, because Explorer starts Furl once for each of them. But Explorer says how many are selected if it is asked.
 - [x] **The PC stays awake while Furl works.** A long backup stopped when nobody touched the PC, and went on when somebody woke it up.
-- [ ] **Damage can be repaired.** Whoever wants it adds some percent to an archive, from which Furl makes damaged places good again. If the format has to know of it, it comes with version 5. A design is being made on `experimental`.
+- [ ] **Damage can be repaired.** Whoever wants it adds some percent to an archive, from which Furl makes damaged places good again. If the format has to know of it, it comes with version 6.
 - [ ] **To go back to an earlier version** of a folder only writes the files that are different now, instead of all of them.
 - [ ] **What has changed between two versions:** which files are new, others or gone, in the app and with `furl v`.
 
 ## Version 5 of the format
 
-Done on `experimental`, with what `dev` has. [Against 1.5.6](RESEARCH.md#the-branch-against-156-29-december) archives are up to 8 % smaller, it is about as quick, and takes up to a half less memory. What it brings:
+Final with 1.6.0: whatever changes the format from here on makes a version 6 of it. [Against 1.5.6](RESEARCH.md#the-branch-against-156-29-december) archives are up to 8 % smaller, it is about as quick, and takes up to a half less memory. What it brings:
 
 - better models for LZ, and tables of numbers column by column, at all levels;
 - programs for ARM64 5 to 6 % smaller, at all levels;
@@ -69,11 +69,11 @@ Done on `experimental`, with what `dev` has. [Against 1.5.6](RESEARCH.md#the-bra
 **Open before a release:**
 
 - [x] **Ultra is released with it,** as an opt-in, see [Decisions](#decisions).
-- [ ] **Compiled programs take longer than with 1.5.6,** for hardly any gain: `bigfolder` +15, +10 and +35 % to pack at `-1`, `-2` and `-3`, see [the numbers](RESEARCH.md#the-branch-against-156-29-december). The new methods have to be given up earlier there.
+- [x] **Compiled programs took longer than with 1.5.6:** `bigfolder` +15, +10 and +35 % to pack at `-1`, `-2` and `-3`. Now it is -4, +5 and -9 % against 1.5.7, see [what it was](RESEARCH.md#why-large-folders-took-longer-29-december).
 - [ ] **Published numbers** for all levels, `bigfolder` included, in the README, `BENCHMARKS.md` and `HOW-IT-WORKS.md`. Those there are of 1.5.6.
-- [ ] **The package for ARM64** is not part of `release.ps1`; whether it is to be is up to the owner. Nothing has ever run on several cores of such a processor, and the tests have not run on one.
+- [x] **The package for ARM64** is part of every release now. All tests run on such a processor, and archives made there have the same contents.
 - [ ] **New pictures of the app** for the README.
-- [ ] **After the release:** examples of version 5 for `tests/released`, made with the released program.
+- [x] **Examples of version 5** for `tests/released`, made with 1.6.0: all levels, with a password, with versions, and with both. A test looks whether they have everything in them that version 5 has brought.
 
 What could still make archives smaller stands in the [dream sheet](DREAM-SHEET.md) under "What comes next".
 

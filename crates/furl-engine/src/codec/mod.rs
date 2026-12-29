@@ -30,7 +30,7 @@ pub enum Vintage {
     First,
     /// Furl 1.5, with other models for sound.
     Second,
-    /// Other models for LZ.
+    /// Furl 1.6, with other models for LZ. Whoever adds another one gives this a name of its own, and a version of the format to the new one.
     #[default]
     Latest,
 }

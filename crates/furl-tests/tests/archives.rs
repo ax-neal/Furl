@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::container::Container;
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::index::Codec;
+use furl_engine::archive::index::{Codec, TARGETS, Vintage};
 use furl_engine::archive::io::{
     CASE_MATTERS, Disk, File, HAS_LINKS, IN_USE, View, never_map, part_size, pretend, set_part_size,
 };
@@ -912,7 +912,7 @@ fn released_archives() {
         count += 1;
         let password = if what.contains("secret") { "secret" } else { "" };
         let a = good(open_with(&path, password), &what);
-        assert!((1..=4).contains(&a.info().format_version), "{what}: version {}", a.info().format_version);
+        assert_eq!(a.info().format_version == 5, what.starts_with("1.6"), "{what}: {}", a.info().format_version);
         good(a.check(), &what);
         let versions: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
         let how_many = [("versions", 4), ("notes", 2), ("mixed", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
@@ -956,7 +956,29 @@ fn released_archives() {
             good(a.check(), &what);
         }
     }
-    assert_eq!(count, 25);
+    assert_eq!(count, 33);
+}
+/// The examples of version 5 of the format have everything in them that it has brought.
+#[test]
+fn released_archives_have_all_of_version_5() {
+    let mut seen = BTreeSet::new();
+    for name in ["1-newest", "2-newest", "3-newest", "4-newest"] {
+        let path = PathBuf::from(format!("tests/released/1.6.0-{name}.furl"));
+        let c = Container::open(&path, "", &never()).unwrap_or_else(|_| panic!("{name} cannot be opened"));
+        for g in &c.index.groups {
+            assert_eq!(g.vintage, Vintage::Latest, "{name}");
+            for b in &g.blocks {
+                seen.insert(format!("{:?}", b.codec));
+                seen.extend(b.pieces.iter().filter(|p| p.transform & TARGETS != 0).map(|_| "targets".into()));
+            }
+            seen.extend(g.remakes.iter().filter(|x| x.picture.is_some()).map(|_| "lines".into()));
+            let (files, notes) = (g.raw_size, g.remakes.iter().map(|x| x.notes_size).sum::<u64>());
+            assert!(g.remakes.is_empty() || files + notes < g.whole(), "{name}: nothing has been opened");
+        }
+    }
+    let all = "Quick Lz Sorted Dictionary Samples Photos Columns Mixed Foretold Weighed targets lines";
+    let missing: Vec<&str> = all.split(' ').filter(|x| !seen.contains(*x)).collect();
+    assert!(missing.is_empty(), "{missing:?} are missing: there are {seen:?}");
 }
 
 /// The header says which Furl has written an archive, and if that keeps versions, every page does. That is for people, and for a later Furl that knows of a mistake of an earlier one. A number that is higher than the own one is no

@@ -166,7 +166,7 @@ fn what_is_a_table() {
     assert!(tables == smaller && tables <= or_long(3, 45), "{smaller} of {tables} get any smaller");
 }
 
-/// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
+/// Archives have such blocks in them: they can be read for ever. Furl 1.6.0 has made the first ones, so nobody writes this file anew.
 #[test]
 fn frozen_columns() {
     let mut space = Workspace::default();

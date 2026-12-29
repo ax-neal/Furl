@@ -30,7 +30,7 @@ On Windows 11 it is in the menu that opens first. The newest updates put all app
 | **Fast** `-1` | for large amounts of data, when time matters most |
 | **Balanced** `-2` | the usual one |
 | **Maximum** `-3` | for what you keep or send: smaller, still quick to unpack |
-| **Ultra** `-4` | as small as it gets. Much slower, and whoever unpacks it has to do the same work again. Off until you switch it on in the settings |
+| **Ultra** `-4` | as small as it gets. Much slower, and whoever unpacks it has to do the same work again: that takes up to eight times as long as with Maximum. Off until you switch it on in the settings. It is new, so test an archive that matters once you have made it (`furl t`, or "Test archive") |
 
 ## Versions of a folder
 
@@ -120,8 +120,8 @@ There is a package for ARM64 as well, for servers and small computers with such 
 
 ## Limits
 
-- Archives of a new version may need the newest Furl. It opens all that older versions have made.
+- Archives made by Furl 1.6 or a later version need Furl 1.6 at least. It opens all that older versions have made.
 - Furl opens archives in several parts, but does not make them.
 - A damaged place in an archive costs all files that need it. All others come out, and Furl names those that are lost.
-- **Memory** for several gigabytes with 32 threads: up to 2.4 GB to pack at `-1`, 2.8 GB at `-2`, 4.3 GB at `-3`, and up to 2.2 GB to unpack. With four threads (`-t 4`) it is about half.
+- **Memory:** a folder of 5.9 GB took, with 24 threads, 1.1 GB to pack at `-1`, 1.5 GB at `-2`, 2.0 GB at `-3` and 2.4 GB at `-4`, and up to 2.3 GB to unpack. Fewer threads take less: with four (`-t 4`) it was 1.3 GB at `-2`.
 - Owners, access lists and other names of the same file (hard links) are not kept as such.

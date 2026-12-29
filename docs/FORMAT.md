@@ -50,8 +50,7 @@ is changed, unless it keeps versions.
 
 **Which Furl.** The three bytes behind the flags are for people, and for a later Furl that knows of a mistake of an earlier one. They are no reason to refuse an archive, whatever they are. In archives that keep versions the header says who has written it, and its copy on each page who has written that page.
 
-**Versions.** Furl reads all versions and writes the latest one, 5; no released version of Furl does that yet, 1.5 writes version 4. Older versions of Furl say that such an archive was made by
-a newer one. Up to 1.4 an archive had the first version that could say all there was to say: version 2 (Furl 1.3) as soon as a
+**Versions.** Furl reads all versions and writes the latest one, 5, from 1.6 on; 1.5 writes version 4. Older versions of Furl say that such an archive was made by a newer one. Up to 1.4 an archive had the first version that could say all there was to say: version 2 (Furl 1.3) as soon as a
 group copied something from another one, which takes more than one group, so more than 256 MB of files; it lists copies in
 another order, allows larger groups, and packs long metadata in parts. Version 3 (Furl 1.4) as soon as something that
 was packed in a file had been opened, see "Streams that are made again". Everything else is the same in these three.

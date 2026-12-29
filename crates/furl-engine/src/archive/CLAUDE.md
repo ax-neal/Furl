@@ -154,9 +154,8 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 **Old archives**
 - Every archive that a released version of Furl has made must open for ever; `released_archives` in `tests/archives.rs` tries some of each. Older versions of Furl need not
   open new ones, so up to version 5 archives always had the latest version of the format.
-- Version 4 is out with Furl 1.5.0 and stays as it is. Version 5 is what this branch writes: LZ of the latest `Vintage`, `Codec::Mixed`, `Codec::Columns`, pictures without the filters of their lines, metadata of kind `MATCHED`. Until a released version writes it, it may still change; its frozen
-  examples are written anew with `FURL_FREEZE=1` then.
-
+- Version 4 is out with Furl 1.5.0 and version 5 with 1.6.0, and both stay as they are: LZ of the latest `Vintage`, `Codec::Mixed`, `Columns`, `Foretold` and `Weighed`, pictures without the filters of their lines, metadata of kind `MATCHED`. If a `frozen_*` test or one with archives of
+  released versions fails, the change is wrong.
 - **Whoever adds version 6** writes it only into archives that have something in them that version 5 does not know, and 5 into all others, so that Furl 1.6 opens those (`oldest_version_for` begins with that). A codec, a vintage, a manner of a packer or a value within a codec that Furl 1.6 has never
   seen is something new: it takes that for damage. An archive that keeps versions says 6 before a page counts that needs it (`renew_header`), or Furl 1.6 would go back to the page before and write over the new one.
 - The header says which Furl has written an archive, and each page of one that keeps versions as well (`Header::program`). If a mistake of a certain Furl comes to light, look there. It is never a reason to refuse anything.

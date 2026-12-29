@@ -174,7 +174,7 @@ fn damaged_input() {
     }
 }
 
-/// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
+/// Archives have such blocks in them: they can be read for ever. Furl 1.6.0 has made the first ones, so nobody writes this file anew.
 #[test]
 fn frozen_records() {
     // by whole numbers alone: tables with records of several sizes, something like instructions, long repeats, and bytes that nobody can foretell
