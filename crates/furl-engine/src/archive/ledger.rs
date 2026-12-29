@@ -189,29 +189,32 @@ impl Ledger {
         let mut pages = [0; 2 * PAGE];
         file.read_at(start + PAGE as u64, &mut pages)?;
         let (mut all, mut fault) = (Vec::new(), None);
-        for page in pages.chunks(PAGE) {
+        // Neither of these can be read: a checksum that is wrong, and a page that is complete, but cannot be opened, because somebody has changed it.
+        let (mut broken, mut changed) = ([false; 2], [false; 2]);
+        for (i, page) in pages.chunks(PAGE).enumerate() {
             match Self::unpack(page, header, cipher, file.path()) {
-                Ok(x) => all.extend(x),
-                Err(e) => fault = Some((e, u64::from_le_bytes(page[8..16].try_into().unwrap()))),
+                Ok(Some(x)) => all.push((x, i)),
+                Ok(None) => broken[i] = true,
+                Err(e) => (changed[i], fault) = (true, Some(e)),
             }
         }
-        all.sort_by_key(|x: &Self| core::cmp::Reverse(x.count));
-        let Some(newest) = all.first() else { return Err(fault.map_or_else(|| corrupt(file.path()), |x| x.0)) };
-        // One that is complete, but cannot be opened with the password that opens the other one, has been changed by somebody.
-        let was_changed = fault.is_some_and(|x| x.1 > newest.count);
+        all.sort_by_key(|(x, _)| core::cmp::Reverse(x.count));
+        let Some((newest, right)) = all.first() else { return Err(fault.unwrap_or_else(|| corrupt(file.path()))) };
         // Of a page that cannot be read it matters whether it was the newer one. If its count is the next one, it was. Otherwise the file tells: what is new
         // goes behind all that the page before knows of. If there is nothing, only the older page is damaged, which nobody needs any more.
         let goes_on = file_size.saturating_sub(start) > newest.end;
-        let broken = pages.chunks(PAGE).any(|page| {
-            let number = |i: usize| u64::from_le_bytes(page[i..i + 8].try_into().unwrap());
-            let is_empty = page[..COPY].iter().all(|&b| b == 0);
-            let has_a_copy = page[COPY..].iter().any(|&b| b != 0);
-            // With nothing but a copy of the header somebody was about to write it, see `renew_header`: there has never been such a state.
-            let was_never_written = is_empty && (has_a_copy || newest.count == 1);
-            let is_right = number(0) == hash_leaf(&page[8..], 0);
-            !is_right && !was_never_written && (number(8) == newest.count.wrapping_add(1) || goes_on)
-        });
-        Ok((all, broken || was_changed))
+        let (page, other) = (&pages[(1 - right) * PAGE..][..PAGE], &pages[right * PAGE..][..PAGE]);
+        let count = u64::from_le_bytes(page[8..16].try_into().unwrap());
+        // With nothing but the copy of a header that the other page does not have, somebody was about to write it for the first time in this version of the format, see `renew_header`.
+        let (is_empty, copy) = (page[..COPY].iter().all(|&b| b == 0), &page[COPY..]);
+        let is_new_copy = copy != &other[COPY..] && copy.iter().any(|&b| b != 0);
+        let was_never_written = is_empty && (is_new_copy || newest.count == 1 && copy.iter().all(|&b| b == 0));
+        // whoever has changed a page can give it any count
+        let is_newer = match (broken[1 - right], changed[1 - right]) {
+            (true, _) => !was_never_written && (count == newest.count.wrapping_add(1) || goes_on),
+            (_, is_changed) => is_changed && (count > newest.count || goes_on),
+        };
+        Ok((all.into_iter().map(|x| x.0).collect(), is_newer))
     }
 }
 /// Cuts an archive to the size that it had if nothing has come of what was written behind it. That can end in many ways, also in the middle

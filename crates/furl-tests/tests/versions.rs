@@ -1157,6 +1157,117 @@ fn a_new_version_of_what_is_damaged() {
     assert!(load(&archive)[..] == bad[..], "the archive is not what it was");
 }
 
+/// Whatever becomes of the newest page of an archive with versions: the state before counts, Furl says that there was a newer one, in one message, the next version puts that right and gets a number of its own. If only
+/// the older page is not right, nobody needs to know. With and without a password, in an archive of this version, and in one of version 4 that has been changed once: its header and its newest page are of this one, the
+/// older page is not.
+#[test]
+fn newest_pages_that_are_not_right() {
+    const HEADER: usize = 64;
+    const PAGE: usize = 4096;
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("newest-page"), Content::new("newest-page"));
+    let number = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+    for (password, from) in
+        [("", None), ("secret", None), ("", Some("1.5.0-2-versions")), ("secret", Some("1.5.0-3-versions-secret"))]
+    {
+        let name = format!("{from:?} with {password:?}");
+        let archive = s.join("a.furl");
+        fs::remove_file(&archive).ok();
+        let options = CreateOptions { password: password.into(), level: Level::Fast, ..Default::default() };
+        let folder = s.fresh();
+        let keep = |archive: &Path| keep(archive, &folder, &options);
+        match from {
+            Some(old) => save(&archive, load(format!("tests/released/{old}.furl"))),
+            None => {
+                for i in 0..2 {
+                    save(folder.join(format!("{i}")), c.make(Kind::Text, 50_000));
+                    good(keep(&archive), &name);
+                }
+            }
+        }
+        let before = load(&archive);
+        save(folder.join("one more"), c.make(Kind::Random, 50_000));
+        good(keep(&archive), &name);
+        let after = load(&archive);
+        let (new, old) =
+            if number(&after, PAGE + 8) > number(&after, 2 * PAGE + 8) { (PAGE, 2 * PAGE) } else { (2 * PAGE, PAGE) };
+        assert!(after[new..new + PAGE] != before[new..new + PAGE] && after[old..old + PAGE] == before[old..old + PAGE]);
+        let versions = |a: &dyn Archive| a.info().versions.iter().map(|v| v.number).collect::<Vec<_>>();
+        let all = versions(&*good(open_with(&archive, password), &name));
+        let (last, earlier) = all.split_last().unwrap();
+        let bad = s.join("bad.furl");
+        let try_it = |what: &str, change: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = after.clone();
+            change(&mut bytes);
+            save(&bad, bytes);
+            (format!("{name}, {what}"), open_with(&bad, password))
+        };
+        // the page as it is, but for something that somebody has done to it, with a checksum that is right again
+        let sealed = |change: fn(&mut [u8])| {
+            move |b: &mut Vec<u8>| {
+                let page = &mut b[new..new + PAGE];
+                change(page);
+                let check = hash_leaf(&page[8..], 0);
+                page[..8].copy_from_slice(&check.to_le_bytes());
+            }
+        };
+        let is_lost = |what: &str, change: &dyn Fn(&mut Vec<u8>)| {
+            let (what, a) = try_it(what, change);
+            let a = good(a, &what);
+            assert!(a.info().damaged && !a.info().flaw.is_empty(), "{what}: nobody says so");
+            assert_eq!(versions(&*a), earlier, "{what}");
+            assert_eq!(a.check().err().map(|e| e.code), Some(Errc::Corrupt), "{what}");
+            drop(a);
+            let r = good(keep(&bad), &what);
+            assert!(r.stale.is_some() && r.skipped.len() == 1, "{what}: {:?}", r.skipped);
+            assert!(r.version.unwrap().number > *last, "{what}: a number that another version may have had");
+            let a = good(open_with(&bad, password), &what);
+            assert!(!a.info().damaged && versions(&*a).len() == all.len(), "{what}: it is not put right");
+            good(a.check(), &what);
+        };
+        for at in [0, 8, 15, 16, 20, 100, PAGE - HEADER, PAGE - 1] {
+            is_lost(&format!("a wrong bit at {at}"), &|b| b[new + at] ^= 4);
+        }
+        is_lost("zeros", &|b| b[new..new + PAGE].fill(0));
+        is_lost("something else", &|b| {
+            b[new..new + PAGE].iter_mut().enumerate().for_each(|(i, x)| *x = (i * 7 % 251) as u8)
+        });
+        is_lost("some of the page before", &|b| b[new + 24..new + 90].copy_from_slice(&before[new + 24..new + 90]));
+        is_lost("what is new is cut off", &|b| b.truncate(before.len() + 100));
+        is_lost("what is new is something else", &|b| b[before.len()..].fill(1));
+        if from.is_none() {
+            // here nobody was about to write a header of a new version
+            is_lost("nothing but a copy of the header", &|b| b[new..new + PAGE - HEADER].fill(0));
+        }
+        if !password.is_empty() {
+            is_lost("another count", &sealed(|p| p[8] ^= 64));
+            is_lost("no count at all", &sealed(|p| p[8..16].fill(0)));
+            is_lost("the highest count", &sealed(|p| p[8..16].fill(0xff)));
+            is_lost("other contents", &sealed(|p| p[30] ^= 1));
+            is_lost("no copy", &sealed(|p| p[PAGE - HEADER..].fill(0)));
+        }
+        let changes: [(&str, &dyn Fn(&mut Vec<u8>)); 4] = [
+            ("as it was", &|_| ()),
+            ("the older page is damaged", &|b| b[old + 30] ^= 1),
+            ("the older page is gone", &|b| b[old..old + PAGE].fill(0)),
+            ("the older page has only a copy", &|b| b[old..old + PAGE - HEADER].fill(0)),
+        ];
+        for (what, change) in changes {
+            let (what, a) = try_it(what, change);
+            let a = good(a, &what);
+            assert!(!a.info().damaged && versions(&*a) == all, "{what}: {}", a.info().flaw);
+            good(a.check(), &what);
+        }
+        for (what, size) in [("both pages", after.len()), ("no pages", PAGE), ("half a page", PAGE + 100)] {
+            let (what, a) = try_it(what, &|b| {
+                (b[old + 30], b[new + 30]) = (b[old + 30] ^ 1, b[new + 30] ^ 1);
+                b.truncate(size);
+            });
+            fails(a.map(drop), Errc::Corrupt, &what);
+        }
+    }
+}
+
 /// A page that is encrypted knows the header of its archive. Whoever does not have the password cannot give it another one, or have it pass for a page of an older version, which knows none.
 /// A page that Furl 1.5 has written goes on counting until the next one is there.
 #[test]

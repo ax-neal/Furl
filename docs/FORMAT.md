@@ -80,7 +80,8 @@ What something is and where it belongs is authenticated along with it, so nothin
 
 "The header" is its first 56 bytes without the checksum of the index, so six numbers. Nobody can change it without the password then, or say that the index lies elsewhere. An update keeps old groups as they are, so for
 blocks it is the vintage of their group that counts, 2 or an older one. A page of version 4 has zeros where later ones have the copy, and can still be the one that counts when the header says 5 already. The copy on an encrypted page has to be the
-header of the archive, but its version may be a lower one. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it: the older page counts, and the archive is damaged. What none of this prevents:
+header of the archive, but its version may be a lower one. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it. The other page counts then. Was that one the older one, which a higher
+count tells, or that the file goes on behind what it knows of, there was a newer state that nobody can read, as with a page whose checksum is wrong. What none of this prevents:
 whoever has a copy of an earlier state of an archive can put that back as a whole.
 
 **Archives that unpack themselves** (`archive/program.rs`, usually called "name.furl.exe") are a program with an archive behind it:
@@ -170,7 +171,7 @@ to that page while it is being written. If the newer page is right but what it t
 
 If the checksum of a page is wrong, it was the newer one if its count is one higher than that of the other page, or if the file goes on behind the place where the other page says that the next data goes.
 Then the other page counts, and there was a newer state that nobody can read: either the power went off while its page was written, or the page is damaged. Nothing in the file tells which, so Furl says both.
-Otherwise it was the older page, and nothing is missing. A page full of zeros beside one with the count 1 has never been written, and neither has one with nothing but a copy of the header, see below. The next version after a state that is lost leaves out one number, as that state may have had
+Otherwise it was the older page, and nothing is missing. A page full of zeros beside one with the count 1 has never been written, and neither has one with nothing but a copy of a header that the other page does not have, see below. The next version after a state that is lost leaves out one number, as that state may have had
 a version of its own.
 
 **The header is written once more.** A reader that does not know what is new in a later version of the format would take it for such damage, go on from the older page, and write over the new version the next time. So
