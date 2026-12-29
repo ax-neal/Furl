@@ -86,17 +86,17 @@ You choose how much time Furl may take.
 | JPEG photographs | hardly smaller | hardly smaller | about a fifth smaller |
 
 <!-- evidence: how-levels -->
-| | Fast (`-1`) | Balanced (`-2`) | Maximum (`-3`) | zstd | 7-Zip Ultra |
-|---|---:|---:|---:|---:|---:|
-| 101 MB of source code | 22.6 MB in 0.16 s | 18.1 MB in 0.64 s | 17.5 MB in 0.98 s | 26.5 MB in 0.54 s | 20.0 MB in 23.8 s |
-| A folder of 5.9 GB | 1,210 MB in 3.19 s | 785 MB in 11.8 s | 764 MB in 22.3 s | 1,680 MB in 8.86 s | 947 MB in 231 s |
+| | Fast (`-1`) | Balanced (`-2`) | Maximum (`-3`) | Ultra (`-4`) | zstd | 7-Zip Ultra |
+|---|---:|---:|---:|---:|---:|---:|
+| 101 MB of source code | 22.0 MB in 0.17 s | 17.8 MB in 0.58 s | 17.1 MB in 0.92 s | 15.0 MB in 1.37 s | 26.5 MB in 0.54 s | 20.0 MB in 23.8 s |
+| A folder of 5.9 GB | 1,203 MB in 3.49 s | 783 MB in 12.9 s | 763 MB in 23.4 s | 734 MB in 57.3 s | 1,680 MB in 9.07 s | 947 MB in 231 s |
 
-Measured with Furl 1.5.6 on a PC with 12 cores. zstd is made for speed and runs at its default here, 7-Zip Ultra is 7-Zip at its strongest (`-mx9`). [BENCHMARKS.md](BENCHMARKS.md) has all numbers.
+Measured with Furl 1.6.0 on a PC with 12 cores. zstd is made for speed and runs at its default here, 7-Zip Ultra is 7-Zip at its strongest (`-mx9`). [BENCHMARKS.md](BENCHMARKS.md) has all numbers.
 <!-- end -->
 
 A fourth level, **Ultra** (`-4`), is new with version 1.6. It does what Maximum does and also foretells text letter by letter and programs bit by bit. That makes
 source code another tenth smaller, and programs 5 to 9 %. But packing takes longer, and so does unpacking, up to eight times as long. The app only offers it
-after you have switched it on in the settings.
+after you have switched it on in the settings. One exception so far: large texts in a natural language, such as a copy of Wikipedia, get smaller with Maximum.
 
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to pack them nearly as thoroughly as Maximum.
 
@@ -299,7 +299,7 @@ To do the work of another packer again takes long, also when unpacking. Balanced
 and an eighth of the size of all files. Maximum opens all that it can.
 
 <!-- evidence: how-packed -->
-Of 260 MB of software packages Balanced makes 220 MB in 0.52 s, Maximum 110 MB in 6.22 s, and 7-Zip at its strongest 228 MB in 23.5 s.
+Of 260 MB of software packages Balanced makes 220 MB in 0.54 s, Maximum 109 MB in 5.87 s, and 7-Zip at its strongest 228 MB in 23.5 s.
 <!-- end -->
 
 In the source: [`opened.rs`](../crates/furl-engine/src/archive/opened.rs), [`codec/replay`](../crates/furl-engine/src/codec/replay).
@@ -417,7 +417,7 @@ In the source: [`crypto.rs`](../crates/furl-engine/src/archive/crypto.rs).
 ## Where is the catch?
 
 <!-- evidence: how-catch -->
-In the [benchmarks](BENCHMARKS.md) Balanced makes archives that are 5 % smaller than those of 7-Zip at its strongest, on average for data that its methods were not chosen with. Packing takes from 39 % less to 67 % more time than with zstd at its default. Four things make that possible:
+In the [benchmarks](BENCHMARKS.md) Balanced makes archives that are 5 % smaller than those of 7-Zip at its strongest, on average for data that its methods were not chosen with. Packing takes from 42 % less to 67 % more time than with zstd at its default. Four things make that possible:
 <!-- end -->
 
 - **All cores work.** The PC in the benchmarks has 12, and Furl uses them all. zstd at its default uses up to four threads. (A **thread** is one line of work;
@@ -442,9 +442,9 @@ What you pay:
 Where others are better:
 
 <!-- evidence: how-tar -->
-- **Source code in one `tar` file:** Balanced makes it 10 % larger than 7-Zip at its strongest, and takes 38 % longer than zstd.
+- **Source code in one `tar` file:** Balanced makes it 10 % larger than 7-Zip at its strongest, and takes 35 % longer than zstd.
 <!-- end -->
-- **Folders with only one kind of text,** above all XML, C headers and HTML: 7-Zip has a method for text, PPMd, that can beat Furl there.
+- **Folders with only one kind of text,** above all XML, C headers and HTML: 7-Zip has a method for text, PPMd, that can beat Furl there, though not at Ultra.
 - **Speed above all:** zstd packs single files sooner with `-1`, and some also with all threads (`-T0`), into larger archives. Maximum always takes longer to
   pack than zstd at its default, and often to unpack.
 - **Many small files and a virus scanner:** it was off in the benchmarks. The one of Windows holds up programs that nobody has signed, like Furl, so thousands

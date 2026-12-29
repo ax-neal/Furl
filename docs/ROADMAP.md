@@ -30,8 +30,10 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 
 **Everywhere**
 
-- [ ] [#18](https://github.com/rockenrooster/Furl/issues/18): processors that have AVX but no AVX2 (Intel Sandy Bridge and Ivy Bridge), with the same download. Furl looks at the processor and loads a second build of itself. The author of [#16](https://github.com/rockenrooster/Furl/pull/16) tries it on such a PC before it is released
+- [ ] [#18](https://github.com/rockenrooster/Furl/issues/18): processors without AVX2, with the same download. That goes back to 2009, and many cheap laptops of today have none either. Furl looks at the processor and loads a second build of itself; archives are the same, and most things take 10 to 20 % longer there. Being built, for the next version. The author of [#16](https://github.com/rockenrooster/Furl/pull/16) tries it on such a PC before it is released
 - [x] 7z archives that were made with additional codecs for 7-Zip (the owner on 29 December): with Zstandard they open since 1.6, and a method that Furl does not know is no longer called damage. Brotli, LZ4, LZ5, Lizard, Density and ZPAQ are not known yet
+- [ ] Tell faulty memory from a damaged archive: a file whose checksum does not agree is unpacked once more, and if it is right then, Furl says that the memory of the PC may be faulty. While 1.6 was measured, exactly that cost an afternoon
+- [ ] Archives on a disk with bad sectors: everything that can still be read comes out
 - [ ] Repair damaged archives: some percent more in an archive, from which Furl makes damaged places good again
 - [ ] An own decoder for `.lz4`, so that no other library is needed for it
 - [ ] [#13](https://github.com/rockenrooster/Furl/issues/13): somebody who speaks Chinese reads the translation

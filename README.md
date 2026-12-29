@@ -12,14 +12,15 @@ It opens ZIP, 7z, RAR, TAR and many other archives as well.
 <!-- evidence: graph-overview -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img alt="What becomes of 1 GB. Furl Fast: size 257 MB, time to pack 1.45 s, time to unpack 1.43 s; Furl Balanced: size 221 MB, time to pack 3.36 s, time to unpack 2.48 s; Furl Maximum: size 199 MB, time to pack 9.48 s, time to unpack 3.63 s; zstd: size 326 MB, time to pack 2.36 s, time to unpack 2.92 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="docs/images/overview-light.svg">
+  <img alt="What becomes of 1 GB. Furl Fast: size 257 MB, time to pack 1.55 s, time to unpack 1.52 s; Furl Balanced: size 220 MB, time to pack 3.37 s, time to unpack 2.61 s; Furl Maximum: size 197 MB, time to pack 9.42 s, time to unpack 3.65 s; Furl Ultra: size 172 MB, time to pack 14.4 s, time to unpack 10.5 s; zstd: size 326 MB, time to pack 2.44 s, time to unpack 3.11 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="docs/images/overview-light.svg">
 </picture>
 <!-- end -->
 
 <!-- evidence: levels -->
-- **Balanced**, the default: 6 % smaller than 7-Zip at its strongest, packed 43 times as quickly and unpacked 5 times as quickly.
-- **Maximum:** 15 % smaller than 7-Zip at its strongest, packed 15 times as quickly.
+- **Balanced**, the default: 7 % smaller than 7-Zip at its strongest, packed 43 times as quickly and unpacked 4 times as quickly.
+- **Maximum:** 16 % smaller than 7-Zip at its strongest, packed 15 times as quickly.
 - **Fast:** 21 % smaller than zstd, and quicker both ways.
+- **Ultra,** if you switch it on: 27 % smaller than 7-Zip at its strongest. It takes longer, to unpack as well.
 <!-- end -->
 
 **It depends on your files:**
@@ -27,7 +28,7 @@ It opens ZIP, 7z, RAR, TAR and many other archives as well.
 <!-- evidence: graph-kinds -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kinds-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −17 %; Sound: Balanced −10 %; Office files, PDF, mail: Balanced −9 %; Databases, science, maps: Balanced −5 %; Photographs and pictures: Balanced −4 %; Games and 3D: Balanced −3 %; Other text (JSON, XML, logs): Balanced −1 %; Source code: Balanced −1 %; Windows and Linux programs: Balanced +2 %; Fonts and translations: Balanced +5 %; Video: Balanced +6 %; Programs for ARM, Java, web: Balanced +9 %" src="docs/images/kinds-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −18 %; Office files, PDF, mail: Balanced −11 %; Sound: Balanced −10 %; Photographs and pictures: Balanced −7 %; Other text (JSON, XML, logs): Balanced −6 %; Databases, science, maps: Balanced −6 %; Games and 3D: Balanced −6 %; Source code: Balanced −4 %; Windows and Linux programs: Balanced +1 %; Fonts and translations: Balanced +4 %; Video: Balanced +6 %; Programs for ARM, Java, web: Balanced +7 %" src="docs/images/kinds-light.svg">
 </picture>
 <!-- end -->
 

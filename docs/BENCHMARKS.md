@@ -5,14 +5,15 @@ How small, how fast, and how much memory: Furl beside 7-Zip and zstd. Everything
 <!-- evidence: graph-overview -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/overview-dark.svg">
-  <img alt="What becomes of 1 GB. Furl Fast: size 257 MB, time to pack 1.45 s, time to unpack 1.43 s; Furl Balanced: size 221 MB, time to pack 3.36 s, time to unpack 2.48 s; Furl Maximum: size 199 MB, time to pack 9.48 s, time to unpack 3.63 s; zstd: size 326 MB, time to pack 2.36 s, time to unpack 2.92 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="images/overview-light.svg">
+  <img alt="What becomes of 1 GB. Furl Fast: size 257 MB, time to pack 1.55 s, time to unpack 1.52 s; Furl Balanced: size 220 MB, time to pack 3.37 s, time to unpack 2.61 s; Furl Maximum: size 197 MB, time to pack 9.42 s, time to unpack 3.65 s; Furl Ultra: size 172 MB, time to pack 14.4 s, time to unpack 10.5 s; zstd: size 326 MB, time to pack 2.44 s, time to unpack 3.11 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="images/overview-light.svg">
 </picture>
 <!-- end -->
 
 <!-- evidence: levels -->
-- **Balanced**, the default: 6 % smaller than 7-Zip at its strongest, packed 43 times as quickly and unpacked 5 times as quickly.
-- **Maximum:** 15 % smaller than 7-Zip at its strongest, packed 15 times as quickly.
+- **Balanced**, the default: 7 % smaller than 7-Zip at its strongest, packed 43 times as quickly and unpacked 4 times as quickly.
+- **Maximum:** 16 % smaller than 7-Zip at its strongest, packed 15 times as quickly.
 - **Fast:** 21 % smaller than zstd, and quicker both ways.
+- **Ultra,** if you switch it on: 27 % smaller than 7-Zip at its strongest. It takes longer, to unpack as well.
 <!-- end -->
 
 ## By kind of file
@@ -20,7 +21,7 @@ How small, how fast, and how much memory: Furl beside 7-Zip and zstd. Everything
 <!-- evidence: graph-kinds-levels -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/kinds-levels-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −17 %, Maximum −22 %; Sound: Balanced −10 %, Maximum −10 %; Office files, PDF, mail: Balanced −9 %, Maximum −20 %; Databases, science, maps: Balanced −5 %, Maximum −9 %; Photographs and pictures: Balanced −4 %, Maximum −7 %; Games and 3D: Balanced −3 %, Maximum −6 %; Other text (JSON, XML, logs): Balanced −1 %, Maximum −2 %; Source code: Balanced −1 %, Maximum −2 %; Windows and Linux programs: Balanced +2 %, Maximum −7 %; Fonts and translations: Balanced +5 %, Maximum −0.8 %; Video: Balanced +6 %, Maximum −3 %; Programs for ARM, Java, web: Balanced +9 %, Maximum −1 %" src="images/kinds-levels-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra?. Packages, packed files: Balanced −18 %, Maximum −23 %, Ultra −30 %; Office files, PDF, mail: Balanced −11 %, Maximum −21 %, Ultra −31 %; Sound: Balanced −10 %, Maximum −10 %, Ultra −13 %; Photographs and pictures: Balanced −7 %, Maximum −10 %, Ultra −17 %; Other text (JSON, XML, logs): Balanced −6 %, Maximum −7 %, Ultra −24 %; Databases, science, maps: Balanced −6 %, Maximum −10 %, Ultra −18 %; Games and 3D: Balanced −6 %, Maximum −9 %, Ultra −19 %; Source code: Balanced −4 %, Maximum −4 %, Ultra −21 %; Windows and Linux programs: Balanced +1 %, Maximum −8 %, Ultra −20 %; Fonts and translations: Balanced +4 %, Maximum −2 %, Ultra −13 %; Video: Balanced +6 %, Maximum −3 %, Ultra −3 %; Programs for ARM, Java, web: Balanced +7 %, Maximum −3 %, Ultra −15 %" src="images/kinds-levels-light.svg">
 </picture>
 <!-- end -->
 
@@ -31,7 +32,7 @@ Files that nobody could have made Furl for: they were collected after its method
 <!-- evidence: graph-public -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra?. 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %; Recorded sounds (WAV): Balanced −35 %, Maximum −36 %; Photographs (PNG): Balanced −12 %, Maximum −15 %; A large table of numbers: Balanced −10 %, Maximum −17 %; A neural network: Balanced −7 %, Maximum −7 %; Log files of servers: Balanced −6 %, Maximum −15 %; PDF and Office files: Balanced −3 %, Maximum −19 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %; A system, Ubuntu: Balanced +2 %, Maximum −16 %; A 3D scan: Balanced +3 %, Maximum +2 %; A game: Balanced +4 %, Maximum −3 %; Wikipedia as text: Balanced +5 %, Maximum −7 %; Source code of Linux: Balanced +13 %, Maximum −1 %; A program with its libraries: Balanced +18 %, Maximum −6 %" src="images/public-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra?. 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %, Ultra −53 %; Recorded sounds (WAV): Balanced −35 %, Maximum −35 %, Ultra −36 %; Photographs (PNG): Balanced −11 %, Maximum −20 %, Ultra −22 %; A large table of numbers: Balanced −10 %, Maximum −17 %, Ultra −37 %; A neural network: Balanced −7 %, Maximum −7 %, Ultra −7 %; Log files of servers: Balanced −6 %, Maximum −15 %, Ultra −52 %; PDF and Office files: Balanced −4 %, Maximum −21 %, Ultra −28 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %, Ultra −24 %; A system, Ubuntu: Balanced +1 %, Maximum −17 %, Ultra −22 %; A game: Balanced +3 %, Maximum −4 %, Ultra −16 %; A 3D scan: Balanced +4 %, Maximum +2 %, Ultra −27 %; Wikipedia as text: Balanced +5 %, Maximum −7 %, Ultra −1 %; Source code of Linux: Balanced +13 %, Maximum −2 %, Ultra −19 %; A program with its libraries: Balanced +15 %, Maximum −7 %, Ultra −10 %" src="images/public-light.svg">
 </picture>
 <!-- end -->
 
@@ -42,7 +43,7 @@ Collections that others have made and published. [What is in them, ten more prog
 <!-- evidence: graph-memory -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/memory-dark.svg">
-  <img alt="How much memory it takes. Furl Fast: to pack 247 MB, to unpack 188 MB; Furl Balanced: to pack 442 MB, to unpack 245 MB; Furl Maximum: to pack 818 MB, to unpack 351 MB; zstd: to pack 76.0 MB, to unpack 13.5 MB; 7-Zip: to pack 599 MB, to unpack 159 MB; 7-Zip Ultra: to pack 1,151 MB, to unpack 158 MB" src="images/memory-light.svg">
+  <img alt="How much memory it takes. Furl Fast: to pack 241 MB, to unpack 179 MB; Furl Balanced: to pack 388 MB, to unpack 237 MB; Furl Maximum: to pack 602 MB, to unpack 320 MB; Furl Ultra: to pack 480 MB, to unpack 248 MB; zstd: to pack 75.8 MB, to unpack 13.5 MB; 7-Zip: to pack 599 MB, to unpack 159 MB; 7-Zip Ultra: to pack 1,151 MB, to unpack 158 MB" src="images/memory-light.svg">
 </picture>
 <!-- end -->
 
@@ -53,14 +54,14 @@ Furl takes several times as much as zstd. For very large folders it is a few gig
 <!-- evidence: graph-threads-pack -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/threads-pack-dark.svg">
-  <img alt="Packing with few threads. Furl Balanced: 1 thread 2.30 s, 4 threads 0.66 s, all 24 0.27 s; zstd: 1 thread 0.36 s, 4 threads 0.16 s, all 24 0.17 s; 7-Zip Ultra: 1 thread 36.9 s, 4 threads 24.3 s, all 24 24.7 s" src="images/threads-pack-light.svg">
+  <img alt="Packing with few threads. Furl Balanced: 1 thread 2.13 s, 4 threads 0.61 s, all 24 0.25 s; zstd: 1 thread 0.37 s, 4 threads 0.16 s, all 24 0.17 s; 7-Zip Ultra: 1 thread 39.6 s, 4 threads 25.8 s, all 24 24.7 s" src="images/threads-pack-light.svg">
 </picture>
 <!-- end -->
 
 <!-- evidence: graph-threads-unpack -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/threads-unpack-dark.svg">
-  <img alt="Unpacking with few threads. Furl Balanced: 1 thread 1.02 s, 4 threads 0.30 s, all 24 0.12 s; zstd: 1 thread 0.16 s, 4 threads 0.16 s, all 24 0.15 s; 7-Zip Ultra: 1 thread 0.73 s, 4 threads 0.76 s, all 24 0.75 s" src="images/threads-unpack-light.svg">
+  <img alt="Unpacking with few threads. Furl Balanced: 1 thread 1.08 s, 4 threads 0.31 s, all 24 0.12 s; zstd: 1 thread 0.17 s, 4 threads 0.16 s, all 24 0.16 s; 7-Zip Ultra: 1 thread 0.77 s, 4 threads 0.79 s, all 24 0.75 s" src="images/threads-unpack-light.svg">
 </picture>
 <!-- end -->
 
@@ -71,7 +72,7 @@ Furl does more with your files than zstd, and is quick because it uses all cores
 <!-- evidence: graph-fit -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/fit-dark.svg">
-  <img alt="Data that Furl was made with, and other data. 6 sets that it was made with: Balanced −8 %, Maximum −25 %; 7 other sets of ours: Balanced −5 %, Maximum −16 %; 14 public collections: Balanced −6 %, Maximum −15 %" src="images/fit-light.svg">
+  <img alt="Data that Furl was made with, and other data. 6 sets that it was made with: Balanced −9 %, Maximum −27 %, Ultra −32 %; 7 other sets of ours: Balanced −5 %, Maximum −17 %, Ultra −22 %; 14 public collections: Balanced −7 %, Maximum −16 %, Ultra −27 %" src="images/fit-light.svg">
 </picture>
 <!-- end -->
 
@@ -82,7 +83,7 @@ Nothing out of these files is built into Furl, no dictionary and no list of word
 ## All tables
 
 <!-- evidence: measured-with -->
-Our own sets, with Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7.
+Our own sets, with Furl 1.6.0, 7-Zip 26.06 and zstd 1.5.7.
 <!-- end -->
 
 <!-- evidence: own-tables -->
@@ -93,10 +94,11 @@ The well-known mixture of texts, tables, programs and pictures as one TAR file.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 57,500,354 | 27.13 % | 0.141 / 0.147 s | 1,503 | 0.088 / 0.089 s | 2,409 | 212 / 281 MB |
-| **Furl -2** (default) | 48,050,559 | 22.67 % | 0.289 / 0.303 s | 733 | 0.181 / 0.185 s | 1,171 | 470 / 465 MB |
-| Furl -3 | 42,358,830 | 19.99 % | 1.285 / 1.306 s | 165 | 0.327 / 0.331 s | 648 | 1,404 / 930 MB |
-| zstd (default, -3) | 66,218,492 | 31.24 % | 0.279 / 0.349 s | 760 | 0.215 / 0.217 s | 986 | 99 / 11 MB |
+| Furl -1 | 54,220,876 | 25.58 % | 0.145 / 0.146 s | 1,462 | 0.090 / 0.091 s | 2,355 | 209 / 269 MB |
+| **Furl -2** (default) | 45,204,701 | 21.33 % | 0.278 / 0.283 s | 762 | 0.179 / 0.186 s | 1,184 | 436 / 434 MB |
+| Furl -3 | 39,048,084 | 18.42 % | 1.002 / 1.006 s | 212 | 0.333 / 0.333 s | 636 | 1,019 / 784 MB |
+| Furl -4 | 36,145,843 | 17.05 % | 2.100 / 2.119 s | 101 | 1.298 / 1.326 s | 163 | 1,019 / 573 MB |
+| zstd (default, -3) | 66,218,492 | 31.24 % | 0.249 / 0.252 s | 851 | 0.215 / 0.216 s | 986 | 99 / 11 MB |
 | zstd -T0 | 66,218,492 | 31.24 % | 0.188 / 0.198 s | 1,127 | 0.215 / 0.219 s | 986 | 195 / 11 MB |
 | zstd -1 | 73,292,293 | 34.58 % | 0.143 / 0.144 s | 1,482 | 0.186 / 0.187 s | 1,140 | 34 / 9 MB |
 | zstd -19 -T0 | 52,849,006 | 24.93 % | 21.137 / 21.137 s | 10 | 0.259 / 0.259 s | 818 | 868 / 17 MB |
@@ -112,10 +114,11 @@ Of version 3.12.4.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 22,592,164 | 22.37 % | 0.160 / 0.165 s | 631 | 0.838 / 0.868 s | 121 | 266 / 288 MB |
-| **Furl -2** (default) | 18,114,226 | 17.93 % | 0.644 / 0.649 s | 157 | 0.934 / 0.970 s | 108 | 759 / 417 MB |
-| Furl -3 | 17,543,740 | 17.37 % | 0.983 / 1.024 s | 103 | 0.892 / 0.942 s | 113 | 955 / 584 MB |
-| tar + zstd (default, -3) | 26,524,223 | 26.26 % | 0.541 / 0.555 s | 187 | 2.012 / 2.103 s | 50 | 82 / 16 MB |
+| Furl -1 | 22,012,119 | 21.79 % | 0.168 / 0.173 s | 601 | 0.973 / 1.009 s | 104 | 275 / 289 MB |
+| **Furl -2** (default) | 17,847,314 | 17.67 % | 0.580 / 0.595 s | 174 | 1.073 / 1.183 s | 94 | 678 / 413 MB |
+| Furl -3 | 17,122,249 | 16.95 % | 0.916 / 0.920 s | 110 | 1.113 / 1.249 s | 91 | 684 / 568 MB |
+| Furl -4 | 14,983,004 | 14.83 % | 1.374 / 1.379 s | 74 | 1.309 / 1.416 s | 77 | 614 / 375 MB |
+| tar + zstd (default, -3) | 26,524,223 | 26.26 % | 0.535 / 0.543 s | 189 | 2.136 / 2.292 s | 47 | 82 / 16 MB |
 | tar + zstd -T0 | 26,524,223 | 26.26 % | 0.549 / 0.564 s | 184 | 2.040 / 2.334 s | 50 | 127 / 16 MB |
 | tar + zstd -1 | 28,484,886 | 28.20 % | 0.511 / 0.522 s | 198 | 2.051 / 2.247 s | 49 | 33 / 15 MB |
 | tar + zstd -19 -T0 | 21,071,312 | 20.86 % | 14.741 / 14.741 s | 7 | 2.141 / 2.141 s | 47 | 480 / 23 MB |
@@ -131,10 +134,11 @@ Of version 3.12.4.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 231,835,739 | 89.18 % | 0.242 / 0.249 s | 1,074 | 0.180 / 0.185 s | 1,444 | 584 / 507 MB |
-| **Furl -2** (default) | 219,811,369 | 84.55 % | 0.523 / 0.535 s | 497 | 0.323 / 0.348 s | 805 | 896 / 774 MB |
-| Furl -3 | 110,073,920 | 42.34 % | 6.220 / 6.274 s | 42 | 2.046 / 2.057 s | 127 | 2,875 / 1,713 MB |
-| tar + zstd (default, -3) | 236,523,062 | 90.98 % | 0.397 / 0.407 s | 655 | 0.524 / 0.552 s | 496 | 111 / 16 MB |
+| Furl -1 | 231,835,740 | 89.18 % | 0.218 / 0.225 s | 1,193 | 0.191 / 0.196 s | 1,361 | 533 / 479 MB |
+| **Furl -2** (default) | 219,699,057 | 84.51 % | 0.538 / 0.541 s | 483 | 0.325 / 0.333 s | 800 | 804 / 754 MB |
+| Furl -3 | 108,504,908 | 41.74 % | 5.865 / 5.912 s | 44 | 2.046 / 2.086 s | 127 | 1,775 / 1,344 MB |
+| Furl -4 | 98,180,467 | 37.77 % | 9.769 / 9.852 s | 27 | 5.451 / 5.477 s | 48 | 1,719 / 1,168 MB |
+| tar + zstd (default, -3) | 236,523,062 | 90.98 % | 0.385 / 0.395 s | 675 | 0.536 / 0.548 s | 485 | 102 / 16 MB |
 | tar + zstd -T0 | 236,523,062 | 90.98 % | 0.396 / 0.415 s | 656 | 0.527 / 0.534 s | 493 | 186 / 16 MB |
 | tar + zstd -1 | 244,791,485 | 94.16 % | 0.345 / 0.361 s | 754 | 0.496 / 0.529 s | 524 | 34 / 15 MB |
 | tar + zstd -19 -T0 | 228,584,719 | 87.93 % | 11.426 / 11.426 s | 23 | 0.526 / 0.526 s | 494 | 1,182 / 22 MB |
@@ -150,10 +154,11 @@ Of version 3.12.4.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 20,829,662 | 28.87 % | 0.115 / 0.117 s | 627 | 0.075 / 0.076 s | 962 | 305 / 249 MB |
-| **Furl -2** (default) | 19,791,211 | 27.43 % | 0.142 / 0.145 s | 508 | 0.097 / 0.097 s | 744 | 315 / 322 MB |
-| Furl -3 | 17,486,248 | 24.24 % | 0.510 / 0.521 s | 141 | 0.120 / 0.123 s | 601 | 685 / 354 MB |
-| tar + zstd (default, -3) | 31,680,159 | 43.91 % | 0.137 / 0.142 s | 527 | 0.099 / 0.103 s | 729 | 99 / 16 MB |
+| Furl -1 | 20,829,660 | 28.87 % | 0.109 / 0.111 s | 662 | 0.074 / 0.076 s | 975 | 267 / 239 MB |
+| **Furl -2** (default) | 19,485,761 | 27.01 % | 0.145 / 0.148 s | 498 | 0.098 / 0.099 s | 736 | 278 / 316 MB |
+| Furl -3 | 17,385,835 | 24.10 % | 0.429 / 0.440 s | 168 | 0.106 / 0.107 s | 681 | 454 / 323 MB |
+| Furl -4 | 16,571,603 | 22.97 % | 0.944 / 0.970 s | 76 | 0.658 / 0.683 s | 110 | 461 / 239 MB |
+| tar + zstd (default, -3) | 31,680,159 | 43.91 % | 0.137 / 0.142 s | 527 | 0.106 / 0.113 s | 681 | 99 / 16 MB |
 | tar + zstd -T0 | 31,680,159 | 43.91 % | 0.139 / 0.144 s | 519 | 0.098 / 0.108 s | 736 | 113 / 16 MB |
 | tar + zstd -1 | 35,558,240 | 49.29 % | 0.107 / 0.110 s | 674 | 0.095 / 0.100 s | 759 | 34 / 15 MB |
 | tar + zstd -19 -T0 | 25,517,796 | 35.37 % | 14.763 / 14.763 s | 5 | 0.129 / 0.129 s | 559 | 368 / 22 MB |
@@ -169,10 +174,11 @@ Of version 3.12.4.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 30,254,214 | 60.66 % | 0.073 / 0.075 s | 683 | 0.071 / 0.076 s | 703 | 203 / 128 MB |
-| **Furl -2** (default) | 30,228,210 | 60.60 % | 0.084 / 0.086 s | 594 | 0.073 / 0.074 s | 683 | 179 / 132 MB |
-| Furl -3 | 23,274,969 | 46.66 % | 0.489 / 0.494 s | 102 | 0.306 / 0.308 s | 163 | 404 / 169 MB |
-| tar + zstd (default, -3) | 41,580,732 | 83.36 % | 0.111 / 0.124 s | 449 | 0.122 / 0.129 s | 409 | 99 / 16 MB |
+| Furl -1 | 30,254,230 | 60.66 % | 0.070 / 0.073 s | 713 | 0.073 / 0.076 s | 683 | 187 / 116 MB |
+| **Furl -2** (default) | 30,219,062 | 60.58 % | 0.082 / 0.085 s | 608 | 0.073 / 0.076 s | 683 | 191 / 121 MB |
+| Furl -3 | 23,274,829 | 46.66 % | 0.501 / 0.508 s | 100 | 0.307 / 0.310 s | 162 | 307 / 163 MB |
+| Furl -4 | 23,265,598 | 46.64 % | 0.502 / 0.509 s | 99 | 0.307 / 0.313 s | 162 | 309 / 163 MB |
+| tar + zstd (default, -3) | 41,580,732 | 83.36 % | 0.112 / 0.117 s | 445 | 0.127 / 0.133 s | 393 | 91 / 16 MB |
 | tar + zstd -T0 | 41,580,732 | 83.36 % | 0.115 / 0.123 s | 434 | 0.121 / 0.124 s | 412 | 99 / 16 MB |
 | tar + zstd -1 | 42,072,075 | 84.35 % | 0.079 / 0.082 s | 631 | 0.120 / 0.124 s | 416 | 34 / 15 MB |
 | tar + zstd -19 -T0 | 39,439,685 | 79.07 % | 8.254 / 8.254 s | 6 | 0.129 / 0.129 s | 387 | 274 / 22 MB |
@@ -188,10 +194,11 @@ With everything that the compiler has left there. 7-Zip Ultra had 12 threads, as
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 1,210,334,459 | 20.59 % | 3.192 / 7.460 s | 1,841 | 5.252 / 5.555 s | 1,119 | 2,344 / 1,487 MB |
-| **Furl -2** (default) | 784,614,264 | 13.35 % | 11.829 / 11.937 s | 497 | 6.671 / 6.733 s | 881 | 2,314 / 3,015 MB |
-| Furl -3 | 763,682,998 | 12.99 % | 22.257 / 22.257 s | 264 | 6.981 / 6.981 s | 842 | 3,835 / 2,622 MB |
-| tar + zstd (default, -3) | 1,679,875,362 | 28.58 % | 8.857 / 8.932 s | 664 | 20.002 / 20.609 s | 294 | 110 / 16 MB |
+| Furl -1 | 1,202,509,081 | 20.46 % | 3.488 / 4.369 s | 1,685 | 5.315 / 5.581 s | 1,106 | 1,342 / 1,089 MB |
+| **Furl -2** (default) | 782,739,354 | 13.32 % | 12.881 / 12.933 s | 456 | 7.419 / 7.436 s | 792 | 1,692 / 2,110 MB |
+| Furl -3 | 762,773,638 | 12.98 % | 23.385 / 23.385 s | 251 | 7.318 / 7.318 s | 803 | 2,261 / 2,181 MB |
+| Furl -4 | 734,308,198 | 12.49 % | 57.291 / 57.291 s | 103 | 27.005 / 27.005 s | 218 | 2,425 / 2,159 MB |
+| tar + zstd (default, -3) | 1,679,875,362 | 28.58 % | 9.068 / 9.074 s | 648 | 19.744 / 20.572 s | 298 | 105 / 17 MB |
 | tar + zstd -T0 | 1,679,875,362 | 28.58 % | 8.882 / 8.896 s | 662 | 17.280 / 18.796 s | 340 | 173 / 16 MB |
 | tar + zstd -1 | 1,882,642,992 | 32.03 % | 8.169 / 8.181 s | 719 | 18.585 / 19.455 s | 316 | 37 / 15 MB |
 | tar + zstd -19 -T0 | 1,303,412,280 | 22.18 % | 179.436 / 179.436 s | 33 | 19.893 / 19.893 s | 295 | 1,720 / 23 MB |
@@ -207,10 +214,11 @@ The same files as above.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 24,701,818 | 23.60 % | 0.069 / 0.071 s | 1,517 | 0.046 / 0.047 s | 2,276 | 128 / 161 MB |
-| **Furl -2** (default) | 22,093,101 | 21.10 % | 0.174 / 0.176 s | 602 | 0.096 / 0.099 s | 1,090 | 423 / 257 MB |
-| Furl -3 | 17,844,322 | 17.05 % | 1.063 / 1.069 s | 98 | 0.199 / 0.202 s | 526 | 912 / 682 MB |
-| zstd (default, -3) | 26,524,475 | 25.34 % | 0.126 / 0.129 s | 831 | 0.099 / 0.100 s | 1,057 | 87 / 11 MB |
+| Furl -1 | 24,701,828 | 23.60 % | 0.071 / 0.075 s | 1,474 | 0.048 / 0.050 s | 2,181 | 127 / 156 MB |
+| **Furl -2** (default) | 22,058,726 | 21.07 % | 0.172 / 0.175 s | 609 | 0.102 / 0.106 s | 1,026 | 414 / 232 MB |
+| Furl -3 | 17,333,787 | 16.56 % | 0.936 / 0.938 s | 112 | 0.193 / 0.199 s | 542 | 684 / 641 MB |
+| Furl -4 | 15,182,080 | 14.50 % | 1.462 / 1.475 s | 72 | 0.782 / 0.791 s | 134 | 625 / 461 MB |
+| zstd (default, -3) | 26,524,475 | 25.34 % | 0.127 / 0.131 s | 824 | 0.101 / 0.102 s | 1,036 | 87 / 11 MB |
 | zstd -T0 | 26,524,475 | 25.34 % | 0.081 / 0.085 s | 1,292 | 0.099 / 0.101 s | 1,057 | 147 / 11 MB |
 | zstd -1 | 28,483,538 | 27.21 % | 0.073 / 0.075 s | 1,434 | 0.088 / 0.089 s | 1,190 | 31 / 9 MB |
 | zstd -19 -T0 | 21,076,456 | 20.13 % | 13.545 / 13.545 s | 8 | 0.100 / 0.100 s | 1,047 | 474 / 17 MB |
@@ -226,10 +234,11 @@ The same files as above.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 20,918,540 | 28.99 % | 0.095 / 0.096 s | 759 | 0.063 / 0.065 s | 1,145 | 204 / 175 MB |
-| **Furl -2** (default) | 19,856,958 | 27.52 % | 0.122 / 0.125 s | 591 | 0.084 / 0.084 s | 859 | 234 / 254 MB |
-| Furl -3 | 17,486,338 | 24.24 % | 0.464 / 0.486 s | 155 | 0.105 / 0.108 s | 687 | 679 / 308 MB |
-| zstd (default, -3) | 31,680,151 | 43.91 % | 0.110 / 0.113 s | 656 | 0.091 / 0.092 s | 793 | 97 / 11 MB |
+| Furl -1 | 20,918,528 | 28.99 % | 0.091 / 0.094 s | 793 | 0.064 / 0.065 s | 1,127 | 173 / 166 MB |
+| **Furl -2** (default) | 19,555,540 | 27.11 % | 0.120 / 0.123 s | 601 | 0.085 / 0.086 s | 849 | 187 / 246 MB |
+| Furl -3 | 17,404,288 | 24.12 % | 0.405 / 0.422 s | 178 | 0.093 / 0.097 s | 776 | 446 / 304 MB |
+| Furl -4 | 16,600,226 | 23.01 % | 0.901 / 0.964 s | 80 | 0.630 / 0.650 s | 115 | 466 / 201 MB |
+| zstd (default, -3) | 31,680,151 | 43.91 % | 0.114 / 0.117 s | 633 | 0.092 / 0.093 s | 784 | 97 / 11 MB |
 | zstd -T0 | 31,680,151 | 43.91 % | 0.077 / 0.080 s | 937 | 0.091 / 0.092 s | 793 | 122 / 11 MB |
 | zstd -1 | 35,558,194 | 49.29 % | 0.062 / 0.064 s | 1,164 | 0.082 / 0.083 s | 880 | 32 / 9 MB |
 | zstd -19 -T0 | 25,517,682 | 35.37 % | 13.860 / 13.860 s | 5 | 0.118 / 0.118 s | 611 | 361 / 17 MB |
@@ -245,10 +254,11 @@ The same files as above.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 30,422,691 | 60.97 % | 0.065 / 0.067 s | 768 | 0.053 / 0.054 s | 942 | 157 / 145 MB |
-| **Furl -2** (default) | 30,339,424 | 60.80 % | 0.071 / 0.073 s | 703 | 0.054 / 0.055 s | 924 | 131 / 138 MB |
-| Furl -3 | 23,277,348 | 46.65 % | 0.490 / 0.497 s | 102 | 0.297 / 0.303 s | 168 | 419 / 187 MB |
-| zstd (default, -3) | 41,576,626 | 83.32 % | 0.073 / 0.077 s | 684 | 0.047 / 0.048 s | 1,062 | 100 / 11 MB |
+| Furl -1 | 30,422,683 | 60.97 % | 0.066 / 0.067 s | 756 | 0.054 / 0.055 s | 924 | 144 / 123 MB |
+| **Furl -2** (default) | 30,312,790 | 60.75 % | 0.075 / 0.077 s | 665 | 0.056 / 0.056 s | 891 | 132 / 127 MB |
+| Furl -3 | 23,277,120 | 46.65 % | 0.500 / 0.514 s | 100 | 0.297 / 0.300 s | 168 | 316 / 188 MB |
+| Furl -4 | 23,267,292 | 46.63 % | 0.496 / 0.506 s | 101 | 0.300 / 0.305 s | 166 | 315 / 187 MB |
+| zstd (default, -3) | 41,576,626 | 83.32 % | 0.076 / 0.079 s | 657 | 0.047 / 0.049 s | 1,062 | 100 / 11 MB |
 | zstd -T0 | 41,576,626 | 83.32 % | 0.064 / 0.065 s | 780 | 0.047 / 0.048 s | 1,062 | 107 / 11 MB |
 | zstd -1 | 42,045,933 | 84.26 % | 0.040 / 0.041 s | 1,247 | 0.044 / 0.044 s | 1,134 | 35 / 9 MB |
 | zstd -19 -T0 | 39,444,821 | 79.05 % | 8.051 / 8.051 s | 6 | 0.072 / 0.072 s | 693 | 268 / 17 MB |
@@ -264,10 +274,11 @@ With its tests; not used for choosing methods.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 23,621,682 | 18.53 % | 0.249 / 0.270 s | 512 | 2.413 / 2.615 s | 53 | 339 / 357 MB |
-| **Furl -2** (default) | 20,001,896 | 15.69 % | 0.711 / 0.725 s | 179 | 2.736 / 2.763 s | 47 | 841 / 430 MB |
-| Furl -3 | 19,863,384 | 15.58 % | 1.005 / 1.010 s | 127 | 2.443 / 2.669 s | 52 | 984 / 524 MB |
-| tar + zstd (default, -3) | 27,920,237 | 21.90 % | 1.168 / 1.180 s | 109 | 5.190 / 5.457 s | 25 | 79 / 16 MB |
+| Furl -1 | 22,943,433 | 18.00 % | 0.271 / 0.273 s | 470 | 3.068 / 3.099 s | 42 | 329 / 366 MB |
+| **Furl -2** (default) | 19,383,868 | 15.20 % | 0.679 / 0.698 s | 188 | 3.134 / 3.182 s | 41 | 702 / 454 MB |
+| Furl -3 | 19,266,955 | 15.11 % | 0.900 / 0.905 s | 142 | 3.224 / 3.284 s | 40 | 738 / 506 MB |
+| Furl -4 | 16,611,078 | 13.03 % | 1.403 / 1.410 s | 91 | 3.368 / 3.460 s | 38 | 576 / 309 MB |
+| tar + zstd (default, -3) | 27,920,237 | 21.90 % | 1.178 / 1.191 s | 108 | 5.428 / 5.577 s | 23 | 79 / 16 MB |
 | tar + zstd -T0 | 27,920,237 | 21.90 % | 1.173 / 1.189 s | 109 | 5.087 / 5.286 s | 25 | 147 / 16 MB |
 | tar + zstd -1 | 31,096,569 | 24.39 % | 1.154 / 1.168 s | 110 | 5.168 / 5.440 s | 25 | 32 / 15 MB |
 | tar + zstd -19 -T0 | 21,971,509 | 17.23 % | 13.383 / 13.383 s | 10 | 5.392 / 5.392 s | 24 | 599 / 23 MB |
@@ -283,10 +294,11 @@ For .NET, Java and Rust; not used for choosing methods.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 107,778,717 | 76.99 % | 0.135 / 0.140 s | 1,037 | 0.114 / 0.118 s | 1,228 | 368 / 302 MB |
-| **Furl -2** (default) | 103,663,435 | 74.05 % | 0.242 / 0.244 s | 578 | 0.158 / 0.166 s | 886 | 566 / 427 MB |
-| Furl -3 | 63,129,130 | 45.09 % | 3.223 / 3.288 s | 43 | 0.987 / 0.997 s | 142 | 2,567 / 1,335 MB |
-| tar + zstd (default, -3) | 108,571,751 | 77.55 % | 0.241 / 0.243 s | 581 | 0.332 / 0.339 s | 422 | 111 / 16 MB |
+| Furl -1 | 107,778,606 | 76.99 % | 0.132 / 0.133 s | 1,061 | 0.125 / 0.130 s | 1,120 | 367 / 306 MB |
+| **Furl -2** (default) | 103,575,541 | 73.98 % | 0.256 / 0.265 s | 547 | 0.152 / 0.166 s | 921 | 559 / 435 MB |
+| Furl -3 | 62,780,701 | 44.84 % | 3.129 / 3.140 s | 45 | 0.986 / 0.997 s | 142 | 1,394 / 1,063 MB |
+| Furl -4 | 55,753,803 | 39.83 % | 5.488 / 5.506 s | 26 | 3.533 / 3.554 s | 40 | 1,409 / 746 MB |
+| tar + zstd (default, -3) | 108,571,751 | 77.55 % | 0.231 / 0.239 s | 606 | 0.342 / 0.358 s | 409 | 96 / 16 MB |
 | tar + zstd -T0 | 108,571,751 | 77.55 % | 0.245 / 0.253 s | 571 | 0.330 / 0.342 s | 424 | 169 / 16 MB |
 | tar + zstd -1 | 110,281,474 | 78.77 % | 0.204 / 0.213 s | 686 | 0.323 / 0.329 s | 433 | 34 / 15 MB |
 | tar + zstd -19 -T0 | 105,608,913 | 75.44 % | 12.174 / 12.174 s | 11 | 0.337 / 0.337 s | 415 | 685 / 22 MB |
@@ -302,10 +314,11 @@ JPEG; not used for choosing methods.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 37,928,724 | 97.04 % | 0.058 / 0.061 s | 674 | 0.075 / 0.084 s | 521 | 174 / 125 MB |
-| **Furl -2** (default) | 37,855,200 | 96.85 % | 0.071 / 0.074 s | 551 | 0.079 / 0.087 s | 495 | 184 / 128 MB |
-| Furl -3 | 30,116,333 | 77.05 % | 0.543 / 0.544 s | 72 | 0.366 / 0.370 s | 107 | 263 / 167 MB |
-| tar + zstd (default, -3) | 38,281,310 | 97.94 % | 0.104 / 0.108 s | 376 | 0.143 / 0.149 s | 273 | 87 / 16 MB |
+| Furl -1 | 37,928,728 | 97.04 % | 0.059 / 0.061 s | 662 | 0.087 / 0.089 s | 449 | 174 / 116 MB |
+| **Furl -2** (default) | 37,875,244 | 96.90 % | 0.076 / 0.078 s | 514 | 0.085 / 0.086 s | 460 | 178 / 125 MB |
+| Furl -3 | 30,115,813 | 77.05 % | 0.558 / 0.560 s | 70 | 0.369 / 0.372 s | 106 | 223 / 163 MB |
+| Furl -4 | 30,112,286 | 77.04 % | 0.548 / 0.556 s | 71 | 0.366 / 0.387 s | 107 | 233 / 163 MB |
+| tar + zstd (default, -3) | 38,281,310 | 97.94 % | 0.098 / 0.099 s | 399 | 0.157 / 0.163 s | 249 | 82 / 16 MB |
 | tar + zstd -T0 | 38,281,310 | 97.94 % | 0.097 / 0.104 s | 403 | 0.144 / 0.150 s | 271 | 82 / 16 MB |
 | tar + zstd -1 | 38,527,072 | 98.57 % | 0.075 / 0.077 s | 521 | 0.146 / 0.154 s | 268 | 33 / 15 MB |
 | tar + zstd -19 -T0 | 37,933,739 | 97.05 % | 7.259 / 7.259 s | 5 | 0.144 / 0.144 s | 271 | 262 / 22 MB |
@@ -321,10 +334,11 @@ WAV files; not used for choosing methods.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 25,466,225 | 42.21 % | 0.097 / 0.099 s | 622 | 0.111 / 0.112 s | 544 | 204 / 98 MB |
-| **Furl -2** (default) | 25,432,534 | 42.15 % | 0.119 / 0.122 s | 507 | 0.113 / 0.117 s | 534 | 208 / 97 MB |
-| Furl -3 | 25,281,133 | 41.90 % | 0.233 / 0.237 s | 259 | 0.099 / 0.100 s | 609 | 255 / 96 MB |
-| tar + zstd (default, -3) | 46,351,648 | 76.82 % | 0.126 / 0.130 s | 479 | 0.180 / 0.186 s | 335 | 98 / 16 MB |
+| Furl -1 | 25,424,851 | 42.14 % | 0.108 / 0.109 s | 559 | 0.109 / 0.113 s | 554 | 205 / 96 MB |
+| **Furl -2** (default) | 25,396,379 | 42.09 % | 0.121 / 0.123 s | 499 | 0.105 / 0.107 s | 575 | 215 / 99 MB |
+| Furl -3 | 25,279,771 | 41.90 % | 0.278 / 0.280 s | 217 | 0.095 / 0.098 s | 635 | 174 / 92 MB |
+| Furl -4 | 25,266,697 | 41.88 % | 0.528 / 0.528 s | 114 | 0.301 / 0.307 s | 200 | 177 / 102 MB |
+| tar + zstd (default, -3) | 46,351,648 | 76.82 % | 0.124 / 0.127 s | 487 | 0.193 / 0.200 s | 313 | 93 / 16 MB |
 | tar + zstd -T0 | 46,351,648 | 76.82 % | 0.118 / 0.125 s | 511 | 0.180 / 0.187 s | 335 | 100 / 16 MB |
 | tar + zstd -1 | 46,946,576 | 77.81 % | 0.100 / 0.103 s | 603 | 0.175 / 0.184 s | 345 | 34 / 15 MB |
 | tar + zstd -19 -T0 | 41,474,348 | 68.74 % | 7.697 / 7.697 s | 8 | 0.177 / 0.177 s | 341 | 287 / 22 MB |
@@ -340,10 +354,11 @@ Not used for choosing methods. 7-Zip Ultra had 12 threads.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 852,499,547 | 22.99 % | 2.621 / 2.630 s | 1,415 | 4.755 / 4.795 s | 780 | 1,704 / 882 MB |
-| **Furl -2** (default) | 549,644,099 | 14.82 % | 8.801 / 8.830 s | 421 | 5.747 / 5.834 s | 645 | 1,525 / 2,041 MB |
-| Furl -3 | 536,758,525 | 14.48 % | 17.306 / 17.306 s | 214 | 5.962 / 5.962 s | 622 | 3,644 / 2,110 MB |
-| tar + zstd (default, -3) | 985,338,137 | 26.57 % | 5.913 / 5.916 s | 627 | 10.143 / 10.256 s | 366 | 94 / 17 MB |
+| Furl -1 | 841,747,738 | 22.70 % | 2.787 / 5.757 s | 1,330 | 4.177 / 4.288 s | 888 | 1,290 / 764 MB |
+| **Furl -2** (default) | 547,190,023 | 14.76 % | 9.622 / 9.645 s | 385 | 5.453 / 5.515 s | 680 | 1,240 / 1,410 MB |
+| Furl -3 | 534,892,345 | 14.43 % | 17.979 / 17.979 s | 206 | 5.516 / 5.516 s | 672 | 2,208 / 1,488 MB |
+| Furl -4 | 495,937,265 | 13.38 % | 42.816 / 42.816 s | 87 | 25.560 / 25.560 s | 145 | 2,401 / 1,340 MB |
+| tar + zstd (default, -3) | 985,338,137 | 26.57 % | 5.778 / 5.872 s | 642 | 10.668 / 11.490 s | 348 | 95 / 17 MB |
 | tar + zstd -T0 | 985,338,137 | 26.57 % | 5.791 / 5.852 s | 640 | 10.212 / 10.322 s | 363 | 162 / 17 MB |
 | tar + zstd -1 | 1,116,111,519 | 30.10 % | 5.508 / 5.541 s | 673 | 10.752 / 11.165 s | 345 | 36 / 15 MB |
 | tar + zstd -19 -T0 | 740,616,665 | 19.97 % | 115.931 / 115.931 s | 32 | 10.704 / 10.704 s | 346 | 1,702 / 23 MB |
@@ -359,10 +374,11 @@ Collected after the methods had been released.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 123,953,999 | 44.46 % | 0.284 / 0.289 s | 982 | 0.592 / 0.666 s | 471 | 620 / 447 MB |
-| **Furl -2** (default) | 112,671,422 | 40.41 % | 0.882 / 0.899 s | 316 | 0.747 / 0.785 s | 373 | 1,085 / 764 MB |
-| Furl -3 | 104,750,062 | 37.57 % | 2.885 / 2.922 s | 97 | 1.073 / 1.092 s | 260 | 1,733 / 977 MB |
-| tar + zstd (default, -3) | 134,703,832 | 48.31 % | 0.698 / 0.701 s | 399 | 1.834 / 1.972 s | 152 | 98 / 16 MB |
+| Furl -1 | 122,601,099 | 43.97 % | 0.323 / 0.328 s | 863 | 0.754 / 0.789 s | 370 | 574 / 431 MB |
+| **Furl -2** (default) | 111,142,924 | 39.86 % | 0.839 / 0.844 s | 332 | 0.787 / 0.882 s | 354 | 1,014 / 748 MB |
+| Furl -3 | 102,418,270 | 36.73 % | 2.998 / 3.012 s | 93 | 1.077 / 1.143 s | 259 | 986 / 998 MB |
+| Furl -4 | 98,310,723 | 35.26 % | 5.518 / 5.562 s | 51 | 3.324 / 3.383 s | 84 | 1,006 / 730 MB |
+| tar + zstd (default, -3) | 134,703,832 | 48.31 % | 0.685 / 0.686 s | 407 | 2.106 / 2.115 s | 132 | 97 / 16 MB |
 | tar + zstd -T0 | 134,703,832 | 48.31 % | 0.693 / 0.708 s | 402 | 1.830 / 2.097 s | 152 | 165 / 16 MB |
 | tar + zstd -1 | 144,777,916 | 51.93 % | 0.626 / 0.648 s | 445 | 1.961 / 2.147 s | 142 | 37 / 15 MB |
 | tar + zstd -19 -T0 | 123,859,319 | 44.43 % | 11.731 / 11.731 s | 24 | 2.012 / 2.012 s | 139 | 1,186 / 23 MB |
@@ -378,10 +394,11 @@ Collected after the methods had been released.
 
 | | size | of original | pack: best / middle | MB/s | unpack: best / middle | MB/s | memory pack / unpack |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Furl -1 | 117,412,317 | 47.64 % | 0.269 / 0.272 s | 916 | 0.550 / 0.630 s | 448 | 577 / 386 MB |
-| **Furl -2** (default) | 107,196,191 | 43.50 % | 1.041 / 1.045 s | 237 | 0.664 / 0.720 s | 371 | 1,224 / 759 MB |
-| Furl -3 | 101,131,617 | 41.04 % | 2.728 / 2.751 s | 90 | 0.993 / 1.022 s | 248 | 1,702 / 1,097 MB |
-| tar + zstd (default, -3) | 128,155,018 | 52.00 % | 0.622 / 0.626 s | 396 | 1.534 / 1.574 s | 161 | 103 / 16 MB |
+| Furl -1 | 116,880,059 | 47.43 % | 0.292 / 0.303 s | 844 | 0.643 / 0.703 s | 383 | 531 / 375 MB |
+| **Furl -2** (default) | 107,023,410 | 43.43 % | 0.754 / 0.767 s | 327 | 0.652 / 0.742 s | 378 | 984 / 676 MB |
+| Furl -3 | 99,410,284 | 40.34 % | 2.876 / 2.913 s | 86 | 0.952 / 1.048 s | 259 | 972 / 836 MB |
+| Furl -4 | 95,421,190 | 38.72 % | 5.420 / 5.553 s | 45 | 3.230 / 3.339 s | 76 | 1,062 / 639 MB |
+| tar + zstd (default, -3) | 128,155,018 | 52.00 % | 0.598 / 0.605 s | 412 | 1.769 / 1.791 s | 139 | 104 / 16 MB |
 | tar + zstd -T0 | 128,155,018 | 52.00 % | 0.635 / 0.643 s | 388 | 1.542 / 1.760 s | 160 | 165 / 16 MB |
 | tar + zstd -1 | 135,214,391 | 54.87 % | 0.568 / 0.569 s | 434 | 1.484 / 1.613 s | 166 | 36 / 15 MB |
 | tar + zstd -19 -T0 | 119,411,227 | 48.46 % | 10.495 / 10.495 s | 23 | 1.669 / 1.669 s | 148 | 1,064 / 23 MB |
@@ -399,14 +416,14 @@ Four of the public collections. Seconds, the best run.
 <!-- evidence: threads -->
 | | Threads | Pack: Balanced | zstd | 7-Zip Ultra | Unpack: Balanced | zstd | 7-Zip Ultra |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| enwik8 | 1 | 1.86 | 0.50 | 69.62 | 1.15 | 0.13 | 0.83 |
-| enwik8 | 4 | 0.50 | 0.15 | 51.13 | 0.32 | 0.12 | 0.82 |
-| vlc-3.0.21 | 1 | 6.20 | 0.69 | 51.13 | 2.39 | 0.65 | 1.68 |
-| vlc-3.0.21 | 4 | 1.69 | 0.38 | 29.67 | 0.76 | 0.68 | 1.95 |
-| ubuntu-24.04.3.tar | 1 | 1.54 | 0.28 | 25.51 | 0.77 | 0.09 | 0.62 |
-| ubuntu-24.04.3.tar | 4 | 0.43 | 0.10 | 14.27 | 0.22 | 0.09 | 0.64 |
-| covertype | 1 | 1.89 | 0.20 | 24.49 | 0.62 | 0.12 | 0.39 |
-| covertype | 4 | 0.60 | 0.13 | 19.16 | 0.18 | 0.12 | 0.40 |
+| enwik8 | 1 | 1.91 | 0.51 | 74.89 | 1.20 | 0.13 | 0.89 |
+| enwik8 | 4 | 0.52 | 0.16 | 55.04 | 0.33 | 0.13 | 0.85 |
+| vlc-3.0.21 | 1 | 4.18 | 0.72 | 54.77 | 2.50 | 0.70 | 1.72 |
+| vlc-3.0.21 | 4 | 1.17 | 0.36 | 31.12 | 0.80 | 0.71 | 2.05 |
+| ubuntu-24.04.3.tar | 1 | 1.58 | 0.30 | 27.25 | 0.82 | 0.09 | 0.66 |
+| ubuntu-24.04.3.tar | 4 | 0.44 | 0.11 | 15.00 | 0.23 | 0.09 | 0.66 |
+| covertype | 1 | 1.96 | 0.21 | 26.43 | 0.65 | 0.11 | 0.41 |
+| covertype | 4 | 0.63 | 0.14 | 20.77 | 0.18 | 0.11 | 0.41 |
 <!-- end -->
 
 </details>
