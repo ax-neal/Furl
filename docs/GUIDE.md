@@ -97,7 +97,7 @@ The name of a new archive decides what it becomes.
 
 They are packed with all cores as well. RAR archives can only be made by WinRAR, as its licence says. TAR and ISO files have no checksums for their contents, so nobody can tell whether those are damaged; Furl says so when it tests them.
 
-ZIP is read by Furl itself. For the others it takes the library of Windows and `7z.dll` of [7-Zip](https://www.7-zip.org), which has to lie beside the program.
+ZIP is read by Furl itself. For the others it takes the library of Windows and `7z.dll` of [7-Zip](https://www.7-zip.org), which has to lie beside the program. 7z archives from a 7-Zip with additional codecs open if they are packed with Zstandard.
 
 ## Links
 

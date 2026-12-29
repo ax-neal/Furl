@@ -13,6 +13,7 @@
 //! broken.*      fails with Errc::Corrupt
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
 //! *damaged*     one of its files is damaged
+//! *foreign*     nobody here knows how its files are packed, but for the empty ones
 //! strange.*     fails with Errc::Unsupported
 //! any.furl.exe  an archive that unpacks itself; "opens" in its name: and wants to have a program opened afterwards
 //! any.exe       the same, but for
@@ -685,6 +686,7 @@ fn apply_edits(path: &Path, entries: &mut Vec<Entry>) {
 // ---- the archive
 
 const DAMAGED_FILE: &str = "assets/audio/music/04 Fog signal.flac";
+const FOREIGN: &str = "This archive is packed with Brotli, which Furl does not support.";
 struct MockArchive {
     path: PathBuf,
     info: ArchiveInfo,
@@ -831,6 +833,9 @@ impl Archive for MockArchive {
                 if says(&self.path, "damaged") && e.path == DAMAGED_FILE {
                     skip(Errc::Corrupt, "A checksum does not agree.");
                 }
+                if says(&self.path, "foreign") && e.size != 0 {
+                    skip(Errc::Unsupported, FOREIGN);
+                }
                 // What is opened afterwards is asked about if it is there indeed, and then really written.
                 let path = destination.join(&e.path);
                 if says(&self.path, "taken") && e.path == settings_of(&self.path).open && path.exists() {
@@ -906,6 +911,11 @@ impl Archive for MockArchive {
         if says(&self.path, "damaged") {
             let reason = error(Errc::Corrupt, "The archive is damaged in a place that this file needs.", &self.path, 0);
             skipped.push(Skipped { path: DAMAGED_FILE.into(), reason });
+        }
+        if says(&self.path, "foreign") {
+            let reason = error(Errc::Unsupported, FOREIGN, &self.path, 0);
+            let all = self.entries.iter().filter(|e| !e.is_folder() && e.size != 0);
+            skipped.extend(all.map(|e| Skipped { path: e.path.clone().into(), reason: reason.clone() }));
         }
         Ok(Stats {
             bytes_in: info.bytes_unpacked,

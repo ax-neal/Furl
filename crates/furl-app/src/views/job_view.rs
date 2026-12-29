@@ -198,6 +198,7 @@ pub struct JobView {
     state: Cell<State>,
     /// What has been extracted is not the newest state of the archive.
     warns: Cell<bool>,
+    lacks: Cell<bool>,
     texts: RefCell<Texts>,
 
     /// How long it has been going on.
@@ -234,11 +235,13 @@ pub struct JobView {
     details: RefCell<Option<Rc<Details>>>,
     places: Cell<Places>,
 }
-fn skipped_text(kind: JobKind, n: u64) -> String {
-    if kind == JobKind::Test {
-        return format::plural(n, "file is damaged", "files are damaged");
+/// `lacks`: Furl does not know how they are packed, which is no damage.
+fn skipped_text(kind: JobKind, n: u64, lacks: bool) -> String {
+    match kind {
+        JobKind::Test if lacks => format::plural(n, "file could not be tested", "files could not be tested"),
+        JobKind::Test => format::plural(n, "file is damaged", "files are damaged"),
+        _ => format::plural(n, "file was skipped", "files were skipped"),
     }
-    format::plural(n, "file was skipped", "files were skipped")
 }
 impl JobView {
     /// What the small window has below its title bar.
@@ -270,6 +273,7 @@ impl JobView {
             stripes: plan.stripes.clone(),
             state: Cell::new(State::Running),
             warns: Cell::default(),
+            lacks: Cell::default(),
             texts: RefCell::new(Texts {
                 headline: "0%".into(),
                 spoken: spoken.into(),
@@ -610,10 +614,13 @@ impl JobView {
         let older = s.skipped.iter().any(|x| is_flaw(&x));
         // a list of these says which files they are
         let damaged = s.skipped.iter().any(|x| !is_flaw(&x) && x.reason.code == Errc::Corrupt);
-        self.warns.set(older || damaged);
+        let lacks = !damaged && s.skipped.iter().any(|x| x.reason.is_unknown_method());
+        self.lacks.set(lacks);
+        self.warns.set(older || damaged || lacks);
         match self.kind {
-            JobKind::Test if damaged => {
-                headline = t!("This archive is damaged").to_string();
+            JobKind::Test if damaged || lacks => {
+                headline = if damaged { t!("This archive is damaged") } else { t!("This archive could not be tested") }
+                    .to_string();
                 spoken = headline.clone();
                 summary = t!("{} in order", files);
                 self.add_result_button(t!("Back"), "done", Self::leave);
@@ -635,10 +642,10 @@ impl JobView {
                 // not everything that somebody may have expected, and that is said first
                 headline = match () {
                     () if older => t!("An older state was unfurled").into(),
-                    () if damaged => t!("Not everything was extracted").into(),
+                    () if damaged || lacks => t!("Not everything was extracted").into(),
                     () => t!("Unfurled in {}", time),
                 };
-                spoken = if older || damaged { headline.clone() } else { t!("Done in {}", time) };
+                spoken = if older || damaged || lacks { headline.clone() } else { t!("Done in {}", time) };
                 let bytes = format::size_round(s.bytes_in);
                 summary = t!("{}, {}, extracted to {}", files, bytes, self.folder())
                     + &if older { format!(".\n{}", words::of_any(&self.flaw)) } else { String::new() };
@@ -1066,7 +1073,7 @@ impl JobView {
             0 => self.summary(),
             n => {
                 let summary = self.summary();
-                format!("{}. {}.", summary.trim_end_matches('.'), skipped_text(self.kind, n))
+                format!("{}. {}.", summary.trim_end_matches('.'), skipped_text(self.kind, n, self.lacks.get()))
             }
         }
     }
@@ -1100,7 +1107,7 @@ impl JobView {
             c.stroke(card, c[Tok::Line], 10.0);
             let mut line = p.skipped_title;
             c.icon(line.cut_left(16.0, 10.0), Icon::Warning, c[Tok::Warn]);
-            c.text(line, &skipped_text(self.kind, skipped), Type::RowStrong, c[Tok::Text1]);
+            c.text(line, &skipped_text(self.kind, skipped, self.lacks.get()), Type::RowStrong, c[Tok::Text1]);
             c.hline(card.x + 1.0, card.right() - 1.0, card.y + 39.0, c[Tok::Line]);
         }
         let closing = c.follow(&self.closing);

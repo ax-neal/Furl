@@ -1906,6 +1906,11 @@ fn other_archives(r: &Report) {
             == "This archive is damaged. 2,614 files in order. 1 file is damaged.",
         "a damaged one is called that, with what is left and what is not",
     );
+    let foreign = verdict("D:\\Backups\\quick foreign.7z");
+    r.check(
+        foreign.starts_with("This archive could not be tested. ") && foreign.ends_with(" files could not be tested."),
+        "one that is packed in a way that Furl does not know is neither damaged nor in order",
+    );
 
     // Extracting from a damaged one: there is something, but it may not be everything.
     let unfurl = |path: &str| {

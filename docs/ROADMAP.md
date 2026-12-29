@@ -31,7 +31,7 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 **Everywhere**
 
 - [ ] [#18](https://github.com/rockenrooster/Furl/issues/18): processors that have AVX but no AVX2 (Intel Sandy Bridge and Ivy Bridge), with the same download. Furl looks at the processor and loads a second build of itself. The author of [#16](https://github.com/rockenrooster/Furl/pull/16) tries it on such a PC before it is released
-- [ ] 7z archives that were made with additional codecs for 7-Zip (the owner on 29 December), Zstandard first. And where a method is missing, Furl must not call the archive damaged
+- [x] 7z archives that were made with additional codecs for 7-Zip (the owner on 29 December): with Zstandard they open since 1.6, and a method that Furl does not know is no longer called damage. Brotli, LZ4, LZ5, Lizard, Density and ZPAQ are not known yet
 - [ ] Repair damaged archives: some percent more in an archive, from which Furl makes damaged places good again
 - [ ] An own decoder for `.lz4`, so that no other library is needed for it
 - [ ] [#13](https://github.com/rockenrooster/Furl/issues/13): somebody who speaks Chinese reads the translation

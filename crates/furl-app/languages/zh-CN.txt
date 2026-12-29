@@ -1477,6 +1477,12 @@ This archive is encrypted in a way that Furl does not support.
 This archive uses a method that Furl does not support.
 此压缩包使用了 Furl 不支持的压缩方法。
 
+This archive is packed with {}, which Furl does not support.
+此压缩包使用 {} 压缩，Furl 不支持该压缩方法。
+
+{} files could not be tested
+{} 个文件无法测试
+
 This is another name of a file that is not in the archive.
 这是一个不在压缩包中的文件的另一名称。
 

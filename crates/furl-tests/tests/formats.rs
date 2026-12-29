@@ -1605,6 +1605,49 @@ fn pausing() {
     }
 }
 
+/// 7z archives of a 7-Zip that has additional codecs. If they are packed with Zstandard they open: `7z.dll` does not know that method for them, and gets it from Furl. ZPAQ is not known here, and that is no damage.
+/// They were made with 7-Zip 26.06 and codecs called Zstandard and Zpaq1, out of what is calculated here: `7z a -m0=BCJ -m1=Zstandard zstandard.7z in`, the second one with `-m0=Zstandard -ms=off -mhe=on -psecret`.
+#[test]
+fn archives_with_additional_codecs() {
+    let s = Scratch::new("more-codecs");
+    let others = |name: &str| Path::new("tests/others").join(name);
+    let squares: String = (0..3000).map(|i| format!("{i} times {i} is {}\n", i * i)).collect();
+    // something like a program: every fifth instruction calls one of a few functions
+    let mut calls = Vec::new();
+    for i in 0..4000i32 {
+        let to = i * i % 7 * 4096 - calls.len() as i32;
+        calls.push(0xe8);
+        calls.extend(to.to_le_bytes());
+        calls.extend([0x48, 0x89, 0xc0 | (i % 8) as u8, 0x90, 0x85, 0xc0, 0x74, (i % 16) as u8]);
+    }
+    let all = [("in/squares.txt", squares.into_bytes()), ("in/calls.dll", calls), ("in/empty.txt", Vec::new())];
+    let all: Files = all.map(|(name, x)| (name.to_string(), x)).into();
+    // the library of Linux knows this method by itself if it is new enough, but no passwords for 7z archives
+    let is_known = with_7zip() || open_with(others("zstandard.7z"), "").and_then(|a| a.check()).is_ok();
+    for (name, password) in [("zstandard.7z", ""), ("zstandard-secret.7z", "secret")] {
+        if is_known && (password.is_empty() || with_7zip()) {
+            expect(&s, &others(name), Expected { password, ..of(&all, Format::SevenZip) }, name);
+        }
+    }
+    if is_known {
+        let mut bytes = load(others("zstandard.7z"));
+        bytes[5000] ^= 1;
+        save(s.join("damaged.7z"), &bytes);
+        let a = good(open_with(s.join("damaged.7z"), ""), "damaged");
+        fails(a.check(), Errc::Corrupt, "damaged");
+        let stop = StopToken::new();
+        stop.stop();
+        fails(a.test(NO_PROGRESS, &stop), Errc::Cancelled, "cancelled");
+    }
+    let a = good(open_with(others("zpaq.7z"), ""), "ZPAQ");
+    let r = good(a.test(NO_PROGRESS, &never()), "ZPAQ");
+    let [x] = &r.skipped[..] else { panic!("{:?}", r.skipped) };
+    assert!(x.reason.is_unknown_method(), "{:?}", x.reason);
+    if with_7zip() {
+        assert_eq!(x.reason.detail, "This archive is packed with ZPAQ, which Furl does not support.");
+    }
+}
+
 /// Devices, pipes and sockets are said to be there and not made, in all kinds of archives alike. In ZIP and 7z files they look like empty files.
 #[test]
 fn devices() {

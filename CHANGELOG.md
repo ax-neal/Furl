@@ -21,6 +21,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Folders with thousands of small files are extracted up to 12 % quicker, and archives with very many files open in two thirds of the time. On a PC that has hardly any memory free, everything takes up to a third less time.
 - Archives that keep versions stand more damage: without their first 64 bytes nobody could open them, so there are two copies of these now.
 - Archives with a password: Furl also notices if somebody has changed the beginning of the file, which says where everything lies. Contents and names were safe before as well.
+- 7z archives open as well if they are packed with Zstandard, as a 7-Zip with additional codecs makes them. Furl called them damaged. If it does not know how an archive is packed, it says just that now.
 - `furl i` says which Furl has written an archive.
 - Experimental, on the command line: `furl m system.furl C: --disk` keeps an image of the whole disk that a drive lies on, with everything that a PC needs to start. It is extracted as a virtual disk (.vhdx); nothing is ever written to a real drive.
 - Linux: there is a package for processors with ARM64 as well. It makes the same archives.

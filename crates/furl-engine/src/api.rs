@@ -76,7 +76,21 @@ impl Error {
     pub fn new(code: Errc, detail: impl Into<String>, path: impl Into<PathBuf>) -> Self {
         Self { code, detail: detail.into(), path: path.into(), os_code: 0 }
     }
+    /// That a file is packed with a method that Furl does not know. `method`: its name, if there is one.
+    pub(crate) fn unknown_method(method: Option<&str>, path: impl Into<PathBuf>) -> Self {
+        let detail = match method {
+            Some(method) => format!("{PACKED_WITH} {method}, which Furl does not support."),
+            None => UNKNOWN_METHOD.into(),
+        };
+        Self::new(Errc::Unsupported, detail, path)
+    }
+    /// Whether it is that. Then nothing is damaged, and nobody can say whether anything is in order.
+    pub fn is_unknown_method(&self) -> bool {
+        self.code == Errc::Unsupported && (self.detail == UNKNOWN_METHOD || self.detail.starts_with(PACKED_WITH))
+    }
 }
+const UNKNOWN_METHOD: &str = "This archive uses a method that Furl does not support.";
+const PACKED_WITH: &str = "This archive is packed with";
 impl std::error::Error for Error {}
 /// One readable sentence for a message box or the console.
 impl fmt::Display for Error {

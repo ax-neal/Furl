@@ -411,7 +411,7 @@ impl Drop for Reader {
 }
 
 fn unsupported(path: &Path) -> Error {
-    Error::new(Errc::Unsupported, "This archive uses a method that Furl does not support.", path)
+    Error::unknown_method(None, path)
 }
 
 impl Reader {

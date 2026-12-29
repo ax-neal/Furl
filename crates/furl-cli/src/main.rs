@@ -689,10 +689,21 @@ fn test(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     if !r.skipped.is_empty() {
+        let mut damaged = false;
         for x in &r.skipped {
-            complain!("damaged: {}: {}", path_of(&x.path), plain(&x.reason.detail));
+            let is_damage = !x.reason.is_unknown_method();
+            damaged |= is_damage;
+            let what = if is_damage { "damaged" } else { "not tested" };
+            complain!("{what}: {}: {}", path_of(&x.path), plain(&x.reason.detail));
         }
-        complain!("furl: this archive is damaged. {} files are in order, those named here are not", r.files);
+        if damaged {
+            complain!("furl: this archive is damaged. {} files are in order, those named here are not", r.files);
+        } else {
+            complain!(
+                "furl: this archive could not be tested. {} files are in order, of the others nobody can say",
+                r.files
+            );
+        }
         return 1;
     }
     if !o.quiet {
