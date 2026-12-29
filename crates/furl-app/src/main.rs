@@ -307,6 +307,7 @@ fn run() -> i32 {
 }
 
 fn main() {
+    furl_engine::load_nothing_from_current_folder();
     if EXTRACTOR {
         // the same for libraries that are only loaded later, see resources.rs
         _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };

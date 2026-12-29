@@ -871,6 +871,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
 }
 
 fn main() {
+    load_nothing_from_current_folder();
     let span = trace::span("(main)");
     let mut o = Options { terminal: console::is_terminal(), ..Default::default() };
     stop(); // is there before anybody can want it

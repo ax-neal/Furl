@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW, SetDllDirectoryW,
 };
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY, RegGetValueW};
 use windows_sys::core::w;
@@ -38,6 +38,12 @@ impl Library {
         const { assert!(size_of::<F>() == size_of::<*const c_void>()) };
         GetProcAddress(self.0, name.as_ptr().cast()).map(|f| core::mem::transmute_copy::<_, F>(&f))
     }
+}
+
+/// The first thing that a program does. Furl itself loads nothing by its bare name, but drivers of graphics cards and what other programs have added to Explorer do. If Windows does not have it, it would
+/// also look in the current folder, and that is where the archive lies that somebody has got from anywhere.
+pub fn load_nothing_from_current_folder() {
+    unsafe { SetDllDirectoryW(w!("")) };
 }
 
 /// The library for archives of other kinds that Windows itself has had since 2018: libarchive. It also serves Explorer and tar.exe.
@@ -107,5 +113,41 @@ impl OwnedTexts {
     /// It is one of these texts, and nobody uses it any more. Null is fine.
     pub unsafe fn free(&self, text: *const Wide) {
         (self.free)(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Foundation::FreeLibrary;
+    use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+
+    /// In a process of its own, whose current folder has a library that nobody else has.
+    #[test]
+    fn a_library_in_the_current_folder() {
+        const HERE: &str = "FURL_TEST_HERE";
+        if std::env::var_os(HERE).is_some() {
+            let load = || unsafe { LoadLibraryW(w!("furl-planted.dll")) };
+            let found = load();
+            assert!(!found.is_null(), "Windows looks there if nobody has forbidden it");
+            unsafe { FreeLibrary(found) };
+            load_nothing_from_current_folder();
+            assert!(load().is_null(), "it is still loaded from there");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("furl-planted-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let some = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32\\version.dll");
+        std::fs::copy(some, folder.join("furl-planted.dll")).unwrap();
+        let test = concat!(module_path!(), "::a_library_in_the_current_folder").split_once("::").unwrap().1;
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .current_dir(&folder)
+            .env(HERE, "1")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
     }
 }

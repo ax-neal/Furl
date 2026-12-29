@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use libc::{CODESET, LC_CTYPE, RTLD_LOCAL, RTLD_NOW, dlopen, dlsym, free, malloc, nl_langinfo, setlocale};
 
+/// Linux never looks there.
+pub fn load_nothing_from_current_folder() {}
+
 /// A library that stays loaded.
 #[derive(Clone, Copy)]
 pub struct Library(*mut c_void);
