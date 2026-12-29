@@ -538,6 +538,15 @@ fn at_a_terminal() {
             });
         }
     });
+    // Before that, while it still begins. Until it has said how it wants to hear of Ctrl+C the system ends it.
+    #[cfg(target_os = "linux")]
+    for i in 0..60 {
+        let mut t = Terminal::start(exe, &["x", "locked.furl", "-o", "never"], s.path());
+        std::thread::sleep(std::time::Duration::from_micros(100 * i));
+        t.interrupt();
+        let (code, screen) = t.end();
+        assert!(code == 130 || code == -libc::SIGINT, "{code}, {screen:?}");
+    }
     // in the middle of the work, and more than once, as impatient people do
     let mut content = Content::new("terminal");
     let new: Vec<(String, Vec<u8>)> =
