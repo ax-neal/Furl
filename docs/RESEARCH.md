@@ -75,7 +75,7 @@ for choosing, but not for the others: `e-svg` got 2 % larger.
 At `-3` text is 71 % of the archive of go and 86 % of py's, and there LZ is no better than 7-Zip. Can every byte be foretold by a dozen contexts at once, at a speed that keeps unpacking ahead of
 7-Zip? Tried in a program of its own, on the blocks that the lab has recorded of `-3`, words already replaced. Percentages compare with what `-3` made of the same text. All
 decisions were made on samba, a quarter of go and a sixth of py and of go.tar, so only the last two rows had no part in them. That program was `experiments/mix`, until it had nothing left to say that does not stand here or in
-`codec/mix`: a coder bit by bit as a measure (`m1`), the two questions with floating point numbers and every choice open (`m3`, `m4`), the same with vectors (`fast`), and what became the codec (`lean`). It is in the history up to d89a1ba. Two of its tools are worth remembering for
+`codec/mix`: a coder bit by bit as a measure (`m1`), the two questions with floating point numbers and every choice open (`m3`, `m4`), the same with vectors (`fast`), and what became the codec (`lean`). It is in the history up to 54cf738. Two of its tools are worth remembering for
 the next kernel: one stops a thread every now and then and notes where it is, the other runs single steps for 600 of every 100,000 bytes and counts how often each instruction runs.
 
 | | text | in one piece per 4 MB | in up to 32 parts | packs / unpacks, 32 threads |
@@ -277,7 +277,7 @@ Foretelling text is worth 10 to 12 % for source code, but takes whoever unpacks 
 
 ## What others do better (27 December)
 
-[CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) foretells everything bit by bit and gets close to PAQ8px. `bench/compare.py --algo` measures it beside 7-Zip and zstd: the same files, everything unpacked and compared byte by byte. Below: Furl as of 2b62eb9, 7-Zip 26.06, zstd 1.5.7, CompressionAlgo d23bd23, 32
+[CompressionAlgo](https://github.com/Dizzident/CompressionAlgo) foretells everything bit by bit and gets close to PAQ8px. `bench/compare.py --algo` measures it beside 7-Zip and zstd: the same files, everything unpacked and compared byte by byte. Below: Furl as of 6aa6f17, 7-Zip 26.06, zstd 1.5.7, CompressionAlgo d23bd23, 32
 threads on a Ryzen 9 5950X with nothing else to do, everything on a RAM disk, the virus scanner off; the best of 7 runs for `-2` and zstd, of 4 for `-3` and `-4`, and a single one for the slow programs. It has no licence, so its code stays outside, and only its published findings were read. PAQ8px was not run.
 
 | MB | before | `-2` | `-3` | `-4` | 7-Zip `-mx9` | zstd | CompressionAlgo |

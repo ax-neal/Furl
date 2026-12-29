@@ -132,7 +132,7 @@ The format has its version 5, released decoders are untouched, and the fuzzer kn
 
 These rows retain the original level numbers. The experimental `-3` build used here could select text mixing. Neither current level has been measured in this table.
 
-All trials together, 27 December 2026: `dev` at 04d14f4 and `experimental` at 7a1cf2f, profile `quick`, Ryzen 9 5950X with 32 threads, Windows 11, data and archives on a RAM disk, middle of five runs. What each part brought stands in [RESEARCH.md](RESEARCH.md). For memory see `bench/trial.py`: the most that was in use, with the
+All trials together, 27 December 2026: `dev` at 04d14f4 and `experimental` at 9d7b170, profile `quick`, Ryzen 9 5950X with 32 threads, Windows 11, data and archives on a RAM disk, middle of five runs. What each part brought stands in [RESEARCH.md](RESEARCH.md). For memory see `bench/trial.py`: the most that was in use, with the
 parts of files that are mapped.
 
 | Set and level | Archive B | Pack s | Unpack s | Peak pack MB | Peak unpack MB | Byte check |
