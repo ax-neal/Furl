@@ -12,6 +12,7 @@ use super::{DragFiles, View};
 use crate::base::format;
 use crate::base::geom::*;
 use crate::base::kinds::kind_of;
+use crate::base::words;
 use crate::core::app::App;
 use crate::core::draft::{Draft, DraftItem, free_name, password_strength};
 use crate::core::scan::{ScanTotals, name_of, scan};
@@ -126,11 +127,11 @@ impl List for InputList {
         let path = self.draft.borrow().items[row].path.clone();
         let entries = vec![
             MenuItem::new(
-                "Show in folder",
+                t!("Show in folder"),
                 Icon::FolderOpen,
                 when(&self.app, move |app: &App| app.host().reveal(&path)),
             ),
-            MenuItem::new("Remove", Icon::Remove, when(&self.me, move |list: &Self| list.on_remove.tell(&row)))
+            MenuItem::new(t!("Remove"), Icon::Remove, when(&self.me, move |list: &Self| list.on_remove.tell(&row)))
                 .shortcut("Del"),
         ];
         open_menu(&self.ui(), at, entries);
@@ -171,7 +172,7 @@ impl Widget for InputList {
         self.key_in_list(e)
     }
     fn label(&self) -> String {
-        "Files to put into the archive".into()
+        t!("Files to put into the archive").into()
     }
 }
 
@@ -281,6 +282,7 @@ impl Widget for LevelCards {
         let (dark, usable) = (c.theme.dark, self.enabled());
         let _dim = c.layer(if usable { 1.0 } else { 0.45 }, self.rect().inset(-6.0));
         for (i, ((name, note), (speed, saving))) in LEVELS.into_iter().zip(merits_of(self.format.get())).enumerate() {
+            let (name, note) = (words::of(name), words::of(note));
             let r = self.card(i);
             let (on, hot) = (usable && self.level.get() as usize == i + 1, usable && self.hot.get() == Some(i));
             let fill = match (hot, on && dark) {
@@ -303,7 +305,7 @@ impl Widget for LevelCards {
             let label_width = 42.0 * c.room();
             let mut meters = line.cut_right(label_width + 62.0, 0.0);
             meters = meters.middle(meters.w, 32.0);
-            for (label, value) in [("Speed", speed), ("Saving", saving)] {
+            for (label, value) in [(t!("Speed"), speed), (t!("Saving"), saving)] {
                 let mut m = meters.cut_top(16.0, 0.0);
                 c.text(m.cut_left(label_width, 0.0), label, Type::Caption, c[Text2]);
                 for k in 0..5 {
@@ -321,16 +323,16 @@ impl Widget for LevelCards {
         Role::Radio
     }
     fn label(&self) -> String {
-        "Level".into()
+        t!("Level").into()
     }
     fn value(&self) -> String {
-        (self.level.get() as usize).checked_sub(1).map_or("Store", |i| LEVELS[i].0).into()
+        (self.level.get() as usize).checked_sub(1).map_or(t!("Store"), |i| words::of(LEVELS[i].0)).into()
     }
     fn items(&self) -> Range<usize> {
         0..3
     }
     fn item(&self, i: usize) -> Item {
-        let (name, note) = LEVELS[i];
+        let (name, note) = (words::of(LEVELS[i].0), words::of(LEVELS[i].1));
         Item {
             name: format!("{name}, {note}"),
             rect: self.card(i),
@@ -397,12 +399,16 @@ impl Widget for StrengthBar {
     }
     fn label(&self) -> String {
         if self.mismatch.get() {
-            return "The two passwords are not the same.".into();
+            return t!("The two passwords are not the same.").into();
         }
-        let names = if self.hides_names.get() { "File names are encrypted too." } else { "File names stay readable." };
+        let names =
+            if self.hides_names.get() { t!("File names are encrypted too.") } else { t!("File names stay readable.") };
         match self.strength.get() {
             0 => names.into(),
-            n => format!("{}. {names}", ["Easy to guess", "Could be longer", "Strong", "Very strong"][n - 1]),
+            n => format!(
+                "{}. {names}",
+                [t!("Easy to guess"), t!("Could be longer"), t!("Strong"), t!("Very strong")][n - 1]
+            ),
         }
     }
 }
@@ -445,7 +451,7 @@ fn formats_with_passwords() -> String {
         .map(|f| f.name)
         .collect();
     let (last, first) = names.split_last().unwrap();
-    format!("{} and {last}", first.join(", "))
+    t!("{} and {}", first.join(", "), last)
 }
 const KEEP_VERSIONS: &str = "Later ones only take what has changed";
 const NOT_INSIDE: &str = "Only a file that goes into the archive can be opened afterwards.";
@@ -456,17 +462,17 @@ impl CreateForm {
             base: Base::new(me),
             app: app.clone(),
             draft: draft.clone(),
-            name: TextField::new("Name", "Name of the archive"),
+            name: TextField::new(t!("Name"), t!("Name of the archive")),
             format: Button::plain(""),
-            folder: TextField::new("Save in", "Next to the files"),
-            browse: Button::plain("Browse"),
+            folder: TextField::new(t!("Save in"), t!("Next to the files")),
+            browse: Button::plain(t!("Browse")),
             levels: LevelCards::new(),
-            open: TextField::new("Open afterwards", "Nothing"),
-            find: Button::plain("Browse"),
-            versions: Switch::new("Keep versions", ""),
-            protect: Switch::new("Protect with a password", ""),
-            password: TextField::new("Password", "Password"),
-            repeated: TextField::new("Repeat password", "Repeat password"),
+            open: TextField::new(t!("Open afterwards"), t!("Nothing")),
+            find: Button::plain(t!("Browse")),
+            versions: Switch::new(t!("Keep versions"), ""),
+            protect: Switch::new(t!("Protect with a password"), ""),
+            password: TextField::new(t!("Password"), t!("Password")),
+            repeated: TextField::new(t!("Repeat password"), t!("Repeat password")),
             strength: StrengthBar::new(),
             labels: Cell::default(),
         });
@@ -487,7 +493,7 @@ impl CreateForm {
         }));
         self.add(self.format.clone()).set_tag("format");
         self.format.set_drop_down(true);
-        self.format.set_tooltip("Choose another kind of archive");
+        self.format.set_tooltip(t!("Choose another kind of archive"));
         self.format.on_click(when(me, Self::open_formats));
         self.add(self.folder.clone()).set_tag("folder");
         self.folder.on_change.set_with(when_told(me, |form: &Self, text: &str| {
@@ -502,7 +508,7 @@ impl CreateForm {
         self.browse.on_click(when(me, |form: &Self| {
             let start = form.draft.borrow().folder.clone();
             let Some(app) = form.app.upgrade() else { return };
-            if let Some(picked) = app.host().pick_folder("Save the archive in", &start) {
+            if let Some(picked) = app.host().pick_folder(t!("Save the archive in"), &start) {
                 form.folder.set_text(&picked.display().to_string());
                 let mut d = form.draft.borrow_mut();
                 d.folder = picked;
@@ -514,13 +520,13 @@ impl CreateForm {
             form.draft.borrow_mut().level = level;
         }));
         self.add(self.open.clone()).set_tag("open-after");
-        self.open.set_tooltip("Opened when somebody has unpacked it, a setup.exe for example");
+        self.open.set_tooltip(t!("Opened when somebody has unpacked it, a setup.exe for example"));
         self.open.on_change.set_with(when_told(me, |form: &Self, text: &str| {
             form.draft.borrow_mut().open_after = text.into();
             form.open.set_error(false);
         }));
         self.add(self.find.clone()).set_tag("find");
-        self.find.set_label("Browse for the file to open afterwards");
+        self.find.set_label(t!("Browse for the file to open afterwards"));
         self.find.on_click(when(me, Self::find_opened));
         self.add(self.versions.clone()).set_tag("keep-versions");
         self.versions.on_change.set_with(when_told(me, |form: &Self, &on: &bool| {
@@ -552,9 +558,9 @@ impl CreateForm {
     fn find_opened(&self) {
         let Some(app) = self.app.upgrade() else { return };
         let first = self.draft.borrow().items.first().map(|item| (item.path.clone(), item.folder));
-        let Some((path, folder)) = first else { return self.ui().toast("Add the files first.", Icon::Warning) };
+        let Some((path, folder)) = first else { return self.ui().toast(t!("Add the files first."), Icon::Warning) };
         let start = if folder { &path } else { path.parent().unwrap_or(&path) };
-        let Some(picked) = app.host().pick_file("Open afterwards", start) else { return };
+        let Some(picked) = app.host().pick_file(t!("Open afterwards"), start) else { return };
         let inside = self.draft.borrow().path_inside(&picked);
         match inside {
             Some(inside) => {
@@ -562,7 +568,7 @@ impl CreateForm {
                 self.open.set_error(false);
                 self.draft.borrow_mut().open_after = inside;
             }
-            None => self.ui().toast(NOT_INSIDE, Icon::Warning),
+            None => self.ui().toast(words::of(NOT_INSIDE), Icon::Warning),
         }
     }
     /// From the draft.
@@ -585,7 +591,7 @@ impl CreateForm {
         let now = self.draft.borrow().kind().format;
         let entries = CREATABLE_FORMATS.iter().map(|f| {
             let (icon, chosen) = (if f.format == now { Icon::Check } else { Icon::None }, f.format);
-            MenuItem::new(f.name, icon, when(&self.me, move |form: &Self| form.choose(chosen))).note(f.about)
+            MenuItem::new(f.name, icon, when(&self.me, move |form: &Self| form.choose(chosen))).note(words::of(f.about))
         });
         let start = CREATABLE_FORMATS.iter().position(|f| f.format == now).unwrap_or(0);
         // Under the field, in line with its right end.
@@ -610,22 +616,22 @@ impl CreateForm {
         // What will be put behind the name. When that says it already, the kind.
         let typed = format_of(d.name.as_ref()).is_some();
         self.format.set_text(if typed { kind.name } else { kind.extension });
-        self.format.set_label(format!("Format: {}", kind.name));
+        self.format.set_label(t!("Format: {}", kind.name));
         let packs = kind.format != Format::Tar;
         self.levels.set_format(kind.format);
         self.levels.enable(packs);
-        self.levels.set_tooltip(if packs { "" } else { "TAR does not compress" });
+        self.levels.set_tooltip(if packs { "" } else { t!("TAR does not compress") });
         let own = kind.format == Format::Furl;
         self.versions.enable(own);
-        let why = || format!("Not with {}, only with Furl", kind.name);
-        self.versions.set_note(if own { KEEP_VERSIONS.into() } else { why() });
+        let why = || t!("Not with {}, only with Furl", kind.name);
+        self.versions.set_note(if own { words::of(KEEP_VERSIONS).into() } else { why() });
         if !animate {
             self.versions.set_on(d.keeps_versions());
         } else if self.versions.on() != d.keeps_versions() {
             self.versions.slide_to(d.keeps_versions());
         }
         self.protect.enable(kind.passwords);
-        let note = format!("Not with {}, only with {}", kind.name, formats_with_passwords());
+        let note = t!("Not with {}, only with {}", kind.name, formats_with_passwords());
         self.protect.set_note(if kind.passwords { String::new() } else { note });
         if !animate {
             self.protect.set_on(d.encrypted());
@@ -666,22 +672,22 @@ impl CreateForm {
             false
         };
         if d.name.is_empty() {
-            return point_at(&self.name, "Give the archive a name.");
+            return point_at(&self.name, t!("Give the archive a name."));
         }
         if d.name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-            return point_at(&self.name, "A name cannot contain \\ / : * ? \" < > |");
+            return point_at(&self.name, t!("A name cannot contain \\ / : * ? \" < > |"));
         }
         if !d.folder.as_os_str().is_empty() && !d.folder.is_absolute() {
-            return point_at(&self.folder, "That is not a folder on this PC.");
+            return point_at(&self.folder, t!("That is not a folder on this PC."));
         }
         if d.unpacks_itself() && !d.open_after.trim().is_empty() && d.file_of(&d.open_after).is_none() {
-            return point_at(&self.open, NOT_INSIDE);
+            return point_at(&self.open, words::of(NOT_INSIDE));
         }
         if d.next_of.is_some() {
             return true; // nobody can have typed anything
         }
         if d.encrypted() && d.password.is_empty() {
-            return point_at(&self.password, "Type a password, or turn protection off.");
+            return point_at(&self.password, t!("Type a password, or turn protection off."));
         }
         if d.encrypted() && d.password != d.repeated {
             self.strength.set(&d.password, true, d.kind().hides_names);
@@ -753,14 +759,14 @@ impl Widget for CreateForm {
     }
     fn paint(&self, c: &Canvas) {
         let labels = self.labels.get();
-        c.text_top(labels.name, "Name", Type::Row, c[Tok::Text2]);
-        c.text_top(labels.folder, "Save in", Type::Row, c[Tok::Text2]);
-        c.text_top(labels.level, "Level", Type::Row, c[Tok::Text2]);
+        c.text_top(labels.name, t!("Name"), Type::Row, c[Tok::Text2]);
+        c.text_top(labels.folder, t!("Save in"), Type::Row, c[Tok::Text2]);
+        c.text_top(labels.level, t!("Level"), Type::Row, c[Tok::Text2]);
         if labels.open.h > 0.0 {
-            c.text_top(labels.open, "Open afterwards", Type::Row, c[Tok::Text2]);
+            c.text_top(labels.open, t!("Open afterwards"), Type::Row, c[Tok::Text2]);
         }
         if !self.levels.enabled() {
-            c.text_top(labels.level, "TAR does not compress", Type::Caption.end(), c[Tok::Text2]);
+            c.text_top(labels.level, t!("TAR does not compress"), Type::Caption.end(), c[Tok::Text2]);
         }
         self.paint_children(c);
     }
@@ -807,12 +813,12 @@ impl CreateView {
             base: Base::new(me),
             app: app.clone(),
             list: InputList::new(app, &draft),
-            add_files: Button::new("Add files", Icon::Add, Look::Plain),
-            add_folder: Button::new("Add folder", Icon::FolderAdd, Look::Plain),
+            add_files: Button::new(t!("Add files"), Icon::Add, Look::Plain),
+            add_folder: Button::new(t!("Add folder"), Icon::FolderAdd, Look::Plain),
             bar: CompositionBar::new(),
             scroll: ScrollView::new(),
             form: CreateForm::new(app, &draft),
-            create: Button::new("Furl", Icon::None, Look::Accent),
+            create: Button::new(t!("Furl"), Icon::None, Look::Accent),
             draft,
             places: Cell::default(),
             sum: RefCell::default(),
@@ -845,7 +851,7 @@ impl CreateView {
         view.scroll.set_content(view.form.clone());
         view.add(view.create.clone()).set_tag("create");
         let next = view.adds_version();
-        view.create.set_tooltip(if next { "Add the version to the archive" } else { "Create the archive" });
+        view.create.set_tooltip(if next { t!("Add the version to the archive") } else { t!("Create the archive") });
         view.create.on_click(when(me, Self::create));
         view
     }
@@ -955,16 +961,16 @@ impl CreateView {
         let any: Rc<dyn std::any::Any> = self.this();
         let Ok(me) = any.downcast::<Self>().map(|me| Rc::downgrade(&me)) else { return };
         if !folder.is_dir() {
-            let note = format!("{} does not exist yet.", folder.display());
+            let note = t!("{} does not exist yet.", folder.display());
             let make = when(&me, move |view: &Self| match view.app().host().make_folder(&folder) {
                 Ok(()) => view.create(),
                 Err(e) => {
                     let os_code = e.raw_os_error().unwrap_or(0) as u32;
                     let e = Error { os_code, ..Error::new(Errc::Io, "", &folder) };
-                    view.app().show_error(&e, "The folder could not be made");
+                    view.app().show_error(&e, t!("The folder could not be made"));
                 }
             });
-            confirm(&ui, "Make a new folder?", &note, ("Make folder", Look::Accent), "Cancel", make);
+            confirm(&ui, t!("Make a new folder?"), &note, (t!("Make folder"), Look::Accent), t!("Cancel"), make);
             return;
         }
         if !target.exists() {
@@ -972,17 +978,17 @@ impl CreateView {
         }
         let wants_versions = self.draft.borrow().keeps_versions();
         let can_add = engine::keeps_versions(&target).is_some_and(|keeps| keeps || wants_versions);
-        let title = format!("{} already exists", name_of(&target));
+        let title = t!("{} already exists", name_of(&target));
         let note = match (can_add, wants_versions) {
-            (true, true) => "Add this to it as its next version, or give the new archive another name?",
+            (true, true) => t!("Add this to it as its next version, or give the new archive another name?"),
             (true, false) => {
-                "It keeps versions. Add this as the next one, give the new archive another name, or replace \
-                              the old one with all its versions?"
+                t!("It keeps versions. Add this as the next one, give the new archive another name, or replace \
+                              the old one with all its versions?")
             }
             (false, true) => {
-                "It is no Furl archive, so this cannot become a version of it. Give the new one another name?"
+                t!("It is no Furl archive, so this cannot become a version of it. Give the new one another name?")
             }
-            (false, false) => "Replace it, or give the new archive another name?",
+            (false, false) => t!("Replace it, or give the new archive another name?"),
         };
         let dialog = Dialog::new(title, note, if can_add && !wants_versions { 500.0 } else { Dialog::WIDTH });
         dialog.set_icon(Icon::Warning, Tok::Warn);
@@ -992,14 +998,14 @@ impl CreateView {
                 view.draft.borrow_mut().versions = true;
                 view.begin(&archive);
             });
-            dialog.add_button("Add version", Look::Accent, add).set_tag("add-version");
+            dialog.add_button(t!("Add version"), Look::Accent, add).set_tag("add-version");
         }
         let (other, look) = (target.clone(), if can_add { Look::Plain } else { Look::Accent });
-        dialog.add_button("Keep both", look, when(&me, move |view: &Self| view.begin(&free_name(&other))));
+        dialog.add_button(t!("Keep both"), look, when(&me, move |view: &Self| view.begin(&free_name(&other))));
         if !wants_versions {
-            dialog.add_button("Replace", Look::Plain, when(&me, move |view: &Self| view.begin(&target)));
+            dialog.add_button(t!("Replace"), Look::Plain, when(&me, move |view: &Self| view.begin(&target)));
         }
-        dialog.add_button("Cancel", Look::Plain, || {});
+        dialog.add_button(t!("Cancel"), Look::Plain, || {});
         ui.open(dialog);
     }
 }
@@ -1084,9 +1090,9 @@ impl Widget for CreateView {
             c.dashes(area, c[Tok::LineStrong].mix(c[Tok::Accent], drag), 8.0, 1.0 + drag);
             let mut words = area.middle(area.w, 86.0);
             c.icon_sized(words.cut_top(30.0, 10.0), Icon::Add, c[Tok::Text3].mix(c[Tok::Accent], drag), 24.0);
-            let what = if drag > 0.5 { "Release to add" } else { "Drop files and folders here" };
+            let what = if drag > 0.5 { t!("Release to add") } else { t!("Drop files and folders here") };
             c.text(words.cut_top(22.0, 2.0), what, Type::Body.centre(), c[Tok::Text1]);
-            let hint = "or add them with the buttons below";
+            let hint = t!("or add them with the buttons below");
             c.text(words.cut_top(20.0, 0.0), hint, Type::Caption.centre(), c[Tok::Text2].alpha(1.0 - drag));
             let bar = self.bar.rect();
             c.fill(bar.middle(bar.w, 6.0), c[Tok::Surface3], 3.0);
@@ -1096,7 +1102,7 @@ impl Widget for CreateView {
             let mut total =
                 format!("{}, {}", format::plural(sum.files.into(), "file", "files"), format::size(sum.bytes));
             if self.counting.get() {
-                total = format!("Counting... {total}");
+                total = t!("Counting... {}", total);
             }
             if c.measure(&total, number).w > p.total.w {
                 total = format::size(sum.bytes);
@@ -1110,6 +1116,6 @@ impl Widget for CreateView {
         Role::Group
     }
     fn label(&self) -> String {
-        if self.adds_version() { "New version" } else { "New archive" }.into()
+        if self.adds_version() { t!("New version") } else { t!("New archive") }.into()
     }
 }

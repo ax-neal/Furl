@@ -18,6 +18,7 @@ use super::meter::Meter;
 use crate::EXTRACTOR;
 use crate::base::format;
 use crate::base::geom::*;
+use crate::base::words;
 use crate::core::app::App;
 use crate::core::job::{JobKind, JobPlan};
 use crate::core::scan::name_of;
@@ -233,6 +234,9 @@ pub struct JobView {
     details: RefCell<Option<Rc<Details>>>,
     places: Cell<Places>,
 }
+fn skipped_text(n: u64) -> String {
+    format::plural(n, "file was skipped", "files were skipped")
+}
 impl JobView {
     /// What the small window has below its title bar.
     pub const SMALL: Size = size(460.0, 168.0);
@@ -241,11 +245,11 @@ impl JobView {
     pub fn new(app: &Weak<App>, plan: &JobPlan, small: bool) -> Rc<Self> {
         let w = &plan.work;
         let (verb, spoken) = match w.kind {
-            JobKind::Create | JobKind::Snapshot => ("Furling", "Creating"),
-            JobKind::Extract => ("Unfurling", "Extracting"),
-            JobKind::Test => ("Testing", "Testing"),
-            JobKind::Add => ("Adding to", "Adding to"),
-            JobKind::Remove | JobKind::Forget => ("Deleting from", "Deleting from"),
+            JobKind::Create | JobKind::Snapshot => (t!("Furling"), t!("Creating")),
+            JobKind::Extract => (t!("Unfurling"), t!("Extracting")),
+            JobKind::Test => (t!("Testing"), t!("Testing")),
+            JobKind::Add => (t!("Adding to"), t!("Adding to")),
+            JobKind::Remove | JobKind::Forget => (t!("Deleting from"), t!("Deleting from")),
         };
         let view = Rc::new_cyclic(|me: &Weak<Self>| Self {
             me: me.clone(),
@@ -289,20 +293,20 @@ impl JobView {
             meters: app
                 .upgrade()
                 .filter(|app| app.has_meters())
-                .map(|_| [Meter::new("CPU", "100%"), Meter::new("RAM", "999 MB")]),
-            background: Button::changing(["Background", "Full speed"]),
-            pause: Button::changing(["Pause", "Resume"]),
-            cancel: Button::plain("Cancel"),
+                .map(|_| [Meter::new(t!("CPU"), "100%"), Meter::new(t!("RAM"), "999 MB")]),
+            background: Button::changing([t!("Background"), t!("Full speed")]),
+            pause: Button::changing([t!("Pause"), t!("Resume")]),
+            cancel: Button::plain(t!("Cancel")),
             buttons: RefCell::default(),
-            skipped: FileList::new("Skipped files", false, Vec::new()),
+            skipped: FileList::new(t!("Skipped files"), false, Vec::new()),
             details: RefCell::default(),
             places: Cell::default(),
         });
         view.add(view.background.clone()).set_tag("background");
-        view.background.set_tooltip(BACKGROUND);
+        view.background.set_tooltip(words::of(BACKGROUND));
         view.background.on_click(when(&view.me, |view: &Self| view.set_in_background(!view.in_background.get())));
         view.add(view.pause.clone()).set_tag("pause");
-        view.pause.set_tooltip(PAUSE);
+        view.pause.set_tooltip(words::of(PAUSE));
         view.pause.on_click(when(&view.me, |view: &Self| view.set_paused(!view.paused.get())));
         view.add(view.cancel.clone()).set_tag("cancel");
         view.cancel.on_click(when(&view.me, Self::cancel));
@@ -310,9 +314,9 @@ impl JobView {
         if let Some([processors, memory]) = view.meters() {
             let load = view.app().host().load();
             view.add(processors.clone()).set_tag("cpu");
-            processors.set_tooltip(format!("What Furl uses of all {} processor threads", load.processors));
+            processors.set_tooltip(t!("What Furl uses of all {} processor threads", load.processors));
             view.add(memory.clone()).set_tag("ram");
-            memory.set_tooltip(format!("What Furl uses of the {} in this PC", format::size_round(load.memory_total)));
+            memory.set_tooltip(t!("What Furl uses of the {} in this PC", format::size_round(load.memory_total)));
             view.look_at_usage();
         }
         view
@@ -358,7 +362,7 @@ impl JobView {
 
     pub fn cancel(&self) {
         if self.running() && !self.cancelling.replace(true) {
-            self.cancel.set_text("Cancelling...");
+            self.cancel.set_text(t!("Cancelling..."));
             [&self.cancel, &self.pause, &self.background].into_iter().for_each(|button| button.enable(false));
             if self.paused.replace(false) {
                 self.entitle();
@@ -375,11 +379,11 @@ impl JobView {
             return;
         }
         self.app().pause_job(on, self.roll.get().target());
-        self.pause.set_text(if on { "Resume" } else { "Pause" });
-        self.pause.set_tooltip(if on { "" } else { PAUSE });
+        self.pause.set_text(if on { t!("Resume") } else { t!("Pause") });
+        self.pause.set_tooltip(if on { "" } else { words::of(PAUSE) });
         self.texts.borrow_mut().facts[0] = "-".into(); // the speed, until there are news
         self.entitle();
-        self.ui().announce(if on { "Paused" } else { "Resumed" });
+        self.ui().announce(if on { t!("Paused") } else { t!("Resumed") });
         self.repaint();
     }
     /// It goes on, but only takes what nobody else wants, or no longer.
@@ -388,15 +392,16 @@ impl JobView {
             return;
         }
         self.app().host().run_in_background(on);
-        self.background.set_text(if on { "Full speed" } else { "Background" });
-        self.background.set_tooltip(if on { FULL_SPEED } else { BACKGROUND });
-        self.ui().announce(if on { "In the background" } else { "At full speed" });
+        self.background.set_text(if on { t!("Full speed") } else { t!("Background") });
+        self.background.set_tooltip(if on { words::of(FULL_SPEED) } else { words::of(BACKGROUND) });
+        self.ui().announce(if on { t!("In the background") } else { t!("At full speed") });
         self.repaint();
     }
     /// For the taskbar and Alt+Tab.
     fn entitle(&self) {
-        let paused = if self.paused.get() { "Paused, " } else { "" };
-        self.app().host().set_title(&format!("{paused}{} {} - Furl", self.headline(), self.subject));
+        let what = format!("{} {}", self.headline(), self.subject);
+        let what = if self.paused.get() { t!("Paused, {}", what) } else { what };
+        self.app().host().set_title(&format!("{what} - Furl"));
     }
     fn leave(&self) {
         let app = self.app();
@@ -474,10 +479,10 @@ impl JobView {
             format::clock(p.seconds),
             if average > 0.0 && p.bytes_total != 0 { format::clock(left.ceil()) } else { "-".into() },
             match self.kind {
-                _ if self.small => format!("{done} of {total}"),
-                JobKind::Test => format!("{done} of {total}"),
-                JobKind::Extract => format!("{packed} to {done}"),
-                _ => format!("{done} to {packed}"),
+                _ if self.small => t!("{} of {}", done, total),
+                JobKind::Test => t!("{} of {}", done, total),
+                JobKind::Extract => t!("{} to {}", packed, done),
+                _ => t!("{} to {}", done, packed),
             },
         ];
         t.phase = p.phase;
@@ -554,32 +559,32 @@ impl JobView {
         // that need not be damage, and only what is newer than all that is listed is concerned
         let is_flaw = e.code == Errc::Corrupt && !self.flaw.is_empty() && e.detail == self.flaw;
         let headline = match self.kind {
-            JobKind::Create => "The archive was not created",
-            JobKind::Snapshot if !self.archive.borrow().exists() => "The archive was not created",
-            JobKind::Extract => "Not everything was extracted",
-            JobKind::Test if is_flaw => "The newest state cannot be read",
-            JobKind::Test if e.code == Errc::Corrupt => "This archive is damaged",
-            JobKind::Test => "This archive could not be tested",
-            _ => "The archive was not changed",
+            JobKind::Create => t!("The archive was not created"),
+            JobKind::Snapshot if !self.archive.borrow().exists() => t!("The archive was not created"),
+            JobKind::Extract => t!("Not everything was extracted"),
+            JobKind::Test if is_flaw => t!("The newest state cannot be read"),
+            JobKind::Test if e.code == Errc::Corrupt => t!("This archive is damaged"),
+            JobKind::Test => t!("This archive could not be tested"),
+            _ => t!("The archive was not changed"),
         };
-        let mut summary = if is_flaw { self.flaw.clone() } else { e.to_string() };
+        let mut summary = if is_flaw { words::of_any(&self.flaw) } else { words::of_error(e) };
         let back = match self.kind {
-            _ if self.small => "Close",
-            JobKind::Create | JobKind::Snapshot => "Change and try again",
-            _ => "Back",
+            _ if self.small => t!("Close"),
+            JobKind::Create | JobKind::Snapshot => t!("Change and try again"),
+            _ => t!("Back"),
         };
         if self.kind == JobKind::Extract && matches!(e.code, Errc::Corrupt | Errc::DiskFull) {
             // The engine has written all that it could read, or that there was room for, before it gave up on the rest.
-            let (what, not) = match e.code {
-                Errc::Corrupt => ("could be read", "something may be missing"),
-                _ => ("there was room for", "the rest is missing"),
+            summary += "\n";
+            summary += &match e.code {
+                Errc::Corrupt => t!("What could be read is in {}, but something may be missing.", self.folder()),
+                _ => t!("What there was room for is in {}, but the rest is missing.", self.folder()),
             };
-            summary += &format!("\nWhat {what} is in {}, but {not}.", self.folder());
-            self.add_result_button("Show in folder", "show", Self::reveal);
+            self.add_result_button(t!("Show in folder"), "show", Self::reveal);
         }
         if self.app().unpacks_itself() {
             // another folder may do
-            self.add_result_button("Back", "back", |view| view.app().show_unfurl());
+            self.add_result_button(t!("Back"), "back", |view| view.app().show_unfurl());
         }
         self.add_result_button(back, "done", Self::leave);
         let mut t = self.texts.borrow_mut();
@@ -604,49 +609,53 @@ impl JobView {
         match self.kind {
             JobKind::Test => {
                 // Without checksums a file with wrong bytes in it reads as well as any other. Do not promise more.
-                headline = if self.checksums { "No problems found" } else { "Everything could be read" }.to_string();
+                headline =
+                    if self.checksums { t!("No problems found") } else { t!("Everything could be read") }.to_string();
                 spoken = headline.clone();
-                let did = if self.checksums { "checked" } else { "read" };
-                let note = "This archive has no checksums, so damage inside a file would not show.";
-                let note = if self.checksums { String::new() } else { format!(".\n{note}") };
-                summary = format!("{files} {did} in {time}{note}");
-                self.add_result_button("Done", "done", Self::leave);
+                summary = if self.checksums {
+                    t!("{} checked in {}", files, time)
+                } else {
+                    let note = t!("This archive has no checksums, so damage inside a file would not show.");
+                    t!("{} read in {}", files, time) + ".\n" + note
+                };
+                self.add_result_button(t!("Done"), "done", Self::leave);
             }
             JobKind::Extract => {
                 // not everything that somebody may have expected, and that is said first
-                headline = if older { "An older state was unfurled".into() } else { format!("Unfurled in {time}") };
-                spoken = if older { headline.clone() } else { format!("Done in {time}") };
+                headline = if older { t!("An older state was unfurled").into() } else { t!("Unfurled in {}", time) };
+                spoken = if older { headline.clone() } else { t!("Done in {}", time) };
                 let bytes = format::size_round(s.bytes_in);
-                summary = format!("{files}, {bytes}, extracted to {}", self.folder())
-                    + &if older { format!(".\n{}", self.flaw) } else { String::new() };
-                self.add_result_button("Show in folder", "show", Self::reveal);
-                self.add_result_button("Done", "done", Self::leave);
+                summary = t!("{}, {}, extracted to {}", files, bytes, self.folder())
+                    + &if older { format!(".\n{}", words::of_any(&self.flaw)) } else { String::new() };
+                self.add_result_button(t!("Show in folder"), "show", Self::reveal);
+                self.add_result_button(t!("Done"), "done", Self::leave);
             }
             _ => {
-                headline = format!("Furled in {time}");
+                headline = t!("Furled in {}", time);
                 let next = s.version.as_ref().filter(|v| v.number > 1);
                 spoken = match next {
-                    Some(v) => format!("Version {} created in {time}", v.number),
-                    None => format!("Archive created in {time}"),
+                    Some(v) => t!("Version {} created in {}", v.number, time),
+                    None => t!("Archive created in {}", time),
                 };
                 let (before, after) = (format::size_round(s.bytes_in), format::size_round(s.bytes_packed));
                 let saved = format::saved_text(s.bytes_in, s.bytes_packed);
                 let saved = if saved.is_empty() { saved } else { format!(", {saved}") };
                 let mut text = match next {
-                    Some(v) if v.read == 0 => format!("Version {}. Nothing in the files has changed", v.number),
+                    Some(v) if v.read == 0 => t!("Version {}. Nothing in the files has changed", v.number),
                     Some(v) => {
                         let (new, added) = (format::size_round(v.read), format::size_round(v.added));
-                        format!("Version {}. {new} were new or had changed and take up {added}", v.number)
+                        t!("Version {}. {} were new or had changed and take up {}", v.number, new, added)
                     }
-                    None => format!("{before} became {after}{saved}"),
+                    None => t!("{} became {}", before, after) + &saved,
                 };
                 let name = name_of(&s.archive);
                 if !name.is_empty() && name != name_of(&self.archive.replace(s.archive.clone())) {
-                    text += &format!(".\nSomething with that name came first, so it is called {name}");
+                    text += ".\n";
+                    text += &t!("Something with that name came first, so it is called {}", name);
                 }
                 summary = text;
                 if !self.small {
-                    self.add_result_button("Open archive", "open", |view| {
+                    self.add_result_button(t!("Open archive"), "open", |view| {
                         let app = view.app();
                         app.draft.take();
                         app.one_task.set(false);
@@ -656,8 +665,8 @@ impl JobView {
                         app.open_archive(&view.archive.borrow().clone());
                     });
                 }
-                self.add_result_button("Show in folder", "show", Self::reveal);
-                self.add_result_button("Done", "done", Self::leave);
+                self.add_result_button(t!("Show in folder"), "show", Self::reveal);
+                self.add_result_button(t!("Done"), "done", Self::leave);
             }
         }
         let mut t = self.texts.borrow_mut();
@@ -666,8 +675,9 @@ impl JobView {
             (t.stats, t.stats_told) = self.stats(s);
         }
         drop(t);
-        let reason =
-            |s: &Skipped| if s.reason.detail.is_empty() { s.reason.to_string() } else { s.reason.detail.clone() };
+        let reason = |s: &Skipped| {
+            if s.reason.detail.is_empty() { words::of_error(&s.reason) } else { words::of_any(&s.reason.detail) }
+        };
         let left: Vec<_> = s.skipped.iter().filter(|x| !is_flaw(x)).map(|s| (name_of(&s.path), reason(s))).collect();
         if !left.is_empty() {
             self.skipped.set(left);
@@ -682,29 +692,29 @@ impl JobView {
         let creates = self.kind.creates();
         // of an archive with versions the summary only says what is new, and most of the files are not even read
         let next = s.version.as_ref().is_some_and(|v| v.number > 1);
-        let [files, folders] = [("file", "files", s.files), ("folder", "folders", s.folders)]
+        let [files, folders] = [("file", t!("files"), s.files), (t!("folder"), t!("folders"), s.folders)]
             .map(|(one, many, n)| (format::count(n.into()), if n == 1 { one } else { many }));
         let mut all = Vec::new();
         let mut add = |there: bool, stat: (String, &'static str)| all.extend(there.then_some(stat));
         add(creates, files);
         add(s.folders > 0, folders);
-        add(self.kind == JobKind::Test || next, (format::size_round(s.bytes_in), "unpacked"));
-        add(!creates || next, (format::size_round(s.bytes_packed), "archive"));
-        add(!next && s.bytes_in > 0, (format::speed(s.bytes_in as f64 / s.seconds.max(1e-3)), "speed"));
+        add(self.kind == JobKind::Test || next, (format::size_round(s.bytes_in), t!("unpacked")));
+        add(!creates || next, (format::size_round(s.bytes_packed), t!("archive")));
+        add(!next && s.bytes_in > 0, (format::speed(s.bytes_in as f64 / s.seconds.max(1e-3)), t!("speed")));
         // two of them go without a name
         let named = |(value, what): &(String, &str)| {
-            if ["speed", "unpacked"].contains(what) { value.clone() } else { format!("{value} {what}") }
+            if [t!("speed"), t!("unpacked")].contains(what) { value.clone() } else { format!("{value} {what}") }
         };
         let mut told = all.iter().map(named).collect::<Vec<_>>().join(", ") + "\n";
         let usage = self.usage.get();
         if let Some((average, most)) = usage.in_all(s.seconds) {
             let [average, most] = [average, most].map(|share| format!("{:.0}%", share * 100.0));
-            told += &format!("CPU {average}, at most {most}. ");
-            all.extend([(average, "CPU on average"), (most, "CPU at most")]);
+            told += &t!("CPU {}, at most {}. ", average, most);
+            all.extend([(average, t!("CPU on average")), (most, t!("CPU at most"))]);
         }
         let memory = format::size_round(usage.most_memory);
-        told += &format!("RAM at most {memory}");
-        all.push((memory, "RAM at most"));
+        told += &t!("RAM at most {}", memory);
+        all.push((memory, t!("RAM at most")));
         (all, told)
     }
 
@@ -978,9 +988,9 @@ impl JobView {
     fn file_line(&self, c: &Canvas, width: f32) -> String {
         let t = self.texts.borrow();
         match t.phase {
-            _ if self.paused.get() => "Paused".into(),
-            Phase::Scanning => "Looking at the files...".into(),
-            Phase::Finishing => "Finishing...".into(),
+            _ if self.paused.get() => t!("Paused").into(),
+            Phase::Scanning => t!("Looking at the files...").into(),
+            Phase::Finishing => t!("Finishing...").into(),
             _ => c.text_engine.fit_middle(&t.file, Type::Caption, width),
         }
     }
@@ -1003,7 +1013,7 @@ impl JobView {
                 c.fill(rect(p.bar.x, p.bar.y, (p.bar.w * progress).max(6.0), p.bar.h), c[Tok::Accent], 3.0);
             }
             if left != "-" {
-                c.text(p.facts, &format!("{left} left"), Type::Caption.tabular(), c[Tok::Text2]);
+                c.text(p.facts, &t!("{} left", left), Type::Caption.tabular(), c[Tok::Text2]);
             }
             drop(t);
             c.text(p.file, &self.file_line(c, p.file.w), Type::Caption, c[Tok::Text2]);
@@ -1041,7 +1051,7 @@ impl JobView {
             0 => self.summary(),
             n => {
                 let summary = self.summary();
-                format!("{}. {} skipped.", summary.trim_end_matches('.'), format::plural(n, "file was", "files were"))
+                format!("{}. {}.", summary.trim_end_matches('.'), skipped_text(n))
             }
         }
     }
@@ -1055,11 +1065,11 @@ impl JobView {
             c.text(p.subject, &format!("{} {}", self.verb, self.subject), Type::Body.centre(), c[Tok::Text2]);
             self.paint_graph(c);
             let amount = match self.kind {
-                JobKind::Test => "checked",
-                JobKind::Extract => "unpacked",
-                _ => "packed",
+                JobKind::Test => t!("checked"),
+                JobKind::Extract => t!("unpacked"),
+                _ => t!("packed"),
             };
-            numbers(c, p.facts, t.facts.iter().zip(["speed", "elapsed", "left", amount]));
+            numbers(c, p.facts, t.facts.iter().zip([t!("speed"), t!("elapsed"), t!("left"), amount]));
             drop(t);
             c.text(p.file, &self.file_line(c, p.file.w), Type::Caption.centre(), c[Tok::Text2]);
             return self.paint_children(c);
@@ -1075,8 +1085,7 @@ impl JobView {
             c.stroke(card, c[Tok::Line], 10.0);
             let mut line = p.skipped_title;
             c.icon(line.cut_left(16.0, 10.0), Icon::Warning, c[Tok::Warn]);
-            let title = format!("{} skipped", format::plural(skipped, "file was", "files were"));
-            c.text(line, &title, Type::RowStrong, c[Tok::Text1]);
+            c.text(line, &skipped_text(skipped), Type::RowStrong, c[Tok::Text1]);
             c.hline(card.x + 1.0, card.right() - 1.0, card.y + 39.0, c[Tok::Line]);
         }
         let closing = c.follow(&self.closing);
@@ -1194,8 +1203,8 @@ impl Widget for JobView {
     }
     fn value(&self) -> String {
         match () {
-            () if self.paused.get() => format!("{}, paused", self.headline()),
-            () if self.in_background.get() => format!("{}, in the background", self.headline()),
+            () if self.paused.get() => t!("{}, paused", self.headline()),
+            () if self.in_background.get() => t!("{}, in the background", self.headline()),
             () => self.headline(),
         }
     }

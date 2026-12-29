@@ -32,8 +32,8 @@ Done on `dev`, all from the owner on 28 December:
 
 Open:
 
-- [ ] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). Add a language setting and support Simplified Chinese (`zh-CN`) in the app.
-  Check menus, dialogs and error messages on Chinese Windows. Keep filename and archive encoding behaviour unchanged.
+- [x] [#13 — Simplified Chinese interface](https://github.com/rockenrooster/Furl/issues/13). On `dev`: a globe in the settings changes the language at once, otherwise it is that of Windows. All texts of the app and the messages of the engine are translated.
+  Still open: somebody whose language it is has to read it, on a Chinese Windows. The entries in Explorer, the installer and `Furl.sfx` are English.
 - [ ] [#14 — Windows 11 context menu](https://github.com/rockenrooster/Furl/issues/14). Make Furl available directly in File Explorer's main right-click menu.
   Verify that users can start compression from a selection of files or folders without opening “Show more options”.
 - [ ] [#15 — Processors that have AVX but no AVX2](https://github.com/rockenrooster/Furl/pull/15): Intel's Sandy Bridge and Ivy Bridge, AMD's Bulldozer. The pull request is answered and closed since 29 December: it was good work, but `base/simd` on `experimental` does the same for ARM64 already, its

@@ -1,5 +1,5 @@
 //! ```text
-//! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--compact] [--scale 1.5]
+//! FurlApp.exe --shot <scene|start of scenes|all> <out.png|folder> [--theme dark|light|contrast] [--compact] [--language zh-CN] [--scale 1.5]
 //! `--cut` names every text that had no room for all of it.
 //!             [--size 1080x720] [--state hover:tag,press:tag,focus:tag,...] [--warp] [--open file.furl]
 //!             [--film 30]      so many pictures instead of one, a thirtieth of a second apart, to judge how something moves
@@ -17,6 +17,7 @@ use super::stage::{Setup, Stage};
 use crate::base::format;
 use crate::base::geom::*;
 use crate::base::kinds::Kind;
+use crate::base::words::Language;
 use crate::core::app::Wishes;
 use crate::core::archive_model::simplify;
 use crate::core::job::{Existing, JobKind, JobPlan, Work};
@@ -1280,6 +1281,7 @@ pub fn run(arguments: &[String]) -> i32 {
             }
             "--scale" => options.setup.scale = value().parse().unwrap_or(1.0),
             "--compact" => options.setup.compact = true,
+            "--language" => options.setup.language = Language::of_code(&value()),
             "--cut" => options.cut = true,
             "--film" => options.film = value().parse().unwrap_or(30),
             "--state" => options.state = value(),

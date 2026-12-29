@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 // Some of it is only there for the tools in dev/; with them the compiler knows best what nobody needs.
 #![cfg_attr(not(feature = "mock"), allow(dead_code))]
+#[macro_use]
 mod base;
 mod core;
 #[cfg(feature = "dev")]

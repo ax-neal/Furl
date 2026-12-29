@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::pretend_updates::PretendUpdates;
 use super::say;
 use crate::base::geom::*;
+use crate::base::words::Language;
 use crate::core::app::App;
 use crate::core::settings::{Settings, ThemeChoice};
 use crate::core::worker::Inbox;
@@ -217,6 +218,7 @@ pub struct Setup {
     /// One of Windows' own contrast themes.
     pub contrast: bool,
     pub compact: bool,
+    pub language: Language,
     /// Of the monitor.
     pub scale: f32,
     /// In units of the layout.
@@ -225,7 +227,15 @@ pub struct Setup {
 }
 impl Default for Setup {
     fn default() -> Self {
-        Self { dark: true, contrast: false, compact: false, scale: 1.0, size: size(1080.0, 720.0), software: false }
+        Self {
+            dark: true,
+            contrast: false,
+            compact: false,
+            language: Language::English,
+            scale: 1.0,
+            size: size(1080.0, 720.0),
+            software: false,
+        }
     }
 }
 pub struct Stage {
@@ -244,7 +254,7 @@ impl Stage {
         let host = Rc::new(StageHost::default());
         let weak: Weak<dyn Host> = Rc::downgrade(&host) as _;
         let theme = if setup.dark { ThemeChoice::Dark } else { ThemeChoice::Light };
-        let settings = Settings { theme, compact: setup.compact, ..Default::default() };
+        let settings = Settings { theme, compact: setup.compact, language: Some(setup.language), ..Default::default() };
         let app = App::new(&weak, text.clone(), settings, None);
         let changed = when(&Rc::downgrade(&app), App::updates_changed);
         let news = Inbox::new(move |()| changed());

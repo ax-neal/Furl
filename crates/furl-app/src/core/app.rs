@@ -22,6 +22,7 @@ use super::settings::{Recent, Settings, ThemeChoice};
 use super::worker::{LatestWorker, or_error};
 use crate::base::format;
 use crate::base::geom::*;
+use crate::base::words::{self, Language};
 use crate::gfx::canvas::Canvas;
 use crate::gfx::density;
 use crate::gfx::icons::Icon;
@@ -195,6 +196,7 @@ pub struct App {
     update_timer: u32,
     gather_timer: u32,
     drop_timer: u32,
+    sheet_timer: u32,
     /// Files from Explorer that are to be packed at once.
     gathered: RefCell<Vec<PathBuf>>,
     /// That was all of them; whoever comes now is on their own.
@@ -227,6 +229,8 @@ impl App {
     pub fn new(
         host: &Weak<dyn Host>, text: Rc<TextEngine>, settings: Settings, settings_file: Option<PathBuf>,
     ) -> Rc<Self> {
+        words::speak(settings.language.unwrap_or_else(crate::shell::platform::language));
+        text.language_changed();
         text.use_compact(settings.compact);
         let app = Rc::new_cyclic(|me: &Weak<Self>| Self {
             me: me.clone(),
@@ -254,6 +258,7 @@ impl App {
             update_timer: next_id(),
             gather_timer: next_id(),
             drop_timer: next_id(),
+            sheet_timer: next_id(),
             gathered: RefCell::default(),
             on_gathered: Handler::default(),
             job: RefCell::default(),
@@ -363,6 +368,30 @@ impl App {
             self.host().scale_changed();
         }
         self.ui.relayout();
+    }
+    /// All that is on the screen is made anew, but for a job that is at work: that goes on as it is. Other windows take it over when they are opened the next time.
+    pub fn choose_language(&self, language: Option<Language>) {
+        self.settings.borrow_mut().language = language;
+        self.save_settings();
+        words::speak(language.unwrap_or_else(crate::shell::platform::language));
+        self.ui.text().language_changed();
+        self.title_bar.speak();
+        if self.view_as::<HomeView>().is_some() {
+            self.put_view(HomeView::new(&self.me));
+        } else if self.view_as::<ArchiveView>().is_some() {
+            self.show_archive();
+        }
+        self.title_bar.refresh();
+        self.ui.relayout();
+        // The sheet with the settings as well, but its switch is still at work.
+        let me = self.me.clone();
+        self.ui.after(0.0, self.sheet_timer, move || {
+            let Some(app) = me.upgrade() else { return };
+            if let Some(sheet) = app.ui.top() {
+                app.ui.close(&*sheet);
+                app.show_settings();
+            }
+        });
     }
     pub fn use_theme(&self, theme: Theme) {
         *self.theme.borrow_mut() = Rc::new(theme);
@@ -534,8 +563,8 @@ impl App {
         self.opener.run(&*self.host(), work, done);
         if self.small.get() {
             if self.view().is_none() {
-                let text = format!("Opening {}", name_of(path));
-                self.put_view(OpeningView::new(&self.me, text, "Looking inside..."));
+                let text = t!("Opening {}", name_of(path));
+                self.put_view(OpeningView::new(&self.me, text, t!("Looking inside...")));
             }
             return;
         }
@@ -631,11 +660,11 @@ impl App {
         if !self.one_task.get() {
             give_up();
         }
-        let dialog = error_dialog(e, &format!("{name} could not be opened"));
+        let dialog = error_dialog(e, &t!("{} could not be opened", name));
         if !EXTRACTOR && e.code == Errc::NotFound && self.settings.borrow().recent.iter().any(|r| r.path == path) {
             let path = path.to_path_buf();
             dialog.add_button(
-                "Remove from list",
+                t!("Remove from list"),
                 Look::Plain,
                 when(&self.me, move |app: &Self| {
                     app.settings.borrow_mut().forget(&path);
@@ -837,9 +866,9 @@ impl App {
             }
             let next = self.draft.borrow().as_ref().is_some_and(|d| d.borrow().next_of.is_some());
             let text = match kind.creates() {
-                true if next => "Cancelled. The archive is as it was.",
-                true => "Cancelled. No archive was left behind.",
-                false => "Cancelled",
+                true if next => t!("Cancelled. The archive is as it was."),
+                true => t!("Cancelled. No archive was left behind."),
+                false => t!("Cancelled"),
             };
             return self.ui.toast(text, Icon::None);
         }
@@ -881,7 +910,7 @@ impl App {
     pub fn extract_to(&self, which: Vec<u32>, strip_prefix: String, what: String) {
         let Some(session) = self.session.borrow().clone() else { return };
         let start = session.path.parent().unwrap_or(&session.path).to_path_buf();
-        match self.host().pick_folder(&format!("Extract {what} to"), &start) {
+        match self.host().pick_folder(&t!("Extract {} to", what), &start) {
             Some(picked) => self.extract_into(which, strip_prefix, picked, what),
             None if self.one_task.get() => self.host().close_window(),
             None => {}
@@ -1048,7 +1077,7 @@ impl App {
             subject,
             stripes,
             quiet: true,
-            failure: "The archive was not changed".into(),
+            failure: t!("The archive was not changed").into(),
             then: Some(Box::new(then)),
             ..Default::default()
         });
@@ -1057,8 +1086,8 @@ impl App {
     pub fn forget_versions(&self, numbers: Vec<u32>) {
         let toast = match &numbers[..] {
             [] => return,
-            [one] => format!("Deleted version {one}"),
-            all => format!("Deleted {} versions", format::count(all.len() as u64)),
+            [one] => t!("Deleted version {}", one),
+            all => t!("Deleted {} versions", format::count(all.len() as u64)),
         };
         if let Some(session) = &*self.session.borrow()
             && session.version.get().is_some_and(|shown| numbers.contains(&shown))
@@ -1101,24 +1130,24 @@ impl App {
         *session.focus_name.borrow_mut() = last.unwrap_or_default();
         let count = names.len() as u64;
         let what = if count == 1 { names[0].clone() } else { format::plural(count, "item", "items") };
-        let toast = format!("Added {what}");
+        let toast = t!("Added {}", what);
         if replaced == 0 {
             return self.change_archive(work, toast);
         }
         let title = if count == 1 {
-            format!("Replace \"{what}\"?")
+            t!("Replace \"{}\"?", what)
         } else {
-            format!("Replace {}?", format::plural(replaced as u64, "item", "items"))
+            t!("Replace {}?", format::plural(replaced as u64, "item", "items"))
         };
-        let note = "The archive already has something with that name in this folder.";
+        let note = t!("The archive already has something with that name in this folder.");
         let go = when(&self.me, move |app: &Self| app.change_archive(work.clone(), toast.clone()));
-        confirm(&self.ui, &title, note, ("Replace", Look::Accent), "Cancel", go);
+        confirm(&self.ui, &title, note, (t!("Replace"), Look::Accent), t!("Cancel"), go);
     }
     pub fn delete_from_archive(&self, paths: Vec<String>) {
         let toast = match &paths[..] {
             [] => return,
-            [path] => format!("Deleted {}", path.rsplit('/').next().unwrap_or("")),
-            paths => format!("Deleted {}", format::plural(paths.len() as u64, "item", "items")),
+            [path] => t!("Deleted {}", path.rsplit('/').next().unwrap_or("")),
+            paths => t!("Deleted {}", format::plural(paths.len() as u64, "item", "items")),
         };
         self.change_archive(Work { kind: JobKind::Remove, remove: paths, ..Default::default() }, toast);
     }
@@ -1152,7 +1181,7 @@ impl App {
         let n = model.node(id);
         let Some(entry) = n.entry else { return };
         let Some(destination) = self.temporary_folder() else {
-            return self.ui.toast("There is no room for temporary files.", Icon::Warning);
+            return self.ui.toast(t!("There is no room for temporary files."), Icon::Warning);
         };
         const FAILURE: &str = "The file could not be opened";
         let name = model.name(id).to_string();
@@ -1161,19 +1190,19 @@ impl App {
         let then = move |result: &Result<Stats>| {
             let (Some(app), Ok(stats)) = (me.upgrade(), result) else { return };
             if let Some(skipped) = stats.skipped.first() {
-                return app.show_error(&skipped.reason, FAILURE); // damaged, or a link
+                return app.show_error(&skipped.reason, words::of(FAILURE)); // damaged, or a link
             }
             // Files from an archive that came from the internet are treated as from the internet themselves.
             set_web_mark(&file, &web_mark(&from));
             if !app.host().open_file(&file) {
-                app.ui.toast(format!("Windows has nothing to open {} with.", name_of(&file)), Icon::Warning);
+                app.ui.toast(t!("Windows has nothing to open {} with.", name_of(&file)), Icon::Warning);
             }
         };
         self.start(JobPlan {
             subject: name,
             stripes: vec![Stripe { kind: n.kind, share: 1.0 }],
             quiet: true,
-            failure: FAILURE.into(),
+            failure: words::of(FAILURE).into(),
             then: Some(Box::new(then)),
             work: Work {
                 kind: JobKind::Extract,
@@ -1209,14 +1238,14 @@ impl App {
                 let skipped = result.as_ref().map_or(0, |s| s.skipped.len() as u64);
                 if let Some(app) = me.upgrade().filter(|_| skipped != 0) {
                     let files = format::plural(skipped, "file", "files");
-                    app.ui.toast(format!("{files} could not be extracted"), Icon::Warning);
+                    app.ui.toast(t!("{} could not be extracted", files), Icon::Warning);
                 }
             };
             app.start(JobPlan {
                 subject: format::plural(nodes.len() as u64, "item", "items"),
                 stripes: model.stripes().to_vec(),
                 quiet: true,
-                failure: "Not everything was extracted".into(),
+                failure: t!("Not everything was extracted").into(),
                 then: Some(Box::new(then)),
                 work: Work {
                     kind: JobKind::Extract,
@@ -1325,8 +1354,8 @@ impl App {
         let s = self.update_status();
         match s.stage {
             _ if !trouble.is_empty() => trouble,
-            Stage::Failed if s.message.is_empty() => "That did not work. Try again later.".into(),
-            Stage::Failed | Stage::Ready => s.message,
+            Stage::Failed if s.message.is_empty() => t!("That did not work. Try again later.").into(),
+            Stage::Failed | Stage::Ready => words::of_any(&s.message),
             _ => String::new(),
         }
     }
@@ -1355,7 +1384,7 @@ impl App {
         let free = !self.working();
         if free && self.host().others_busy() {
             // The installer would close that window as well.
-            let trouble = "Another Furl window is still working. Try again when it is done.";
+            let trouble = t!("Another Furl window is still working. Try again when it is done.");
             *self.update_trouble.borrow_mut() = trouble.into();
         } else if free && self.updates().is_some_and(|u| u.install()) {
             // It closes this window.
@@ -1431,7 +1460,7 @@ impl App {
         let verb = arguments.first().and_then(|a| a.to_str()).filter(|a| a.starts_with("--")).unwrap_or("");
         if verb == "--updated" {
             self.show_home();
-            return self.ui.toast(format!("Furl has been updated to {}.", Version::current()), Icon::Check);
+            return self.ui.toast(t!("Furl has been updated to {}.", Version::current()), Icon::Check);
         }
         let paths = arguments.iter().skip(usize::from(!verb.is_empty()));
         // Explorer passes a bare drive as D:" because of the closing quote after the backslash.
@@ -1490,10 +1519,10 @@ impl App {
         self.gathered.borrow_mut().extend(paths);
         if self.view().is_none() {
             let text = match &self.gathered.borrow()[..] {
-                [path] => format!("Furling {}", name_of(path)),
-                paths => format!("Furling {}", format::plural(paths.len() as u64, "item", "items")),
+                [path] => t!("Furling {}", name_of(path)),
+                paths => t!("Furling {}", format::plural(paths.len() as u64, "item", "items")),
             };
-            self.put_view(OpeningView::new(&self.me, text, "Looking at the files..."));
+            self.put_view(OpeningView::new(&self.me, text, t!("Looking at the files...")));
         }
         self.wait_for_more();
     }
@@ -1530,7 +1559,7 @@ impl App {
         }
         self.show_job_view();
         self.close_question();
-        self.ask_about_job("Stop and close", |app| {
+        self.ask_about_job(t!("Stop and close"), |app| {
             app.cancel_job();
             app.host().close_window();
         });
@@ -1539,7 +1568,7 @@ impl App {
     /// Before a long job is thrown away.
     pub fn ask_to_stop(&self) {
         if self.working() && !self.ui.modal() {
-            self.ask_about_job("Stop", |app| {
+            self.ask_about_job(t!("Stop"), |app| {
                 let view = app.job_view.borrow().clone();
                 if let Some(view) = view {
                     view.cancel();
@@ -1558,17 +1587,17 @@ impl App {
                 _ => "changing",
             };
             let note = match c.kind {
-                JobKind::Create => "The unfinished archive will be removed.",
-                JobKind::Extract => "Files that are already extracted stay where they are.",
-                _ => "The archive stays as it was.",
+                JobKind::Create => t!("The unfinished archive will be removed."),
+                JobKind::Extract => t!("Files that are already extracted stay where they are."),
+                _ => t!("The archive stays as it was."),
             };
-            (format!("Stop {verb} {}?", c.subject), note)
+            (t!("Stop {} {}?", verb, c.subject), note)
         };
         let action = when(&self.me, action);
-        self.question.set(confirm(&self.ui, &title, note, (yes, Look::Danger), "Keep going", action));
+        self.question.set(confirm(&self.ui, &title, note, (yes, Look::Danger), t!("Keep going"), action));
     }
     pub fn show_error(&self, e: &Error, title: &str) {
-        self.ui.open(error_dialog(e, if title.is_empty() { "That did not work" } else { title }));
+        self.ui.open(error_dialog(e, if title.is_empty() { t!("That did not work") } else { title }));
     }
     /// What it holds has to go while the window is still there.
     pub fn close(&self) {

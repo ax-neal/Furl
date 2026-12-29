@@ -192,7 +192,7 @@ impl RealUpdates {
         let started = std::thread::Builder::new().name("furl updates".into()).spawn(work);
         match started {
             Ok(worker) => *self.worker.borrow_mut() = Some(worker),
-            Err(_) => shared.fail("There is not enough memory."),
+            Err(_) => shared.fail(t!("There is not enough memory.")),
         }
     }
 }
@@ -239,7 +239,7 @@ impl Updates for RealUpdates {
             drop(checked);
             shared.set(|s| {
                 s.status.stage = Stage::Ready;
-                s.status.message = "The update was not installed.".into();
+                s.status.message = t!("The update was not installed.").into();
             });
         };
         _ = std::thread::Builder::new().name("furl waits for its installer".into()).spawn(watch);

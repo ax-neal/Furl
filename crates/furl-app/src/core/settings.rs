@@ -14,6 +14,7 @@ use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKno
 use windows::core::w;
 
 use crate::base::kinds::Kind;
+use crate::base::words::Language;
 use crate::gfx::roll::Stripe;
 use crate::shell::explorer::{OldRecord, RegistryValue};
 
@@ -82,6 +83,8 @@ pub struct Settings {
     pub look_for_updates: bool,
     /// Everything smaller, so that more fits into a window.
     pub compact: bool,
+    /// None: the one of Windows.
+    pub language: Option<Language>,
     /// FILETIME of the last time.
     pub updates_checked: u64,
     pub old_records: [OldRecord; 4],
@@ -106,6 +109,7 @@ impl Default for Settings {
             close_after: Some(1),
             look_for_updates: true,
             compact: false,
+            language: None,
             updates_checked: 0,
             old_records: Default::default(),
             unreadable: false,
@@ -234,6 +238,7 @@ impl Settings {
         let mut out = json!({
             "theme": THEMES[self.theme as usize],
             "compact": self.compact,
+            "language": self.language.map_or("system", Language::code),
             "level": LEVELS[self.level as usize],
             "format": find_format(self.format).map_or("", |f| f.extension),
             "besideFiles": self.beside,
@@ -286,6 +291,7 @@ impl Settings {
         Some(Self {
             theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| ThemeChoice::ALL[i]),
             compact: v["compact"].as_bool().unwrap_or(d.compact),
+            language: Language::ALL.into_iter().find(|l| v["language"].as_str() == Some(l.code())),
             level: pick(&LEVELS, &v["level"]).map_or(d.level, |i| Level::ALL[i]),
             format: format_of(Path::new(&format!("new{}", text(&v["format"]))))
                 // 1.4.0 remembered that, too
@@ -351,7 +357,7 @@ impl Settings {
             ($($field:ident)*) => { $( if self.$field != before.$field { to.$field = self.$field.clone(); } )* };
         }
         changed!(theme level format beside folder threads window columns sort_column sort_descending);
-        changed!(close_after look_for_updates compact updates_checked old_records);
+        changed!(close_after look_for_updates compact language updates_checked old_records);
         // a list that is full has lost its last one to a new one, and nobody has taken that out
         if self.recent.len() < Self::MOST_RECENT {
             let gone = before.recent.iter().filter(|r| !self.recent.iter().any(|x| same_path(&x.path, &r.path)));
@@ -427,6 +433,7 @@ mod tests {
             close_after: None,
             look_for_updates: false,
             compact: true,
+            language: Some(Language::Chinese),
             updates_checked: u64::MAX,
             old_records: [record, Default::default(), Default::default(), Default::default()],
             unreadable: false,

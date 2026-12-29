@@ -6,12 +6,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::core::{BOOL, PCWSTR, Result, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
 use super::density;
 use super::icons::Icon;
 use crate::EXTRACTOR;
 use crate::base::geom::{Size, size};
+use crate::base::words;
 
 /// The numbers are sizes, the second ones those of the compact look.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -217,7 +218,9 @@ impl TextEngine {
         let make = |(f, &family): (&Face, &PCWSTR)| unsafe {
             let size = if compact { density::seen_as(f.compact) } else { f.size };
             let (style, stretch) = (DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL);
-            let format = factory.CreateTextFormat(family, None, f.weight, style, stretch, size, w!("en-us"))?;
+            // Chinese and Japanese write some characters differently, and Windows takes the font by this.
+            let language = HSTRING::from(words::spoken().code());
+            let format = factory.CreateTextFormat(family, None, f.weight, style, stretch, size, &language)?;
             let ellipsis = factory.CreateEllipsisTrimmingSign(&format)?;
             let probe = factory.CreateTextLayout(&utf16("Xg"), &format, 1000.0, 1000.0)?;
             let mut m = DWRITE_TEXT_METRICS::default();
@@ -228,9 +231,15 @@ impl TextEngine {
     }
     /// Whatever has been measured before is wrong afterwards.
     pub fn use_compact(&self, on: bool) {
-        if EXTRACTOR || self.compact.get() == on {
-            return;
+        if !EXTRACTOR && self.compact.get() != on {
+            self.renew(on);
         }
+    }
+    /// After another language has been chosen.
+    pub fn language_changed(&self) {
+        self.renew(self.compact.get());
+    }
+    fn renew(&self, on: bool) {
         if let Ok(formats) = Self::make_formats(&self.factory, &self.families, on) {
             self.formats.replace(formats);
             self.compact.set(on);

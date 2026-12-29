@@ -9,6 +9,7 @@ use windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS;
 use crate::base::format;
 use crate::base::geom::*;
 use crate::base::kinds::type_name;
+use crate::base::words;
 use crate::core::archive_model::{ArchiveModel, Column, NodeId, ROOT, Sort};
 use crate::core::names::{Query, fold, visible_name};
 use crate::gfx::canvas::Canvas;
@@ -328,8 +329,8 @@ impl ArchiveList {
             } else {
                 Align::Start
             });
-            let w = c.measure(col.title, style).w;
-            c.text(text, col.title, style, c[if sorted || hot { Tok::Text1 } else { Tok::Text2 }]);
+            let w = c.measure(words::of(col.title), style).w;
+            c.text(text, words::of(col.title), style, c[if sorted || hot { Tok::Text1 } else { Tok::Text2 }]);
             if sorted {
                 let x = if col.number { text.right() - w - 16.0 } else { text.x + w + 4.0 };
                 let arrow = if sort.descending { Icon::SortDown } else { Icon::SortUp };
@@ -370,7 +371,7 @@ impl ArchiveList {
         c.text(text, &words, Type::Row, c[Tok::Text1]);
         if searching && cell.w > 40.0 {
             let folder = &model.path(id)[..(n.name_at as usize).saturating_sub(1)];
-            let folder = if n.name_at == 0 { "top folder" } else { folder };
+            let folder = if n.name_at == 0 { t!("top folder") } else { folder };
             c.text(cell, &c.text_engine.fit_middle(folder, Type::Caption, cell.w), Type::Caption, c[Tok::Text2]);
         }
     }
@@ -433,7 +434,7 @@ impl List for ArchiveList {
                 }
                 Column::Modified => _ = c.text(cell, &format::date(n.modified), Type::Row.tabular(), quiet),
                 Column::Type => {
-                    let kind = if n.folder { "Folder".into() } else { type_name(model.name(id)) };
+                    let kind = if n.folder { t!("Folder").into() } else { type_name(model.name(id)) };
                     c.text(cell, &kind, Type::Row, quiet);
                 }
                 Column::Name | Column::Saved => {}
@@ -444,7 +445,7 @@ impl List for ArchiveList {
         let (model, id) = (self.model(), self.node_at(row));
         let (n, name) = (model.node(id), visible_name(model.name(id)));
         if n.folder {
-            return format!("{name}, folder, {}", format::plural(n.files.into(), "file", "files"));
+            return t!("{}, folder, {}", name, format::plural(n.files.into(), "file", "files"));
         }
         format!("{name}, {}, {}", type_name(model.name(id)), format::size(n.size))
     }
@@ -599,6 +600,6 @@ impl Widget for ArchiveList {
         at.is_some_and(|p| p.y < self.rect().y + HEADER) || self.menu_in_list(at)
     }
     fn label(&self) -> String {
-        "Files in the archive".into()
+        t!("Files in the archive").into()
     }
 }

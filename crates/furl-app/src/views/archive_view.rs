@@ -12,6 +12,7 @@ use super::versions_sheet::versions_sheet;
 use super::{DragFiles, View};
 use crate::base::format;
 use crate::base::geom::*;
+use crate::base::words;
 use crate::core::app::{App, Session};
 use crate::core::archive_model::{ArchiveModel, Column, NodeId, ROOT, Sort};
 use crate::core::names::{Query, folder_name};
@@ -63,7 +64,7 @@ impl Breadcrumb {
             hidden: Cell::default(),
             on_go: Handler::default(),
         });
-        crumbs.more.set_label("More folders");
+        crumbs.more.set_label(t!("More folders"));
         crumbs.more.on_click(when(&crumbs.me, Self::open_more));
         crumbs
     }
@@ -87,7 +88,7 @@ impl Breadcrumb {
         // The archive itself is an icon: its name is already in large letters right above.
         let top = Button::new("", Icon::Archive, Look::Ghost);
         top.set_label(archive);
-        top.set_tooltip(format!("Top of {archive}"));
+        top.set_tooltip(t!("Top of {}", archive));
         parts.push(Part { name: archive.into(), path: String::new(), button: top });
         let mut end = 0;
         for name in folder.split('/').filter(|name| !name.is_empty()) {
@@ -209,13 +210,13 @@ impl ArchiveView {
             base: Base::new(me),
             app: app.clone(),
             session: session.clone(),
-            extract: Button::new("Unfurl", Icon::Extract, Look::Accent),
-            add: Button::new("Add", Icon::Add, Look::Ghost),
-            delete: Button::new("Delete", Icon::Delete, Look::Ghost),
-            test: Button::new("Test", Icon::Test, Look::Ghost),
-            info: Button::new("Info", Icon::Info, Look::Ghost),
-            versions: Button::new("Versions", Icon::History, Look::Ghost),
-            search: TextField::new("Search", "Search the archive"),
+            extract: Button::new(t!("Unfurl"), Icon::Extract, Look::Accent),
+            add: Button::new(t!("Add"), Icon::Add, Look::Ghost),
+            delete: Button::new(t!("Delete"), Icon::Delete, Look::Ghost),
+            test: Button::new(t!("Test"), Icon::Test, Look::Ghost),
+            info: Button::new(t!("Info"), Icon::Info, Look::Ghost),
+            versions: Button::new(t!("Versions"), Icon::History, Look::Ghost),
+            search: TextField::new(t!("Search"), t!("Search the archive")),
             up: Button::new("", Icon::Up, Look::Ghost),
             crumbs: Breadcrumb::new(),
             list: ArchiveList::new(),
@@ -237,15 +238,22 @@ impl ArchiveView {
         let me = &self.me;
         WidgetExt::add(self, self.bar.clone());
         for (button, tag, tip, action) in [
-            (&self.extract, "extract", "Extract to a folder  (Ctrl+E)", Self::extract_chosen as fn(&Self)),
-            (&self.add, "add", "", Self::open_add_menu),
-            (&self.delete, "delete", "Delete from the archive  (Del)", Self::delete_selection),
-            (&self.test, "test", "Read everything and check it  (F5)", |view: &Self| view.app().test_archive()),
-            (&self.info, "info", "", Self::show_info),
-            (&self.versions, "versions", "What was in it before, and what comes next", Self::show_versions),
+            (
+                &self.extract,
+                "extract",
+                words::with_keys("Extract to a folder", "Ctrl+E"),
+                Self::extract_chosen as fn(&Self),
+            ),
+            (&self.add, "add", String::new(), Self::open_add_menu),
+            (&self.delete, "delete", words::with_keys("Delete from the archive", "Del"), Self::delete_selection),
+            (&self.test, "test", words::with_keys("Read everything and check it", "F5"), |view: &Self| {
+                view.app().test_archive()
+            }),
+            (&self.info, "info", String::new(), Self::show_info),
+            (&self.versions, "versions", t!("What was in it before, and what comes next").into(), Self::show_versions),
         ] {
             WidgetExt::add(self, button.clone()).set_tag(tag);
-            button.set_tooltip(tip);
+            button.set_tooltip(&tip);
             button.on_click(when(me, action));
         }
         self.extract.on_menu.set(when(me, |view: &Self| {
@@ -267,8 +275,8 @@ impl ArchiveView {
         });
 
         WidgetExt::add(self, self.up.clone()).set_tag("up");
-        self.up.set_label("Up one folder");
-        self.up.set_tooltip("Up one folder  (Backspace)");
+        self.up.set_label(t!("Up one folder"));
+        self.up.set_tooltip(&words::with_keys("Up one folder", "Backspace"));
         self.up.on_click(when(me, Self::go_up));
         WidgetExt::add(self, self.crumbs.clone());
         self.crumbs.on_go.set_with(when_told(me, |view: &Self, folder: &str| {
@@ -334,12 +342,13 @@ impl ArchiveView {
         self.versions.enable(ready);
         let only_read = self.only_read();
         self.add.set_tooltip(if info.can_change { "" } else { &only_read });
-        self.delete.set_tooltip(if info.can_change { "Delete from the archive  (Del)" } else { &only_read });
+        let delete = words::with_keys("Delete from the archive", "Del");
+        self.delete.set_tooltip(if info.can_change { &delete } else { &only_read });
         // What kind of archive it is goes without saying for Furl's own.
         let own = info.format == Format::Furl;
         let mut facts = if own { String::new() } else { format!("{}: ", info.format_name) };
         if let Some(old) = self.old_version(&model) {
-            facts = format!("Version {} from {}: ", old.number, format::date(old.created));
+            facts = t!("Version {} from {}: ", old.number, format::date(old.created));
         }
         if something {
             let (before, after) = (info.bytes_unpacked, info.bytes_packed);
@@ -349,29 +358,29 @@ impl ArchiveView {
             let versions = format::plural(info.versions.len() as u64, "version", "versions");
             let saved = match info.versions.len() {
                 0 => {
-                    facts += &format!(", packed to {}", format::size(after));
+                    facts += &t!(", packed to {}", format::size(after));
                     format::saved_text(before, after)
                 }
                 _ if !info.can_change => String::new(),
-                _ => format!("{versions} packed to {}", format::size(after)),
+                _ => t!("{} packed to {}", versions, format::size(after)),
             };
             if !saved.is_empty() {
                 facts += &format!(", {saved}");
             }
         } else {
             facts += match (own, info.can_change) {
-                (true, _) => "No files yet",
-                (false, true) => "no files yet",
-                (false, false) => "no files",
+                (true, _) => t!("No files yet"),
+                (false, true) => t!("no files yet"),
+                (false, false) => t!("no files"),
             };
         }
         if info.encrypted {
-            facts += ", protected";
+            facts += t!(", protected");
         }
         if !info.flaw.is_empty() {
-            facts += ". Its newest state cannot be read"; // why stands with the versions, and in the results
+            facts += t!(". Its newest state cannot be read"); // why stands with the versions, and in the results
         } else if info.damaged {
-            facts += ". Damaged, something may be missing";
+            facts += t!(". Damaged, something may be missing");
         }
         self.texts.borrow_mut().facts = facts;
         // The roll settles by a few degrees, once.
@@ -553,7 +562,7 @@ impl ArchiveView {
         let n = self.list.selected_count();
         self.delete.enable(n > 0 && self.ready() && self.can_change());
         let bytes = || format::size(self.list.selection_totals().size);
-        let text = if n > 0 { format!("{} selected, {}", format::count(n as u64), bytes()) } else { String::new() };
+        let text = if n > 0 { t!("{} selected, {}", format::count(n as u64), bytes()) } else { String::new() };
         self.texts.borrow_mut().selection = text;
         self.repaint();
     }
@@ -579,10 +588,22 @@ impl ArchiveView {
     fn extract_entries(&self) -> Vec<MenuItem> {
         let archive = &self.session.path;
         let (beside, name) = (archive.parent().unwrap_or(archive).to_path_buf(), folder_name(&self.title()));
-        let lead = match self.list.selected_count() as u64 {
-            0 => "Unfurl".into(),
-            1 => "Unfurl selected".into(),
-            n => format!("Unfurl {} selected", format::count(n)),
+        let count = self.list.selected_count() as u64;
+        let n = format::count(count);
+        let beside_it = format!("\"{name}\\\"");
+        // whole sentences, because every language puts these words into another order
+        let [to, here, into_new] = match count {
+            0 => [t!("Unfurl to...").into(), t!("Unfurl here").into(), t!("Unfurl to {}", beside_it)],
+            1 => [
+                t!("Unfurl selected to...").into(),
+                t!("Unfurl selected here").into(),
+                t!("Unfurl selected to {}", beside_it),
+            ],
+            _ => [
+                t!("Unfurl {} selected to...", n),
+                t!("Unfurl {} selected here", n),
+                t!("Unfurl {} selected to {}", n, beside_it),
+            ],
         };
         let into = |folder: PathBuf| {
             when(&self.me, move |view: &Self| {
@@ -591,13 +612,13 @@ impl ArchiveView {
             })
         };
         vec![
-            MenuItem::new(format!("{lead} to..."), Icon::Extract, when(&self.me, Self::extract_chosen))
-                .help("Extract to a folder")
+            MenuItem::new(to, Icon::Extract, when(&self.me, Self::extract_chosen))
+                .help(t!("Extract to a folder"))
                 .shortcut("Ctrl+E"),
-            MenuItem::new(format!("{lead} here"), Icon::FolderOpen, into(beside.clone()))
-                .help("Extract to the folder of the archive"),
-            MenuItem::new(format!("{lead} to \"{name}\\\""), Icon::FolderAdd, into(beside.join(&name)))
-                .help("Extract to a new folder beside the archive"),
+            MenuItem::new(here, Icon::FolderOpen, into(beside.clone()))
+                .help(t!("Extract to the folder of the archive")),
+            MenuItem::new(into_new, Icon::FolderAdd, into(beside.join(&name)))
+                .help(t!("Extract to a new folder beside the archive")),
         ]
     }
     fn add_files(&self) {
@@ -610,8 +631,8 @@ impl ArchiveView {
     }
     fn open_add_menu(&self) {
         let entries = vec![
-            MenuItem::new("Add files...", Icon::Page, when(&self.me, Self::add_files)),
-            MenuItem::new("Add folder...", Icon::Folder, when(&self.me, Self::add_folders)),
+            MenuItem::new(t!("Add files..."), Icon::Page, when(&self.me, Self::add_files)),
+            MenuItem::new(t!("Add folder..."), Icon::Folder, when(&self.me, Self::add_folders)),
         ];
         open_menu_under(&self.ui(), self.add.rect(), entries, 0);
     }
@@ -621,21 +642,23 @@ impl ArchiveView {
         let changes = self.can_change() && self.ready();
         let mut entries = Vec::new();
         if id == ROOT {
-            entries.push(MenuItem::new("Add files...", Icon::Add, when(me, Self::add_files)).enabled(changes));
-            entries.push(MenuItem::new("Add folder...", Icon::FolderAdd, when(me, Self::add_folders)).enabled(changes));
+            entries.push(MenuItem::new(t!("Add files..."), Icon::Add, when(me, Self::add_files)).enabled(changes));
+            entries.push(
+                MenuItem::new(t!("Add folder..."), Icon::FolderAdd, when(me, Self::add_folders)).enabled(changes),
+            );
             entries.push(MenuItem::line());
             let all = when(me, |view: &Self| {
                 view.list.select_all();
                 view.selection_changed();
             });
             let some = self.list.count() > 0;
-            entries.push(MenuItem::new("Select all", Icon::None, all).shortcut("Ctrl+A").enabled(some));
+            entries.push(MenuItem::new(t!("Select all"), Icon::None, all).shortcut("Ctrl+A").enabled(some));
             entries.push(MenuItem::line());
             for (text, keys, column) in [
-                ("Sort by name", "Ctrl+F3", Column::Name),
-                ("Sort by type", "Ctrl+F4", Column::Type),
-                ("Sort by date", "Ctrl+F5", Column::Modified),
-                ("Sort by size", "Ctrl+F6", Column::Size),
+                (t!("Sort by name"), "Ctrl+F3", Column::Name),
+                (t!("Sort by type"), "Ctrl+F4", Column::Type),
+                (t!("Sort by date"), "Ctrl+F5", Column::Modified),
+                (t!("Sort by size"), "Ctrl+F6", Column::Size),
             ] {
                 let icon = if self.list.sort().column == column { Icon::Check } else { Icon::None };
                 let sort = when(me, move |view: &Self| view.sort_by(column));
@@ -643,8 +666,9 @@ impl ArchiveView {
             }
         } else {
             let icon = if model.node(id).folder { Icon::FolderOpen } else { Icon::OpenFile };
-            entries
-                .push(MenuItem::new("Open", icon, when(me, move |view: &Self| view.open_node(id))).shortcut("Enter"));
+            entries.push(
+                MenuItem::new(t!("Open"), icon, when(me, move |view: &Self| view.open_node(id))).shortcut("Enter"),
+            );
             let name = model.name(id).to_string();
             if self.searching.get() {
                 let (folder, name) = (folder_of(&model, id).to_string(), name.clone());
@@ -653,14 +677,14 @@ impl ArchiveView {
                     *view.session.focus_name.borrow_mut() = name.clone();
                     view.browse(&folder, true);
                 });
-                entries.push(MenuItem::new("Show in its folder", Icon::Folder, show));
+                entries.push(MenuItem::new(t!("Show in its folder"), Icon::Folder, show));
             }
             entries.push(MenuItem::line());
             entries.extend(self.extract_entries());
             entries.push(MenuItem::line());
             let copy = when(me, move |view: &Self| view.app().host().set_clipboard(&name));
-            entries.push(MenuItem::new("Copy name", Icon::Copy, copy));
-            let delete = MenuItem::new("Delete", Icon::Delete, when(me, Self::delete_selection));
+            entries.push(MenuItem::new(t!("Copy name"), Icon::Copy, copy));
+            let delete = MenuItem::new(t!("Delete"), Icon::Delete, when(me, Self::delete_selection));
             entries.push(delete.shortcut("Del").enabled(changes).danger());
         }
         open_menu(&self.ui(), at, entries);
@@ -688,18 +712,18 @@ impl ArchiveView {
             format::plural(picked.len() as u64, "item", "items")
         };
         let note = if one && !model.node(picked[0]).folder {
-            format!("It takes up {bytes} unpacked.")
+            t!("It takes up {} unpacked.", bytes)
         } else {
-            format!("That is {}, {bytes} unpacked.", format::plural(totals.files, "file", "files"))
+            t!("That is {}, {} unpacked.", format::plural(totals.files, "file", "files"), bytes)
         };
         let earlier = match model.info().versions.is_empty() {
-            true => "This cannot be undone.",
-            false => "Earlier versions keep what they have.",
+            true => t!("This cannot be undone."),
+            false => t!("Earlier versions keep what they have."),
         };
-        let note = format!("{note} Files outside the archive are not touched. {earlier}");
+        let note = format!("{note} {} {earlier}", t!("Files outside the archive are not touched."));
         let delete = when(&self.app, move |app: &App| app.delete_from_archive(paths.clone()));
-        let title = format!("Delete {what} from this archive?");
-        confirm(&self.ui(), &title, &note, ("Delete", Look::Danger), "Cancel", delete);
+        let title = t!("Delete {} from this archive?", what);
+        confirm(&self.ui(), &title, &note, (t!("Delete"), Look::Danger), t!("Cancel"), delete);
     }
     fn show_info(&self) {
         if let Some(model) = self.model() {
@@ -724,13 +748,13 @@ impl ArchiveView {
         let Some(model) = self.model() else { return String::new() };
         let info = model.info();
         if self.old_version(&model).is_some() {
-            return "Only the latest version can be changed".into();
+            return t!("Only the latest version can be changed").into();
         }
         if info.format == Format::Other {
-            return format!("{} archives can only be read", info.format_name);
+            return t!("{} archives can only be read", info.format_name);
         }
         // Others of its kind can be changed. This one has something in it that would get lost.
-        format!("This {} archive can only be read", info.format_name)
+        t!("This {} archive can only be read", info.format_name)
     }
     fn say_only_read(&self) {
         self.ui().toast(self.only_read(), Icon::Info);
@@ -739,7 +763,7 @@ impl ArchiveView {
         let folder = self.drop_folder.borrow().clone().unwrap_or_else(|| self.session.folder.borrow().clone());
         let place = if folder.is_empty() { self.title() } else { folder.rsplit('/').next().unwrap_or("").into() };
         let mut t = self.texts.borrow_mut();
-        t.drag = format!("Release to add {} to {place}", t.held);
+        t.drag = t!("Release to add {} to {}", t.held, place);
         drop(t);
         self.repaint();
     }
@@ -916,7 +940,7 @@ impl Widget for ArchiveView {
             c.text(p.facts, &t.facts, Type::Row.tabular(), c[Tok::Text2]);
         } else {
             roll.draw_still_left(c, p.roll, &[band(c[Tok::Surface3], 1.0)], 0.0);
-            c.text(p.facts, "Opening...", Type::Row, c[Tok::Text2].alpha(wait));
+            c.text(p.facts, t!("Opening..."), Type::Row, c[Tok::Text2].alpha(wait));
         }
         let file = c.text_engine.fit_middle(&self.title(), Type::Heading, p.name.w - 28.0);
         if model.as_ref().is_some_and(|m| m.info().encrypted) {
@@ -929,7 +953,7 @@ impl Widget for ArchiveView {
         // While searching, the path line says so instead.
         let searching = self.searching.get();
         if searching && model.is_some() {
-            let results = format!("Results for \"{}\"", self.session.query.borrow());
+            let results = t!("Results for \"{}\"", self.session.query.borrow());
             c.text(p.results, &results, Type::RowStrong, c[Tok::Text1]);
         }
         self.paint_children(c);
@@ -937,11 +961,11 @@ impl Widget for ArchiveView {
         // An empty table explains itself.
         if let Some(model) = model.filter(|_| self.list.count() == 0 && !self.worker.busy()) {
             let (title, note) = match (searching, model.len() <= 1) {
-                (true, _) => ("Nothing found", "Try fewer letters, or a pattern like *.png"),
-                (false, true) => ("This archive is empty", ""),
-                (false, false) => ("This folder is empty", ""),
+                (true, _) => (t!("Nothing found"), t!("Try fewer letters, or a pattern like *.png")),
+                (false, true) => (t!("This archive is empty"), ""),
+                (false, false) => (t!("This folder is empty"), ""),
             };
-            let note = if !searching && self.can_change() { "Drop files here to add them" } else { note };
+            let note = if !searching && self.can_change() { t!("Drop files here to add them") } else { note };
             let mut area = p.message;
             area.cut_top(HEADER, 0.0);
             let mut area = area.middle(area.w, 50.0);

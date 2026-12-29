@@ -37,6 +37,7 @@ use super::old_copy;
 use super::platform;
 use crate::EXTRACTOR;
 use crate::base::geom::*;
+use crate::base::words::Language;
 use crate::core::app::App;
 use crate::core::job::wait_for_all;
 use crate::core::settings::{Settings, ThemeChoice};
@@ -284,6 +285,9 @@ impl Window {
         self.read_scale();
         let host: Weak<dyn Host> = self.me.clone();
         let mut settings = if EXTRACTOR { Settings::default() } else { Settings::load(o.settings.as_deref()) };
+        if o.test {
+            settings.language = Some(Language::English); // whatever this Windows speaks
+        }
         let old = settings.old_records.iter().any(|r| !r.is_empty());
         if !o.test && !EXTRACTOR && old && explorer::are_free(&settings.old_records, &platform::own_path()) {
             self.renew_explorer(&mut settings);
@@ -1415,7 +1419,7 @@ impl Host for Window {
         // A small label under the pointer: what is being dragged.
         let text = match &drag.names[..] {
             [name] => name.rsplit('/').next().unwrap_or(name).to_string(),
-            names => format!("{} items", names.len()),
+            names => t!("{} items", names.len()),
         };
         let wide = self.text.measure(&text, Type::RowStrong).w.min(260.0) + DRAG_LABEL_ROOM;
         let (w, h, scale) = (self.px(wide) as u32, self.px(DRAG_LABEL_HEIGHT) as u32, self.scale.get());

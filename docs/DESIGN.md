@@ -279,9 +279,10 @@ written as for those of 7-Zip and WinRAR. It writes nothing to the registry, kee
 it lies in, where anybody may have put something.
 
 ### Settings (sheet)
-Theme (System, Light, Dark) and beside it `Compact UI`, default level, where new archives go (next to the files, or a folder), processor use
+Theme (System, Light, Dark) and beside it a globe for the language and `Compact UI`, default level, where new archives go (next to the files, or a folder), processor use
 (slider up to all cores), Explorer: open `.furl` with Furl, right-click menu, both also for archives of other
-kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one.
+kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one; the language is for this one
+and all that are opened from then on. In its menu each language stands under its own name, so that whoever cannot read the others finds it.
 The others stay as they are in windows that are open already, but no window undoes what was changed in another one.
 
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
@@ -362,6 +363,9 @@ in the job view ("Furling", "Unfurled in 0.31 s"). The other verbs are Open, Add
 guess: wherever something is explained, asked or has gone wrong it is "create" and "extract". That goes for tooltips
 (`Furl`: "Create the archive"), the lines under headlines, questions ("Stop creating Harbour.furl?"), the title of the
 folder picker, the settings, and for what screen readers say about a button, a menu entry or a running job.
+
+**Other languages** say the same as plainly, and need not keep the play on words: in Chinese both Furl and create are 压缩. Every text is a whole sentence with places to fill in, because other languages have another
+order. `crates/furl-app/languages` has them, and nobody needs to know Rust to correct one.
 
 ## 8. Keyboard
 

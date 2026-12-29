@@ -311,7 +311,7 @@ impl Runner {
             }
             if start.elapsed() > Duration::from_secs(10) {
                 const SHARING_VIOLATION: u32 = 32;
-                let detail = "The archive is still being read.";
+                let detail = t!("The archive is still being read.");
                 let e = Error::new(Errc::AccessDenied, detail, &w.archive);
                 return Err(Error { os_code: SHARING_VIOLATION, ..e });
             }
@@ -321,7 +321,7 @@ impl Runner {
         let progress: Option<ProgressFn> = Some(&progress);
         let archive = || {
             let archive = w.source.as_ref().and_then(|s| s.archive());
-            archive.ok_or_else(|| Error::new(Errc::InvalidArgument, "The archive is not open.", &w.archive))
+            archive.ok_or_else(|| Error::new(Errc::InvalidArgument, t!("The archive is not open."), &w.archive))
         };
         // people may not know what links in their folders lead to, and whom they are about to send it to
         let asker = self.asker.clone();

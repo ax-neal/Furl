@@ -13,6 +13,7 @@ use super::pretend_updates::PretendUpdates;
 use super::selftest::Report;
 use super::stage::{Setup, Stage};
 use crate::base::geom::*;
+use crate::base::words::{self, Language};
 use crate::core::app::Wishes;
 use crate::core::job::JobKind;
 use crate::core::settings::Settings;
@@ -35,7 +36,7 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 15] = [
+pub const ALL: [(&str, fn(&Report)); 16] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
@@ -50,6 +51,7 @@ pub const ALL: [(&str, fn(&Report)); 15] = [
     ("explorer", explorer_switches),
     ("updates", updates),
     ("compact", compact),
+    ("languages", languages),
     ("labels", labels),
 ];
 
@@ -1924,15 +1926,54 @@ fn compact(r: &Report) {
     r.check(compact.2, "and has room for the result");
 }
 
+/// The language can be changed at any time, and all that is on the screen changes with it.
+fn languages(r: &Report) {
+    r.section("Languages");
+    let s = stage();
+    open(&s, "D:\\Backups\\quick clean.furl");
+    let choose = |i: usize| {
+        s.app.show_settings();
+        s.advance(0.3);
+        s.click("language");
+        s.advance(0.2);
+        let menu = top(&s).unwrap();
+        let names: Vec<String> = menu.items().map(|i| menu.item(i).name).collect();
+        menu.invoke_item(i);
+        s.advance(0.5);
+        names
+    };
+    let button = |tag: &str| s.find(tag).unwrap().as_a::<Button>().unwrap().text();
+    let (english, chinese) = (button("extract"), Language::Chinese.name());
+    let names = choose(2);
+    r.check(names[1..] == ["English", chinese], "each has its own name in the list, whatever is spoken now");
+    r.check(s.app.settings.borrow().language == Some(Language::Chinese), "the choice is in the settings");
+    r.check(
+        button("extract") == "\u{89e3}\u{538b}" && english == "Unfurl",
+        "the archive that is open speaks it at once",
+    );
+    r.check(button("ok") == "\u{5b8c}\u{6210}", "and so do the settings, which stay open");
+    s.key(key::ESCAPE);
+    s.advance(0.3);
+    s.app.show_home();
+    s.advance(0.3);
+    r.check(button("open").contains('\u{6253}'), "as well as all that comes later");
+    choose(1);
+    s.key(key::ESCAPE);
+    s.advance(0.3);
+    r.check(button("open") == "Open archive", "and back again");
+}
+
 /// Buttons and menus have room for their words, in the narrowest window, at every scale and in both looks.
 fn labels(r: &Report) {
     r.section("Labels");
     // What has to end in an ellipsis in the normal look: long names.
     let long = RefCell::new(BTreeSet::new());
     let looks = [1.0, 1.25, 1.5, 1.75, 2.0].map(|scale| (scale, false)).into_iter().chain([(1.0, true), (1.5, true)]);
-    for (scale, compact) in looks {
+    let looks = looks.map(|(scale, compact)| (scale, compact, Language::English));
+    let looks = looks.chain([(1.0, false, Language::Chinese), (1.5, true, Language::Chinese)]);
+    for (scale, compact, language) in looks {
         let window = size(760.0 * if compact { density::NARROWEST } else { 1.0 }, 520.0);
-        let s = Stage::new(Setup { scale, compact, size: window, ..Default::default() }).unwrap();
+        let s = Stage::new(Setup { scale, compact, language, size: window, ..Default::default() }).unwrap();
         let (seen, cut) = (RefCell::new(BTreeSet::new()), RefCell::new(BTreeSet::new()));
         let fits = |text: String, r: Rect, wanted: f32| {
             if wanted > r.w + 0.5 || r.x < 0.0 || r.right() > window.w {
@@ -2035,13 +2076,18 @@ fn labels(r: &Report) {
             "Try again",
             "Open download page",
         ];
-        let missing: Vec<&str> = expected.into_iter().filter(|&text| !seen.contains(text)).collect();
+        // with a number in it, a text is another one
+        let known = expected.into_iter().filter(|text| language == Language::English || !text.contains('"'));
+        let missing: Vec<&str> = known.map(words::of).filter(|&text| !seen.contains(text)).collect();
         if !missing.is_empty() {
             r.note(format!("never seen: {missing:?}"));
         }
         let look = if compact { " in the compact look" } else { "" };
         let what = format!("{} labels fit at {} %{look}", seen.len(), scale * 100.0);
-        r.check(cut.is_empty() && missing.is_empty(), what);
+        r.check(cut.is_empty() && missing.is_empty(), format!("{what}, in {}", language.code()));
+        if language != Language::English {
+            continue; // other words are long there
+        }
         let mut long = long.borrow_mut();
         let now = s.text.cut_off.borrow();
         if compact {

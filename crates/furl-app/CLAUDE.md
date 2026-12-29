@@ -50,6 +50,13 @@ takes the settings of whoever uses this PC.
   pretended registry; only `installer/test.ps1` uses the real one, in a part of its own (`--below`), and cleans up.
 - The programs' manifest (`crates/furl.manifest`) must not switch the character set of the process to UTF-8: old ZIP files and their passwords need the old ones.
 
+**Languages**
+- Every text that people read goes through `t!("...")` (`base/words.rs`), with the English text as its key; `t!("{} of {}", a, b)` fills in. Always whole sentences: put together from pieces they cannot be translated. A number with a word is
+  `format::plural`, a tooltip with keys `words::with_keys`, an error `words::of_error`. Texts in tables and constants stay plain, and are looked up where they are shown (`words::of`).
+- Translations lie in `languages/zh-CN.txt`, two lines for each text. What is missing there stays English: `cargo test -p furl-app missing -- --nocapture` lists it. Whoever changes an English text changes its key there as well.
+- Tests and pictures speak English, whatever Windows speaks. `--shot all OUT --language zh-CN --cut` makes the others.
+- The command line, `Furl.sfx`, the entries in Explorer and the installer are only in English.
+
 **The updater**
 - It looks at the newest release on GitHub at most once a day and sends nothing but Furl's own version. It trusts nothing but the signature of the manifest (`key.rs`), and downloads
   and installs only when told to.
