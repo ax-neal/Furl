@@ -100,6 +100,12 @@ def app_test(work):
             tool.subprocess.run = lambda command, **_: said(code, "one\n") if "--names" in command else said(0, "1 passed, 0 failed")
             r = ends(tool.run_all, [])
             check(f"app-test.py, {what}: {r}", r == right)
+        answers = [said(1, "  FAIL  the reason\n0 passed, 1 failed"), said(0, "1 passed, 0 failed")]
+        tool.subprocess.run = lambda command, **_: said(0, "one\n") if "--names" in command else answers.pop(0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            r = tool.run_all([])
+        check(f"app-test.py, a part that went well alone: {r}, {out.getvalue()!r}", r == 0 and "the reason" in out.getvalue())
     finally:
         tool.subprocess.run = real
 
