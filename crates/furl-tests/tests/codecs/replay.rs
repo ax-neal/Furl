@@ -2,7 +2,7 @@
 use furl_engine::base::hash::hash_bytes;
 use furl_engine::codec::replay::codes::BitWriter;
 use furl_engine::codec::replay::foresight::{Chains, Foresight, MANNERS, Parse, Token, WINDOW};
-use furl_engine::codec::replay::{Unit, note, play, unpack};
+use furl_engine::codec::replay::{Unit, note, play, recognise, unpack};
 use furl_tests::*;
 
 /// A stream from its beginning on.
@@ -182,6 +182,25 @@ fn a_beginning_that_says_nothing() {
         let packed = Packer::usual(manner).pack(&bytes, &mut c.rng);
         let [(size, notes)] = check(&bytes, &packed, u64::MAX, None)[..] else { panic!("several units") };
         assert!(notes < size / 3, "manner {manner}: {notes} bytes of notes for {size}");
+    }
+}
+
+/// Whoever looks for the shortest way cuts matches short. That shows without trying what all known packers would have done, which took a hundred times as long as to unpack the stream. No known packer may pass for one of those.
+#[test]
+fn packers_that_look_for_the_shortest_way() {
+    let mut c = Content::new("shortest way");
+    let bytes = c.make(Kind::Code, 150_000);
+    for manner in (0..MANNERS.len()).filter(|m| !matches!(MANNERS[*m].parse, Parse::Bytes | Parse::Runs)) {
+        for (cuts, is_known) in [(None, true), (Some(2), false)] {
+            let packed = Packer { cuts, ..Packer::usual(manner) }.pack(&bytes, &mut c.rng);
+            let mut data = packed.clone();
+            data.extend([0; 64]);
+            let units = follow(&data, u64::MAX, u64::MAX);
+            for in_a_hurry in [false, true] {
+                let found = recognise(&data, &units[0], 0, in_a_hurry);
+                assert_eq!(found.is_some(), is_known, "manner {manner}, cuts {cuts:?}, in a hurry: {in_a_hurry}");
+            }
+        }
     }
 }
 

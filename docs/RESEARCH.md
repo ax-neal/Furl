@@ -645,6 +645,22 @@ program of 56 MB with the same files in it once more, and another program, packe
   that suit the beginning have a go at the whole unit, but only if the notes would be too long otherwise, so it costs nothing where all is well. Such a stream of 400 KB with 46 bytes of notes had stayed as it was. What still stays closed in 180,000 streams are pieces that only the test makes, of single blocks: there nobody knows what the packer remembered,
   not even who knows the packer.
 
+**Thousands of icons, and packers that nobody can foretell** (29 December). `notepad++.exe` has 8.5 MB and took Balanced 15 s of processor time, 1.8 µs for a byte, where 20 to 40 ns are usual. It has 2,029 PNG pictures inside, a kilobyte each. The largest one told which packer to expect, and that was another one than that of the icons, so for every icon all 69 manners
+went through all of it: 1 to 13 ms, against 0.1 ms with the right one. Nearly every program of today has such icons, and VLC spent half of its time on that. What helped, for the same archives to within 0.003 %:
+
+- *A guide for every level that a packer names.* The two bytes before a stream of zlib say which of four levels it was. In a file with several streams the largest one of each is looked at first.
+- *The likely manners first,* and whoever explains all of a small stream wins at once.
+- *Matches that are cut short.* All packers that can be foretold take a match for as long as it goes. Zopfli, 7-Zip and programs that make pictures smaller cut 10 to 60 % of them. To count that takes no search. Of 2,208 streams in ZIP, JAR, Office and PDF files, pictures and packages, 1,901 have fewer than 3 % of such matches, and all but one of these are worth
+  opening; above 25 % it is one of 25. So Balanced gives up from a sixth on, Maximum from a third on.
+- *Notes that get too long* are given up when they are, not at the end of a megabyte. And the middle of a stream tells as well as all of it which manner suits the rest.
+
+| s of the processor to pack, before / now | `-2` | `-3` |
+|---|---:|---:|
+| Notepad++, 21 MB | 10.7 / 1.0 | 13.9 / 2.9 |
+| Audacity, 92 MB | 7.2 / 1.8 | 12.4 / 8.6 |
+| VLC, 189 MB | 5.9 / 4.0 | 15.5 / 14.9 |
+| 173 kinds of files (time on the clock, 4 threads) | 13.2 / 8.5 | 21.4 / 16.9 |
+
 ### Little text goes all ways (28 December)
 
 Which way text goes was decided by samples at all levels. What if somebody knew it in advance? All sets were packed three times: as Furl decided, with all text sorted, and with all text through LZ.

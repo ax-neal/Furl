@@ -18,11 +18,13 @@ pub struct Packer {
     pub surprise: Option<usize>,
     /// Makes codes in its own way.
     pub odd_codes: bool,
+    /// One of so many matches ends before it has to, as with those who look for the shortest way.
+    pub cuts: Option<usize>,
 }
 impl Packer {
     /// Everything as foretold.
     pub fn usual(manner: usize) -> Self {
-        Self { manner, block: 16_383, kinds: &[2], surprise: None, odd_codes: false }
+        Self { manner, block: 16_383, kinds: &[2], surprise: None, odd_codes: false, cuts: None }
     }
     pub fn any(rng: &mut Rng) -> Self {
         let mut p = Self::usual(rng.below(MANNERS.len()));
@@ -61,9 +63,13 @@ impl Packer {
                 let (mut list, mut often) = (Vec::new(), Often::default());
                 while at < stop && list.len() < self.block {
                     let mut token = foresight.guess(at);
-                    let is_odd = self.surprise.is_some_and(|n| rng.one_in(n));
+                    let mut is_odd = self.surprise.is_some_and(|n| rng.one_in(n));
                     if is_odd {
                         token = surprise(&bytes[..stop], at, rng);
+                    }
+                    if token.length > 3 && self.cuts.is_some_and(|n| rng.one_in(n)) {
+                        token.length = 3 + rng.below(usize::from(token.length) - 3) as u16;
+                        is_odd = true;
                     }
                     foresight.settle(at, token, !is_odd);
                     often.count(token, bytes[at]);

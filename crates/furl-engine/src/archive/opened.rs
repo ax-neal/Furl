@@ -601,9 +601,16 @@ fn sizes_of(file: &[u8], header: usize, at: usize, zip: &OnceLock<Vec<(usize, u6
     makes_sense.then_some((packed, content))
 }
 
+/// How a packer calls its own level, 0 to 3, in the two bytes before a stream as zlib writes it. 4 if there is nothing like that.
+fn level_said(file: &[u8], at: usize) -> usize {
+    match at.checked_sub(2).and_then(|x| file.get(x..at)) {
+        Some(&[a, b]) if a & 15 == 8 && (u32::from(a) << 8 | u32::from(b)).is_multiple_of(31) => usize::from(b >> 6),
+        _ => 4,
+    }
+}
 /// For every stream the one that is looked at first, as its packer most likely did both: in a file with several streams the largest
-/// one, as that tells the most, and else one of some files that follow each other. Pictures of GIF files and letters need nobody and are none.
-fn guides_of(streams: &[Stream]) -> Vec<usize> {
+/// one that calls its level the same, as that tells the most, and else one of some files that follow each other. Pictures of GIF files and letters need nobody and are none.
+fn guides_of<'a>(streams: &[Stream], file: impl Fn(usize) -> &'a [u8]) -> Vec<usize> {
     const HANDFUL: usize = 16;
     let size = |i: usize| if streams[i].has_packer() { streams[i].units[0].bytes().end } else { 0 };
     let mut guides: Vec<usize> = heap::list(streams.len());
@@ -611,10 +618,24 @@ fn guides_of(streams: &[Stream]) -> Vec<usize> {
     let mut begin = 0;
     while begin < streams.len() {
         let count = streams[begin..].iter().take_while(|s| s.file == streams[begin].file).count();
-        let guide = if count > 1 {
-            // the first one of those that are as large
-            (begin..begin + count).rev().max_by_key(|&i| size(i)).unwrap_or(begin)
-        } else if !streams[begin].has_packer() {
+        if count > 1 {
+            let bytes = file(streams[begin].file);
+            let mut largest = [usize::MAX; 5];
+            let mut said: Vec<usize> = heap::list(count);
+            for i in begin..begin + count {
+                let level = level_said(bytes, streams[i].at);
+                said.push(level);
+                // the first one of those that are as large
+                if streams[i].has_packer() && (largest[level] == usize::MAX || size(i) > size(largest[level])) {
+                    largest[level] = i;
+                }
+            }
+            let each = (begin..begin + count).zip(&said);
+            guides.extend(each.map(|(i, level)| if streams[i].has_packer() { largest[*level] } else { i }));
+            begin += count;
+            continue;
+        }
+        let guide = if !streams[begin].has_packer() {
             begin
         } else {
             let (guide, left) = alone.filter(|x| x.1 != 0).unwrap_or((begin, HANDFUL));
@@ -1160,7 +1181,7 @@ impl Found {
             }
         };
         let to = Apart::new(contents);
-        let guides = guides_of(&streams);
+        let guides = guides_of(&streams, file);
         let all: Vec<(usize, usize)> =
             heap::gather(streams.iter().enumerate().flat_map(|(i, s)| (0..s.units.len()).map(move |k| (i, k))));
         let mut notes: Vec<Option<Vec<u8>>> = heap::gather(all.iter().map(|_| None));
@@ -1375,6 +1396,22 @@ impl Found {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program has thousands of icons that somebody has packed at one level, and a few pictures at another one. Each kind has its own guide, or everybody would have to be recognised alone.
+    #[test]
+    fn a_guide_for_every_level() {
+        let sizes = [(0xda, 900), (0x9c, 300), (0x9c, 500), (0xda, 200), (0x9c, 500), (0, 700), (0x01, 100)];
+        let (mut file, mut streams) = (Vec::new(), Vec::new());
+        for (level, size) in sizes {
+            file.extend([if level == 0 { b'?' } else { 0x78 }, level]);
+            let unit = Unit { end: 8 * size, size, last: true, ..Default::default() };
+            streams.push(Stream::alone(0, file.len(), unit, Kind::Packed));
+            file.resize(file.len() + size as usize, b'x');
+        }
+        // letters are nobody's guide and have none
+        streams.push(Stream::alone(0, 50, Unit { end: 80_000, size: 10_000, ..Default::default() }, Kind::Letters(0)));
+        assert_eq!(guides_of(&streams, |_| &file[..]), [0, 2, 2, 0, 2, 5, 6, 7]);
+    }
 
     /// Whoever looks at slices of a file has to find what somebody finds who goes through all of it, wherever runs of letters begin and end and however long they are.
     #[test]

@@ -18,6 +18,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - Linux: the command line tool can be built for ARM64 as well (`./build-linux.sh --arm64`), for servers and small computers with such a processor. Archives are the same as on a PC, and those of all earlier versions can be opened.
 - Small folders with text, such as a few files of source code or translations, get up to 6 % smaller from Balanced on, and are packed up to a tenth quicker.
 - Less memory: Maximum needs up to a half less to pack. Balanced needs a quarter to a third less to pack folders of small files.
+- Programs with many small pictures inside, as most have today, are packed much quicker from Balanced on: Notepad++ in a tenth of the time, VLC in two thirds of it.
 - Time: Maximum packs large mixed files and programs about a tenth quicker, and Balanced single files full of text. Everything else takes about as long as before. Fast takes up to 8 % longer for mixed data, which it makes 6 % smaller.
 - Quicker while Windows has hardly any memory free, as on a PC that has been busy for hours: up to a third less time to pack and to unpack, most at the higher levels. Otherwise as quick as before. Furl had asked for memory in a way that only pays while much of it is free.
 - Folders with thousands of small files are unpacked up to 12 % quicker.
