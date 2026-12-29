@@ -487,6 +487,102 @@ fn a_line_for_every_byte() -> Attack {
     m.index.items = vec![file_item("streams", 0, &again), file_item("more", files, &pattern(100))];
     attack(m, REFUSED)
 }
+/// A stream of a byte, and behind it 2^26 blocks with nothing in them. Its notes are two bytes again and again, so the archive has a few hundred bytes. All of it is right.
+fn countless_blocks() -> Attack {
+    const TIMES: u32 = 26;
+    let many = 1usize << TIMES;
+    // a usual packer, all of the stream; a block with a byte as it is, the empty ones, and nothing that was not foretold
+    let mut first = ByteWriter::new();
+    first.bytes(&[1, 8]);
+    first.number(many as u64 + 2);
+    first.bytes(&[0, 1]);
+    let (first, pair, last) = (first.into_data(), [1, 0], [1 | 4, 0, 0]);
+    // each of them has three bits that say what it is, and seven for its end
+    let four = |of_last: u64| (0..4).map(|k| (2 | u64::from(k == 3) * of_last) << (10 * k)).sum::<u64>().to_le_bytes();
+    let mut stream = vec![0, 1, 0, 0xfe, 0xff, b'x'];
+    stream.extend(std::iter::repeat_n(&four(0)[..5], many / 4).flatten());
+    stream.extend(&3u16.to_le_bytes());
+    let mut m = one_file(100);
+    let g = &mut m.index.groups[0];
+    let size = stream.len() as u64;
+    let begin = size + 100;
+    let pairs = begin + 1 + first.len() as u64;
+    let notes_size = (first.len() + 2 * many + last.len()) as u64;
+    (g.raw_size, g.opened) = (begin, 1 + notes_size);
+    g.remakes = vec![Remake { size, from: begin, content: 1, notes: begin + 1, notes_size, ..Default::default() }];
+    g.repeats = (0..TIMES).map(|k| Repeat { to: pairs + (2 << k), from: pairs as i64, size: 2 << k }).collect();
+    let own = [&pattern(100), &b"x"[..], &first, &pair, &last].concat();
+    let n = own.len() as u32;
+    g.blocks[0].pieces = vec![piece(0, n, n, 0)];
+    m.payloads[0][0] = own;
+    m.index.items = vec![file_item("stream", 0, &stream), file_item("more", size, &pattern(100))];
+    attack(m, GOOD)
+}
+/// Letters in which so many streams have been opened as there is room for in the notes, all of them with nothing in them.
+fn countless_streams() -> Attack {
+    const MANY: u64 = 40_000_000;
+    let mut m = one_file(100);
+    let g = &mut m.index.groups[0];
+    let (size, begin) = (1000, 1100);
+    // base64 in a single line, and then nothing but zeros
+    let mut first = ByteWriter::new();
+    first.bytes(&[254, 0, 0]);
+    first.number(MANY);
+    let first = first.into_data();
+    let notes_size = first.len() as u64 + 6 * MANY;
+    (g.raw_size, g.opened) = (begin, 1 + notes_size);
+    g.remakes = vec![Remake { size, from: begin, content: 1, notes: begin + 1, notes_size, ..Default::default() }];
+    let zeros = begin + 1 + first.len() as u64;
+    let mut done = 1000;
+    while done < 6 * MANY {
+        let more = done.min(6 * MANY - done);
+        g.repeats.push(Repeat { to: zeros + done, from: zeros as i64, size: more });
+        done += more;
+    }
+    let own = [&pattern(100), &b"x"[..], &first, &[0; 1000]].concat();
+    let n = own.len() as u32;
+    g.blocks[0].pieces = vec![piece(0, n, n, 0)];
+    m.payloads[0][0] = own;
+    m.index.items = vec![file_item("letters", 0, &[b'A'; 1000]), file_item("more", size, &pattern(100))];
+    attack(m, REFUSED)
+}
+/// Notes can repeat themselves for hundreds of megabytes and take hardly any room in an archive. Whatever they claim, nobody makes a list that takes more than they do.
+fn claims(_: &Desk, _: &mut Rng) {
+    const MANY: usize = 1 << 22;
+    let plays = |notes: &[u8], to: &mut [u8]| {
+        faults::LARGE.allow(MANY / 2);
+        let r = attempt_to(|| Ok(replay::play(notes, b"x", 0, to)));
+        faults::LARGE.allow(usize::MAX);
+        r
+    };
+    // streams within base64, each of six zeros, and then a single one with a slice for every zero: neither can be right
+    for (what, first, claim) in
+        [("streams", &[254, 0, 0][..], MANY / 6), ("slices", &[254, 0, 0, 1, 0, 100, 1, 0, 1], MANY)]
+    {
+        let mut notes = ByteWriter::new();
+        notes.bytes(first);
+        notes.number(claim as u64);
+        notes.bytes(&vec![0; MANY]);
+        let r = plays(notes.data(), &mut [0; 1000]);
+        check(matches!(r, Ok(false)), format!("many {what} within letters: {r:?}"));
+    }
+    // a byte as it is, and as many blocks with nothing in them as there are pairs of bytes: that is right
+    let count = MANY / 2;
+    let mut notes = ByteWriter::new();
+    notes.bytes(&[1, 8]);
+    notes.number(count as u64 + 2);
+    notes.bytes(&[0, 1]);
+    notes.bytes(&[1, 0].repeat(count));
+    notes.bytes(&[1 | 4, 0, 0]);
+    let mut packed = vec![0; 6 + (10 * (count + 1)).div_ceil(8)];
+    let r = plays(notes.data(), &mut packed);
+    check(matches!(r, Ok(true)), format!("many blocks with nothing in them: {r:?}"));
+    // three bits say what a block is, and seven that it ends
+    let (four, last) = ((0..4).map(|k| 2u64 << (10 * k)).sum::<u64>().to_le_bytes(), 3u16.to_le_bytes());
+    let good =
+        packed[..6] == [0, 1, 0, 0xfe, 0xff, b'x'] && packed[6..].chunks(5).rev().skip(1).all(|x| *x == four[..5]);
+    check(good && packed.ends_with(&last), "many blocks with nothing in them become something else");
+}
 fn petabyte() -> Attack {
     let mut m = one_file(1000);
     m.index.groups.push(Group { start: 1 << 50, ..Default::default() });
@@ -1840,7 +1936,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 102] = [
+const ATTACKS: [(&str, How, bool); 105] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -1867,6 +1963,9 @@ const ATTACKS: [(&str, How, bool); 102] = [
     ("long paths", A(long_paths), SLOW),
     ("swollen text", A(|| swollen(Codec::Sorted, 150)), false),
     ("swollen programs", A(|| swollen(Codec::Lz, 1500)), false),
+    ("countless blocks with nothing in them", A(countless_blocks), SLOW),
+    ("countless streams in letters", A(countless_streams), false),
+    ("notes that claim very much", H(claims), false),
     ("a file of a petabyte", A(petabyte), false),
     ("a group of four gigabytes", A(four_gigabytes), false),
     ("countless sequences", A(countless_sequences), SLOW),
