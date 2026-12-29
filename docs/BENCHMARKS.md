@@ -5,6 +5,8 @@ charts and write the tables from `docs/benchmarks.json`.
 
 Up to version 1.5.5 the numbers came from another PC, with 16 cores instead of 12. [What the number of cores means](#the-number-of-cores) has both.
 
+**[14 public collections](BENCHMARKS-PUBLIC.md)**, which everybody can fetch and measure, have a page of their own, with ten more settings and programs to compare with. This one has our own sets.
+
 ## In short
 
 Below zero Furl's archives are smaller than those of 7-Zip at its strongest (`-mx9`), below 1 it is quicker than zstd at its default. Each set counts the same in a mean, however large it is.

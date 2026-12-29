@@ -70,11 +70,12 @@ of all released versions open, can be changed, and keep their versions.
 Many people who read about Furl do not believe the numbers: they suspect that it was made to fit the data of its benchmarks. The owner passed on a review of these comments on 28 December 2026. What it asks for, in its order, and how far that is:
 
 - [x] **Data that Furl was not made with.** 339 folders with one kind of files each, collected after the methods had been released; [the README](../README.md#how-it-compares) and [BENCHMARKS.md](BENCHMARKS.md) show all of them, also where Furl loses.
-- [ ] **Data that others have chosen,** picked after a release. `bench/public.json` has 14 public sets with sources and checksums; being measured on 29 December.
+- [x] **Data that others have chosen,** picked after a release: 14 public sets with sources and checksums, [all results](BENCHMARKS-PUBLIC.md) with 1.5.6. Balanced is 6 % smaller than 7-Zip at its strongest on average, but larger for 6 of the 14; Maximum is smaller for 13.
+  What that shows for the next methods: programs with many libraries (VLC) and source code in one file.
 - [x] **Not only size:** size, time to pack and time to unpack stand side by side, and the memory that it takes in the tables.
-- [ ] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
+- [x] **More programs to compare with:** xz, Brotli, LZ4, BZip2, PPMd and ZPAQ, all in the same run.
 - [ ] **Everybody can repeat it:** `python bench/public.py measure FOLDER` fetches, checks, measures and compares. It has to run once on a PC that has nothing of this.
-- [ ] **Processor time,** not only time and memory. One thread and four, in the same run. With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.
+- [ ] **Processor time,** not only time and memory: on that page now. One thread and four are being measured. With little memory: [what Furl needs at least](HOW-IT-WORKS.md#where-is-the-catch), found on 29 December by giving it less and less. Energy is still open, processor time comes closest to it.
 - [ ] **What each part of Furl brings:** the same data with one part switched off at a time (repeats, methods for text, programs, sound and photographs, packed files).
 - [ ] **From 1 KB to 100 GB, and up to a million files.** `bench/scale.py` is there and comes after that run.
 - [x] **A page about safety:** [SAFETY.md](SAFETY.md) says what a hostile archive can try, what stops it, what has been tested, and what Furl does not do.

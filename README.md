@@ -13,20 +13,22 @@ PC, which takes administrator rights, and it can update itself afterwards. The Z
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img alt="What becomes of 1 GB, on average: Furl Balanced 384 MB in 2.72 s, zstd 506 MB in 2.64 s, 7-Zip Ultra 403 MB in 95.2 s" src="docs/images/overview-light.svg">
+  <img alt="What becomes of 1 GB, on average: Furl Balanced 221 MB in 3.36 s, zstd 326 MB in 2.36 s, 7-Zip Ultra 235 MB in 145 s" src="docs/images/overview-light.svg">
 </picture>
 
-Seven sets of data that Furl's methods were **not** chosen with, 4.6 GB in 24,516 files, with the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores.
+14 public collections, 3.7 GB in 17,179 files: text, source code, documents, programs, pictures, sound, tables, logs and more. They were chosen by kind, after Furl's methods had been released and before anything was measured, and none was taken out afterwards.
+With the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores.
 
-- **Balanced** (default) makes archives about as small as 7-Zip at its strongest, 4.8 % smaller on average, and packs 35 times as quick. zstd at its default takes as long to pack and twice as long to unpack, for archives that are 32 % larger.
-- **Maximum** makes them 16 % smaller than 7-Zip at its strongest and packs 10 times as quick. For archives that are kept or sent.
-- **Fast** is more than twice as quick as zstd in both directions, for archives that are 15 % smaller than those of zstd.
+- **Balanced** (default) makes archives 6 % smaller than 7-Zip at its strongest, packs 43 times as quick and unpacks nearly 5 times as quick. zstd at its default packs in 70 % of the time, but its archives are 48 % larger.
+- **Maximum** makes them 15 % smaller than 7-Zip at its strongest and packs 15 times as quick. For archives that are kept or sent.
+- **Fast** packs in 60 % of the time that zstd takes and unpacks in half of it, for archives that are 21 % smaller.
 
-These are averages. What you get depends on your files, so here are all of the single results, good and bad.
+**These are averages. What you get depends on your files.** Against 7-Zip at its strongest, Balanced was smaller for 8 of the 14 and larger for 6: by 18 % for the programs of VLC, 13 % for the source code of Linux, 5 % for text from Wikipedia. Maximum was smaller for 13.
+[All results](docs/BENCHMARKS-PUBLIC.md), good and bad, stand beside those of LZ4, xz, Brotli, BZip2, PPMd and ZPAQ, and that page says how you can measure it yourself.
 
 ### Was Furl made to fit its benchmarks?
 
-Whoever chooses methods with some data does well on that data. So this table keeps apart what Furl's methods were chosen with, and what they were not. Below zero Furl is smaller; below 1 it is quicker.
+Whoever chooses methods with some data does well on that data. So this table keeps apart what Furl's methods were chosen with, and seven more sets of our own that they were not chosen with (4.6 GB in 24,516 files). Below zero Furl is smaller; below 1 it is quicker.
 
 <!-- evidence: sets -->
 | | Balanced: size against 7-Zip Ultra | Maximum: size against 7-Zip Ultra | Balanced: time to pack, zstd = 1 | Balanced: time to unpack, zstd = 1 |
@@ -63,8 +65,8 @@ The last two sets are 339 folders with 175 kinds of files. They were collected *
 
 ### Where Furl does worse
 
-- **Some kinds of files.** Balanced makes uncompressed video up to 70 % larger than 7-Zip does, programs for ARM and RISC-V up to 45 %, WebAssembly, LLVM bitcode and compiled translations 18 to 44 %. With Maximum nearly all of these come close to 7-Zip or get smaller; the worst case is old Word documents, 24 % larger. [The whole list](docs/BENCHMARKS-KINDS.md) begins with the worst.
-- **Source code in one `tar` file** comes out 10 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
+- **Some kinds of files.** Balanced makes uncompressed video up to 70 % larger than 7-Zip does, programs for ARM and RISC-V up to 45 %, WebAssembly, LLVM bitcode and compiled translations 18 to 44 %, a player with all of its libraries (VLC) 18 %. With Maximum nearly all of these come close to 7-Zip or get smaller; the worst case is old Word documents, 24 % larger. [The whole list](docs/BENCHMARKS-KINDS.md) begins with the worst.
+- **Source code in one `tar` file** comes out 10 to 13 % larger with Balanced than with 7-Zip at its strongest. The same files as a folder come out smaller.
 - **Memory.** Balanced took 620 MB to pack and 430 MB to unpack on average, and up to 3 GB for a folder of 5.9 GB; Maximum up to 3.8 GB. zstd takes 100 MB, and 7-Zip at its strongest took up to 16 GB.
 - **Few cores.** Furl uses all there are. With 8 cores instead of 12 zstd packs quicker than Balanced nearly everywhere ([numbers](docs/BENCHMARKS.md#the-number-of-cores)).
 - **A damaged archive.** Files share what they have in common, and are packed together. So one bad place can cost several files, where a ZIP file loses only one. Furl extracts all others and names what is lost.
@@ -75,8 +77,8 @@ The last two sets are 339 folders with 175 kinds of files. They were collected *
 No dictionary, no list of words, and nothing out of the test files. One table was trained beforehand: 106 KB of typical statistics of compiled programs, with which Furl begins when it packs code for Intel and AMD processors. Which programs these were was not written down, so some may be in the benchmark of Windows programs.
 On programs that were collected later it holds: those for 64 bits get 9 to 17 % smaller with Maximum than with 7-Zip at its strongest. `7z.dll` in the package is the library of 7-Zip for RAR and other archives; `.furl` files do not need it.
 
-[BENCHMARKS.md](docs/BENCHMARKS.md) has every number, the conditions and how to measure it yourself. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#is-anything-lost) says what makes sure that everything comes back as it was. What is still missing, such as data that everybody can fetch and
-more programs to compare with, is [on the roadmap](docs/ROADMAP.md#evidence-for-people-who-doubt). Found a case where Furl does badly? [Tell us](https://github.com/rockenrooster/Furl/issues), such cases help most.
+[BENCHMARKS.md](docs/BENCHMARKS.md) has every number, the conditions and how to measure it yourself. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#is-anything-lost) says what makes sure that everything comes back as it was. What is still missing, such as results of
+others, is [on the roadmap](docs/ROADMAP.md#evidence-for-people-who-doubt). Found a case where Furl does badly? [Tell us](https://github.com/rockenrooster/Furl/issues), such cases help most.
 
 ## How it works
 
