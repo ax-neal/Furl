@@ -29,6 +29,7 @@ use crate::gfx::icons::Icon;
 use crate::gfx::roll::Stripe;
 use crate::gfx::text::TextEngine;
 use crate::gfx::theme::{DARK, LIGHT, SystemColors, Theme, Tok, high_contrast};
+use crate::shell::selection::{Others, Selection};
 use crate::ui::anim::{Fade, MENU, Moves};
 use crate::ui::controls::Look;
 use crate::ui::dialog::Dialog;
@@ -63,6 +64,8 @@ const UPDATE_PATIENCE: f64 = 4.0;
 const GATHER_PATIENCE: f64 = 0.4;
 /// The same once it is clear that there are several.
 const GATHER_MORE: f64 = 1.0;
+/// The same if Explorer has said that some are still to come.
+const GATHER_MISSING: f64 = 5.0;
 
 /// An open archive and where the user is in it. Shared by the archive view and jobs that return to it.
 #[derive(Default)]
@@ -199,6 +202,9 @@ pub struct App {
     sheet_timer: u32,
     /// Files from Explorer that are to be packed at once.
     gathered: RefCell<Vec<PathBuf>>,
+    /// All that is selected there, as soon as it has said so.
+    selected: RefCell<Option<Selection>>,
+    asker: LatestWorker,
     /// That was all of them; whoever comes now is on their own.
     pub on_gathered: Handler,
     job: RefCell<Option<Current>>,
@@ -260,6 +266,8 @@ impl App {
             drop_timer: next_id(),
             sheet_timer: next_id(),
             gathered: RefCell::default(),
+            selected: RefCell::default(),
+            asker: LatestWorker::default(),
             on_gathered: Handler::default(),
             job: RefCell::default(),
             #[cfg(feature = "dev")]
@@ -1540,15 +1548,31 @@ impl App {
                 paths => t!("Furling {}", format::plural(paths.len() as u64, "item", "items")),
             };
             self.put_view(OpeningView::new(&self.me, text, t!("Looking at the files...")));
+            let (host, me) = (self.host(), self.me.clone());
+            let ask = host.selection();
+            let answer = move |all| {
+                if let Some(app) = me.upgrade().filter(|app| !app.gathered.borrow().is_empty()) {
+                    *app.selected.borrow_mut() = Some(all);
+                    app.wait_for_more();
+                }
+            };
+            self.asker.run(&*host, move |_| ask(), answer);
         }
         self.wait_for_more();
     }
-    /// Begins to wait for more of them, from now on.
+    /// Begins to wait for more of them, from now on. If it is known that those are all nobody waits.
     pub fn wait_for_more(&self) {
         let several = self.gathered.borrow().len() > 1;
+        let others = self.selected.borrow().as_ref().map_or(Others::Unknown, |s| s.others(&self.gathered.borrow()));
+        let patience = match others {
+            Others::None => 0.0,
+            Others::ToCome => GATHER_MISSING,
+            Others::Unknown if several => GATHER_MORE,
+            Others::Unknown => GATHER_PATIENCE,
+        };
         self.ui.cancel_timers(self.gather_timer);
         self.ui.after(
-            if several { GATHER_MORE } else { GATHER_PATIENCE },
+            patience,
             self.gather_timer,
             when(&self.me, |app: &Self| {
                 app.on_gathered.call();

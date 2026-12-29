@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use furl_engine::{CREATABLE_FORMATS, Format, Level};
 
@@ -21,6 +21,7 @@ use crate::core::settings::Settings;
 use crate::gfx::density;
 use crate::shell::explorer::pretend::Pretend;
 use crate::shell::explorer::{self, RegistryStore, RegistryValue};
+use crate::shell::selection::Selection;
 use crate::ui::controls::Button;
 use crate::ui::host::TaskbarState;
 use crate::ui::list::List;
@@ -417,6 +418,40 @@ fn small_window(r: &Report) {
         r.check(s.host.closed.get(), "after which the window goes");
         _ = std::fs::remove_file(folder.join("quick clean.furl"));
         _ = std::fs::remove_dir(&folder);
+    }
+    {
+        // If Explorer says what is selected nobody has to guess whether more of it comes.
+        let path = |name: &str| PathBuf::from(format!("D:\\x\\quick clean {name}.txt"));
+        let begin = |selected: &[&str]| {
+            let s = stage();
+            *s.host.selected.borrow_mut() = Some(Selection(selected.iter().map(|name| path(name)).collect()));
+            s.app.run_command_line(&["--create-here".into(), path("a").into()]);
+            // the answer comes from another thread
+            let end = Instant::now() + Duration::from_secs(10);
+            while !s.host.run_posted() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            s
+        };
+        let packed = |s: &Stage| s.app.last_work.borrow().inputs.len();
+        let s = begin(&["a"]);
+        s.advance(0.05);
+        r.check(s.app.working() && packed(&s) == 1, "a file that is selected alone is packed at once");
+        let s = begin(&["c", "a", "b"]);
+        s.app.add_paths_late(vec![path("b")]);
+        s.advance(3.0);
+        r.check(!s.app.working(), "if others are selected as well it waits for them, also on a slow PC");
+        s.app.add_paths_late(vec![path("c")]);
+        s.advance(0.05);
+        r.check(s.app.working() && packed(&s) == 3, "and begins as soon as the last one is there");
+        let s = begin(&["a", "b"]);
+        s.advance(6.0);
+        r.check(s.app.working() && packed(&s) == 1, "but not for ever");
+        let s = begin(&["d"]);
+        s.advance(0.2);
+        let waited = !s.app.working();
+        s.advance(0.4);
+        r.check(waited && s.app.working(), "what is selected elsewhere tells nothing");
     }
 }
 

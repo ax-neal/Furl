@@ -288,7 +288,7 @@ The others stay as they are in windows that are open already, but no window undo
 The right-click menu of Explorer has a single entry, "Furl", with everything else in its submenu: "Furl here" and "Furl into an archive..." on files and
 folders, and before these "Unfurl here", "Unfurl to..." and "Test archive" on `.furl` files. "Furl here" asks nothing but what to do about links that lead outside: the archive lies beside what goes in and is named after it, with a number if that name is taken. Its
 level is that from the settings, its kind the one chosen last. Several selected files become one archive, although Explorer starts Furl once
-for each: the first one waits a moment for more. Switching off removes exactly what was written.
+for each. The first one asks Explorer what is selected in the window in front, and begins as soon as all of that is there. Where nobody can say so, as with other file managers, it waits 0.4 seconds for more, and a second once there are several. Switching off removes exactly what was written.
 
 Windows 11 has two of these menus, one that opens first and the old one behind "Show more options". Furl is in both, once in each, with the same commands. The first one only takes what comes as a package, and Windows wants an administrator
 for that. So it is there for installed copies, for everybody who uses the PC; in any other copy the entry is in the old menu alone. If Windows does not take the package, nobody is told: the entry in the old menu is there as before. Whoever signs in

@@ -6,4 +6,5 @@ pub mod old_copy;
 pub mod package;
 pub mod platform;
 pub mod processes;
+pub mod selection;
 pub mod window;

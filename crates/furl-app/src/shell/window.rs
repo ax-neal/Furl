@@ -35,6 +35,7 @@ use super::drag_drop::{DropCalls, drop_target, run_drag};
 use super::explorer::{self, ExplorerWish, Software};
 use super::old_copy;
 use super::platform;
+use super::selection::{selection_in, window_in_front};
 use crate::EXTRACTOR;
 use crate::base::geom::*;
 use crate::base::words::Language;
@@ -49,7 +50,7 @@ use crate::gfx::text::{TextEngine, Type};
 use crate::gfx::theme::Tok;
 use crate::ui::anim::enable_motion;
 use crate::ui::controls::{DRAG_LABEL_HEIGHT, DRAG_LABEL_ROOM, draw_drag_label};
-use crate::ui::host::{Command, DragOut, Host, Load, Post, TaskbarState};
+use crate::ui::host::{AskExplorer, Command, DragOut, Host, Load, Post, TaskbarState};
 use crate::ui::widget::{Cursor, KeyEvent, Mods, MouseEvent, Role, WheelEvent, key, when, when_told};
 use crate::update::Updates;
 use crate::update::installer::{ENTRY, is_installed_copy};
@@ -1446,6 +1447,11 @@ impl Host for Window {
         }
     }
 
+    fn selection(&self) -> AskExplorer {
+        let window = window_in_front();
+        // tests must not depend on what the Explorer of this PC shows
+        if self.options.test || EXTRACTOR { Box::new(|| None) } else { Box::new(move || selection_in(window)) }
+    }
     fn explorer(&self) -> ExplorerWish {
         if self.options.test || EXTRACTOR {
             return ExplorerWish::default();
