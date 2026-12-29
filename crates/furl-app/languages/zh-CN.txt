@@ -1967,6 +1967,9 @@ Executable
 Other methods
 其他方法
 
+The newest state in there could not be read. The new version takes its place, and all others stay.
+无法读取其中的最新状态。新版本将取代它，其他版本全部保留。
+
 There is a newer version than number {}, but it is damaged.
 存在比版本 {} 更新的版本，但已损坏。
 
