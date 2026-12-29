@@ -15,6 +15,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - If you use `--keep`: in rare cases the last backup of a file could be deleted while the file itself could not be read. That happened with links to folders, with a drive that went away while Furl was at work, and with two folders of the same
   name in one backup. Now it stays, and so do the earlier versions.
 - If you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that you make puts it right.
+- If two folders or files with the same name go into one backup: if both had a file with the same name, size and date but other contents, and one of these went away, the new version could have its contents for the other one. Furl reads such files now, and
+  the next version is right.
 - On Linux, if several people change the same archive: what one of them had added could be lost if another one was at work at the same moment. Now the second one hears that the archive is open.
 
 ### Better
@@ -35,15 +37,12 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 - An archive with versions whose newest state cannot be read, after a power failure for example: Furl went back to the state before that, and mostly did not say so. Now it does everywhere, and the command line ends with 1. The next snapshot puts it right.
 - A folder that you add no longer removes a file of the same name from the archive. Both stay, and one gets a number when they are extracted.
-- TAR archives: files from before 1970 whose time has a fraction of a second got a time that other programs read up to two seconds too early.
 - `furl f 4-99` is refused if there is no version 99, instead of deleting everything from 4 on.
 - Adding to an archive or deleting from it is safe if the power fails right afterwards. With versions it always was.
-- Two folders or files of the same name in one backup: if both had a file with the same name, size and date but other contents, and one of the two went away, the new version could have the contents of that one for the other. Furl reads such files now.
 - What `-x` or `--links-outside skip` leaves out stays out. In rare cases it came back from the version before.
 - A file that seemed empty, and whose drive went away before it was read, went into the archive as an empty one. Now Furl names it.
 - While Furl asks about links, a file or folder can become a link itself. Nothing gets into the archive that way any more.
 - "Skip" while extracting: Furl wrote its file all the same if the one in the way was gone by the time you answered.
-- The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
 - A damaged TAR, ZIP or 7z file from which you take a single folder: Furl says that something may be missing, and `furl l` that the archive is damaged.
 - ZIP files in parts (`.zip.001`): Furl always notices if the last part is missing.
 - A `.furl` file whose beginning is full of zeros no longer passes for an empty archive that is in order.
