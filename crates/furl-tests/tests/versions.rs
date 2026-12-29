@@ -1268,6 +1268,43 @@ fn newest_pages_that_are_not_right() {
     }
 }
 
+/// An archive of 1.5 whose newest page was damaged before this Furl has seen it: whoever changes it writes the header once more, and that needs just the place of this page. The loss is told until a new version is there, also if the
+/// change breaks off, and no version is lost besides the one that nobody could read.
+#[test]
+fn an_older_archive_whose_newest_page_is_not_right() {
+    const PAGE: usize = 4096;
+    let _alone = alone();
+    let s = Scratch::new("older-damaged");
+    let number = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+    for (name, password) in [("1.5.0-2-versions", ""), ("1.5.0-3-versions-secret", "secret"), ("1.5.2-2-notes", "")] {
+        let archive = s.join(format!("{name}.furl"));
+        let mut bytes = load(format!("tests/released/{name}.furl"));
+        let new = if number(&bytes, PAGE + 8) > number(&bytes, 2 * PAGE + 8) { PAGE } else { 2 * PAGE };
+        save(&archive, &bytes);
+        let versions = || {
+            let a = good(open_with(&archive, password), name);
+            (a.info().versions.iter().map(|v| v.number).collect::<Vec<_>>(), a.info().flaw.clone())
+        };
+        let all = versions().0;
+        bytes[new + 40] ^= 1;
+        save(&archive, &bytes);
+        let (left, flaw) = versions();
+        assert!(bytes[7] == 4 && flaw.contains("newest state") && left.len() <= all.len(), "{name}: {left:?}, {flaw}");
+        let options = CreateOptions { password: password.into(), level: Level::Fast, ..Default::default() };
+        let request = UpdateRequest { add: vec![input("Cargo.toml", "one more")], ..Default::default() };
+        let r = good(update(&archive, &request, &options, NO_PROGRESS, &never()), name);
+        assert!(r.stale.is_some(), "{name}: earlier versions have to stay");
+        let next = r.version.unwrap().number;
+        assert!(next > *all.iter().max().unwrap(), "{name}: {next} may have been the number of another version");
+        assert_eq!(load(&archive)[7], 5, "{name}");
+        let (now, flaw) = versions();
+        assert!(flaw.is_empty() && now == [&left[..], &[next]].concat(), "{name}: {now:?}, {flaw}");
+        for n in now {
+            good(good(open_at(&archive, n, password), name).check(), name);
+        }
+    }
+}
+
 /// A page that is encrypted knows the header of its archive. Whoever does not have the password cannot give it another one, or have it pass for a page of an older version, which knows none.
 /// A page that Furl 1.5 has written goes on counting until the next one is there.
 #[test]
