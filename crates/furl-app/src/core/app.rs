@@ -56,6 +56,8 @@ use crate::{EXTRACTOR, engine};
 const OPEN_PATIENCE: f64 = 0.12;
 /// The same for quiet jobs and the job view.
 const QUIET_PATIENCE: f64 = 0.30;
+/// For what can wait until there is something to see.
+const AFTER_PICTURE: f64 = 0.2;
 /// Worth a flash in the taskbar when it ends in the background.
 const LONG_JOB: f64 = 5.0;
 /// After the start, before looking for a new version.
@@ -555,6 +557,10 @@ impl App {
         let path = self.session.borrow().as_ref()?.path.clone();
         self.model().filter(|m| m.archive().is_some()).map(|m| (path, m))
     }
+    /// Another thread still reads an archive.
+    pub fn is_opening(&self) -> bool {
+        self.opener.busy()
+    }
     pub fn is_open(&self, path: &Path) -> bool {
         self.session.borrow().as_ref().is_some_and(|s| s.path == path)
     }
@@ -702,7 +708,9 @@ impl App {
             stripes: simplify(model.stripes(), 8),
         });
         self.save_settings();
-        self.host().document_opened(path);
+        // That loads a part of Explorer, while somebody waits for the first picture.
+        let path = path.to_path_buf();
+        self.ui.after(AFTER_PICTURE, next_id(), when(&self.me, move |app: &Self| app.host().document_opened(&path)));
     }
 
     // ---- jobs

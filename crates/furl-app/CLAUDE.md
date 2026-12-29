@@ -44,8 +44,10 @@ takes the settings of whoever uses this PC.
   makes the pictures and names such words.
 - Several windows have the same settings file, and each only reads it when it opens. So it is written with `Settings::save_changes`, which only takes along what this window has changed; a new field goes into its list.
 - No `RefCell` may stay borrowed while a widget or a handler is called: it may come back to the same place.
-- The window has to be there as soon as possible. The graphics device takes longest and is made by another thread meanwhile (`gfx/device.rs`). What loads libraries of Explorer, such as
-  the helper for drag and drop, waits until somebody needs it. The part `pace` of the self-test says what a frame of everyday things costs.
+- What somebody has opened has to be there as soon as possible, in the very first picture. The driver of a graphics card takes longer to load than all else together, so the processor draws at first, and the card takes over as soon as it can
+  (`gfx/device.rs`). `Window::show` waits a moment for the archive before it draws. What loads libraries of Explorer, such as the helper for drag and drop, waits until somebody needs it, or until there is something to see. The part `pace` of the
+  self-test says how long the start takes and what a frame of everyday things costs; `FurlApp.exe --first-picture ARCHIVE` does it for one start.
+- Whatever is made for a graphics device goes by `Gfx::generation()`: there is a second one a moment after the start, and another one whenever a driver crashes. The last picture stands until there is a new one.
 - Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
 - Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a
   pretended registry; only `installer/test.ps1` uses the real one, in a part of its own (`--below`), and cleans up.

@@ -6,6 +6,7 @@
 //! FurlApp.exe --write-icons <folder>
 //! FurlApp.exe --selftest ...      see selftest.rs
 //! FurlApp.exe --photo ...
+//! FurlApp.exe --first-picture ARCHIVE         how many ms after the start its contents can be seen
 //! FurlApp.exe --monkey [SECONDS] [SEED]        see monkey.rs, with `mock`
 //! ```
 #[cfg(feature = "mock")]
@@ -38,6 +39,7 @@ pub fn run(verb: &str, arguments: &[String]) -> Option<i32> {
         "--write-icons" => Some(shot::write_icons(arguments)),
         "--selftest" => Some(selftest::run(arguments)),
         "--photo" => Some(selftest::photo(arguments)),
+        "--first-picture" => Some(selftest::first_picture(arguments)),
         #[cfg(feature = "mock")]
         "--monkey" => Some(monkey::run(arguments)),
         _ => None,

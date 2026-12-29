@@ -500,13 +500,19 @@ without the wait in turns, median of 7, 5 and 3 (others were at work on the PC):
 It is the time that the disk needs to write the archive, which it would need afterwards anyway. The counters of Windows show that nothing of 512 MB was on its way to the disk when they had been written, and all of it after the flush.
 New archives do not wait. With the lowest disk priority, as programs have it that were started in the background, Windows writes everything through at once: there a flush takes no time, and measurements say nothing.
 
-## The pace of the app (28 December)
+## The pace of the app
 
 What the window's thread does for one step, in ms of the processor, on a quiet PC (the part `pace` of the self-test; the best of four runs): the mouse over a list 0.9, the wheel 1.1, a whole page
 further 2.2, a letter in the search 1.4, a new size of the window 2.0, a frame of a running job 0.7. A monitor with 144 Hz leaves 6.9. With other programs at work it is two to three times as much.
 
-- **The start** was the slow part: 119 ms from the start of the program to its window. 64 of them went into creating the graphics device, which another thread does now, and 30 into the helper for drag and
-  drop, which loads libraries of Explorer and now waits until somebody drags something. 88 ms are left, and the device still decides about them.
+- **The start** was the slow part: 119 ms from the start of the program to its window. 30 of them went into the helper for drag and drop, which loads libraries of Explorer and now waits until somebody drags something.
+- **From a double click to the contents of an archive** (29 December), 25 starts each in turns, hidden from the screen, on a PC with other work: 129 ms before (107 at best), 47 now (38). Three things did that:
+  - *The driver of the graphics card* takes 48 to 64 ms to load, more than all else together. Windows can draw on the processor as well (WARP), and that is ready after 11, sooner than the window. So the first picture comes from there, and the card takes over some 50 ms later. Of 777,600 dots,
+    200 to 700 differ by more than 8 of 255, at the edges of round shapes.
+  - *The first picture was an empty window.* The archive had been read long before, but only the second picture had it, and Windows takes one with each refresh of the screen. Now the window waits for the archive, 60 ms at most, and its first picture shows it.
+  - *Windows says how large a window is when it shows it,* and the app drew the same picture once more for that.
+- **What did not help there:** to load the driver as the very first thing saves 3 ms. `D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` saves nothing.
+- **When the device changes the last picture stands.** What Windows shows (DirectComposition) no longer belongs to the device. Before, the window was empty for a moment, which also happened when a driver had crashed.
 - **Keeping the glyphs of a text** instead of drawing its layout anew: pictures the same to the pixel, 0.1 ms less for a frame, and 127 lines. Left out.
 - **Texts that fit are shaped without regard to the room there is.** Otherwise each new width of the window or a column shapes them all again.
 

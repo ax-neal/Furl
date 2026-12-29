@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use furl_engine::{Format, StopToken, find_format};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
@@ -25,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, BSTR, w};
 
 use super::pretend_updates::PretendUpdates;
-use super::selftest::Report;
+use super::selftest::{Report, photograph};
 use crate::base::format;
 use crate::base::geom::*;
 use crate::core::app::App;
@@ -34,6 +35,7 @@ use crate::core::job::wait_for_all;
 use crate::core::names::{Query, compare_names};
 use crate::core::settings::ThemeChoice;
 use crate::shell::drag_drop::{DropCalls, drag_data, drop_target, dropped_files};
+use crate::shell::platform;
 use crate::shell::window::{Options, Window};
 use crate::ui::host::{DragOut, Host};
 use crate::ui::list::List;
@@ -1108,13 +1110,32 @@ impl<'a> Test<'a> {
     fn device_loss(&self) {
         let (r, window) = (self.r, self.window());
         r.section("Losing the graphics device");
+        self.until(5.0, || window.gfx().generation() > 1); // the first one was that of the processor
+        self.pause(0.3);
+        // How much there is to see for others. An empty window has one colour and a border.
+        let ink = || {
+            photograph(self.hwnd()).map_or(0, |image| {
+                let empty = image.pixels[(image.width * (image.height - 20) + image.width / 2) as usize];
+                image.pixels.iter().filter(|&&p| p != empty).count()
+            })
+        };
+        let usual = ink();
         for i in 1..=3 {
             let (generation, frames) = (window.gfx().generation(), window.frames());
+            window.hold_still(true); // whoever takes a picture asks for a new one first
             window.lose_device();
+            (0..3).for_each(|_| _ = unsafe { DwmFlush() });
+            let meanwhile = ink();
+            window.hold_still(false);
+            window.invalidate();
+            r.check(
+                usual > 10_000 && meanwhile > usual / 2 && window.frames() == frames,
+                format!("loss {i}: the last picture stands until there is a new one, {meanwhile} of {usual} dots"),
+            );
             self.until(5.0, || window.frames() > frames);
             r.check(
                 window.gfx().generation() > generation && window.frames() > frames,
-                format!("loss {i} is repaired and drawing goes on"),
+                "it is repaired and drawing goes on",
             );
         }
     }
@@ -1238,6 +1259,21 @@ impl<'a> Test<'a> {
         // Half of what a monitor with 144 Hz leaves for each frame, but this has to hold on a busy PC as well.
         let report = |what: &str, ms: f64| r.check(ms < 7.0, format!("{what}: {ms:.2} ms"));
         let start = Instant::now();
+        // in a process of its own, as after a double click
+        let begin = || {
+            let mut own = std::process::Command::new(platform::own_path());
+            let done = own.args(["--first-picture", "D:\\Backups\\Harbour.furl"]).output().ok()?;
+            done.status.success().then(|| String::from_utf8_lossy(&done.stdout).trim().parse::<f64>().ok()).flatten()
+        };
+        let starts: Vec<f64> = (0..5).filter_map(|_| begin()).collect();
+        let best = starts.iter().copied().fold(f64::INFINITY, f64::min);
+        r.check(
+            starts.len() == 5 && best < 500.0,
+            format!("{best:.0} ms after the start an archive can be seen, in the first picture"),
+        );
+        // the pictures of the processor are none that anybody sees for long
+        let has_card = self.until(5.0, || self.window().gfx().generation() > 1);
+        r.note(if has_card { "from the graphics card:" } else { "without a graphics card:" });
         app.show_home();
         self.pause(0.5);
         let mouse = |x: f32, y: f32| _ = self.send(WM_MOUSEMOVE, 0, self.pixels(point(x, y)));
@@ -2168,7 +2204,7 @@ fn desktop_window(r: &Report, options: Options) {
 
     // The small one: in the middle, only as large as it has to be, and nobody can change that.
     let Some(window) = Window::create(Options::default()) else { return };
-    window.app().run_command_line(&["--extract-here".into(), "D:\\Backups\\locked.furl".into()]);
+    window.app().run_command_line(&["--extract-here".into(), "D:\\Backups\\Harbour.furl".into()]);
     window.show(SW_SHOWNORMAL);
     let hwnd = window.handle();
     let small = rect_of_window(hwnd);
@@ -2183,6 +2219,17 @@ fn desktop_window(r: &Report, options: Options) {
     let high = |r: RECT| r.bottom - r.top;
     let grown = wait_for(&window, 3.0, || high(rect_of_window(hwnd)) > high(small) + 40);
     r.check(grown, "it grows when it has to ask something");
+    window.close_window();
+    window.app().close();
+    drop(window);
+
+    // What is there to be asked from the beginning is in the first picture, unless this PC is very busy.
+    let Some(window) = Window::create(Options::default()) else { return };
+    window.app().run_command_line(&["--extract-here".into(), "D:\\Backups\\locked.furl".into()]);
+    window.show(SW_SHOWNORMAL);
+    let asks = wait_for(&window, 10.0, || window.app().ui.modal());
+    let large = wait_for(&window, 3.0, || high(rect_of_window(window.handle())) > high(small) + 40);
+    r.check(asks && large, "one that asks for a password has room for that");
     window.close_window();
     window.app().close();
 }

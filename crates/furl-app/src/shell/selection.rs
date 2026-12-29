@@ -60,7 +60,7 @@ fn ask(window: HWND) -> Result<Option<Selection>> {
         // Every tab is one of them, and the one that can be seen comes first among the windows in there. Without tabs there is no such window.
         let tab = FindWindowExW(Some(window), None, w!("ShellTabWindowClass"), None).ok();
         let is_it = |one: &IDispatch| -> Result<Option<IShellBrowser>> {
-            if one.cast::<IWebBrowser2>()?.HWND()?.0 as isize != window.0 as isize {
+            if one.cast::<IWebBrowser2>()?.HWND()?.0 != window.0 as isize {
                 return Ok(None);
             }
             let browser = browser_of(one)?;
