@@ -160,6 +160,8 @@ const FOR_ANY_NUMBER: &str = "{00E36403-C5F9-45DF-A98B-665020582836}";
 /// For archives there is a price: from 16 of them on Windows prefers the entry of all files, which cannot extract, unless theirs passes for the double click. So they only
 /// have it where the menu of Windows 11 has an entry in another way (`package.rs`), see `mark_archives`.
 const NEVER_DEFAULT: &str = "NeverDefault";
+/// Says that a command does not run the file. Otherwise Windows asks before it packs a program or a script from the internet, as if somebody had opened it: "Do you want to open this file?"
+const RUNS_NOTHING: &str = "NoSmartScreen";
 /// Name, text, argument, and whether it takes any number of files: these belong into one archive then. Windows sorts by the names.
 type Command = (&'static str, &'static str, &'static str, bool);
 const EXTRACT: [Command; 2] =
@@ -249,6 +251,7 @@ impl Out {
     fn program(&mut self, id: &str, kind: &str) {
         self.class(id, "", kind);
         self.class(&format!("{id}\\DefaultIcon"), "", &format!("\"{}\",-2", self.exe));
+        self.class(&format!("{id}\\shell\\open"), RUNS_NOTHING, "");
         self.class(&format!("{id}\\shell\\open\\command"), "", &format!("\"{}\" \"%1\"", self.exe));
     }
     /// `many`: for more than 15 selected files, too. Each arrives in a process of its own, which hands it to the first one.
@@ -261,6 +264,7 @@ impl Out {
     }
     fn verb(&mut self, key: &str, text: &str, argument: &str, many: bool) {
         self.entry(key, text, many);
+        self.class(key, RUNS_NOTHING, "");
         self.class(&format!("{key}\\command"), "", &format!("\"{}\" {argument} \"%1\"", self.exe));
     }
     fn menu(&mut self, shell: &str, commands: &[Command]) {
@@ -631,6 +635,26 @@ mod tests {
             let commands = below(&format!("{what}\\shell\\Furl\\shell"));
             assert!(commands.len() == count && commands.contains(&"4Create".into()), "{what}: {commands:?}");
         }
+    }
+    /// Whoever packs a script from the internet does not open it, and Windows must not ask as if they did.
+    #[test]
+    fn nothing_is_run() {
+        let mut store = Pretend::default();
+        assert!(apply(&mut store, ALL, exe()));
+        let marked = |store: &Pretend| -> (usize, usize) {
+            let commands = store.keys.iter().filter(|(key, values)| key.ends_with(COMMAND) && values.contains_key(""));
+            let all: Vec<bool> = commands
+                .map(|(key, _)| store.read(&key[..key.len() - COMMAND.len()], RUNS_NOTHING).is_some())
+                .collect();
+            (all.len(), all.iter().filter(|x| **x).count())
+        };
+        let (all, with) = marked(&store);
+        assert!(all > 20 && with == all, "{with} of {all}");
+        // up to 1.5.7 they did not say so
+        let fresh = store.clone();
+        store.keys.values_mut().for_each(|values| _ = values.remove(RUNS_NOTHING));
+        assert_eq!(state_of_any_version(&store, exe()), ALL);
+        assert!(renew(&mut store, exe()) && store == fresh);
     }
     /// 1.2 and 1.3 had several entries, which must not stay beside the one.
     #[test]

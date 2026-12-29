@@ -49,6 +49,8 @@ takes the settings of whoever uses this PC.
   self-test says how long the start takes and what a frame of everyday things costs; `FurlApp.exe --first-picture ARCHIVE` does it for one start.
 - Whatever is made for a graphics device goes by `Gfx::generation()`: there is a second one a moment after the start, and another one whenever a driver crashes. The last picture stands until there is a new one.
 - Rows can come later than keys and clicks (`SYNC_LIMIT`). Whatever is selected has to be among the rows on the screen, and whoever takes "nothing selected" for everything looks whether that is what people were told.
+- Every command in the registry says that it runs nothing (`RUNS_NOTHING`, "NoSmartScreen", which Windows documents nowhere). Without it Explorer takes "Furl here" for opening and asks first, for scripts and programs from the internet. Tried on Windows 11 26H2 with all ways to register an entry: a command, DelegateExecute and
+  DropTarget all ask, and only this value and a library in Explorer do not. The entry in the new menu never asks, as `FurlMenu.dll` starts Furl itself.
 - Two names are the same if `furl_engine::key_of()` says so: for Windows, and so for the engine, "Docs" and "docs" are one folder. `compare_names()` is only for the order of a list.
 - Look for empty slices before they go to functions of Windows: a length of 0 often means "up to the next zero" there (`update/web.rs`, `trust.rs`).
 - Never start the app with `--register`, `--clean-up` or `--leave-old-copy`, and do not switch on its integration into Explorer on a PC that is not yours. The self-tests use a
