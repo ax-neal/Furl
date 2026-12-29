@@ -2,19 +2,21 @@
 
     python bench/public.py list                                   what there is, where it comes from and how large it is
     python bench/public.py get FOLDER [NAME...]                   fetches it (1.2 GB) and unpacks it below FOLDER (4 GB), whatever is not there yet
+    python bench/public.py programs FOLDER                        fetches the programs to compare with, 5 MB, from those who make them: zstd, xz, Brotli, LZ4 and ZPAQ (bench/programs.json)
     python bench/public.py check FOLDER [NAME...]                 whether what is there is what was measured, by SHA-256
     python bench/public.py measure FOLDER [NAME...] [-- OPTION...] checks it, then bench/compare.py measures Furl, 7-Zip and zstd and compares every byte that comes out again;
-                                                                  options are those of compare.py, such as -n 3 --furl PATH --7z PATH --zstd PATH. At the end: your sizes beside the published ones
+                                                                  options are those of compare.py, such as -n 3 --furl PATH --7z PATH --programs FOLDER. At the end: your sizes beside the published ones
     python bench/public.py note FOLDER [NAME...]                  for whoever adds a set: writes down what has been fetched and unpacked
 
 bench/public.json is the list. Nothing in there is ours, and nothing of it is passed on with Furl; whose it is and on what terms stands beside each. Programs in it are only packed, never run. A download has to have
 the size and the checksum of the list before it is opened. If a server packs its files anew, the contents still tell: `check` looks at names, sizes and contents, not at dates.
-Needs Python 3.12 or newer and nothing else; `measure` needs Windows, 7-Zip and zstd.
+Needs Python 3.12 or newer and nothing else; `measure` needs Windows, 7-Zip and at least zstd of the programs.
 """
 import bz2, concurrent.futures, contextlib, gzip, hashlib, json, lzma, os, shutil, subprocess, sys, tarfile, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.path.join(HERE, "public.json")
+PROGRAMS = os.path.join(HERE, "programs.json")
 PUBLISHED = os.path.join(os.path.dirname(HERE), "docs", "benchmarks-public.json")
 STEP = 1 << 20
 DATE = 946684800  # 1 January 2000: for files that come without a date
@@ -144,6 +146,20 @@ def get(name, x, folder, note=False):
     return "good"
 
 
+def programs(folder):
+    """Only the programs themselves, out of the packages of those who make them."""
+    with open(PROGRAMS, encoding="utf-8") as f:
+        wanted = json.load(f)
+    os.makedirs(folder, exist_ok=True)
+    for name, x in wanted.items():
+        packed, target = os.path.join(folder, name + ".zip"), os.path.join(folder, name + ".exe")
+        fetch(x, packed)
+        with zipfile.ZipFile(packed) as z, z.open(x["exe"]) as f, open(target, "wb") as to:
+            shutil.copyfileobj(f, to, STEP)
+        os.remove(packed)
+        print(f"{name} {x['version']}: good", flush=True)
+
+
 def save(sets):
     with open(LIST, "w", encoding="utf-8", newline="\n") as f:
         json.dump(sets, f, indent=1, ensure_ascii=False)
@@ -175,6 +191,8 @@ def main():
         for name, x in sets.items():
             print(f"{name}: {x['what']}\n    from {x['by']}, {x['page']}\n    terms: {x['terms']}\n    download {sum(p['bytes'] for p in x['parts']):,} bytes; {x['files']:,} files, {x['bytes']:,} bytes")
         return
+    if len(words) == 2 and words[0] == "programs":
+        return programs(words[1])
     if len(words) < 2 or words[0] not in ("get", "check", "measure", "note"):
         sys.exit(__doc__)
     what, folder, *names = words

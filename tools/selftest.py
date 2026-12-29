@@ -2,7 +2,7 @@
 
     python tools/selftest.py
 """
-import contextlib, importlib.util, io, json, os, stat, sys, tempfile
+import contextlib, importlib.util, io, json, os, pathlib, stat, sys, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wrong = []
@@ -124,11 +124,62 @@ def readers(work):
         check(f"readers.py, {name}: {tool.wrong}", any(what in x for x in tool.wrong))
 
 
+def public(work):
+    """Data from the network is what it was, or it does not take its place. Here the network is a folder."""
+    tool = load("bench/public.py")
+    tool.LIST, folder, argv = os.path.join(work, "list.json"), os.path.join(work, "data"), sys.argv
+
+    def packed(name, files):
+        path = os.path.join(work, name)
+        with zipfile.ZipFile(path, "w") as z:
+            for n, text in files.items():
+                z.writestr(n, text)
+        return dict(url=pathlib.Path(path).as_uri(), how="zip")
+
+    def run(what, name):
+        said, end = io.StringIO(), None
+        sys.argv = ["public.py", what, folder, name]
+        try:
+            with contextlib.redirect_stdout(said):
+                tool.main()
+        except SystemExit as e:
+            end = e.code
+        finally:
+            sys.argv = argv
+        return end, said.getvalue()
+
+    def is_good(what, name, good, word):
+        end, said = run(what, name)
+        check(f"public.py {what}, {name}: {end!r}, {said!r}", (not end) == good and word in said)
+
+    sets = {"set": {"parts": [packed("set.zip", {"one.txt": "one", "deep/two.txt": "two"})]}}
+    tool.save(sets)
+    is_good("note", "set", True, "good")
+    with open(tool.LIST, encoding="utf-8") as f:
+        sets = json.load(f)
+    part, facts = sets["set"]["parts"][0], {k: v for k, v in sets["set"].items() if k != "parts"}
+    sets["another download"] = {**facts, "parts": [{**part, "sha256": "0" * 64}]}
+    sets["other contents"] = {**facts, "contents": "0" * 64, "parts": [part]}
+    sets["leads out"] = {**facts, "parts": [packed("bad.zip", {"../../../out.txt": "out"})]}
+    tool.save(sets)
+    is_good("check", "set", True, "good")
+    for name, word in ("another download", "not what it was"), ("other contents", "not what was measured"), ("leads out", "leads out of"):
+        is_good("get", name, False, word)
+        is_good("check", name, False, "MISSING")
+    check("public.py, a name that leads out", not any("out.txt" in names for _, _, names in os.walk(work)))
+    two = os.path.join(folder, "set", "deep", "two.txt")
+    with open(two, "w") as f:
+        f.write("twa")
+    is_good("check", "set", False, "DIFFERENT")
+    os.remove(two)
+    is_good("check", "set", False, "DIFFERENT")
+
+
 def compare(work):
     """Numbers that are stored and used again without being measured stay what they are."""
     tool = load("bench/compare.py")
     tool.scanner = lambda: "off"
-    options = type("Options", (), {"furl": sys.executable, "tools": None})
+    options = type("Options", (), {"furl": sys.executable, "tools": None, "threads": 0})
     path = os.path.join(work, "others.json")
     tool.write_down(path, "x", 100, 1, {"7-Zip": dict(pack=[1.0, 3.0, 5.0], unpack=[0.5, 0.7, 0.6], size=10, memory=5e6, memory_x=6e6)}, options)
     with open(path) as f:
@@ -140,7 +191,7 @@ def compare(work):
 
 
 def main():
-    for tool in [suite, corpora, disks, readers, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
+    for tool in [suite, corpora, disks, readers, public, *([compare] if os.name == "nt" else [])]:  # benchmarks run on Windows only
         with tempfile.TemporaryDirectory(prefix="furl-selftest-") as work:
             tool(work)
     print("\n".join("WRONG: " + x for x in wrong) or "all of them notice what is wrong")

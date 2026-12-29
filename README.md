@@ -12,11 +12,11 @@ PC, which takes administrator rights, and it can update itself afterwards. The Z
 ## How it compares
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tradeoff-dark.svg">
-  <img alt="Size of the archive as a part of that of 7-Zip Ultra, and megabytes per second to pack and to unpack: Furl Fast 107 %, 835 and 437; Furl Balanced 95 %, 368 and 371; Furl Maximum 84 %, 110 and 212; zstd -1 133 %, 438 and 187; zstd -3 (default) 125 %, 379 and 189; zstd -19 111 %, 14 and 181; 7-Zip default 103 %, 15 and 66; 7-Zip Ultra (-mx9) 100 %, 11 and 62" src="docs/images/tradeoff-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
+  <img alt="What becomes of 1 GB, on average: Furl Balanced 384 MB in 2.72 s, zstd 506 MB in 2.64 s, 7-Zip Ultra 403 MB in 95.2 s" src="docs/images/overview-light.svg">
 </picture>
 
-Seven sets of data that Furl's methods were **not** chosen with, 4.6 GB in 24,516 files, with the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores. The scale begins at 80 %, not at zero.
+Seven sets of data that Furl's methods were **not** chosen with, 4.6 GB in 24,516 files, with the published Furl 1.5.6, 7-Zip 26.06 and zstd 1.5.7 on a PC with 12 cores.
 
 - **Balanced** (default) makes archives about as small as 7-Zip at its strongest, 4.8 % smaller on average, and packs 35 times as quick. zstd at its default takes as long to pack and twice as long to unpack, for archives that are 32 % larger.
 - **Maximum** makes them 16 % smaller than 7-Zip at its strongest and packs 10 times as quick. For archives that are kept or sent.
@@ -52,11 +52,11 @@ Whoever chooses methods with some data does well on that data. So this table kee
 **Furl does better with the data that its methods were chosen with than with other data of the same kind.** On that alone it would look clearly smaller than 7-Zip at its strongest. With source code and compiled projects that it was not chosen with both levels are only about as small, and Balanced is that for packages and
 photographs, too. Maximum stays far ahead for packages, photographs and sound. What holds everywhere is the time: in every single set Balanced packs 20 times as quick as 7-Zip at its strongest, or more.
 
-The last two sets are 339 folders with 175 kinds of files. They were collected **after** the methods had been released, so nobody could have made Furl for them. Every line is one folder, by itself:
+The last two sets are 339 folders with 175 kinds of files. They were collected **after** the methods had been released, so nobody could have made Furl for them. This is how many of them come out how much smaller or larger, each folder by itself:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/unseen-dark.svg">
-  <img alt="Furl Balanced is smaller than 7-Zip Ultra for 191 of 339, from 53% smaller to 70% larger, 2.1% smaller on average; Furl Maximum is smaller than 7-Zip Ultra for 238 of 339, from 82% smaller to 24% larger, 6.4% smaller on average" src="docs/images/unseen-light.svg">
+  <img alt="Against 7-Zip Ultra, Furl Balanced makes 78 of 339 folders more than 5 % smaller, 198 about as large, and 63 more than 5 % larger; Furl Maximum 96, 229 and 14" src="docs/images/unseen-light.svg">
 </picture>
 
 **So what can you expect?** Archives about as small as those of 7-Zip at its strongest, in a small part of the time. Much smaller ones with Maximum if there are photographs, sound, programs or files that are packed already in what you pack. And little gain in size from text alone.
