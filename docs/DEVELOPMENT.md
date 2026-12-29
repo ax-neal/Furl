@@ -123,7 +123,7 @@ measured with the same number of processors. `python bench/when_quiet.py UNTIL F
 
 Only the owner of the project makes them, because only they have the key.
 
-The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG.md`, which the app shows. `release.ps1` builds the commit that is checked out in a folder of its own on the system drive, tests it, and signs a manifest of the installer
+The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG.md`, which the app shows, written as [CLAUDE.md](../CLAUDE.md#rules-for-every-change) says. `release.ps1` builds the commit that is checked out in a folder of its own on the system drive, tests it, and signs a manifest of the installer
 (version, size, SHA-256) with `keys/update-signing-private.pem`. With `-Publish` it pushes and makes the release on GitHub, with `-Quick` it only runs the tests of the app, for a small fix there that touches nothing else.
 
 - Programs for others come from `build.ps1`. It builds `-p furl-app -p furl-cli` and nothing else: cargo joins the features of all it builds at a time, and the engine's `testing`, with which memory can be refused, is for the fuzzer alone. It also takes
