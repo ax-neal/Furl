@@ -25,6 +25,7 @@ What is new in each version, for people who use Furl. The app shows these lines 
 - "Skip" while extracting: Furl wrote its file all the same if the one in the way was gone by the time you answered.
 - While Furl asks about links, a file or folder can become a link to another place. Nothing from there gets into the archive any more without a question of its own.
 - The first `furl s` into an ordinary archive left out a file that is a second name (hard link) of this archive.
+- "Test archive" in the app uses no more processor threads than the settings allow.
 - The totals after a job count what was really packed or extracted, so without the files that you skip.
 - `furl l` and `furl i`: names and comments in an archive can no longer pass for something that Furl says. On Linux a line break in a name looked like another file, and a comment could add a line such as "Encrypted yes".
 - Names with hidden marks that turn text around show these marks now. With them, a program could look like a picture.

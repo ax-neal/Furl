@@ -991,7 +991,13 @@ impl App {
         self.start(JobPlan {
             stripes: model.stripes().to_vec(),
             subject: name_of(&archive),
-            work: Work { kind: JobKind::Test, archive, source: Some(model), ..Default::default() },
+            work: Work {
+                kind: JobKind::Test,
+                archive,
+                source: Some(model),
+                options: self.with_threads(),
+                ..Default::default()
+            },
             ..Default::default()
         });
     }

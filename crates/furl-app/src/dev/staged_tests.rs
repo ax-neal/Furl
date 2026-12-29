@@ -3,10 +3,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use furl_engine::{CREATABLE_FORMATS, Format, Level};
 
+use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
 use super::selftest::Report;
 use super::stage::{Setup, Stage};
@@ -33,10 +35,11 @@ use crate::views::opening_view::OpeningView;
 use crate::views::unfurl_view::UnfurlView;
 use crate::views::versions_sheet::{ONE_STAYS, VersionList};
 
-pub const ALL: [(&str, fn(&Report)); 13] = [
+pub const ALL: [(&str, fn(&Report)); 14] = [
     ("command-line", command_line),
     ("small-window", small_window),
     ("pausing", pausing),
+    ("processors", processors),
     ("background", background),
     ("self-extracting", self_extracting),
     ("formats", formats),
@@ -426,6 +429,27 @@ fn stands(s: &Stage) -> bool {
     let before = (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()));
     wait(s);
     s.app.working() && before == (s.host.title.borrow().clone(), job_view(s).map(|v| v.value()))
+}
+/// How many processors Furl may use is a setting, and it goes for every job.
+fn processors(r: &Report) {
+    r.section("Processors");
+    for threads in [1, 3] {
+        for test in [true, false] {
+            let s = stage();
+            s.app.settings.borrow_mut().threads = threads;
+            let path = "D:\\Backups\\quick clean.furl";
+            if test {
+                open(&s, path);
+                s.app.test_archive();
+            } else {
+                s.app.run_command_line(&["--extract-here".into(), path.into()]);
+            }
+            let headline = finished(&s);
+            let what = if test { "testing" } else { "extracting" };
+            let used = mock_engine::THREADS.swap(0, Relaxed);
+            r.check(used == threads, format!("{what} takes {used} of {threads} threads: {headline}"));
+        }
+    }
 }
 /// A job can stand still, for as long as somebody wants.
 fn pausing(r: &Report) {

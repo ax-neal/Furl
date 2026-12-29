@@ -24,12 +24,15 @@
 //! What `create()` made in this process opens again as the kind it was asked for, with its password.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use furl_engine::archive::program::Settings;
 use furl_engine::*;
 
+/// What the last job that extracts or tests was told about threads.
+pub static THREADS: AtomicU32 = AtomicU32::new(0);
 const DAY: u64 = 864_000_000_000;
 /// A day in December 2025.
 const LATEST: u64 = 134_108_352_000_000_000;
@@ -743,6 +746,7 @@ impl Archive for MockArchive {
         &self, which: &[u32], destination: &Path, options: &ExtractOptions<'_>, progress: Option<ProgressFn<'_>>,
         stop: &StopToken,
     ) -> Result<Stats> {
+        THREADS.store(options.threads, Relaxed);
         let (start, files) = (Instant::now(), self.files_in(which));
         let of = |i: u32| &self.entries[files[i as usize] as usize];
         let total = files.len() as u32;
@@ -815,7 +819,8 @@ impl Archive for MockArchive {
         stats.seconds = start.elapsed().as_secs_f64();
         Ok(stats)
     }
-    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+    fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+        THREADS.store(threads, Relaxed);
         let (start, files, info) = (Instant::now(), self.files_in(&[]), &self.info);
         let work = Work {
             phase: Phase::Testing,

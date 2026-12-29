@@ -177,9 +177,6 @@ impl<K: Kind> Archive for Contents<K> {
         let work = || attempt(|| self.extract_files(which, destination, options, &status, stop));
         reporting(&status, progress, work).map_err(|e| e.into_error(&self.list.path))
     }
-    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
-        self.test_with_threads(0, progress, stop)
-    }
     fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
         let status = Status::new(Phase::Testing, stop);
         let work = || attempt(|| self.test_files(threads, &status, stop));

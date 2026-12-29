@@ -335,7 +335,7 @@ impl Runner {
                 let request = UpdateRequest { add: w.inputs.clone(), remove: w.remove.clone(), comment: None };
                 update(&w.archive, &request, &options, progress, stop)
             }
-            JobKind::Test => archive()?.test(progress, stop),
+            JobKind::Test => archive()?.test_with_threads(w.options.threads, progress, stop),
             JobKind::Extract => {
                 let ask = |c: &ConflictInfo| self.ask(c);
                 let options = ExtractOptions {

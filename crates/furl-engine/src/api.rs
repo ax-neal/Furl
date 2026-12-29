@@ -762,11 +762,11 @@ pub trait Archive: Send + Sync {
         stop: &StopToken,
     ) -> Result<Stats>;
     /// Decodes everything and verifies every checksum without writing files.
-    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats>;
-    /// Like `test` with a requested worker count. Zero uses all logical processors.
-    fn test_with_threads(&self, _threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
-        self.test(progress, stop)
+    fn test(&self, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats> {
+        self.test_with_threads(0, progress, stop)
     }
+    /// The same with a requested worker count. Zero uses all logical processors.
+    fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats>;
     /// Decodes one file into memory, stopping after `limit` bytes. For previews.
     fn read(&self, entry: u32, limit: u64) -> Result<Vec<u8>>;
 }
