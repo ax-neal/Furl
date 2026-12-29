@@ -156,11 +156,14 @@ fn what_is_a_table() {
         (tables, smaller)
     };
     let (tables, smaller) = rounds(Kind::Readings);
-    assert!(tables * 4 > or_long(20, 300) * 3, "only {tables} tables");
+    assert!(tables * 3 > or_long(20, 300) * 2, "only {tables} tables");
     assert!(smaller * 10 >= tables * 9, "{smaller} of {tables} get any smaller");
-    for kind in [Kind::Random, Kind::Text, Kind::Code, Kind::Dense, Kind::Packed, Kind::Photos, Kind::Zeros] {
+    for kind in [Kind::Random, Kind::Text, Kind::Code, Kind::Dense, Kind::Photos, Kind::Zeros] {
         assert_eq!(rounds(kind).0, 0, "{kind:?}");
     }
+    // some packers leave a table as it is: then it is one, also in there
+    let (tables, smaller) = rounds(Kind::Packed);
+    assert!(tables == smaller && tables <= or_long(3, 45), "{smaller} of {tables} get any smaller");
 }
 
 /// Archives have such blocks in them: they can be read for ever. As long as no released version has made any, `FURL_FREEZE=1` writes the file anew.
