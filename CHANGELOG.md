@@ -10,6 +10,8 @@ What is new in each version, for people who use Furl. The app shows these lines 
   `.zst`, `.lz` and `.lzma` files with programs called `zstd.exe`, `lzip.exe` and `lzma.exe`. All versions of the command line tool since 1.0 have this mistake. The app started nothing when it was opened from Explorer. This one closes it for both. Self-extracting archives never had it.
 - Security: "Show folder" in the app could start a program as well, if `Harbour.exe` lay beside the folder `Harbour` that had just been extracted. The same went for opening a file without an ending, such as `readme`, with `readme.exe` beside it. Now Furl opens exactly what was meant.
 - Security: drivers of graphics cards, and what other programs have added to Explorer, load libraries into Furl. If Windows did not have one of them it also looked in the folder of the archive. Furl forbids that now.
+- If you have extracted a TAR archive with a ZIP file in it: if that lay at the end, Furl took it for the whole archive. It only extracted what is in there, and mostly said that all is well. The same went for 7z archives without compression, for ZIP files
+  in parts (`.zip.001`) and for archives that broke off there. All earlier versions have this mistake. Your archives are fine: extract them again with this one.
 - If you use `--keep`: in rare cases the last backup of a file could be deleted while the file itself could not be read. That happened with links to folders, with a drive that went away while Furl was at work, and with two folders of the same
   name in one backup. Now it stays, and so do the earlier versions.
 - If you keep versions: a new version could have a file as it was before its last change, without a word. That concerns files with a second name (hard link) and files that a program still had open. The next version that you make puts it right.
@@ -31,8 +33,6 @@ What is new in each version, for people who use Furl. The app shows these lines 
 
 ### Fixed
 
-- A ZIP file that lies in another archive as it is could pass for the whole archive. That happened with a TAR archive or an uncompressed 7z archive if it had a ZIP file near its end, with a ZIP file in parts (`.zip.001`) if the first part ended right behind the
-  inner one, and with archives that broke off there. Furl then extracted what is in the inner file, and mostly said that all is well. Your archives are not damaged: extract them again with this version.
 - An archive with versions whose newest state cannot be read, after a power failure for example: Furl went back to the state before that, and mostly did not say so. Now it does everywhere, and the command line ends with 1. The next snapshot puts it right.
 - A folder that you add no longer removes a file of the same name from the archive. Both stay, and one gets a number when they are extracted.
 - TAR archives: files from before 1970 whose time has a fraction of a second got a time that other programs read up to two seconds too early.
