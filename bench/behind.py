@@ -27,20 +27,23 @@ NAMES = {
 # what: the kinds of docs/BENCHMARKS-KINDS.md and the sets that belong to it, and the plan
 LARGER = [
     ("Many programs in one folder or file", [], ["vlc-3.0.21", "ubuntu-24.04.3.tar", "bigfolder2", "x64", "x64.tar", "bigfolder", "silesia.tar", "wide", "blind", "packages", "packages2"],
-     "Libraries have code in common, but a block at Balanced only knows itself. Let blocks copy from each other, for a price that does not show"),
+     "Libraries have code in common, but a block at Balanced only knows itself. Let blocks copy from each other: 4 to 10 % in a first trial"),
     ("A few megabytes of programs, databases, fonts and the like",
      ["android-dex", "bin-of-any-kind", "bitmap-fonts", "coff-objects", "colour-tables", "dat-of-any-kind", "debug-symbols", "dll-dotnet", "dll-x64", "dll-x86", "drivers", "dylib", "elf-objects", "exe", "firmware-efi", "java-classes", "java-modules", "language-models", "locale-tables", "maps-shapes",
       "node-extensions", "otf", "python-bytecode", "python-extensions", "resources", "roms", "rust-libraries", "signatures", "so-x64", "so-x86", "sqlite", "sqlite-made", "static-libraries", "time-zones", "translations-mui", "ttc", "ttf", "type-libraries"], [],
      "Balanced takes its quickest search here, although nobody would notice a better one in so little data. Maximum is level with 7-Zip for most of them"),
     ("Programs for ARM, RISC-V and WebAssembly", ["dll-arm64", "so-arm32", "so-arm64", "so-riscv", "webassembly"], [],
      "ARM64 gets 5 to 7 % smaller [with 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december). Then the calls of RISC-V and WebAssembly, and the row above goes for these as well"),
+    ("Old Office files", ["onenote", "rtf", "word-old"], ["govdocs1-001"], "Maximum makes some of them larger than Balanced does. Find out why, then look at their parts of 512 bytes"),
     ("Source code in one TAR file", [], ["linux-6.12.tar", "py.tar", "go", "py"], "What its files have in common lies megabytes apart. Something has to find that and spend less than 40 ns on a byte for everything ([tried so far](RESEARCH.md#what-was-still-missing-with-14))"),
     ("Large single texts", [], ["enwik8", "loghub"], "Balanced sorts 2 MB at a time, 7-Zip sees everything. Larger sorts where a file has enough of them for all threads"),
-    ("Numbers written as text", ["csv", "font-metrics", "meshes", "postscript"], ["stanford-dragon", "covertype"], "Points, prices and measurements in letters: column by column, as [tables of binary numbers](RESEARCH.md#tables-of-numbers) go already"),
-    ("Old Office files", ["onenote", "rtf", "word-old"], ["govdocs1-001"], "Maximum makes some of them larger than Balanced does. Find out why, then look at their parts of 512 bytes"),
-    ("Video without compression", ["edited-video", "raw-video"], [], "Most of a picture stands in the one before it, which is often farther away than a block at Balanced sees. Then its three planes, brightness and two colours, each as a picture of its own"),
     ("Games", ["bik", "dds", "game-levels", "game-paks", "old-models-maps", "pcx-sgi", "tga", "trackmania", "unity-assets", "unreal-assets", "unreal-maps"], ["freedoom-0.13.0"],
      "Textures: 13 to 25 % smaller at Maximum, 8 to 17 % at Ultra. That works and comes after 1.6. Then pictures and levels in formats of their own"),
+    ("Packed already",
+     ["avi", "base64-hex", "blender", "cab", "certificates", "disk-images", "fbx", "flac", "gif", "gzip", "hdr-exr", "help-files", "icons", "jar", "jpeg", "jpeg-2000", "latex", "mp3-m4a", "mp4", "msi", "msix", "nupkg-whl", "office-xml", "ogg", "opus-aac", "pdf", "png", "spreadsheets", "tar", "tiff", "webm-mkv", "webp",
+      "woff", "zip", "zstd-7z-bz2"], ["kodak", "flowers17"], "GIF files get 23 to 38 % smaller [with 1.6](RESEARCH.md#pictures-in-gif-files-28-december), as they are opened, and so is base64. Installers and CAB files: open what is DEFLATE in there. The rest is a tie, as nobody gets anything out of it"),
+    ("Video without compression", ["edited-video", "raw-video"], [], "Most of a picture stands in the one before it, which is often farther away than a block at Balanced sees. Then its three planes, brightness and two colours, each as a picture of its own"),
+    ("Numbers written as text", ["csv", "font-metrics", "meshes", "postscript"], ["stanford-dragon", "covertype"], "Points, prices and measurements in letters: column by column, as [tables of binary numbers](RESEARCH.md#tables-of-numbers) go already"),
     ("Compiled translations and dictionaries", ["dictionaries", "translations-mo", "translations-qm"], [], "`.qm` files are full of text in UTF-16 whose high byte comes first, which Furl does not take for text"),
     ("Small folders of text",
      ["assembler", "basic", "build-files", "c", "c-headers", "cmake-make", "cpp", "cpp-headers", "csharp", "css", "editor-scripts", "effects", "fortran", "go", "gpu-code", "html", "ini-inf", "interface-lists", "java", "javascript", "json", "kotlin-swift", "logs", "mail", "manuals", "markdown", "materials", "perl",
@@ -49,16 +52,13 @@ LARGER = [
     ("Bits that do not begin at a byte", ["llvm-bitcode"], [], "What compilers pass on to each other. Rare, but the libraries that come with Rust have it inside"),
     ("Science and maps", ["elevation", "float-fields", "genomes", "hdf5", "maps-osm", "network-captures", "neural-onnx", "neural-others", "numpy", "parquet", "sequencing"], ["minilm.safetensors"],
      "[Parquet](RESEARCH.md#eleven-more-kinds-of-files-28-december): find out what Maximum does better. Genomes: contexts of twelve letters and more"),
-    ("Packed already",
-     ["avi", "base64-hex", "blender", "cab", "certificates", "disk-images", "fbx", "flac", "gif", "gzip", "hdr-exr", "help-files", "icons", "jar", "jpeg", "jpeg-2000", "latex", "mp3-m4a", "mp4", "msi", "msix", "nupkg-whl", "office-xml", "ogg", "opus-aac", "pdf", "png", "spreadsheets", "tar", "tiff", "webm-mkv", "webp",
-      "woff", "zip", "zstd-7z-bz2"], ["kodak", "flowers17"], "GIF files get 23 to 38 % smaller [with 1.6](RESEARCH.md#pictures-in-gif-files-28-december), as they are opened, and so is base64. Installers and CAB files: open what is DEFLATE in there. The rest is a tie, as nobody gets anything out of it"),
     ("Sound and pictures", ["bmp", "camera-raw", "metafiles", "midi-tracker", "ppm", "sound-banks", "sound-other-numbers", "wav"], ["media", "media.tar", "nsynth-test", "everyday-wav", "photos2"], "Tiny differences in small files"),
 ]
 SLOWER = [
     ("Files that are opened", ["kodak", "govdocs1-001", "packages", "packages2", "wide", "blind"], "Up to 16 MB are opened whatever else there is to do. A limit that knows how long the rest takes"),
     ("Tables as text", ["covertype", "stanford-dragon"], "Fast takes a gigabyte of memory for the 75 MB of `covertype`, and 0.1 for 100 MB of other text. Find out what for"),
     ("Single large files", ["enwik8", "linux-6.12.tar", "ubuntu-24.04.3.tar", "minilm.safetensors", "freedoom-0.13.0", "silesia.tar", "py.tar", "x64.tar", "media.tar"], "zstd needs a sixth to a ninth of the processor time. Quicker sorts, more to do for threads that wait"),
-    ("Folders", ["vlc-3.0.21", "bigfolder", "bigfolder2", "py", "x64", "go", "loghub", "nsynth-test", "media", "photos2", "everyday-wav", "github-users", "flowers17"], "Trials that do not win have to be given up sooner, above all in compiled projects ([open for 1.6](ROADMAP.md#version-5-of-the-format))"),
+    ("Folders", ["vlc-3.0.21", "bigfolder", "bigfolder2", "py", "x64", "go", "loghub", "nsynth-test", "media", "photos2", "everyday-wav", "github-users", "flowers17"], "1.6 finds out much sooner who has packed the icons in programs: [that took half of the time for VLC](RESEARCH.md#files-that-are-packed-already). Trials that do not win have to be given up sooner, above all in compiled projects"),
 ]
 
 

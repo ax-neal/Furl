@@ -465,6 +465,58 @@ A first look at what was added to the test data on that day from small public fi
 - **Outlines of countries:** by themselves the three files are as large at `-3` as at `-2` or smaller. Together `-2` gets 5 % less than for each alone, and `-3` nothing.
 - **HDF5:** half of it is the noise of a detector for gravitational waves, packed with DEFLATE to 97 %, and nobody gets anything out of that. The rest is nearly all zeros.
 
+### What comes next, and why (29 December)
+
+The list on the [dream sheet](DREAM-SHEET.md#what-comes-next), with its reasons. "Trial" is a number from a lab program that only adds up what symbols would cost, or from settings that no release has. The published numbers of others were not repeated here.
+
+**1. Programs at Balanced.** The largest group in the list of what 7-Zip does better: 60 folders with a single kind of files, VLC, the system of Ubuntu. A block of programs knows nothing of the others there, and is searched in the quickest way. Trial: all blocks of programs form one stream as at Maximum, and what the search over the whole stream finds is woven
+into the quick search, or the normal search takes its place. Archives, and processor time with 4 threads:
+
+| KB | as it is | quick, woven | normal search | `-3` | 7-Zip `-mx9` |
+|---|---:|---:|---:|---:|---:|
+| x64, 72 MB | 19,486 | 18,678 (1.2 times the time) | 17,555 (2.6) | 17,386 (3.4) | 20,496 |
+| Audacity, 92 MB in 277 files | 18,718 | 16,929 | 16,018 | 15,723 | |
+| so-riscv | 987 | 832 | 732 | 713 | 714 |
+| dll-arm64 | 395 | 379 | 350 | 347 | 342 |
+| locale-tables | 409 | 393 | 362 | 361 | 362 |
+| ttf | 572 | 554 | 533 | 528 | 524 |
+| sqlite-made | 639 | 632 | 598 | 585 | 591 |
+| webassembly | 923 | 908 | 859 | 843 | 787 |
+
+**2. Old Word files.** 463 KB with 7-Zip, 512 at Balanced and 574 at Maximum. A higher level that makes more of the same files has chosen wrongly somewhere.
+
+**3. Source code in one TAR file, large texts.** Linux +13 %, Python +10 %, enwik8 +5 % against 7-Zip. [What was tried](#what-was-still-missing-with-14) cost too much, but one thing came close: with matches from far away woven into the quick search, Go in a TAR file got smaller than with sorting, and Python did not. That needs a cheaper look at the
+whole stream, which point 1 needs as well.
+
+**4. Photographs at Balanced.** JPEG files were 35 % of all bytes that Dropbox stored, and its program Lepton saves 23 % of them ([paper](https://arxiv.org/abs/1704.06192)); Google's Brunsli names [22 %](https://github.com/google/brunsli). 7-Zip and zstd get 2 to 3 %, and so does Balanced. Maximum gets a fifth, in seven times the time that zstd needs. Trial with a single model for
+each symbol (which groups of four numbers have something in them, how large each number is, the mean; contexts from the blocks to the left and above), in percent of the scans:
+
+| | one model | two, averaged |
+|---|---:|---:|
+| 6 photographs of an iPhone, 23.8 MB | -14.7 | -15.5 |
+| 28 wallpapers of `media`, 27.0 MB | -20.9 | -22.4 |
+| 7 pictures of programs, 0.9 MB | -18.6 | -19.4 |
+
+The time that is there: `photos2` takes zstd 104 ms to pack and 143 to unpack on 12 cores, and Balanced 71 and 79. If the rest is used up, each of 24 threads has to pack 49 MB in a second and unpack 25. Maximum manages 7 and 8, so the coder has to be about seven times as quick to pack and three times to unpack. That is not shown yet.
+
+**5. Textures and prices.** Textures 13 to 25 % smaller at Maximum and 8 to 17 % at Ultra, tables in which one price follows from another one 13 to 19 %. For comparison: the makers of Oodle name [5 to 15 %](https://cbloomrants.blogspot.com/2020/06/oodle-texture-bc7prep-data-flow.html) for rearranging one kind of texture without losses.
+
+**6. Files that are packed already.** Office documents, PDF, PNG, APK and JAR are most of what offices have. Maximum shows what is in there: packages 219 to 109 MB, `govdocs1-001` 246 to 207. Balanced has no time for more: it packs the Kodak pictures in 7.9 times the time of zstd as it is, `govdocs1-001` in 2.3.
+
+**7. Pictures without losses.** The Kodak photographs come out 15 % smaller than their PNG files at Maximum. Google found WebP [23 % smaller than the best packer for PNG](https://developers.google.com/speed/webp/docs/webp_lossless_alpha_study), for pictures from the web. Several predictors and better contexts for the colours are what others have and Furl has not.
+For video without compression most of a picture stands in the one before it.
+
+**8. Numbers written as text.** Trial: every number goes to a column of its own, by the rest of its line and its place in there, and the archive of all columns is compared with that of the text. At Balanced: many-column CSV -19 %, G-code of a 3D printer -24, SQL -10, share prices -8, a list of airports -3, cities as JSON -2, borders of countries +3, earthquakes +9, a 3D model +14, a log of
+a web server +59 %. Where the same line comes again nearly as it was, a column loses what belongs together. Papers on logs report the same limits: [12 % for other packers when numbers go apart](https://arxiv.org/abs/2408.05760). ZPAQ makes `stanford-dragon` 29 % smaller than 7-Zip does.
+
+**9. More packed files, and Java classes.** CAB and MSI hold DEFLATE in parts of 32 KB; TIFF and PDF have LZW and fax pictures, for which there is only one way to write them; PSD files have runs of bytes; Parquet files come packed with Snappy [by default](https://arrow.apache.org/docs/python/parquet.html). Pack200, which takes Java classes apart, makes the classes of a
+Java runtime half as large as xz alone: [5.1 instead of 10.6 MB](https://lists.debian.org/debian-java/2013/05/msg00007.html).
+
+**10. MP3.** packMP3 saves [16 % on average over 6,000 files](https://github.com/packjpg/packMP3). It is under the LGPL, so nothing of it can be used but the idea.
+
+**Left out for now.** *H.264 and HEVC video* is the largest part of what many people have. A prototype by engineers of Dropbox saved [13 % of videos from phones](https://science.slashdot.org/story/15/08/28/2014238/ten-dropbox-engineers-build-bsd-licensed-lossless-pied-piper-compression-algorithm), but only of the simplest kind, and it takes all of a video decoder.
+For *AAC, FLAC and HEIC* no gain has been published that we have found. *Encrypted and random data*: only to notice it quickly.
+
 ## One level that is ahead of 7-Zip in size and of zstd in speed
 
 Since 1.1.0 that is `-2`: for folders, and with 16 cores for large mixed files as well. On Silesia it needs 2.7 seconds of processor time to

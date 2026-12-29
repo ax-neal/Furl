@@ -75,7 +75,7 @@ Done on `experimental`, with what `dev` has. [Against 1.5.6](RESEARCH.md#the-bra
 - [ ] **New pictures of the app** for the README.
 - [ ] **After the release:** examples of version 5 for `tests/released`, made with the released program.
 
-What could still make archives smaller stands in the [dream sheet](DREAM-SHEET.md) under "Still open".
+What could still make archives smaller stands in the [dream sheet](DREAM-SHEET.md) under "What comes next".
 
 ## Evidence for people who doubt
 
