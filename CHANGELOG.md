@@ -25,7 +25,7 @@ What's new in each version. The app shows these lines when it offers an update.
 - Large texts are 6–9% smaller at Balanced. A sample of Wikipedia now comes out smaller than with 7-Zip Ultra.
 - Ultra no longer makes some large texts bigger than Maximum does: a sample of Wikipedia is now 7% smaller. In return, Ultra takes longer to create archives with a lot of text.
 - Old Word files full of screenshots are up to 20% smaller at Maximum.
-- Backups now notice files that changed but kept their size and date, on NTFS, ReFS and Linux. Until now, only `--read-all` did.
+- Backups now notice files that changed but kept their size and date, on NTFS, ReFS and Linux. If you've deleted old versions, the first backup with 1.7 reads most files again and takes longer, once.
 - Archives with very many files open about 4x faster, and very large folders show their files right away.
 - Programs and source code packed at Maximum extract up to 10% faster on PCs with many cores.
 - Clearer texts everywhere. Warnings now say exactly what will be replaced or deleted.
