@@ -485,6 +485,70 @@ fn changing_archives_of_others() {
     good(change(&archive, &gone, &CreateOptions::default()), "headers for one");
     assert!(load(&archive) == [&for_all[..], &for_one, &end].concat(), "headers for one: something else has gone");
 }
+/// What the library makes of some entries depends on those in front of them. When one of these goes, all others are what they were, or nothing has been changed.
+#[test]
+fn entries_that_mean_something_else_without_others() {
+    let s = Scratch::new("meaning");
+    let archive = s.join("a.tar");
+    save(s.join("more.txt"), "more");
+    let update = |bytes: &[u8], gone: &str, want: &[(&str, &[u8])], what: &str| -> bool {
+        save(&archive, bytes);
+        let u = UpdateRequest {
+            add: vec![input(s.join("more.txt"), "more.txt")],
+            remove: vec![gone.into()],
+            ..Default::default()
+        };
+        match change(&archive, &u, &CreateOptions::default()) {
+            Ok(_) => {
+                expect(&s, &archive, just(&files([&[("more.txt", &b"more"[..])], want].concat())), what);
+                true
+            }
+            Err(e) => {
+                assert_eq!(e.code, Errc::Unsupported, "{what}: {e}");
+                assert!(load(&archive) == bytes, "{what}: the archive was changed");
+                false
+            }
+        }
+    };
+    let notes = |all: &[(&str, &str)]| special(b'x', "notes", pax(all));
+    let of_all = || special(b'g', "g", pax(&[("comment", "for all")]));
+
+    // The way GNU tar writes a file with holes: where its parts belong stands in front of them.
+    let mut parts = b"2\n0\n5\n1000000\n3\n".to_vec();
+    parts.resize(512, 0);
+    parts.extend(b"beginend");
+    let mut disk = b"begin".to_vec();
+    disk.resize(1_000_000, 0);
+    disk.extend(b"end");
+    let told = [
+        ("GNU.sparse.major", "1"),
+        ("GNU.sparse.minor", "0"),
+        ("GNU.sparse.name", "disk.img"),
+        ("GNU.sparse.realsize", "1000003"),
+    ];
+    for first in [vec![entry("a", "old")], vec![special(b'5', "folder/", ""), entry("a", "old")]] {
+        let disk_and_new =
+            [notes(&told), entry("GNUSparseFile.1/disk.img", &parts), entry("a", "new"), entry("b", "2")];
+        let bytes = tar(&first.into_iter().chain(disk_and_new).collect::<Vec<_>>());
+        let has_changed = update(&bytes, "b", &[("a", b"new"), ("disk.img", &disk)], "a file with holes");
+        assert!(has_changed, "a file with holes: nothing can be changed any more");
+    }
+
+    // notes that only make sense because of others
+    let not_a_map = "x".repeat(3000);
+    let half = [notes(&[("GNU.sparse.major", "1")]), entry("c", &not_a_map)];
+    let bytes = [vec![notes(&[("GNU.sparse.map", "0,5")]), entry("a", "hello"), entry("b", "2")], half.into()].concat();
+    update(&tar(&bytes), "a", &[("b", b"2"), ("c", not_a_map.as_bytes())], "half of what there is to say about holes");
+    // a hard link that has contents, as it may in an archive with notes
+    let hard = |data: &str| TarMember { size: Some(1), data: data.into(), ..link(b'1', "hard", "b") };
+    let bytes = tar(&[notes(&[("comment", "x")]), entry("a", "1"), entry("b", "\0"), hard("\0"), entry("c", "3")]);
+    update(&bytes, "a", &[("b", b"\0"), ("hard", b"\0"), ("c", b"3")], "a link with contents");
+    // and one that has none, but says so
+    let map = [&b"00000000000\0"[..], b"00000000005\0", &[0; 73], b"00000000005\0"].concat();
+    let holes = TarMember { map, ..special(b'S', "a", "12345") };
+    let bytes = tar(&[of_all(), entry("b", "2"), holes, hard(""), entry("c", "3")]);
+    update(&bytes, "a", &[("b", b"2"), ("hard", b"2"), ("c", b"3")], "a link without contents");
+}
 
 #[test]
 fn passwords() {

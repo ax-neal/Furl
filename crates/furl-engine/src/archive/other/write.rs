@@ -388,6 +388,24 @@ fn all_was_read(old: &Contents<Other>, done: Res) -> Res {
     if is_damage && old.kind.disk_fails() { Err(io::cannot_be_changed(&old.list.path).into()) } else { done }
 }
 
+/// Whether a new archive has so many files for whoever opens it, and these are among them (sizes and dates).
+fn has_all(new: &Path, mut these: Vec<(u64, u64)>, files: u32, stop: &StopToken) -> Res<bool> {
+    let list = match super::open(new, "", stop) {
+        Ok(there) => there.list,
+        Err(Fault::Damaged) => return Ok(false),
+        Err(Fault::Error(e)) if matches!(e.code, Errc::Corrupt | Errc::NotAnArchive | Errc::Unsupported) => {
+            return Ok(false);
+        }
+        Err(fault) => return Err(fault),
+    };
+    let mut there = heap::gather(list.items.iter().filter(|x| !x.folder).map(|x| (x.size, x.modified)));
+    there.sort_unstable();
+    these.sort_unstable();
+    let mut there = there.into_iter();
+    let mut is_there = |x: &(u64, u64)| there.find(|y| y >= x) == Some(*x);
+    Ok(!list.info.damaged && list.info.files == files && these.iter().all(&mut is_there))
+}
+
 /// Writes a new archive with these files. With `update`, what is already in the archive at `target` comes first, without
 /// what goes. Replaces the target when everything is there.
 pub fn write(mut task: Task) -> Res<Written> {
@@ -397,6 +415,8 @@ pub fn write(mut task: Task) -> Res<Written> {
     }
     let new = NewFile::new(task.target)?;
     let mut w = Written::default();
+    // Sizes and dates of the files of an old TAR archive that stay, if the library may take them for something else now.
+    let mut in_doubt: Option<Vec<(u64, u64)>> = None;
     // the old content comes from where it came from
     let mark = if task.update.is_some() { io::web_mark(task.target) } else { Vec::new() };
     let known = lock(&task.skipped).len();
@@ -460,7 +480,13 @@ pub fn write(mut task: Task) -> Res<Written> {
         if let Some((listed, going)) = &listed {
             let wanted = w.wanted_of(&listed.list, &listed.kind.originals().names, going);
             let done = listed.kind.copy_tar(&listed.list, &wanted, task.stop, &mut |data| out.copy(data));
-            all_was_read(listed, done)?;
+            all_was_read(
+                listed,
+                done.map(|is_doubtful| {
+                    let files = listed.list.items.iter().zip(&wanted).filter(|(x, wanted)| **wanted && !x.folder);
+                    in_doubt = is_doubtful.then(|| heap::gather(files.map(|(x, _)| (x.size, x.modified))));
+                }),
+            )?;
         }
         add_files(&mut out, &task.found, &task)?;
         w.size = out.finish()?;
@@ -493,6 +519,12 @@ pub fn write(mut task: Task) -> Res<Written> {
     new.file().set_size(w.size)?;
     #[cfg(test)]
     crate::archive::tests::perhaps_spoil(new.file(), task.stop);
+    if let Some(stay) = in_doubt
+        && !has_all(new.temporary(), stay, w.files, task.stop)?
+    {
+        let detail = "Furl can't make this change to the archive.";
+        return Err(Error::new(Errc::Unsupported, detail, task.target).into());
+    }
     if task.options.prove {
         crate::archive::prove(&new, task.options, task.status, task.stop)?;
     }

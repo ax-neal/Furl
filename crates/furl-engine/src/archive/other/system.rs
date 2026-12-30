@@ -233,10 +233,11 @@ impl LibraryArchive {
     }
 
     /// Goes through the items that are `wanted` (one flag for each) of a TAR archive, byte by byte: nothing gets lost, not
-    /// even what nobody here knows about. An error if something else is needed by what is wanted.
+    /// even what nobody here knows about. An error if something else is needed by what is wanted. True if something goes in front of an entry that
+    /// the library may read differently without it, see `is_peculiar()`: then somebody has to look at what it makes of the new archive.
     pub fn copy_tar(
         &self, list: &Listing, wanted: &[bool], stop: &StopToken, put: &mut dyn FnMut(&[u8]) -> Res,
-    ) -> Res {
+    ) -> Res<bool> {
         let refuse = |detail: &str| Fault::from(Error::new(Errc::Unsupported, detail, &self.path));
         let belongs = &self.catalog.belongs;
         let mut stays: Vec<bool> = heap::gather(belongs.iter().map(|b| match b {
@@ -270,6 +271,8 @@ impl LibraryArchive {
         // stay. `look` is where the next one may be, `until` where the last one ends.
         let (mut look, mut until, mut keep) = (0, 0, false);
         let mut after_global = false;
+        let (mut has_gone, mut is_doubtful) = (false, false);
+        let mut notes: Vec<u8> = Vec::new(); // the end of those that stand in front of an entry, as far as they have come
         let mut header: Vec<u8> = Vec::new();
         r.content(|mut at, mut data| {
             while !data.is_empty() {
@@ -285,6 +288,11 @@ impl LibraryArchive {
                     n = n.min(up_to(until));
                     if keep {
                         put(&data[..n])?;
+                        if has_gone && !is_doubtful {
+                            notes.add_all(&data[..n]);
+                            is_doubtful = speak_of_holes(&notes);
+                            notes.drain(..notes.len().saturating_sub(HOLES.len() - 1));
+                        }
                     }
                 } else if at < look + TAR_BLOCK as u64 {
                     n = n.min(up_to(look + TAR_BLOCK as u64));
@@ -300,7 +308,10 @@ impl LibraryArchive {
                         keep = global || stays[e];
                         if keep {
                             put(&header)?;
+                            is_doubtful |= has_gone && is_peculiar(&header);
                         }
+                        has_gone |= !stays[e];
+                        notes.clear();
                         if b"gxXKLNVA".contains(&kind) {
                             let size = tar_size(header[124..136].try_into().unwrap());
                             let size = size.checked_next_multiple_of(TAR_BLOCK as u64).unwrap_or(u64::MAX);
@@ -324,7 +335,7 @@ impl LibraryArchive {
             }
             Ok(true)
         })?;
-        if e == count { Ok(()) } else { Err(Fault::Damaged) }
+        if e == count { Ok(is_doubtful) } else { Err(Fault::Damaged) }
     }
 
     /// Goes through the items that are `wanted` (one flag for each), folders among them, in the order of the archive.
@@ -472,6 +483,19 @@ impl LibraryArchive {
             while r.next()? {}
         }
         Ok(())
+    }
+}
+/// How notes in front of an entry of a TAR archive begin that say where a file has holes.
+const HOLES: &[u8] = b"GNU.sparse.";
+fn speak_of_holes(notes: &[u8]) -> bool {
+    (0..notes.len()).any(|i| notes[i] == b'G' && notes[i..].starts_with(HOLES))
+}
+/// What the library makes of most entries of a TAR archive only depends on what stands there. But it goes by what has come before to tell whether a hard link that names a size
+/// has contents as well, and what notes about holes mean that are not complete. Kinds that are hardly ever seen may be like that, too.
+fn is_peculiar(header: &[u8]) -> bool {
+    match header[156] {
+        b'1' => tar_size(header[124..136].try_into().unwrap()) != 0,
+        kind => !b"0\x00234567gxXKL".contains(&kind),
     }
 }
 /// Digits, or a binary number with a mark in front.

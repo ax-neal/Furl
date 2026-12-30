@@ -49,10 +49,10 @@ impl Other {
             Other::Borrowed(a) => a.walk(list, wanted, receiver, stop),
         }
     }
-    /// The same for TAR archives, byte by byte.
+    /// The same for TAR archives, byte by byte. True if some of that may mean something else now, see `LibraryArchive::copy_tar`.
     pub fn copy_tar(
         &self, list: &Listing, wanted: &[bool], stop: &StopToken, put: &mut dyn FnMut(&[u8]) -> Res,
-    ) -> Res {
+    ) -> Res<bool> {
         match self {
             Other::Library(a) => a.copy_tar(list, wanted, stop, put),
             _ => Err(Errc::Unsupported.into()),

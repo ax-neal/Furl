@@ -158,6 +158,9 @@ have (`can_make`), as on Windows 10, the coders of 7z.dll pack in the same parts
 
 `tar_writer.rs` writes the headers of TAR archives as libarchive 3.8 does, to the byte: older ones refuse names or shorten them in another way. `the_headers_of_libarchive` compares both. That library only writes encrypted ZIP files now.
 
+When a TAR archive is changed, the entries that stay are copied byte for byte. But libarchive reads some of them differently depending on what comes before: hard links that state a size, and incomplete notes about holes in a file.
+So if something in front of such an entry goes, Furl reads the list of the new archive and refuses the change if it isn't what it should be (`copy_tar`, `is_peculiar`, `has_all`).
+
 Tests that go through all kinds ask `is_makeable()`, which knows what each system has to be able to do. A new kind, or one that Windows 10 lacks, goes in there.
 
 What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old_code_pages()`), for the libraries of 7-Zip and Windows as well. So the programs' manifest
