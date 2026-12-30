@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use furl_engine::archive::container::Container;
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::index::{Codec, TARGETS, Vintage};
+use furl_engine::archive::index::{Codec, TARGETS, Vintage, WITH_SIDE};
 use furl_engine::archive::io::{
     CASE_MATTERS, Disk, File, HAS_LINKS, IN_USE, View, never_map, part_size, pretend, set_part_size,
 };
@@ -1037,13 +1037,13 @@ fn released_archives() {
             good(a.check(), &what);
         }
     }
-    assert_eq!(count, 33);
+    assert_eq!(count, 38);
 }
 /// The examples of version 5 of the format have everything in them that it has brought.
 #[test]
 fn released_archives_have_all_of_version_5() {
     let mut seen = BTreeSet::new();
-    for name in ["1-newest", "2-newest", "3-newest", "4-newest"] {
+    for name in ["1-newest", "2-newest", "3-newest", "4-newest", "2-ways", "3-ways", "4-ways"] {
         let path = PathBuf::from(format!("tests/released/1.6.0-{name}.furl"));
         let c = Container::open(&path, "", &never()).unwrap_or_else(|_| panic!("{name} cannot be opened"));
         for g in &c.index.groups {
@@ -1051,13 +1051,16 @@ fn released_archives_have_all_of_version_5() {
             for b in &g.blocks {
                 seen.insert(format!("{:?}", b.codec));
                 seen.extend(b.pieces.iter().filter(|p| p.transform & TARGETS != 0).map(|_| "targets".into()));
+                seen.extend(b.pieces.iter().filter(|p| p.transform & WITH_SIDE == WITH_SIDE).map(|_| "both".into()));
             }
-            seen.extend(g.remakes.iter().filter(|x| x.picture.is_some()).map(|_| "lines".into()));
+            seen.extend(g.remakes.iter().filter_map(|x| x.picture).map(|p| format!("lines{}", p.lines.step)));
+            seen.extend(g.remakes.iter().filter(|x| x.window != 0).map(|_| "parts".into()));
             let (files, notes) = (g.raw_size, g.remakes.iter().map(|x| x.notes_size).sum::<u64>());
             assert!(g.remakes.is_empty() || files + notes < g.whole(), "{name}: nothing has been opened");
         }
     }
-    let all = "Quick Lz Sorted Dictionary Samples Photos Columns Mixed Foretold Weighed targets lines";
+    let all = "Quick Lz Sorted Dictionary Samples Photos Columns Mixed Foretold Weighed targets both parts \
+               lines1 lines2 lines3 lines4 lines6 lines8";
     let missing: Vec<&str> = all.split(' ').filter(|x| !seen.contains(*x)).collect();
     assert!(missing.is_empty(), "{missing:?} are missing: there are {seen:?}");
 }
