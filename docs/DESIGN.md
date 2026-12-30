@@ -128,8 +128,7 @@ then. Ultra is chosen for a single archive and never remembered: neither the def
 made with Ultra goes on like that, whatever the settings say.
 
 At the end of the name, inside its field, sits a small button with the extension and an arrow: `.furl`. It opens a menu
-with every kind of archive that can be created, each with a few words on what it is good for ("ZIP: Opens everywhere
-without any program"), a check mark at the current one. A kind that cannot be made on this PC stays in there, switched off, and says why instead:
+with every kind of archive that can be created, each with a few words on what it is good for ("ZIP: Works with most operating systems"), a check mark at the current one. A kind that cannot be made on this PC stays in there, switched off, and says why instead:
 "Only on Windows 11" (TAR.ZST on Windows 10), "Missing 7z.dll". Choosing one changes the extension. The last choice is remembered, except for self-extracting: that is for one archive only.
 An extension typed at the end of the name counts more, for as long as it stands there: "photos.tar.gz" becomes just
 that, and the button then shows the kind (`TAR.GZ`), because nothing will be added. Names that are only suggested never
@@ -151,7 +150,7 @@ if this one is to: then "Replace" is not offered, because all versions would go 
 **New version** is the same page, reached from an open archive. What goes in is what went in the last time, if this copy of Furl has made that version, or else what lies beside
 the archive under the same names. Name, folder and kind are those of the archive and cannot be changed, and it does not ask for the password again.
 
-For `Self-extracting` (`.furl.exe`) there is one line more below the levels: **Open afterwards**, a file among those that go in, typed or found with
+For `Self-extracting` (`.furl.exe`) there is one line more below the levels: **Open after extraction**, a file among those that go in, typed or found with
 Browse. It is empty at first ("Nothing"). A file that does not go into the archive is not taken, and the reason is told.
 
 ### Archive
@@ -180,7 +179,7 @@ has been read again (for 7z and TAR that takes as long as reading all of it) the
 and the thin busy line runs under the table header.
 
 Some archives can only be read. `Add` and `Delete` are off then, in the toolbar and in the menus, and their tooltip says
-why: "RAR 5 archives can only be read", or "This TAR.GZ archive can only be read" when it is only this one. A short message
+why: "RAR 5 archives are read-only", or "This TAR.GZ archive is read-only" when it is only this one. A short message
 says the same when the Delete key is pressed or files are held over the window, which does not accept them.
 
 An archive that keeps versions shows the latest one, "4,498 files, 101 MB, 14 versions packed to 17.9 MB". An older one is on the same page, "Version 3 from 12/12/2025 9:41 AM: 4,412 files,
@@ -211,9 +210,9 @@ Finished, same place: **Furled in 0.31 s** and "212 MB became 43 MB, 80% smaller
 "1,284 files, 212 MB, extracted to Harbour", then `Open archive`, `Show in folder`, `Done`. For another version the line says "Version 15. 882 KB were new or had changed and take up 3.1 KB".
 Files that were there already with the same contents are not written again, and a line of its own says how many: "1,280 of them were there already".
 Between that line and the buttons there is everything else that is known, as a row of numbers with small names under them. It never repeats what the lines above say: files, folders, "202 MB"
-`unpacked`, "43 MB" `archive`, speed, `CPU on average`, `CPU at most`, `RAM at most`. What says nothing is left out: no folders, the speed of a further version, for which most files are not even
+`unpacked`, "43 MB" `archive`, speed, `Average CPU`, `Peak CPU`, `Peak RAM`. What says nothing is left out: no folders, the speed of a further version, for which most files are not even
 read, and the processors of a job that was over before they could be measured. The average is about the time that the headline names, so without pauses. Jobs that did not work have no numbers.
-Whoever has new archives tested sees one job, not two: packing goes up to 75%, the test from there to the end ("Testing the archive..." in place of the file), and the result says "Tested, everything is in order".
+Whoever has new archives tested sees one job, not two: packing goes up to 75%, the test from there to the end ("Testing the archive..." in place of the file), and the result says "Tested, no problems found".
 If something is wrong it is a job that did not work: the old archive is still there, and the message names memory and disk, as nothing else can be the reason.
 Skipped files and errors list below when there are any. Taskbar shows progress; the window flashes if it finished in the background after more
 than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and is done a moment later: it brings back the view
@@ -234,21 +233,21 @@ Their tooltips say what they mean ("What Furl uses of all 32 processor threads")
 If links in a folder lead out of what somebody has chosen, the job asks before it writes anything: **3 links lead out of what you chose**, "Include the files and folders these links point to?", and a list of them
 with what they lead to, five at a time, long paths shortened in the middle. `Include` (Enter), `Leave out`, `Cancel` (Escape). The clock stands still meanwhile, and the taskbar shows its yellow bar. The same for another version and
 for what is added to an archive. Nobody is asked about links that lead to nothing or cannot be followed, nor about those that somebody has selected themselves. What has been included can hold links to other places again. Nobody has
-heard of these yet, so there is a second question, **2 more links lead elsewhere**, "Furl found more links in the folders you included. Add the files and folders they point to?", which `Leave out` answers for these alone. There
+heard of these yet, so there is a second question, **2 more links point outside your selection**, "Furl found more links in the folders you included. Add the files and folders they point to?", which `Leave out` answers for these alone. There
 is never a third one: it is about all that are left, however deep they lie. So nothing gets into an archive that was not on one of the lists.
 
 A new archive only replaces a file when somebody has said so. If another one with its name has appeared in the meantime, that one stays and the
 new archive gets a number; the result says which.
 
 From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, with a warning, and a list of the files that are lost, each with the reason. If Furl cannot tell which files these are, as with some other
-kinds of archives, it says "What could be read is in Harbour, but something may be missing". Both have `Show in folder`. If the disk is full, it is "What there was room for is in Harbour, but the rest is missing". If the disk can't read parts of the archive, the last line says "The disk this archive is on is failing. Copy important files to another disk first.", also after a test. If a file only unpacked correctly on the second try, the job still counts as successful, and the last line says that the PC's memory may be faulty and how to test it. Files dragged out come as far as they
+kinds of archives, it says "Furl saved the files it could recover in Harbour. Some files may be missing or damaged." Both have `Show in folder`. If the disk is full, it is "Files already extracted are in Harbour. Free up space and try again." If the disk can't read parts of the archive, the last line says "The disk this archive is on is failing. Copy important files to another disk first.", also after a test. If a file only unpacked correctly on the second try, the job still counts as successful, and the last line says that the PC's memory may be faulty and how to test it. Files dragged out come as far as they
 could be read, with a short message about the rest. A single damaged file is not opened; a message says why. If the newest version of an archive is
-damaged, or the page with the newest state cannot be read, the state before comes out: the headline is **An older state was unfurled**, with a warning, the summary says why, and the small window stays. The page
-of the archive says "Its newest state cannot be read", the list of versions why, and a test ends with **The newest state cannot be read**.
+damaged, or the page with the newest state cannot be read, the state before comes out: the headline is **Unfurled an earlier version**, with a warning, the summary says why, and the small window stays. The page
+of the archive and the end of a test say "Couldn't read the latest changes", and the list of versions says why.
 
-A test ends with **No problems found**. TAR, ISO and a few others have no checksums; for them it is **Everything could be
-read**, and "This archive has no checksums. Furl can't verify file contents." A test that fails says **This archive
-is damaged** only when it is, "2,614 files in order", and lists the damaged ones. Anything else that keeps Furl from reading it is **This archive could not be tested**, with
+A test ends with **No problems found**. TAR, ISO and a few others have no checksums; for them it is **Furl could read all the files**,
+and "This archive has no checksums. Furl can't verify file contents." A test that fails says **This archive
+is damaged** only when it is, "Successfully checked: 2,614 files", and lists the damaged ones. Anything else that keeps Furl from reading it is **This archive could not be tested**, with
 the reason.
 
 ### The small window
@@ -260,7 +259,7 @@ Running: the roll on the left, beside it what is being done ("Unfurling Harbour.
 bar, and under that the meters; below, "0:12 left", `Background`, `Pause`, and `Cancel`, which closes the window. Before that, while the archive is read or files are still
 coming in, "Looking inside..." or "Looking at the files...".
 
-Finished: the same headline and summary as in the job view, the other numbers in two small lines ("1,284 files, 96 folders, 430 MB/s", "CPU 71%, at most 87%. RAM at most 1.2 GB"),
+Finished: the same headline and summary as in the job view, the other numbers in two small lines ("1,284 files, 96 folders, 430 MB/s", "Average CPU usage 71%, peak 87%. Peak RAM: 1.2 GB"),
 `Show in folder` and `Done`. Screen readers read out the headline and the summary, and find the rest when they look at the page. Then the window closes by itself, after a
 second unless the settings say otherwise ("Small window closes after": 0 s, 1 s, 3 s, 5 s, Never; 0 is a quarter of a second, so that the
 end can be seen). A thin line along the lower edge shows how much time is left. Moving the pointer over the window stops
@@ -280,7 +279,7 @@ name, "2,615 files, 227 MB" and the comment, then **Unfurl to** with Browse, and
 archive lies, and in there one with the archive's name if several things come out. Where nobody can write, like on a DVD, it is
 the documents folder. Enter is enough.
 
-If whoever made it wants a file to be opened then, a tick says so: "Open setup.exe afterwards". It can be taken away. Only what has just been
+If whoever made it wants a file to be opened then, a tick says so: "Open setup.exe after extraction". It can be taken away. Only what has just been
 unpacked is opened, never something of that name that was there before and has been kept. After that the window goes.
 
 Running and finished it looks like any small window, without the meters and the small numbers, but it does not close by itself: the first question is where things are now, so `Show in folder`
