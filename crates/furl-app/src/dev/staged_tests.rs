@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use furl_engine::{CREATABLE_FORMATS, Format, Level, OFFERS_ULTRA};
+use furl_engine::{CREATABLE_FORMATS, DISK_FAILS, Format, Level, OFFERS_ULTRA};
 
 use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
@@ -255,6 +255,12 @@ fn small_window(r: &Report) {
         r.check(
             !s.host.closed.get() && job_view(&s).unwrap().headline() == "Not everything was extracted",
             "what went wrong stays until somebody has seen it",
+        );
+        let s = with(Some(1), "D:\\Backups\\quick clean failing.furl");
+        s.advance(5.0);
+        r.check(
+            !s.host.closed.get() && job_view(&s).unwrap().label().contains(DISK_FAILS),
+            "and so does what there is to know about a disk that is failing, even if nothing is lost so far",
         );
         let s = with(Some(1), "D:\\Backups\\quick damaged clean.furl");
         s.advance(5.0);
@@ -2009,6 +2015,8 @@ fn other_archives(r: &Report) {
         foreign.starts_with("This archive could not be tested. ") && foreign.ends_with(" files could not be tested."),
         "one that is packed in a way that Furl does not know is neither damaged nor in order",
     );
+    let failing = verdict("D:\\Backups\\quick damaged failing.zip");
+    r.check(failing.contains(DISK_FAILS), "and that the disk is to blame");
 
     // Extracting from a damaged one: there is something, but it may not be everything.
     let unfurl = |path: &str| {
@@ -2039,6 +2047,13 @@ fn other_archives(r: &Report) {
             && damaged.skipped().starts_with("04 Fog signal.flac")
             && s.find("show").is_some(),
         "and if it is known which files are lost, they are named",
+    );
+    s.click("done");
+    s.advance(0.3);
+    let failing = unfurl("D:\\Backups\\quick clean damaged failing.furl");
+    r.check(
+        failing.headline() == "Not everything was extracted" && failing.label().contains(DISK_FAILS),
+        "if the disk is to blame, people hear what to do now",
     );
     s.click("done");
     s.advance(0.3);

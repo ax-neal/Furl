@@ -14,6 +14,7 @@
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
 //! *damaged*     one of its files is damaged
 //! *foreign*     nobody here knows how its files are packed, but for the empty ones
+//! *failing*     the disk that it lies on does not read all of it
 //! strange.*     fails with Errc::Unsupported
 //! any.furl.exe  an archive that unpacks itself; "opens" in its name: and wants to have a program opened afterwards
 //! any.exe       the same, but for
@@ -890,6 +891,7 @@ impl Archive for MockArchive {
             skipped.push(Skipped { path: self.path.clone(), reason });
         }
         stats.skipped = skipped;
+        stats.disk_fails = says(&self.path, "failing");
         stats.seconds = start.elapsed().as_secs_f64();
         Ok(stats)
     }
@@ -927,6 +929,7 @@ impl Archive for MockArchive {
             bytes_packed: info.bytes_packed,
             files: info.files - skipped.len() as u32,
             skipped,
+            disk_fails: says(&self.path, "failing"),
             folders: info.folders,
             seconds: start.elapsed().as_secs_f64(),
             ..Default::default()

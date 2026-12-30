@@ -3,6 +3,7 @@
 #[cfg(target_os = "linux")]
 mod linux;
 mod names;
+mod refused;
 mod scan;
 #[cfg(windows)]
 mod windows;
@@ -18,6 +19,7 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
+pub use refused::{BadDisk, NOTHING, Refused, is_about_refused, pretend_bad, repair, set_patience};
 pub use scan::{
     Agreed, Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, is_excluded, name_of, of_a_link, refresh,
     scan, source_of,
@@ -131,6 +133,13 @@ pub fn set_part_size(bytes: u64) {
     PART_SIZE.store(bytes, Ordering::Relaxed);
 }
 
+/// What disks read at once, or a multiple of it, and where it has to lie in memory for that.
+#[repr(align(4096))]
+struct Sector([u8; Self::SIZE]);
+impl Sector {
+    const SIZE: usize = 4096;
+}
+
 /// Below this a plain read is quicker than setting up a mapping.
 const MAP_FROM: u64 = 256 * 1024;
 
@@ -146,10 +155,12 @@ impl File {
             let n = step.min(to.len() - done);
             let part = &mut to[done..done + n];
             let from = offset + done as u64;
-            // the plain way also tells what went wrong
             let got = match together.then(|| self.read_beside_others(from, part)).flatten() {
-                Some(got) => got,
-                None => self.read_at(from, part)?,
+                Some(Ok(got)) => got,
+                // a disk that cannot read something takes its time to say so, and would do that once more
+                Some(Err(code)) if is_refusal(code) => return Err(error_of(code, self.path())),
+                // the plain way also tells what went wrong
+                _ => self.read_at(from, part)?,
             };
             if got != 0 {
                 seen(&part[..got], done);
@@ -160,6 +171,12 @@ impl File {
             }
         }
         Ok(done)
+    }
+    /// Whether the disk itself can read here, and not only the memory of the PC, which may have it still.
+    fn answers_at(&self, offset: u64) -> bool {
+        let mut some = Sector([0; Sector::SIZE]);
+        refused::refuses(self.path(), offset, Sector::SIZE).is_none()
+            && self.read_past_the_cache(offset, &mut some).unwrap_or_else(|| self.read_at(offset, &mut some.0).is_ok())
     }
     /// The same without anybody watching.
     pub fn read(&self, offset: u64, to: &mut [u8], together: bool) -> Result<usize> {
@@ -278,6 +295,11 @@ pub fn local_path(folder: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 thread_local!(static FLUSHED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
 
+/// It is another one than a moment ago.
+pub fn changed_meanwhile(path: &Path) -> Error {
+    let detail = "Somebody else has made or changed this archive in the meantime. It stays as it is now, without what was to go into it here. Try again.";
+    Error::new(Errc::InvalidArgument, detail, path)
+}
 /// What stands where an archive is going to be made or changed. Two jobs that change the same one at the same time both begin with what is there, and what one of them has added would be gone with the other.
 #[derive(Default)]
 pub struct Original {
@@ -309,8 +331,7 @@ impl Original {
     }
     /// Another file takes its place, if it is as it was.
     fn give_way(self, from: &Name, to: &Name, path: &Path) -> Result {
-        let detail = "Somebody else has made or changed this archive in the meantime. It stays as it is now, without what was to go into it here. Try again.";
-        let changed = || Error::new(Errc::InvalidArgument, detail, path);
+        let changed = || changed_meanwhile(path);
         let Self { mut held, facts } = self;
         // it stays while the file is closed for a moment
         let _claim = held.as_ref().map(|file| file.claim());

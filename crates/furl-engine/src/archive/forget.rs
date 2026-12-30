@@ -17,8 +17,8 @@ use super::decode::{Ends, Ranges, Stretch, decode_group, needed};
 use super::encode::encode_group;
 use super::group::{FilePart, Job, Owner, PATIENCE, RawBytes, RawGroup};
 use super::index::{Group, Item, LiveMap, Remake, Repeat, Vintage, group_at};
-use super::io::{File, FrontToBack};
-use super::ledger::{Book, Edition, FIRST_DATA, Ledger, PayloadPiece, Scribe, Undo, VERSIONS, mistake, pieces_of};
+use super::io::{File, FrontToBack, is_about_refused};
+use super::ledger::{Book, Edition, FIRST_DATA, Ledger, PayloadPiece, Scribe, Undo, mistake, pieces_of};
 use super::older::{Prints, note, write_prints};
 use super::progress::{Status, reporting};
 use super::read::{Kept, restore};
@@ -151,13 +151,7 @@ impl Work<'_> {
 
     fn run(&self, target: &Path, numbers: &[u32]) -> Res<Stats> {
         // nobody may be reading: what is there is going to move
-        let c = Container::of(
-            File::open_to_change(target, true)?,
-            &self.options.password,
-            None,
-            Some(&VERSIONS),
-            self.stop,
-        )?;
+        let c = Container::to_change(File::open_to_change(target, true)?, &self.options.password, self.stop)?;
         let Some(book) = c.book.as_deref() else {
             return Err(refused("This archive does not keep versions.", target));
         };
@@ -226,21 +220,30 @@ impl Work<'_> {
         }
         new.ledger.next_serial = scribe.serial;
         self.check()?;
-        new.rewrite(scribe.at, &groups, file, &c.cipher, &pool)?;
-        // From here on the versions are gone. Whoever cancels now gets less space back, but the next one who tries gets the rest.
-        self.status.phase(Phase::Finishing);
-        self.close_gaps(&mut new, &mut groups, file, &c.cipher, &pool)?;
+        // The versions are gone as soon as a page says so. What is left to do then only makes the archive smaller. Whoever cancels gets less space back, but the next one who tries gets the rest.
+        let done = new.rewrite(scribe.at, &groups, file, &c.cipher, &pool).and_then(|()| {
+            self.status.phase(Phase::Finishing);
+            self.close_gaps(&mut new, &mut groups, file, &c.cipher, &pool)
+        });
+        let is_of_the_disk = |e: &Error| is_about_refused(e) || (e.code == Errc::Io && e.os_code == 0);
+        let disk_fails = match done {
+            Ok(()) => false,
+            // The same if the disk cannot read something, or not what has just been written.
+            Err(Fault::Error(e)) if is_of_the_disk(&e) && Ledger::is_newer(file, book.ledger.count) => true,
+            Err(fault) => return Err(fault),
+        };
 
         let v = new.versions.last().unwrap().about.clone();
         debug_assert_eq!(v.number, book.versions[last].about.number);
         pool.trim_memory();
         Ok(Stats {
             bytes_in: v.bytes,
-            bytes_packed: new.ledger.end,
+            bytes_packed: if disk_fails { file.size().unwrap_or(new.ledger.end) } else { new.ledger.end },
             files: v.files,
             folders: v.folders,
             seconds: self.status.seconds(),
             archive: target.to_path_buf(),
+            disk_fails,
             ..Default::default()
         })
     }

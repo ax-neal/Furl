@@ -346,17 +346,15 @@ impl<'a> Lending<'a> {
 
 /// Restores parts of a group that others copy from, which never takes a third group.
 pub fn restore(c: &Container, g: &Group, which: &Ranges, job: Job, chained: bool) -> Res<Kept> {
+    restore_with(&|b| c.read(g, b), g, which, job, chained)
+}
+fn restore_with(payload: &Payload, g: &Group, which: &Ranges, job: Job, chained: bool) -> Res<Kept> {
     let _span = trace::span("(restore again)");
     let wanted: Vec<Stretch> = heap::gather(which.iter());
     let mut memory = Buffer::<u8>::with_size(g.whole() as usize);
     let raw = Sent(memory.mut_ptr());
     let not_counted = AtomicU64::new(0);
-    let ends = Ends {
-        raw: &|| Ok(raw.get()),
-        payload: &|b| c.read(g, b),
-        ready: &|_, _| Ok(()),
-        earlier: &|_, _| Err(Fault::Damaged),
-    };
+    let ends = Ends { raw: &|| Ok(raw.get()), payload, ready: &|_, _| Ok(()), earlier: &|_, _| Err(Fault::Damaged) };
     // to ask for no part of a group means all of it, and that can take others
     if !wanted.is_empty() {
         decode_group(g, &wanted, ends, Job { bytes_done: &not_counted, ..job }, chained, None)?;
@@ -391,6 +389,9 @@ impl Kind for Own {
     fn has_hashes(&self) -> bool {
         true
     }
+    fn disk_fails(&self) -> bool {
+        self.c.refused.any()
+    }
     fn decode(&self, list: &Listing, request: Request) -> Res {
         decode_items(&self.c, &list.items, list.info.level >= Level::Maximum, request)
     }
@@ -412,7 +413,7 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
     if request.target.keeps_a_list() && request.limit.is_none() {
         return salvage::decode(c, items, chained, request);
     }
-    decode_on(c, items, chained, request, Way { at: &AtomicUsize::new(0), groups: None })
+    decode_on(c, items, chained, request, Way { at: &AtomicUsize::new(0), groups: None, careful: false })
 }
 /// What `salvage` has to know, and what it knows.
 pub struct Way<'a> {
@@ -420,7 +421,10 @@ pub struct Way<'a> {
     pub at: &'a AtomicUsize,
     /// Instead of those in the index.
     pub groups: Option<&'a [Group]>,
+    /// What the disk does not read is damage like any other.
+    pub careful: bool,
 }
+type Payload<'a> = dyn Fn(usize) -> Res<Buffer<u8>> + Sync + 'a;
 /// Ends at the first mistake.
 pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request, way: Way) -> Res {
     let _span = trace::span("(contents)");
@@ -453,6 +457,7 @@ pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request,
         parts
     };
     let groups = way.groups.unwrap_or(&c.index.groups);
+    let load = |g: &Group, b: usize| if way.careful { c.read_what_is_left(g, b, job.stop) } else { c.read(g, b) };
     let bytes: u64 = wanted.iter().map(|&i| size_of(item(i))).sum();
     let help = Help::ask(symbols_for_card(groups).min(bytes));
     let mut lending = Lending::new(groups);
@@ -492,7 +497,8 @@ pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request,
             });
             for (from, which) in missing {
                 way.at.store(from, Ordering::Relaxed);
-                lending.kept[from] = Some(restore(c, &groups[from], &which, job, chained)?);
+                let g = &groups[from];
+                lending.kept[from] = Some(restore_with(&|b| load(g, b), g, &which, job, chained)?);
                 again.add(from);
             }
             way.at.store(k, Ordering::Relaxed);
@@ -517,7 +523,7 @@ pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request,
         // it is work as well
         status.bytes_opened.fetch_add(g.opened, Ordering::Relaxed);
         let of_group = OfGroup {
-            c,
+            load: &|b| load(g, b),
             g,
             items,
             target,
@@ -575,7 +581,7 @@ struct Common<'a> {
     part_size: u64,
 }
 struct OfGroup<'a> {
-    c: &'a Container,
+    load: &'a Payload<'a>,
     g: &'a Group,
     items: &'a [Item],
     target: &'a dyn Target,
@@ -798,7 +804,7 @@ impl OfGroup<'_> {
             let payload = |b: usize| {
                 let _span = trace::span("read");
                 status.bytes_packed.fetch_add(g.blocks[b].size.into(), Ordering::Relaxed);
-                self.c.read(g, b)
+                (self.load)(b)
             };
             // what repeats are copied from is needed until all of them have been made, and what is kept until it is
             let mut sources: Vec<usize> = Vec::new();

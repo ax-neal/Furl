@@ -1,0 +1,369 @@
+//! Places of a file that its disk refuses to read.
+//!
+//! A disk with bad sectors still has everything else. What it refuses becomes bytes that mean nothing here, and whoever reads an archive finds out by its checksums what
+//! that costs, as with any other damage. But a drive that has gone refuses everything, and then it makes no sense to go on.
+//!
+//! Every refusal can take seconds, as a disk tries again and again. So nobody asks for the same place twice, nor looks closer than is of use to anybody,
+//! and if a disk has refused everything for a minute, some megabytes are passed over.
+use core::ops::Range;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use super::{File, is_refusal};
+use crate::base::heap::Roomy;
+use crate::base::pool::lock;
+use crate::base::{Fault, Res};
+use crate::{Errc, Error, StopToken};
+
+/// Where a stretch is refused, it is read again in such steps, and one that is refused in these. Disks have sectors of 512 bytes or 4 KB.
+const STEP: usize = 64 << 10;
+const FINE: usize = 4 << 10;
+/// In place of what is refused. Zeros would be the end of a TAR archive, or a page that nobody has written.
+pub const NOTHING: u8 = 0xff;
+/// So much is passed over at first when it has taken too long, and twice as much every time that this did not help.
+const LEAP: u64 = 16 << 20;
+/// Of milliseconds without anything that could be read.
+static PATIENCE: AtomicU64 = AtomicU64::new(60_000);
+/// For tests: a minute is long.
+pub fn set_patience(time: Duration) {
+    PATIENCE.store(time.as_millis() as u64, Ordering::Relaxed);
+}
+
+/// What is known of a file.
+#[derive(Default)]
+pub struct Refused {
+    /// In order, and apart from each other.
+    places: Mutex<Vec<Range<u64>>>,
+    any: AtomicBool,
+    /// Since when it has refused everything, and how much is passed over next.
+    now: Mutex<Option<(Instant, u64)>>,
+    waits: AtomicBool,
+    /// It does not read anything any more, and what it has said.
+    gone: OnceLock<Error>,
+    /// The place that it has read last, and one more. 0: none so far.
+    good: AtomicU64,
+    /// Nothing is made of it: whoever reads hears what the disk says.
+    strict: bool,
+}
+const NOTHING_WAS_CHANGED: &str =
+    "The disk can't read part of this archive, so nothing was changed. Copy important files to another disk first.";
+/// What whoever wants to change an archive hears instead of what the disk says.
+fn nothing_was_changed(e: Error) -> Error {
+    if is_refusal(e.os_code) { Error::new(Errc::Unsupported, NOTHING_WAS_CHANGED, e.path) } else { e }
+}
+/// Whether an error comes from a place that the disk cannot read, in whatever words.
+pub fn is_about_refused(e: &Error) -> bool {
+    is_refusal(e.os_code) || e.detail == NOTHING_WAS_CHANGED
+}
+enum Got {
+    Read(usize),
+    Refused,
+    /// That has gone on for too long.
+    Enough(u64),
+}
+impl Refused {
+    /// For whoever changes an archive. Then the first refusal is the end.
+    pub fn strict() -> Self {
+        Self { strict: true, ..Self::default() }
+    }
+    /// Somebody has asked by himself, and `e` is what the disk has said. If this is strict, that is the end.
+    pub fn note(&self, part: Range<u64>, e: Error) -> Res {
+        if self.strict {
+            return Err(nothing_was_changed(e).into());
+        }
+        self.add(part);
+        Ok(())
+    }
+    /// Somebody has read there by himself.
+    pub fn has_read(&self, at: u64) {
+        self.good.store(at + 1, Ordering::Relaxed);
+    }
+    /// Whether the disk has refused anything so far.
+    pub fn any(&self) -> bool {
+        self.any.load(Ordering::Relaxed)
+    }
+    fn touches(&self, part: &Range<u64>) -> bool {
+        self.any() && {
+            let all = lock(&self.places);
+            all.get(all.partition_point(|x| x.end <= part.start)).is_some_and(|x| x.start < part.end)
+        }
+    }
+    fn add(&self, part: Range<u64>) {
+        let mut all = lock(&self.places);
+        let first = all.partition_point(|x| x.end < part.start);
+        let last = all.partition_point(|x| x.start <= part.end);
+        let mut whole = part;
+        for x in &all[first..last] {
+            whole = whole.start.min(x.start)..whole.end.max(x.end);
+        }
+        all.make_room(1);
+        all.splice(first..last, [whole]);
+        self.any.store(true, Ordering::Relaxed);
+    }
+
+    /// Reads like `File::read()`, but what the disk refuses becomes `NOTHING`. An error if it has gone, or if that is something else. `whole`: a part of it is of no use to anybody, so nobody looks for one.
+    pub fn read(&self, file: &File, at: u64, to: &mut [u8], whole: bool, stop: &StopToken) -> Res<usize> {
+        if self.strict {
+            return Ok(file.read(at, to, true).map_err(nothing_was_changed)?);
+        }
+        let all = at..at + to.len() as u64;
+        if !self.touches(&all) {
+            match self.ask(file, at, to, stop)? {
+                Got::Read(n) => return Ok(n),
+                Got::Enough(leap) => {
+                    self.add(at..all.end.max(at + leap));
+                    to.fill(NOTHING);
+                    return Ok(to.len());
+                }
+                Got::Refused => {}
+            }
+        }
+        if whole {
+            self.add(all);
+            to.fill(NOTHING);
+            return Ok(to.len());
+        }
+        self.pick(file, at, to, STEP, stop)
+    }
+    /// Reads from the front and then from the back, up to the first step that is refused. Between these nobody asks: that is part of one large file in most cases.
+    fn pick(&self, file: &File, at: u64, to: &mut [u8], step: usize, stop: &StopToken) -> Res<usize> {
+        let end = at + to.len() as u64;
+        // they begin at multiples, as sectors do
+        let borders = |x: u64| (x / step as u64 * step as u64).max(at)..((x / step as u64 + 1) * step as u64).min(end);
+        let one = |part: &Range<u64>, to: &mut [u8]| -> Res<Option<usize>> {
+            let to = &mut to[(part.start - at) as usize..(part.end - at) as usize];
+            if !self.touches(part) {
+                match self.ask(file, part.start, to, stop)? {
+                    Got::Read(n) => return Ok(Some(n)),
+                    Got::Enough(leap) => self.add(part.start..part.end.max(part.start + leap)),
+                    Got::Refused => {}
+                }
+            }
+            if step == FINE {
+                // also what lies beside a place that is known already: whoever asks later has to hear of everything that nobody has read
+                self.add(part.clone());
+                to.fill(NOTHING);
+            } else {
+                self.pick(file, part.start, to, FINE, stop)?;
+            }
+            Ok(None)
+        };
+        let mut front = at;
+        while front < end {
+            let part = borders(front);
+            let n = (part.end - part.start) as usize;
+            front = part.end;
+            match one(&part, to)? {
+                // the file ends here
+                Some(got) if got < n => return Ok((part.start - at) as usize + got),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        let mut back = end;
+        while back > front {
+            let part = borders(back - 1);
+            back = part.start.max(front);
+            if one(&(back..part.end), to)?.is_none() {
+                break;
+            }
+        }
+        if front < back {
+            self.add(front..back);
+            to[(front - at) as usize..(back - at) as usize].fill(NOTHING);
+        }
+        Ok(to.len())
+    }
+
+    /// One request.
+    fn ask(&self, file: &File, at: u64, to: &mut [u8], stop: &StopToken) -> Res<Got> {
+        if stop.stopped() {
+            return Err(Fault::Cancelled);
+        }
+        if let Some(e) = self.gone.get() {
+            return Err(e.clone().into());
+        }
+        match file.read(at, to, true) {
+            Ok(n) => {
+                self.has_read(at);
+                if self.waits.swap(false, Ordering::Relaxed) {
+                    *lock(&self.now) = None;
+                }
+                Ok(Got::Read(n))
+            }
+            Err(e) if is_refusal(e.os_code) => self.refusal(file, at..at + to.len() as u64, e),
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn refusal(&self, file: &File, part: Range<u64>, e: Error) -> Res<Got> {
+        let patience = Duration::from_millis(PATIENCE.load(Ordering::Relaxed));
+        let mut now = lock(&self.now);
+        let (is_first, leap) = match &mut *now {
+            None => {
+                *now = Some((Instant::now(), LEAP));
+                self.waits.store(true, Ordering::Relaxed);
+                (true, 0)
+            }
+            Some((since, leap)) if since.elapsed() >= patience => {
+                let this = *leap;
+                (*since, *leap) = (Instant::now(), 2 * this);
+                (false, this)
+            }
+            Some(_) => return Ok(Got::Refused),
+        };
+        drop(now);
+        // Is that a bad place, or has the drive gone? Whoever can read another place knows. Others have gone on meanwhile, and take it for damage, so the next one who asks has to hear it as well.
+        if !self.answers(file, part) {
+            return Err(self.gone.get_or_init(|| e).clone().into());
+        }
+        Ok(if is_first { Got::Refused } else { Got::Enough(leap) })
+    }
+    /// Whether the disk reads another place of the file, and not only what is in the memory of the PC. First of all where it could do so before: there may be hardly any other place left.
+    fn answers(&self, file: &File, part: Range<u64>) -> bool {
+        let good = self.good.load(Ordering::Relaxed).checked_sub(1).map(|at| at / FINE as u64 * FINE as u64);
+        if good.is_some_and(|at| file.answers_at(at)) {
+            return true;
+        }
+        let size = file.size().unwrap_or(0);
+        let places = [0, 4, 8, 2, 6, 1, 3, 5, 7].map(|eighth| (size / 8 * eighth).min(size.saturating_sub(1)));
+        let places = places.map(|at| at / FINE as u64 * FINE as u64);
+        let known = |at: &u64| self.touches(&(*at..*at + FINE as u64));
+        // What has been refused just now can be nearly all of the file, and a single place in it is bad. So that comes last, but it does come.
+        let is_apart = |at: &u64| at + FINE as u64 <= part.start || *at >= part.end;
+        let (apart, within): (Vec<u64>, Vec<u64>) = places.into_iter().filter(|at| !known(at)).partition(is_apart);
+        apart.into_iter().chain(within).any(|at| file.answers_at(at))
+    }
+}
+
+// ---- for tests
+
+/// A disk that does not read everything.
+#[derive(Clone, Default, Debug)]
+pub struct BadDisk {
+    /// The one that has this file.
+    pub file: PathBuf,
+    pub places: Vec<Range<u64>>,
+    /// What it says, as the system counts that.
+    pub code: u32,
+    /// How long each refusal takes.
+    pub takes: Duration,
+    /// After so many of them it is gone.
+    pub lasts: Option<usize>,
+    /// From one request to another one, whatever they are for, it is away, and there again afterwards.
+    pub away: Range<usize>,
+    /// How many there have been.
+    pub asked: usize,
+    /// After so many refusals somebody cancels this.
+    pub cancels: Option<(usize, StopToken)>,
+    /// What it has refused so far.
+    pub refused: Vec<Range<u64>>,
+}
+static BAD_DISKS: Mutex<Vec<BadDisk>> = Mutex::new(Vec::new());
+static HAS_BAD_DISKS: AtomicBool = AtomicBool::new(false);
+/// From now on this file lies on such a disk.
+pub fn pretend_bad(disk: BadDisk) {
+    let mut all = lock(&BAD_DISKS);
+    all.retain(|x| x.file != disk.file);
+    all.push(disk);
+    HAS_BAD_DISKS.store(true, Ordering::Relaxed);
+}
+/// The disk is good again. Returns what it was.
+pub fn repair(file: &std::path::Path) -> Option<BadDisk> {
+    let mut all = lock(&BAD_DISKS);
+    let i = all.iter().position(|x| x.file == file)?;
+    Some(all.swap_remove(i))
+}
+/// What a pretended disk says to somebody who wants to read there. Nothing if it can.
+pub(super) fn refuses(file: &std::path::Path, at: u64, n: usize) -> Option<u32> {
+    if !HAS_BAD_DISKS.load(Ordering::Relaxed) {
+        return None;
+    }
+    let part = at..at + n as u64;
+    let mut all = lock(&BAD_DISKS);
+    let disk = all.iter_mut().find(|x| x.file == file)?;
+    let is_gone = disk.lasts.is_some_and(|n| disk.refused.len() >= n) || disk.away.contains(&disk.asked);
+    disk.asked += 1;
+    if !is_gone && !disk.places.iter().any(|x| x.start < part.end && part.start < x.end) {
+        return None;
+    }
+    disk.refused.push(part);
+    if let Some((after, stop)) = &disk.cancels
+        && disk.refused.len() >= *after
+    {
+        stop.stop();
+    }
+    let (code, takes) = (disk.code, disk.takes);
+    drop(all);
+    std::thread::sleep(takes);
+    Some(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever has been filled up is known afterwards, also if somebody has begun in the middle of a sector before.
+    #[test]
+    fn all_that_was_not_read_is_known() {
+        let path = std::env::temp_dir().join(format!("furl-refused-{}", std::process::id()));
+        std::fs::write(&path, vec![1; 100_000]).unwrap();
+        let (code, sector) = (if cfg!(windows) { 23 } else { 5 }, 28_672..32_768);
+        pretend_bad(BadDisk { file: path.clone(), places: Vec::from([sector.clone()]), code, ..Default::default() });
+        let (file, r, stop) = (File::open(&path).unwrap(), Refused::default(), StopToken::new());
+        for from in [31_546, 0, 30_000, 28_000, 99_000] {
+            let mut all = vec![0; 100_000 - from];
+            assert_eq!(r.read(&file, from as u64, &mut all, false, &stop).ok(), Some(all.len()));
+            for (at, x) in (from..).zip(&all) {
+                let is_known = r.touches(&(at as u64..at as u64 + 1));
+                assert_eq!(*x, if is_known { NOTHING } else { 1 }, "from {from}: {at}");
+            }
+        }
+        repair(&path);
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
+        assert!(lock(&r.places).iter().eq([&sector]));
+    }
+    /// One place is enough to know that the disk is still there, if everything else is refused. But if that does not answer any more, the drive has gone.
+    #[test]
+    fn hardly_anything_is_left() {
+        let path = std::env::temp_dir().join(format!("furl-hardly-anything-{}", std::process::id()));
+        std::fs::write(&path, vec![1; 1_000_000]).unwrap();
+        let code = if cfg!(windows) { 23 } else { 5 };
+        let places = Vec::from([0..409_600, 413_696..1_000_000]);
+        let disk = BadDisk { file: path.clone(), places, code, ..Default::default() };
+        let (file, stop) = (File::open(&path).unwrap(), StopToken::new());
+        for goes in [false, true] {
+            pretend_bad(BadDisk { lasts: goes.then_some(0), ..disk.clone() });
+            let (r, mut some, mut all) = (Refused::default(), vec![0; 100], vec![0; 300_000]);
+            if goes {
+                r.has_read(410_000);
+            } else {
+                assert!(r.read(&file, 410_000, &mut some, false, &stop).is_ok());
+            }
+            assert_eq!(r.read(&file, 0, &mut all, false, &stop).is_ok(), !goes);
+            assert!(goes || all.iter().all(|x| *x == NOTHING));
+        }
+        repair(&path);
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
+    }
+    #[test]
+    fn places_are_kept_together() {
+        let r = Refused::default();
+        assert!(!r.touches(&(0..u64::MAX)));
+        for part in [10..20, 40..50, 30..35, 20..25, 5..7] {
+            r.add(part);
+        }
+        assert_eq!(*lock(&r.places), [5..7, 10..25, 30..35, 40..50]);
+        r.add(24..41);
+        r.add(100..101);
+        assert_eq!(*lock(&r.places), [5..7, 10..50, 100..101]);
+        for (part, is) in
+            [(0..5, false), (0..6, true), (7..10, false), (49..60, true), (50..100, false), (100..200, true)]
+        {
+            assert_eq!(r.touches(&part), is, "{part:?}");
+        }
+    }
+}

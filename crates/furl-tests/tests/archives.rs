@@ -12,7 +12,8 @@ use furl_engine::archive::container::Container;
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::index::{Codec, TARGETS, Vintage, WITH_SIDE};
 use furl_engine::archive::io::{
-    CASE_MATTERS, Disk, File, HAS_LINKS, IN_USE, View, never_map, part_size, pretend, set_part_size,
+    BadDisk, CASE_MATTERS, Disk, File, HAS_LINKS, IN_USE, View, never_map, part_size, pretend, pretend_bad, repair,
+    set_part_size, set_patience,
 };
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
 use furl_engine::archive::read::KEEP_AT_MOST;
@@ -2137,6 +2138,179 @@ fn stored_files_do_not_need_each_other() {
         // `Store` does not look for repeats, so there it would lie in the archive twice
         save(folder.join("a copy"), load(folder.join("20")));
     }
+}
+
+const SECTOR: u64 = 4096;
+
+/// A disk that does not read some places still has everything else. That has to cost the same files as if just these places had been overwritten, it must not take more than a few tries, and Furl has to say that it is the disk.
+#[test]
+fn a_disk_with_bad_sectors() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("sectors"), Content::new("sectors"));
+    let (archive, overwritten, on_bad_disk) = (s.join("a.furl"), s.join("overwritten.furl"), s.join("bad.furl"));
+    // to read every single file takes the longer the slower the method is
+    for (way, kind, password, largest, sector) in [
+        (Store, Kind::Random, "", 300_000, 4096),
+        (Fast, Kind::Program, "", 300_000, 4096),
+        (Balanced, Kind::Mixed, "", 300_000, 4096),
+        (Balanced, Kind::Random, "secret", 100_000, 512),
+        (Maximum, Kind::Text, "secret", 100_000, 512),
+        (Ultra, Kind::Code, "", 40_000, 512),
+    ] {
+        let folder = s.join(format!("{way:?} {kind:?}"));
+        for i in 0..30 {
+            let size = 1000 + c.rng.below(largest);
+            save(folder.join(format!("{i:02}")), c.make(kind, size));
+        }
+        let all = files_in(&folder);
+        good(pack(&archive, &folder, &CreateOptions { password: password.into(), ..way.options() }), "create");
+        let sound = load(&archive);
+        let index_at = Container::open(&archive, password, &never()).unwrap_or_else(|_| panic!()).header.index_at;
+        let (sectors, mut seen) = (index_at / sector, 0);
+        assert!(sectors > 20, "{way:?}, {kind:?}: only {index_at} bytes");
+        for round in 0..or_long(6, 60) {
+            let what = format!("{way:?}, {kind:?}, round {round}");
+            // What lies between two of them in a stored block is not looked for.
+            let count = if matches!(kind, Kind::Random | Kind::Mixed) { 1 } else { 1 + round % 3 };
+            let places: Vec<_> = (0..count).map(|_| 1 + c.rng.below(sectors as usize - 1) as u64).collect();
+            let places: Vec<_> = places.into_iter().map(|n| n * sector..(n + 1) * sector).collect();
+            let mut bad = sound.clone();
+            for x in &places {
+                bad[x.start as usize..(x.end as usize).min(sound.len())].fill_with(|| c.rng.number() as u8);
+            }
+            save(&overwritten, &bad);
+            save(&on_bad_disk, &sound);
+            let left = |path: &Path| {
+                let (a, to) = (good(open_with(path, password), &what), s.fresh());
+                let lost = all_that_is_left(&*a, &all, &to, false).unwrap_or_else(|e| panic!("{what}: {e}"));
+                remove_all(&to).unwrap();
+                lost
+            };
+            let expected = left(&overwritten);
+            let disk = BadDisk { file: on_bad_disk.clone(), places, code: BAD_SECTOR, ..Default::default() };
+            pretend_bad(disk.clone());
+            assert_eq!(left(&on_bad_disk), expected, "{what}");
+            // once more, to see what people hear and how often the disk is asked
+            pretend_bad(disk);
+            let (a, to) = (good(open_with(&on_bad_disk, password), &what), s.fresh());
+            let (r, t) = (good(a.extract_all(&to), &what), good(a.test(NO_PROGRESS, &never()), &what));
+            for r in [&r, &t] {
+                assert_eq!((r.skipped.len(), r.disk_fails), (expected.len(), true), "{what}");
+                let of_the_disk = |x: &Skipped| x.reason.detail == "The disk can't read part of this file.";
+                assert!(r.skipped.iter().all(of_the_disk), "{what}: {:?}", r.skipped);
+            }
+            let asked = repair(&on_bad_disk).unwrap().refused.len();
+            // two blocks can lie on a sector, and in a stored one the place is looked for from both sides
+            assert!((1..=8 * count).contains(&asked), "{what}: the disk was asked {asked} times for {count} places");
+            seen += expected.len();
+            remove_all(&to).unwrap();
+        }
+        assert!(seen > 3, "{way:?}, {kind:?}: {seen} files were lost");
+    }
+}
+
+/// Files that are stored side by side: one bad sector in the middle costs those that lie on it, and nobody else.
+#[test]
+fn a_bad_sector_among_stored_files() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("one-sector"), Content::new("one-sector"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    for i in 0..300 {
+        let size = 2000 + c.rng.below(60_000);
+        save(folder.join(format!("{i:03}")), c.make(Kind::Random, size));
+    }
+    let all = files_in(&folder);
+    good(pack(&archive, &folder, &Store.options()), "create");
+    let sound = load(&archive);
+    let place_of = |data: &[u8]| {
+        let at = sound.windows(16).position(|x| x == &data[..16]).unwrap() as u64;
+        at..at + data.len() as u64
+    };
+    let places: BTreeMap<&String, _> = all.iter().map(|(name, data)| (name, place_of(data))).collect();
+    for round in 0..or_long(5, 40) {
+        let at = sound.len() as u64 / SECTOR * (2 + round as u64 % 5) / 8 * SECTOR;
+        let sector = at..at + SECTOR;
+        let disk =
+            BadDisk { file: archive.clone(), places: vec![sector.clone()], code: BAD_SECTOR, ..Default::default() };
+        pretend_bad(disk);
+        let to = s.fresh();
+        good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
+        repair(&archive);
+        let there = files_in(&to);
+        for (name, place) in &places {
+            let lies_on_it = place.start < sector.end && sector.start < place.end;
+            let is = there.get(*name);
+            assert_eq!(is.is_none(), lies_on_it, "round {round}: {name} at {place:?}, the sector is {sector:?}");
+            assert!(is.is_none_or(|is| *is == all[*name]), "round {round}: {name} has other contents");
+        }
+        remove_all(&to).unwrap();
+    }
+}
+
+/// A drive that has gone refuses everything. Then nobody goes on asking: the job ends with what the system says, whatever that is.
+#[test]
+fn a_drive_that_has_gone() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("gone"), Content::new("gone"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    for i in 0..20 {
+        save(folder.join(format!("{i:02}")), c.make(Kind::Random, 400_000));
+    }
+    good(pack(&archive, &folder, &Store.options()), "create");
+    for (code, lasts) in [(GONE, 0), (BAD_SECTOR, 0), (BAD_SECTOR, 2), (GONE, 1)] {
+        let a = good(open_with(&archive, ""), "open");
+        let sector = 1_000_000..1_000_000 + SECTOR;
+        let places = if lasts == 0 { Vec::new() } else { vec![sector] };
+        pretend_bad(BadDisk { file: archive.clone(), places, code, lasts: Some(lasts), ..Default::default() });
+        let to = s.fresh();
+        for r in [a.extract_all(&to), a.test(NO_PROGRESS, &never())] {
+            let e = r.expect_err("the drive has gone");
+            assert_eq!((e.code, e.os_code), (Errc::Io, code), "{e:?}, after {lasts}");
+        }
+        repair(&archive);
+        remove_all(&to).unwrap();
+    }
+}
+
+/// Where a disk refuses everything for a long time, some of it is passed over, and what lies behind it comes out. Somebody who does not want to wait can cancel.
+#[test]
+fn a_disk_that_takes_its_time() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("slow-disk"), Content::new("slow-disk"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let some = c.make(Kind::Random, 1 << 20);
+    for i in 0..64u8 {
+        save(folder.join(format!("{i:02}")), some.iter().map(|b| b.wrapping_add(i)).collect::<Vec<u8>>());
+    }
+    let all = files_in(&folder);
+    good(pack(&archive, &folder, &Store.options()), "create");
+    let (takes, refused) = (Duration::from_millis(20), 8 << 20..24 << 20);
+    let disk = BadDisk { file: archive.clone(), places: vec![refused], code: BAD_SECTOR, takes, ..Default::default() };
+    // a tenth of a second instead of a minute
+    set_patience(Duration::from_millis(100));
+    pretend_bad(disk.clone());
+    let (a, to) = (good(open_with(&archive, ""), "open"), s.fresh());
+    let r = good(a.extract_all(&to), "extract");
+    let asked = repair(&archive).unwrap().refused.len();
+    set_patience(Duration::from_secs(60));
+    let there = files_in(&to);
+    assert!(there.iter().all(|(name, data)| all[name] == *data) && r.disk_fails);
+    // what lies before it, and behind it as well but for what may have been passed over
+    for (i, name) in all.keys().enumerate() {
+        let is_near = (7..42).contains(&i);
+        assert!(is_near || there.contains_key(name), "{name} is far from it and did not come out");
+    }
+    assert!(there.len() <= 48 && asked < 150, "{} files are there, and the disk was asked {asked} times", there.len());
+    remove_all(&to).unwrap();
+
+    // Whoever cancels does not have to wait until the disk has refused everything: each thread hears of it after the place that it is asking for.
+    let stop = StopToken::new();
+    pretend_bad(BadDisk { cancels: Some((3, stop.clone())), ..disk });
+    let a = good(open_with(&archive, ""), "open");
+    fails(a.extract(&[], &to, &ExtractOptions::default(), NO_PROGRESS, &stop), Errc::Cancelled, "cancelled");
+    let asked = repair(&archive).unwrap().refused.len();
+    let threads = thread::available_parallelism().map_or(1, |n| n.get());
+    assert!((3..=3 + threads).contains(&asked), "the disk was asked {asked} times, with {threads} threads");
 }
 
 /// Sets it off after some time, up to that many microseconds.

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use furl_engine::archive::container::{Container, HEADER_SIZE};
 use furl_engine::archive::crypto::Cipher;
 use furl_engine::archive::group::PATIENCE;
-use furl_engine::archive::io::{self, HAS_LINKS, IN_USE, never_map};
+use furl_engine::archive::io::{self, BadDisk, HAS_LINKS, IN_USE, never_map, pretend_bad, repair};
 use furl_engine::archive::ledger::{Book, Ledger, Scribe, VERSIONS};
 use furl_engine::archive::versions::keeps_versions;
 use furl_engine::base::hash::hash_leaf;
@@ -1093,6 +1093,200 @@ fn damage_is_found() {
         }
         remove_all(bad.parent().unwrap()).unwrap();
     });
+}
+
+/// An archive with some versions of a small folder, which has changed once more since the last one.
+struct Past {
+    bytes: Vec<u8>,
+    /// Of every version: names, folder or not, sizes, times, attributes and checksums. These have been compared with what was packed.
+    lists: Vec<Vec<(String, bool, u64, u64, u32, u64)>>,
+    desk: Desk,
+    /// What the folder has now.
+    last: Tree,
+    /// A file that all versions have.
+    some: String,
+}
+impl Past {
+    fn new(s: &Scratch, name: &str, versions: u32, o: &CreateOptions) -> Self {
+        let (archive, mut desk) = (s.fresh().join("a.furl"), Desk::new(s.fresh(), name));
+        some_files(&desk.folder, &mut desk.c, 10, 40_000);
+        let some = desk.files()[0].strip_prefix(&desk.folder).unwrap().to_string_lossy().replace('\\', "/");
+        let mut lists = Vec::new();
+        for number in 1..=versions {
+            let tree = desk.settle();
+            good(keep(&archive, &desk.folder, o), "make");
+            is_as_it_was(s, &archive, number, &o.password, &tree, name);
+            lists.push(Self::list(&*good(open_at(&archive, number, &o.password), "open")));
+            let (files, new) = (desk.files(), desk.new_path());
+            let size = 5000 + desk.c.rng.below(30_000);
+            let data = desk.c.any(size);
+            desk.write(&new, data);
+            let changed = &files[1 + number as usize];
+            let data = [load(changed), desk.c.any(700)].concat();
+            desk.write(changed, data);
+        }
+        let last = desk.settle();
+        Self { bytes: load(&archive), lists, desk, last, some }
+    }
+    fn list(a: &dyn Archive) -> Vec<(String, bool, u64, u64, u32, u64)> {
+        let of = |e: &Entry| (e.path.clone(), e.is_folder(), e.size, e.modified, e.attributes, e.checksum);
+        a.entries().iter().map(of).collect()
+    }
+    /// Whether all versions but for the first ones are in an archive as they were, and all of their contents can be had.
+    fn is_all_there(&self, archive: &Path, password: &str, but_for: usize, what: &str) {
+        for (number, list) in (1..).zip(&self.lists).skip(but_for) {
+            let what = format!("{what}, version {number}");
+            let a = good(open_at(archive, number, password), &what);
+            assert_eq!(a.info().version, number, "{what}");
+            good(a.check(), &what);
+            assert!(Self::list(&*a) == *list, "{what}: it has another list");
+        }
+    }
+}
+/// All ways to change an archive that keeps versions, and how many of the oldest ones that takes away.
+const WAYS: [(&str, usize); 4] = [("a snapshot", 0), ("adding", 0), ("deleting", 0), ("forgetting the first", 1)];
+fn change_in_a_way(way: usize, archive: &Path, folder: &Path, some: &str, o: &CreateOptions) -> Result<Stats> {
+    let request = |add: Vec<Input>, remove: Vec<String>| {
+        let request = UpdateRequest { add, remove, ..Default::default() };
+        update(archive, &request, o, NO_PROGRESS, &never())
+    };
+    match way {
+        0 => keep(archive, folder, o),
+        1 => request(vec![input("Cargo.toml", "one more")], Vec::new()),
+        2 => request(Vec::new(), vec![some.into()]),
+        _ => drop_versions(archive, &[1], o),
+    }
+}
+
+/// A disk that does not read a place of such an archive any more: that costs the same as if somebody had overwritten the place, whether it is the beginning, a page, a sheet or contents. And whoever changes the
+/// archive in spite of it makes nothing worse: what the disk refuses today, perhaps the newest version, it may read tomorrow.
+#[test]
+fn versions_on_a_disk_with_bad_sectors() {
+    const SECTOR: usize = 4096;
+    /// Of a version: its number, how many files are named or why there is none, and what is there, with checksums.
+    type Left = (u32, std::result::Result<usize, Errc>, Vec<(String, u64)>);
+    let _alone = alone();
+    let s = Scratch::new("bad-sectors");
+    // to make a key out of a password takes as long as all the rest
+    for (password, some_more) in [("", or_long(30, 400)), ("secret", or_long(3, 100))] {
+        let o = CreateOptions { password: password.into(), ..at_level(Level::Fast) };
+        let (past, mut c) = (Past::new(&s, "bad-sectors", 4, &o), Content::new("sectors"));
+        let bytes = &past.bytes;
+        let sectors = bytes.len().div_ceil(SECTOR);
+        // the header, both pages, and what comes behind them
+        let mut places: Vec<usize> = (0..sectors.min(6)).chain([sectors - 1]).collect();
+        places.extend((0..some_more).map(|_| c.rng.below(sectors)));
+        let costs = AtomicUsize::new(0);
+        side_by_side(&places, |&n| {
+            let what = format!("password {password:?}, sector {n} of {sectors}");
+            let folder = s.fresh();
+            let (overwritten, bad) = (folder.join("overwritten.furl"), folder.join("bad.furl"));
+            let place = n * SECTOR..((n + 1) * SECTOR).min(bytes.len());
+            let mut b = bytes.clone();
+            b[place.clone()].iter_mut().for_each(|x| *x ^= 0x5a);
+            save(&overwritten, &b);
+            save(&bad, bytes);
+            let refused = place.start as u64..place.end as u64;
+            let disk =
+                || BadDisk { file: bad.clone(), places: vec![refused.clone()], code: BAD_SECTOR, ..Default::default() };
+            pretend_bad(disk());
+            // what is left of every version that is there, and whether anybody says that the disk is to blame
+            let left = |archive: &Path| -> Result<(bool, Vec<(Left, bool, bool)>)> {
+                let a = open_with(archive, password)?;
+                let of = |n: u32| {
+                    let to = s.fresh();
+                    let r = open_at(archive, n, password).and_then(|a| a.extract_all(&to));
+                    let there = files_in(&to).into_iter().map(|(name, data)| (name, hash_leaf(&data, 0))).collect();
+                    remove_all(&to).unwrap();
+                    let is_whole = r.as_ref().is_ok_and(|r| r.skipped.is_empty());
+                    let blames = r.as_ref().is_ok_and(|r| r.disk_fails);
+                    ((n, r.map(|r| r.skipped.len()).map_err(|e| e.code), there), is_whole, blames)
+                };
+                Ok((a.info().damaged, a.info().versions.iter().map(|v| of(v.number)).collect()))
+            };
+            // without a list of what is in there nothing can be had of either
+            let (is, expected) = match (left(&bad), left(&overwritten)) {
+                (Ok(is), Ok(expected)) => (is, expected),
+                (is, expected) => {
+                    let why = |r: Result<_>| r.err().map(|e| e.code);
+                    assert_eq!(why(is), why(expected), "{what}");
+                    costs.fetch_add(1, Relaxed);
+                    ((false, Vec::new()), (false, Vec::new()))
+                }
+            };
+            let but_for_blame =
+                |x: &(bool, Vec<(Left, bool, bool)>)| (x.0, x.1.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
+            assert_eq!(but_for_blame(&is), but_for_blame(&expected), "{what}");
+            for ((n, ..), is_whole, blames) in &is.1 {
+                assert!(*is_whole || *blames, "{what}, version {n}: nobody says that it is the disk");
+                costs.fetch_add(usize::from(!is_whole), Relaxed);
+            }
+            // The disk is good again afterwards: what was there before has to be there still, whatever somebody has tried meanwhile, and whether that has worked or not.
+            for (k, (way, gone)) in WAYS.into_iter().enumerate() {
+                // the header and both pages in every way, and the others in one of them
+                if n > 2 && k != n % WAYS.len() {
+                    continue;
+                }
+                save(&bad, bytes);
+                pretend_bad(disk());
+                let r = change_in_a_way(k, &bad, &past.desk.folder, &past.some, &o);
+                repair(&bad);
+                let what = format!("{what}, {way}");
+                if n <= 2 {
+                    let e = r.as_ref().expect_err(&format!("{what}: nobody knows what the newest state is"));
+                    assert!(e.detail.contains("so nothing was changed"), "{what}: {e:?}");
+                }
+                past.is_all_there(&bad, password, if r.is_ok() { gone } else { 0 }, &what);
+                if r.is_ok() && k == 0 {
+                    is_as_it_was(&s, &bad, past.lists.len() as u32 + 1, password, &past.last, &what);
+                }
+            }
+            remove_all(&folder).unwrap();
+        });
+        assert!(costs.into_inner() > 3, "hardly any of these places was needed");
+    }
+}
+/// A drive that is away for a moment, as those on a network can be. Whoever changes an archive just then hears of it, or it works in spite of that, but no version gets lost: not even if just the look at the
+/// beginning fails that tells whether there are any.
+#[test]
+fn versions_on_a_disk_that_is_away_for_a_moment() {
+    let _alone = alone();
+    let s = Scratch::new("away");
+    let o = at_level(Level::Fast);
+    let (past, mut c) = (Past::new(&s, "away", 3, &o), Content::new("moments"));
+    let (failed, worked) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    for (k, (way, gone)) in WAYS.into_iter().enumerate() {
+        let on = |disk: BadDisk| {
+            let folder = s.fresh();
+            let archive = folder.join("a.furl");
+            save(&archive, &past.bytes);
+            pretend_bad(BadDisk { file: archive.clone(), ..disk });
+            let r = change_in_a_way(k, &archive, &past.desk.folder, &past.some, &o);
+            (r, repair(&archive).unwrap().asked, archive)
+        };
+        let (r, requests, _) = on(BadDisk::default());
+        good(r, way);
+        let mut cases: Vec<_> = (0..requests.min(12)).flat_map(|from| (1..6).map(move |n| from..from + n)).collect();
+        cases.extend((0..or_long(40, 2000)).map(|_| c.rng.below(requests)).map(|from| from..from + 1 + from % 3));
+        side_by_side(&cases, |away| {
+            for code in [BAD_SECTOR, GONE] {
+                let (r, _, archive) = on(BadDisk { away: away.clone(), code, ..Default::default() });
+                let what = format!("{way}, away for {away:?} of {requests} requests, {code}");
+                // A refusal says that nothing was changed. Whoever hears that the drive has gone does not know how far that has come.
+                past.is_all_there(&archive, "", if r.is_ok() || code == GONE { gone } else { 0 }, &what);
+                if r.is_ok() && k == 0 {
+                    is_as_it_was(&s, &archive, past.lists.len() as u32 + 1, "", &past.last, &what);
+                }
+                if let Err(e) = &r {
+                    assert!(!e.detail.contains("Furl has made a mistake"), "{what}: {e:?}");
+                }
+                if r.is_ok() { &worked } else { &failed }.fetch_add(1, Relaxed);
+                remove_all(archive.parent().unwrap()).unwrap();
+            }
+        });
+    }
+    let (failed, worked) = (failed.into_inner(), worked.into_inner());
+    assert!(failed > 50 && worked > 5, "{failed} times somebody has heard of it, {worked} times it has worked");
 }
 
 /// The first change by a Furl with a newer format writes the header once more, in place. The power can fail in the middle of that, and what the disk makes of it then is up to the disk: every version is still there

@@ -341,6 +341,10 @@ impl Work<'_> {
             None => None,
         };
         if let Some(old) = &old {
+            // A moment ago it did not say so, or nobody could read it. Only the latest version would be left.
+            if old.book.is_some() {
+                return Err(io::changed_meanwhile(target).into());
+            }
             refuse_password(old, options, !inputs.is_empty())?;
         }
         // names, and files whose old version is to go

@@ -1511,8 +1511,17 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
         clear(&desk.out);
         judged(r)
     });
-    // Nor is a disk that is away for a moment.
-    let test = || judged(opened.test(NO_PROGRESS, &StopToken::new()));
+    // Nor is a disk that is away for a moment, unless people hear that it is the disk. An open archive remembers what was refused, so it is opened anew each time.
+    let test = || {
+        let opened = match open_with(&damaged, "") {
+            Ok(a) => a,
+            Err(e) => return Some(e.code),
+        };
+        let r = opened.test(NO_PROGRESS, &StopToken::new());
+        let is_told = r.as_ref().is_ok_and(|r| r.disk_fails);
+        let has_all = lost(&r).is_some_and(|names| right.iter().all(|x| names.contains(x)));
+        if is_told && has_all { None } else { judged(r) }
+    };
     faults::begin(READ, Fault::None);
     test();
     let calls = faults::end().calls;
@@ -1771,7 +1780,13 @@ fn failing_system(desk: &Desk, rng: &mut Rng, archive: &str, alone: bool) {
         let unpack = || noted(a.extract(&[], &desk.out, &x, NO_PROGRESS, &StopToken::new()));
         let fine = || true;
         attempt("open", 20, 0, &|| code(&open_with(&made, "")), &fine);
-        attempt("test", 60, 0, &|| code(&a.check()), &fine);
+        // a disk that fails is no damage, as long as people hear that it is the disk
+        let test = || match a.test(NO_PROGRESS, &StopToken::new()) {
+            Ok(r) if r.disk_fails => Some(Errc::Io),
+            Ok(r) => r.skipped.first().map(|x| x.reason.code),
+            Err(e) => Some(e.code),
+        };
+        attempt("test", 60, 0, &test, &fine);
         attempt("extract", 60, 0, &unpack, &extracted);
         attempt("extract", 100, WRITE, &unpack, &extracted);
     }

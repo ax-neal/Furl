@@ -127,6 +127,6 @@ There is a package for ARM64 as well, for servers and small computers with such 
 
 - Archives made by Furl 1.6 or a later version need Furl 1.6 at least. It opens all that older versions have made.
 - Furl opens archives in several parts, but does not make them.
-- A damaged place in an archive costs all files that need it. All others come out, and Furl names those that are lost.
+- If part of an archive is damaged or the disk can't read it, you only lose the files that need it. Furl extracts all others and lists what's missing.
 - **Memory:** a folder of 5.9 GB took, with 24 threads, 1.1 GB to pack at `-1`, 1.5 GB at `-2`, 2.0 GB at `-3` and 2.4 GB at `-4`, and up to 2.3 GB to unpack. Fewer threads take less: with four (`-t 4`) it was 1.3 GB at `-2`.
 - Owners, access lists and other names of the same file (hard links) are not kept as such.

@@ -1483,6 +1483,15 @@ A checksum does not agree.
 The archive is damaged in a place that this file needs.
 此文件所需的压缩包部分已损坏。
 
+The disk can't read part of this file.
+磁盘无法读取此文件所需的部分。
+
+The disk can't read part of this archive, so nothing was changed. Copy important files to another disk first.
+磁盘无法读取此压缩包所需的部分，因此未对其做任何更改。请先将重要文件复制到另一个磁盘。
+
+The disk this archive is on is failing. Copy important files to another disk first.
+存放此压缩包的磁盘正在发生故障，请先将重要文件复制到另一个磁盘。
+
 This name cannot be used in an archive.
 此名称不能用于压缩包。
 

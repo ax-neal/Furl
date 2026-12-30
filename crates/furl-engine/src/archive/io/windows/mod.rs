@@ -31,7 +31,7 @@ pub use names::{
 pub use volumes::{Place, paths_of, places_of, volumes};
 
 use super::scan::Facts;
-use super::{Disk, MadeUp, Occupant, error_of, is_only_a, of_a_link};
+use super::{Disk, MadeUp, Occupant, Sector, error_of, is_only_a, of_a_link, refused};
 use crate::archive::attributes::{ARCHIVE, HIDDEN, READ_ONLY, SYSTEM};
 use crate::base::heap::Roomy;
 use crate::{Errc, Result};
@@ -66,6 +66,22 @@ pub fn classify(e: u32) -> Errc {
         ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY | ERROR_COMMITMENT_LIMIT => Errc::OutOfMemory,
         _ => Errc::Io,
     }
+}
+/// Whether a disk says with this that it cannot read a place, which need not go for others.
+pub fn is_refusal(e: u32) -> bool {
+    matches!(
+        e,
+        ERROR_CRC
+            | ERROR_SECTOR_NOT_FOUND
+            | ERROR_READ_FAULT
+            | ERROR_GEN_FAILURE
+            | ERROR_SEM_TIMEOUT
+            | ERROR_DATA_CHECKSUM_ERROR
+            | ERROR_DEVICE_HARDWARE_ERROR
+            | ERROR_IO_DEVICE
+            | ERROR_FILE_CORRUPT
+            | ERROR_DISK_CORRUPT
+    )
 }
 /// Of the last call of a Windows function by this thread.
 pub fn last_code() -> u32 {
@@ -221,6 +237,9 @@ impl File {
         if let Err(made) = &self.handle {
             return made.read_at(offset, to);
         }
+        if let Some(code) = refused::refuses(&self.path, offset, to.len()) {
+            return Err(error_of(code, &self.path));
+        }
         let mut done = 0;
         while done < to.len() {
             let (rest, mut got) = (&mut to[done..], 0);
@@ -240,10 +259,22 @@ impl File {
         }
         Ok(done)
     }
-    /// Reads while other threads read the same file: with `read_at()` they would have to take turns. Nothing if it fails; fewer bytes only at
-    /// the end of the file.
-    pub(super) fn read_beside_others(&self, offset: u64, to: &mut [u8]) -> Option<usize> {
-        read_overlapped(self.parallel()?, offset, to)
+    /// Reads while other threads read the same file: with `read_at()` they would have to take turns. Nothing if nobody can do that here; fewer bytes only at
+    /// the end of the file. An error is what Windows says.
+    pub(super) fn read_beside_others(&self, offset: u64, to: &mut [u8]) -> Option<core::result::Result<usize, u32>> {
+        let file = self.parallel()?;
+        if let Some(code) = refused::refuses(&self.path, offset, to.len()) {
+            return Some(Err(code));
+        }
+        read_overlapped(file, offset, to)
+    }
+    /// Whether the disk itself can read a sector, which begins at a multiple of its size. Nothing if nobody can ask for that here.
+    pub(super) fn read_past_the_cache(&self, offset: u64, to: &mut Sector) -> Option<bool> {
+        self.handle.as_ref().ok()?;
+        let how = FILE_FLAG_NO_BUFFERING;
+        let file = Self::open_handle(&name_for(&self.path), GENERIC_READ, Self::ALL, OPEN_EXISTING, how)?;
+        let (n, mut got, mut place) = (Sector::SIZE as u32, 0, at(offset, null_mut()));
+        Some(unsafe { ReadFile(file.as_raw_handle(), to.0.as_mut_ptr(), n, &mut got, &mut place) } != 0 && got != 0)
     }
     fn parallel(&self) -> Option<&OwnedHandle> {
         let open = || {
@@ -390,9 +421,9 @@ pub fn has_other_names(path: &Path) -> bool {
     !known || d.nNumberOfLinks > 1
 }
 
-/// Reads through a handle that was opened for overlapped operations. Nothing if it fails; fewer bytes only at the end of
-/// the file.
-fn read_overlapped(file: &OwnedHandle, offset: u64, to: &mut [u8]) -> Option<usize> {
+/// Reads through a handle that was opened for overlapped operations. Nothing if there is no memory for that; fewer bytes only at the end of
+/// the file. An error is what Windows says.
+fn read_overlapped(file: &OwnedHandle, offset: u64, to: &mut [u8]) -> Option<core::result::Result<usize, u32>> {
     thread_local!(static EVENT: Option<OwnedHandle> = {
         let h = unsafe { CreateEventW(null(), 1, 0, null()) };
         if h.is_null() { None } else { Some(unsafe { OwnedHandle::from_raw_handle(h) }) }
@@ -408,10 +439,10 @@ fn read_overlapped(file: &OwnedHandle, offset: u64, to: &mut [u8]) -> Option<usi
             let begun =
                 ReadFile(file, rest.as_mut_ptr(), n, null_mut(), &mut place) != 0 || GetLastError() == ERROR_IO_PENDING;
             if !begun || GetOverlappedResult(file, &place, &mut got, 1) == 0 {
-                if GetLastError() == ERROR_HANDLE_EOF {
-                    break;
+                match GetLastError() {
+                    ERROR_HANDLE_EOF => break,
+                    e => return Some(Err(e)),
                 }
-                return None;
             }
         }
         if got == 0 {
@@ -419,7 +450,7 @@ fn read_overlapped(file: &OwnedHandle, offset: u64, to: &mut [u8]) -> Option<usi
         }
         done += got as usize;
     }
-    Some(done)
+    Some(Ok(done))
 }
 
 /// Of a file as well.

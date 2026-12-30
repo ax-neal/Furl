@@ -25,7 +25,7 @@ pub use names::{
 };
 
 use super::scan::Facts;
-use super::{Disk, MADE_UP, MadeUp, Occupant, error_of, is_only_a};
+use super::{Disk, MADE_UP, MadeUp, Occupant, Sector, error_of, is_only_a, refused};
 use crate::archive::attributes::{self, READ_ONLY, from_mode, mode_of};
 use crate::base::heap::Roomy;
 use crate::{Errc, Error, Result};
@@ -55,6 +55,10 @@ pub fn classify(e: u32) -> Errc {
         ENOMEM => Errc::OutOfMemory,
         _ => Errc::Io,
     }
+}
+/// Whether a disk says with this that it cannot read a place, which need not go for others.
+pub fn is_refusal(e: u32) -> bool {
+    matches!(e as c_int, EIO | EBADMSG | EILSEQ | EUCLEAN | EREMOTEIO | ETIMEDOUT)
 }
 /// Of the last call of a function of the system by this thread.
 pub fn last_code() -> u32 {
@@ -246,6 +250,9 @@ impl File {
         if let Err(made) = &self.file {
             return made.read_at(offset, to);
         }
+        if let Some(code) = refused::refuses(&self.path, offset, to.len()) {
+            return Err(error_of(code, &self.path));
+        }
         let mut done = 0;
         while done < to.len() {
             let (rest, at) = (&mut to[done..], (offset + done as u64) as i64);
@@ -259,8 +266,15 @@ impl File {
         Ok(done)
     }
     /// Reads while other threads read the same file, for systems where they would have to take turns with `read_at()`.
-    pub(super) fn read_beside_others(&self, _offset: u64, _to: &mut [u8]) -> Option<usize> {
+    pub(super) fn read_beside_others(&self, _offset: u64, _to: &mut [u8]) -> Option<core::result::Result<usize, u32>> {
         None
+    }
+    /// Whether the disk itself can read a sector, which begins at a multiple of its size. Nothing if nobody can ask for that here, as with files in memory.
+    pub(super) fn read_past_the_cache(&self, offset: u64, to: &mut Sector) -> Option<bool> {
+        self.file.as_ref().ok()?;
+        let file = Self::open_with(&name_for(&self.path), O_RDONLY | O_DIRECT).ok()?;
+        let n = again(|| unsafe { pread64(file.as_raw_fd(), to.0.as_mut_ptr().cast(), Sector::SIZE, offset as i64) });
+        if n < 0 && last_code() == EINVAL as u32 { None } else { Some(n > 0) }
     }
     pub fn write_at(&self, offset: u64, from: &[u8]) -> Result {
         let mut done = 0;

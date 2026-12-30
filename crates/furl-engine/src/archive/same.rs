@@ -148,7 +148,8 @@ fn unpacked_alike(
         let job = Job { pool, stop, bytes_done: &status.bytes_done };
         // no part has a checksum of its own, but those of the blocks count
         let request = Request { items: vec![0], target: &memory, job, status: &status, limit: Some(size) };
-        match decode_on(c, &[item], false, request, Way { at: &AtomicUsize::new(0), groups: Some(groups) }) {
+        let way = Way { at: &AtomicUsize::new(0), groups: Some(groups), careful: false };
+        match decode_on(c, &[item], false, request, way) {
             Ok(()) => Ok(Some(memory.take())),
             Err(e @ (Fault::Cancelled | Fault::NoMemory)) => Err(e),
             Err(_) => Ok(None),

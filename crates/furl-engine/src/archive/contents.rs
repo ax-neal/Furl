@@ -150,6 +150,10 @@ pub trait Kind: Send + Sync {
     fn may_lack(&self) -> Option<Error> {
         None
     }
+    /// Whether the disk with the archive has not read all of it, see `Stats::disk_fails`.
+    fn disk_fails(&self) -> bool {
+        false
+    }
     /// The files that the archive lies in besides the first one, as far as their names do not tell.
     fn more_files(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -451,6 +455,7 @@ impl<K: Kind> Contents<K> {
             stats.skipped.add(Skipped { path: list.path.clone(), reason });
         }
         stats.seconds = status.seconds();
+        self.blame_the_disk(&mut stats);
         Ok(stats)
     }
 
@@ -506,7 +511,7 @@ impl<K: Kind> Contents<K> {
         // several versions can have a file of the same name
         skipped.sort_unstable_by(|a, b| a.path.cmp(&b.path)); // the other one asks for memory of its own
         skipped.dedup_by(|a, b| a.path == b.path);
-        Ok(Stats {
+        let mut stats = Stats {
             files: files - lost_files,
             folders: info.folders,
             bytes_in: bytes - lost_bytes,
@@ -514,7 +519,18 @@ impl<K: Kind> Contents<K> {
             skipped,
             seconds: status.seconds(),
             ..Default::default()
-        })
+        };
+        self.blame_the_disk(&mut stats);
+        Ok(stats)
+    }
+    /// If it does not read everything, that is why files are lost, and not that somebody has damaged them.
+    fn blame_the_disk(&self, stats: &mut Stats) {
+        stats.disk_fails = self.kind.disk_fails();
+        if stats.disk_fails {
+            for x in stats.skipped.iter_mut().filter(|x| x.reason.code == Errc::Corrupt) {
+                x.reason.detail = "The disk can't read part of this file.".into();
+            }
+        }
     }
 
     fn read_file(&self, entry: u32, limit: u64) -> Res<Vec<u8>> {

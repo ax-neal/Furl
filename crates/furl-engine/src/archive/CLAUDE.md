@@ -103,6 +103,9 @@ All of that takes it for granted that the archive is in order, and ends at the f
 happened, the index tells how far that reaches, the files that it reaches are refused, and all that are still to come go the same way once more. So nothing about damage belongs into the usual way. Whoever checks what Furl itself has just made
 (`read_back`), or compares with old contents (`older.rs`), keeps no list, and hears of the first mistake: that must stay so.
 
+Data that the disk can't read (`io/refused.rs`) counts as damage. Readers get filler bytes in its place, and the checksums show what is lost. Nothing is tried twice, because each try can take seconds. Code that changes an archive in place opens it with `Container::to_change`, which
+stops at the first read error: the disk may be able to read the newest version again tomorrow, so nothing may overwrite it. `versions_on_a_disk_that_is_away_for_a_moment` tests this for every kind of change.
+
 ## Versions (`ledger.rs`, `versions.rs`, `older.rs`, `forget.rs`)
 
 An archive that keeps versions grows in place.

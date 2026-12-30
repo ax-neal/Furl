@@ -87,20 +87,20 @@ impl<'a> Damage<'a> {
             return Ok(false);
         }
         let g = &self.c.index.groups[k];
-        let lost = lost_blocks(g, &|b| self.c.read(g, b), job)?;
+        let lost = lost_blocks(g, &|b| self.c.read_what_is_left(g, b, job.stop), job)?;
         let live = LiveMap::new(&g.repeats, g.whole());
         let no_words = g.blocks.iter().zip(&lost).any(|(b, &lost)| lost && b.codec == Codec::Dictionary);
         let mut own = Ranges::default();
         for (i, (b, &lost)) in g.blocks.iter().zip(&lost).enumerate() {
             // encrypted ones are all or nothing
             if lost && b.codec == Codec::Stored {
-                match self.c.read(g, i) {
+                match self.c.read_what_is_left(g, i, job.stop) {
                     Ok(there) => {
                         self.groups[k].blocks[i].check = hash_leaf(&there, 0) as u32;
                         continue;
                     }
                     Err(e) if e.is_damage() => {}
-                    // the disk fails: that is no damage
+                    // the drive has gone: that is no damage
                     Err(e) => return Err(e),
                 }
             }
@@ -178,7 +178,8 @@ pub fn decode(c: &Container, items: &[Item], chained: bool, request: Request) ->
     let at = AtomicUsize::new(0);
     let go = |files: &[u32], damage: Option<&Damage>| {
         let request = Request { items: heap::copy_of(files), target: &watch, job, status, limit };
-        decode_on(c, items, chained, request, Way { at: &at, groups: damage.map(|d| &d.groups[..]) })
+        let way = Way { at: &at, groups: damage.map(|d| &d.groups[..]), careful: true };
+        decode_on(c, items, chained, request, way)
     };
     let first = match go(&wanted, None) {
         Err(e) if e.is_damage() => e,

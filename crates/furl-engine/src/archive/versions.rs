@@ -10,8 +10,8 @@ use super::container::{Container, Header};
 use super::contents::{Family, thread_count};
 use super::create::{Going, kind_of_new, leave_out_itself, leave_out_names, look_around, make_unique, refuse_password};
 use super::index::{Group, Item};
-use super::io::{self, File, Found, Original, Scanned, There};
-use super::ledger::{Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, VERSIONS, begin, put_in_order, settle, turn_page};
+use super::io::{self, File, Found, Original, Refused, Scanned, There};
+use super::ledger::{Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, begin, put_in_order, settle, turn_page};
 use super::older::{Older, Prints, write_prints};
 use super::progress::{Status, reporting};
 use super::same::{self, Content};
@@ -39,7 +39,7 @@ enum What<'a> {
 
 /// Reads the beginning of a file: whether it is an archive that keeps versions. None: it is none of Furl's own kind at all.
 pub fn keeps_versions(path: &Path) -> Option<bool> {
-    Some(Header::read(&File::open(path).ok()?, 0).ok()?.keeps_versions)
+    Some(Header::read(&File::open(path).ok()?, 0, &Refused::default()).ok()?.keeps_versions)
 }
 /// Whether a file that is not found any more has been deleted since its folder was listed. If nobody finds the folder either, or what a link leads to, that may be because of a drive: then nobody knows.
 fn is_deleted(path: &Path) -> bool {
@@ -637,7 +637,7 @@ impl Work<'_> {
             }
             Err(e) => return Err(e.into()),
         };
-        let c = Container::of(file, &self.options.password, None, Some(&VERSIONS), self.stop).map_err(|e| match e {
+        let c = Container::to_change(file, &self.options.password, self.stop).map_err(|e| match e {
             Fault::Error(e) if e.code == Errc::NotAnArchive => refused(only_own, target),
             e => e,
         })?;

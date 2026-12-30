@@ -577,6 +577,9 @@ pub struct Skipped {
     pub reason: Error,
 }
 
+/// What people have to know who read an archive from a disk that does not read all of it.
+pub const DISK_FAILS: &str = "The disk this archive is on is failing. Copy important files to another disk first.";
+
 #[derive(Clone, Default, Debug)]
 pub struct Stats {
     /// Uncompressed bytes.
@@ -589,6 +592,8 @@ pub struct Stats {
     pub folders: u32,
     pub seconds: f64,
     pub skipped: Vec<Skipped>,
+    /// The disk with the archive could not read all of it, and that is rarely the last place. Whoever shows this to people says `DISK_FAILS`.
+    pub disk_fails: bool,
     /// Links that lead out of everything that was packed. What becomes of them is up to `CreateOptions::links_outside`, and with `Ask` to the answers: either what they lead to is in the archive, or they are not.
     pub links_outside: Vec<LinkOutside>,
     /// What was made or changed.

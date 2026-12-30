@@ -51,7 +51,7 @@ fn prove(new: &NewFile, options: &CreateOptions, status: &Status, stop: &StopTok
         .and_then(|a| a.test_with_threads(options.threads, Some(&|p| status.follow(p)), stop));
     status.phase(Phase::Finishing);
     match tested {
-        Ok(r) if r.skipped.is_empty() => Ok(()),
+        Ok(r) if r.skipped.is_empty() && !r.disk_fails => Ok(()),
         Err(e) if !matches!(e.code, Errc::Corrupt | Errc::NotAnArchive | Errc::WrongPassword) => Err(e.into()),
         _ => Err(not_proven(new.target())),
     }
