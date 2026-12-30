@@ -58,6 +58,8 @@ struct Tuning {
     index: lz::Effort,
     /// So many neighbouring bytes of a kind that is neither text nor table are coded in the same way.
     together: u64,
+    /// Up to this much binary data is divided into small parts to find the best way for each. For more, this takes time and gains nothing.
+    few: u64,
     /// How much of a piece of text is tried in different ways, and from how many places that comes. If it is one, that is the middle. If two ways are close to each other
     /// then, so much is tried once more.
     text_trial: usize,
@@ -82,6 +84,7 @@ const MAXIMUM: Tuning = Tuning {
     search: lz::Effort::Thorough,
     index: lz::Effort::Thorough,
     together: 4 * M as u64,
+    few: 16 * M as u64,
     text_trial: M / 8,
     trial_parts: 16,
     close_trial: M / 2,
@@ -112,6 +115,7 @@ const STANDARD: Tuning = Tuning {
     search: lz::Effort::Normal,
     index: lz::Effort::Normal,
     together: 4 * M as u64,
+    few: 16 * M as u64,
     text_trial: M / 16,
     trial_parts: 1,
     close_trial: 0,
@@ -126,8 +130,10 @@ const SCATTERED: Tuning =
 /// time than for a big file: Furl still is quicker than tar and zstd, and the archive gets a quarter smaller than the direct way makes it.
 /// The settings are those that lose least for the time they save.
 const MUCH: Tuning =
-    Tuning { least_lz_block: M, lz_block: M, index: lz::Effort::Quick, together: 16 * M as u64, ..STANDARD };
+    Tuning { least_lz_block: M, lz_block: M, index: lz::Effort::Quick, together: 16 * M as u64, few: 0, ..STANDARD };
 
+/// The size of these parts.
+const PART: usize = M / 2;
 /// So little text goes all ways. For up to 128 KB the shortest one is known no later than a sample would tell which one that may be, and up to this limit nearly as soon.
 const LITTLE: u64 = 2 << 20;
 
@@ -1209,8 +1215,7 @@ impl<'a> Coder<'a> {
     /// Finds the right lane for each piece.
     fn sort_out_binary(&self, mut works: Vec<Work>, survey: &Survey) -> Res<Binaries> {
         let p = self.p;
-        let arenas = Stock::new();
-        arenas.expect(works.len());
+        let few = works.iter().map(|w| u64::from(w.piece.size)).sum::<u64>() <= self.t.few;
         p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
             self.open(w);
             if let Some((shape, is_sound)) = p.shape_of(&w.piece) {
@@ -1224,7 +1229,21 @@ impl<'a> Coder<'a> {
             let mut regions = core::mem::take(&mut w.regions);
             Pieces::find_code(w.data(), p.place_in_file(&w.piece), &mut regions);
             w.regions = regions;
-            if w.regions.is_empty() {
+            Ok(())
+        })?;
+        let could_be_numbers = |w: &Work| w.look != Look::Random && w.shape.is_none() && w.regions.is_empty();
+        if few {
+            let mut parts = heap::list(works.len());
+            for w in works {
+                if could_be_numbers(&w) { w.divide(PART, &mut parts) } else { parts.add(w) }
+            }
+            works = parts;
+        }
+        let arenas = Stock::new();
+        arenas.expect(works.len());
+        p.job.pool.each_of(&mut works, Priority::Urgent, |_, w| {
+            if could_be_numbers(w) {
+                p.job.check()?;
                 let data = w.data();
                 let copy = |from: usize, to: &mut [u8]| to.copy_from_slice(&data[from..][..to.len()]);
                 let shape = Pieces::guess_shape(data.len(), 0, data, &copy, &arenas, true);
@@ -1234,8 +1253,13 @@ impl<'a> Coder<'a> {
             Ok(())
         })?;
         let whole = usize::MAX;
-        let effort = (self.t.search, self.t.together);
-        let parties = p.decide(survey, &mut works, |w, _, _| (w.data(), 0), whole, 2 * CELL, effort, &arenas, None)?;
+        let asking = Asking {
+            effort: self.t.search,
+            together: if few { self.t.together.min(PART as u64) } else { self.t.together },
+            // the best search takes much longer than this
+            try_all: few && self.t.search == lz::Effort::Thorough,
+        };
+        let parties = p.decide(survey, &mut works, |w, _, _| (w.data(), 0), whole, 2 * CELL, asking, &arenas, None)?;
         let mut out = Binaries::default();
         for x in parties {
             let to = match x.fate {
@@ -1250,7 +1274,14 @@ impl<'a> Coder<'a> {
                 if !matches!(x.fate, Fate::Matched | Fate::Scattered) {
                     w.regions.clear();
                 }
-                to.add(core::mem::take(w));
+                let w = core::mem::take(w);
+                // Parts that go the same way become one piece again. Numbers have to be the same ones for that.
+                match to.last_mut() {
+                    Some(last) if last.goes_on_in(&w) && (x.fate != Fate::Samples || last.is_same_in(&w)) => {
+                        last.join(w);
+                    }
+                    _ => to.add(w),
+                }
             }
         }
         Ok(out)

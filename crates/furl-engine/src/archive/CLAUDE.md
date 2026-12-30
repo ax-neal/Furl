@@ -34,6 +34,7 @@ Blocks of the stream for LZ are also foretold bit by bit at that level (`codec/f
 What is sorted goes through both coders behind the sort (`sort_and_code`), and the block gets the one that makes less. Samples do the same, so that `judge` compares what really comes out.
 
 `-2` goes the thorough way, too, with smaller settings (`STANDARD`), where that hardly shows in the time. Tests change these limits to see all ways at work (`group::PATIENCE`):
+- everything, if there are no more than 8 MB in all (`few`): that usually takes 40 to 70 ms longer;
 - everything, if files have 48 KB or less on average, because to open them takes longer than all else;
 - in haste (`MUCH`) what takes several groups, if files have 2 MB or less on average, but for groups that are full of packed data;
 - else the text, if there is no more than 64 MB of it (`encode_little_text`).
@@ -41,6 +42,9 @@ What is sorted goes through both coders behind the sort (`sort_and_code`), and t
 More text than that goes the direct way, sorted in blocks of 2 MB, a task for one thread each. Only where most of it is prose they have 8 MB (`Plan::add_text`): other text gains less than it costs. Their steps are for all threads that have no block to begin (`make_large`, `Coder::sort_large`), as there are fewer of them than threads.
 
 `-1` gives its blocks to the quick codec, but if files have 48 KB or less on average to LZ with the quick search and the better coder (`SMALL_FILES` in `direct.rs`).
+
+**Up to 16 MB of binary data in a group** (`Tuning::few`) are divided into parts of 512 KB, once machine code has been found, so that each part gets its own answer (`Work::divide`). Neighbouring parts with the same answer become one
+piece again (`Work::join`): if all agree, the archive is the same as without this. At the highest levels each part is tried as a whole then, instead of 128 KB from its middle.
 
 **Random values that come again far away**, as in lists of keys, show in no sample. The survey marks some places in all that is not text, and `Recurring` counts how many of the
 marks stand elsewhere as well; such pieces (`Fate::Scattered`) go through LZ as one stream, also in the direct way (`encode_scattered`).

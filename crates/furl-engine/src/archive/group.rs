@@ -155,6 +155,8 @@ pub struct Patience {
     /// For everything, if files are no larger than this on average. To open them takes longer than all else then, as a
     /// virus scanner looks at each of them. Most of them are source code and the like, which gains the most.
     pub file: AtomicU64,
+    /// For everything, if all files together have no more than this. That usually takes 40 to 70 ms longer, with four threads or many.
+    pub few: AtomicU64,
     /// The same for what takes several groups, where the thorough way has to be quicker ...
     pub folder: AtomicU64,
     /// ... but not for a group if so many percent of it look as if they were packed already: they take the better search three times as long, for next
@@ -180,6 +182,7 @@ impl Patience {
 pub static PATIENCE: Patience = Patience {
     text: AtomicU64::new(64 << 20),
     file: AtomicU64::new(48 << 10),
+    few: AtomicU64::new(8 << 20),
     folder: AtomicU64::new(2 << 20),
     random: AtomicU64::new(15),
     packed: AtomicU64::new(64 << 20),

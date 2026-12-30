@@ -31,7 +31,7 @@ LARGER = [
     ("A few megabytes of programs, databases, fonts and the like",
      ["android-dex", "bin-of-any-kind", "bitmap-fonts", "coff-objects", "colour-tables", "dat-of-any-kind", "debug-symbols", "dll-dotnet", "dll-x64", "dll-x86", "drivers", "dylib", "elf-objects", "exe", "firmware-efi", "java-classes", "java-modules", "language-models", "locale-tables", "maps-shapes",
       "node-extensions", "otf", "python-bytecode", "python-extensions", "resources", "roms", "rust-libraries", "signatures", "so-x64", "so-x86", "sqlite", "sqlite-made", "static-libraries", "time-zones", "translations-mui", "ttc", "ttf", "type-libraries"], [],
-     "Balanced takes its quickest search here, although nobody would notice a better one in so little data. Maximum is level with 7-Zip for most of them"),
+     "After 1.6, Balanced takes the better search for up to 8 MB ([how](RESEARCH.md#a-few-megabytes-at-balanced-29-december)). Measure again, then see what is left"),
     ("Programs for ARM, RISC-V and WebAssembly", ["dll-arm64", "so-arm32", "so-arm64", "so-riscv", "webassembly"], [],
      "ARM64 gets 5 to 7 % smaller [with 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december). Then the calls of RISC-V and WebAssembly, and the row above goes for these as well"),
     ("Old Office files", ["onenote", "rtf", "word-old"], ["govdocs1-001"], "After 1.6, pictures of a screen in them go the way that is shorter, and Maximum gets a fifth smaller ([why](RESEARCH.md#photographs)). Then look at their parts of 512 bytes"),

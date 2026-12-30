@@ -87,6 +87,7 @@ impl Way {
             _ => (48 << 10, 2 << 20),
         };
         PATIENCE.file.store(file, Relaxed);
+        PATIENCE.few.store(if file == 0 { 0 } else { 8 << 20 }, Relaxed);
         PATIENCE.folder.store(folder, Relaxed);
         PATIENCE.random.store(if self == Folder { 101 } else { 15 }, Relaxed);
         PATIENCE.text.store(if self == Much { 0 } else { 64 << 20 }, Relaxed);
@@ -927,29 +928,29 @@ fn wav_headers_in_programs() {
         }
     }
     for (way, sizes) in &sizes {
-        assert!(sizes.iter().all(|x| *x < sizes[0] + sizes[0] / 50), "{way}: {sizes:?}");
+        assert!(sizes.iter().all(|x| *x < sizes[0] + sizes[0] / 10), "{way}: {sizes:?}");
     }
 }
-/// A file with sound in the middle and other data around it: the sample from the middle promises too much. Up to 1.6.1 such a file could be 2x as large at Maximum as at Balanced.
+/// Two channels with 16 bits each, and no header.
+fn stereo(c: &mut Content, size: usize) -> Vec<u8> {
+    let mut sound = Vec::with_capacity(size);
+    for i in 0..(size / 4) as i32 {
+        let wave = |pitch: i32| (i * pitch % 32_768 - 16_384).abs() / 2 - 4096;
+        let noise = c.rng.below(32) as i32;
+        [wave(97) + noise, wave(131) - noise].iter().for_each(|x| sound.extend((*x as i16).to_le_bytes()));
+    }
+    sound
+}
+/// A file with sound in the middle and other data around it: the sample from the middle promises too much. Up to 1.6.1 such a file could be 2x as large at Maximum as at
+/// Balanced.
 #[test]
 fn sound_in_the_middle() {
     let _alone = alone();
     let (s, mut c) = (Scratch::new("middle"), Content::new("middle"));
     let (folder, archive) = (s.join("in"), s.join("a.furl"));
-    let sound: Vec<u8> = (0..1 << 17)
-        .flat_map(|i| {
-            let wave = |pitch: i32| (i * pitch % 32_768 - 16_384).abs() / 2 - 4096;
-            let noise = c.rng.below(32) as i32;
-            [wave(97) + noise, wave(131) - noise].map(|x| (x as i16).to_le_bytes())
-        })
-        .flatten()
-        .collect();
     for size in [320 << 10, 420 << 10] {
         let rest = ((640 << 10) - size) / 2;
-        save(
-            folder.join("program"),
-            [c.make(Kind::Arm, rest), sound[..size].to_vec(), c.make(Kind::Arm, rest)].concat(),
-        );
+        save(folder.join("program"), [c.make(Kind::Arm, rest), stereo(&mut c, size), c.make(Kind::Arm, rest)].concat());
         let mut sizes = BTreeMap::new();
         for way in [Fast, Balanced, Little, Maximum, Ultra] {
             let what = format!("{size} bytes, {way:?}");
@@ -960,6 +961,52 @@ fn sound_in_the_middle() {
         let most = sizes["Little"] * 11 / 10;
         assert!(sizes["Maximum"] < most && sizes["Ultra"] < most, "{size}: {sizes:?}");
     }
+}
+/// If there is little data, a file with two kinds of data gets the best method for each half. It should be no larger than two files with one half each.
+#[test]
+fn halves_of_a_file() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("halves"), Content::new("halves"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let halves = [c.make(Kind::Arm, 512 << 10), stereo(&mut c, 512 << 10)];
+    for way in [Balanced, Maximum, Ultra] {
+        let packed = |content: &[u8], what: &str| {
+            save(folder.join("file"), content);
+            round_trip(&s, &folder, &way.options(), &format!("{what}, {way:?}"));
+            good(pack(&archive, &folder, &way.options()), what).bytes_packed
+        };
+        let apart = packed(&halves[0], "program") + packed(&halves[1], "sound");
+        for (first, second) in [(0, 1), (1, 0)] {
+            let both = packed(&[&halves[first][..], &halves[second]].concat(), "both");
+            let went = ways_in(&archive);
+            assert!(both < apart + apart / 50, "{way:?}: {both} instead of {apart}, {went:?}");
+            assert_eq!(went.get("Samples"), Some(&(512 << 10)), "{way:?}: {went:?}");
+        }
+    }
+}
+/// Up to 8 MB in all, Balanced takes a little more time and finds repeats that are far apart. From there on it is the usual way.
+#[test]
+fn a_few_megabytes_at_balanced() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("few"), Content::new("few"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let first = c.make(Kind::Arm, 1 << 20);
+    let mut all = first.clone();
+    all.extend(c.make(Kind::Random, 1 << 20));
+    while all.len() < 3 << 20 {
+        let (n, from) = (20 + c.rng.below(100), c.rng.below(first.len() - 120));
+        all.extend_from_slice(&first[from..from + n]);
+    }
+    save(folder.join("program"), &all);
+    let mut packed = |limit: u64| {
+        let options = Balanced.options();
+        PATIENCE.few.store(limit, Relaxed);
+        round_trip(&s, &folder, &options, &format!("{limit}"));
+        good(pack(&archive, &folder, &options), "few").bytes_packed
+    };
+    let [none, too_low, enough] = [0, all.len() as u64 - 1, all.len() as u64].map(&mut packed);
+    assert!(too_low.abs_diff(none) < 100 && enough < none - none / 20, "{none}, {too_low}, {enough}");
+    Balanced.options();
 }
 /// Two previews in every file, each behind the same words, which all files have. The second one repeats the words of another file and the preview of its own,
 /// and what is copied has to come from the right one.

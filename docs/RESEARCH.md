@@ -627,6 +627,38 @@ goal there, something has to find what files share over 100 MB and spend less th
 - *One round of blocks.* 91 MB of text are 51 blocks for 32 threads, and the second round looks half empty. But 32 blocks of 2.8 MB take as long (0.159 instead of 0.153 s), as do 64 smaller ones: with fewer blocks at a time each one is quicker, because
   threads do not share cores and cache any more. 0.1 % smaller, go.tar 0.5 %.
 
+### A few megabytes at Balanced (29 December)
+
+At Balanced, folders with a single kind of files were often larger than with 7-Zip Ultra, and most of them only hold a megabyte or two of programs, databases or fonts. Each block is packed by one thread there, with the quickest search. That saves time nobody would notice with so
+little data. Now up to 8 MB go the thorough way, like folders of small files. Size against 7-Zip Ultra, chosen with 229 folders and confirmed with 217 others that were only looked at as a whole:
+
+| | mean | larger | by more than 5% | mean, others | larger | by more than 5% |
+|---|---:|---:|---:|---:|---:|---:|
+| Balanced before | −5.2% | 75 | 38 | −5.2% | 70 | 34 |
+| **up to 8 MB** | −8.2% | 42 | 5 | −7.7% | 46 | 6 |
+| up to 16 MB | −8.4% | 41 | 5 | | | |
+| Maximum before | −9.5% | 37 | 4 | −9.9% | 38 | 2 |
+| **Maximum with smaller parts** | −9.9% | 36 | 3 | −10.1% | 35 | 2 |
+| Ultra before | −21.0% | 6 | 2 | −21.0% | 5 | 0 |
+| **Ultra with smaller parts** | −21.3% | 6 | 1 | −21.2% | 3 | 0 |
+
+- **What gets larger.** Nine of the 229 folders grow by more than 0.3% at Balanced, by 1.7% at most. Of the others it is 16, by up to 6%. Packing both ways and keeping the smaller archive would prevent that, but only save another 0.03 to 0.14% on average, for another 0.02 seconds or more.
+- **Time.** Usually 0.04 to 0.07 seconds more, with 4 threads as well as with 24, and about 0.1 for textures, photographs and FBX models. 16 MB would make raw video 29% and Linux programs of 14 MB 7 to 8% smaller, for 0.07 to 0.14 seconds with 4 threads. But camera RAW files would take
+  0.24 seconds longer for 3.5%.
+- **Smaller parts.** One sample decided for up to 4 MB of neighbouring data. That way PLY models would have come out 62% larger at Balanced, sound banks 7%. Now up to 16 MB of binary data in a group are divided into parts of 512 KB with a sample each, at Maximum and Ultra as well: PLY models are
+  38% smaller there, sound banks and brain scans 17%. Neighbouring parts with the same answer are joined again before they are packed. When blocks ended at the parts instead, textures got 3% larger. For larger groups this only costs time (Silesia at Maximum: 0.2% larger, 12% slower).
+- **Better samples.** With so little data, Maximum and Ultra can try each part as a whole. That goes wrong for lists of random keys, where a quick search gives up early (42% larger), so data that looks random still gets a small sample. Balanced takes its 128 KB from four places instead of the middle, and looks closer if sorting comes near LZ: a database got 2% smaller. Samples of 64 KB are too small (Android programs +27%).
+- **What did not help.** The quick search for 8 to 16 MB (text up to 36% larger). Counting on what the survey finds elsewhere when numbers compete with LZ (elevation data +42%, a brain scan +33%). A minimum gain before a part may leave its neighbours. A clearer lead before Ultra sorts anything (0.05% smaller on average, but a database 8% larger). And choices are close to perfect already:
+  the best of every way for every folder would only save another 0.2% at Balanced and 0.1% at Maximum.
+
+**What comes next here,** in this order:
+
+1. *Up to 16 MB* once samples cost less, for raw video and larger programs.
+2. *Programs at Balanced that see each other* (VLC 14% smaller for 2% more time in a trial, only where at least 15% stands elsewhere).
+3. *Packed data that gains nothing from being opened:* a NetCDF file gets 4% larger than it was at Balanced.
+4. *The better coder at Fast* for a few megabytes: 5.6% smaller, larger than zstd's archive for 15 instead of 29 of 229 folders, but about 0.01 seconds slower, which puts Fast behind zstd there.
+5. *Steps for version 6:* calls in WebAssembly and RISC-V, records in Excel files up to 2003, rows of floating-point numbers.
+
 ### The quickest level and small files
 
 `-1` was quicker than zstd everywhere, and smaller on 33 of 34 sets. 1,030 small SVG files came out 7 % larger: blocks of a megabyte know nothing of each other, and zstd looks back 2 MB in the TAR file. As it takes longer to open small files than to pack them, there is time for

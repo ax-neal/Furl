@@ -407,7 +407,7 @@ impl<'a> Direct<'a> {
             |w, most, room| unsafe { sample(p, w, most, room) },
             TRIAL,
             least,
-            (lz::Effort::Quick, 4 << 20),
+            Asking { effort: lz::Effort::Quick, together: 4 << 20, try_all: false },
             self.arenas,
             Some(&mut hand_over),
         )?;

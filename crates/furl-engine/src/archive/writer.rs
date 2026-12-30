@@ -566,7 +566,8 @@ impl<'a> Writer<'a> {
         let small = no_larger_than(&PATIENCE.file);
         let much =
             level == Level::Balanced && !small && bytes > most_in_one(bytes, false) && no_larger_than(&PATIENCE.folder);
-        let thorough = level >= Level::Maximum || much || (level == Level::Balanced && small);
+        let few = bytes <= PATIENCE.few.load(Ordering::Relaxed);
+        let thorough = level >= Level::Maximum || much || (level == Level::Balanced && (small || few));
 
         let mut order: Vec<(Vec<u16>, usize)> =
             heap::gather(sources.iter().enumerate().map(|(i, s)| (sort_key(&s.found), i)));
