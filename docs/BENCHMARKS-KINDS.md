@@ -67,9 +67,9 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Sound banks | sound-banks | 1 | 1,048,576 | 846,073 | +9.7% | −5.8% | −24.6% | −24.6% | −24.6% |
 | MIDI, tracker music | midi-tracker | 17 | 1,593,850 | 349,764 | +19.8% | +16.8% | −15.5% | −21.4% | −35.2% |
 | MIDI, tracker music | midi-tracker (2) | 19 | 207,937 | 55,978 | +28.0% | +7.0% | +0.4% | +0.3% | −18.4% |
-| MP3, M4A | mp3-m4a | 17 | 1,288,593 | 1,105,096 | +0.8% | −0.2% | −0.6% | −0.5% | −0.6% |
-| MP3, M4A | mp3-m4a (2) | 15 | 1,346,554 | 1,152,123 | +0.7% | −0.4% | −0.6% | −0.5% | −0.6% |
-| Opus, AAC | opus-aac | 23 | 570,612 | 561,749 | +0.1% | −0.2% | −0.3% | −0.3% | −0.3% |
+| MP3, M4A | mp3-m4a | 17 | 1,288,593 | 1,105,096 | +0.8% | −0.2% | −0.6% | −0.5% | −0.5% |
+| MP3, M4A | mp3-m4a (2) | 15 | 1,346,554 | 1,152,123 | +0.7% | −0.4% | −0.6% | −0.5% | −0.5% |
+| Opus, AAC | opus-aac | 23 | 570,612 | 561,749 | +0.1% | −0.2% | −0.3% | −0.3% | −1.2% |
 | Opus, AAC | opus-aac (2) | 14 | 420,605 | 409,684 | −0.1% | −0.1% | −0.3% | −0.3% | −0.3% |
 | FLAC | flac | 7 | 1,366,259 | 1,347,972 | +0.1% | −0.1% | −0.3% | −0.3% | −0.3% |
 | FLAC | flac (2) | 13 | 1,017,006 | 963,642 | +1.4% | +1.0% | −0.1% | −0.1% | −1.0% |
@@ -104,7 +104,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | OneNote | onenote (2) | 1 | 292,674 | 289,931 | +1.3% | −0.1% | same | same | −0.2% |
 | Windows help (.chm) | help-files | 11 | 1,230,713 | 1,088,328 | +0.2% | +0.5% | same | same | same |
 | Windows help (.chm) | help-files (2) | 10 | 1,243,358 | 1,151,929 | −0.2% | +0.2% | −0.1% | −0.1% | −0.1% |
-| Office up to 2003 (.doc, .xls) | word-old | 7 | 1,367,040 | 463,341 | +7.7% | +18.3% | −3.1% | −3.4% | −3.8% |
+| Office up to 2003 (.doc, .xls) | word-old | 7 | 1,367,040 | 463,341 | +7.7% | +18.3% | −3.1% | −3.4% | −3.9% |
 | Office up to 2003 (.doc, .xls) | word-old (2) | 2 | 122,668 | 26,845 | +30.2% | +20.0% | +3.3% | +2.8% | −15.1% |
 | PostScript, EPS | postscript | 11 | 92,430 | 16,138 | +27.8% | +6.7% | +0.5% | same | −25.4% |
 | PostScript, EPS | postscript (2) | 5 | 11,535 | 2,670 | +7.3% | +2.0% | −0.3% | −0.8% | −16.7% |
@@ -125,14 +125,14 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Elevation | elevation (2) | 3 | 1,518,898 | 510,336 | +30.1% | −18.0% | −34.5% | −35.5% | −37.2% |
 | Fields of numbers (.fits, .mat) | float-fields | 24 | 2,197,917 | 1,210,913 | +37.0% | −22.5% | −32.5% | −31.6% | −31.6% |
 | Fields of numbers (.fits, .mat) | float-fields (2) | 15 | 55,083 | 6,346 | +10.9% | −0.9% | −1.9% | −1.7% | −8.6% |
-| NumPy | numpy | 7 | 1,243,132 | 373,466 | +14.2% | +10.1% | −9.1% | −11.3% | −11.2% |
+| NumPy | numpy | 7 | 1,243,132 | 373,466 | +14.2% | +10.1% | −9.1% | −11.3% | −11.3% |
 | NumPy | numpy (2) | 12 | 875,719 | 558,109 | +5.8% | +4.4% | −21.4% | −21.3% | −26.1% |
 | OpenStreetMap | maps-osm | 2 | 1,526,624 | 684,706 | +5.5% | +2.0% | −10.1% | −12.1% | −23.4% |
 | OpenStreetMap | maps-osm (2) | 3 | 1,528,470 | 677,275 | +5.4% | +1.7% | −10.4% | −10.4% | −21.6% |
 | Sequencing | sequencing | 5 | 1,314,606 | 155,559 | +30.0% | +15.4% | −4.3% | −4.3% | −21.1% |
 | Sequencing | sequencing (2) | 3 | 1,279,552 | 348,044 | +13.7% | +5.0% | −14.7% | −14.7% | −29.6% |
 | Neural networks (ONNX) | neural-onnx | 6 | 5,644,250 | 4,881,157 | +1.3% | +0.8% | −7.2% | −7.2% | −7.4% |
-| Neural networks (ONNX) | neural-onnx (2) | 7 | 4,683,384 | 3,463,113 | +2.2% | +2.4% | −5.9% | −5.7% | −6.0% |
+| Neural networks (ONNX) | neural-onnx (2) | 7 | 4,683,384 | 3,463,113 | +2.2% | +2.4% | −5.9% | −5.7% | −5.9% |
 | Files called .bin | bin-of-any-kind | 18 | 4,206,540 | 2,027,957 | +8.8% | +2.1% | −4.7% | −5.1% | −8.2% |
 | Files called .bin | bin-of-any-kind (2) | 19 | 5,397,565 | 3,263,263 | +3.6% | −2.9% | −7.7% | −7.7% | −8.5% |
 | HDF5 | hdf5 | 2 | 2,104,981 | 1,019,799 | same | same | −1.3% | −1.3% | −1.7% |
@@ -140,7 +140,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Neural networks, others | neural-others | 5 | 2,133,549 | 1,960,377 | +0.8% | −0.5% | −7.8% | −7.7% | −7.8% |
 | Neural networks, others | neural-others (2) | 1 | 37,094 | 10,906 | +10.8% | −1.8% | −3.8% | −3.8% | −13.1% |
 | Maps (shapefiles) | maps-shapes | 3 | 1,900,000 | 381,712 | +41.4% | +2.4% | −12.0% | −12.2% | −21.4% |
-| Maps (shapefiles) | maps-shapes (2) | 3 | 2,087,042 | 436,634 | +49.9% | +58.0% | +3.6% | −0.1% | +0.1% |
+| Maps (shapefiles) | maps-shapes (2) | 3 | 2,087,042 | 436,634 | +49.9% | +58.0% | +3.6% | −0.1% | −2.7% |
 | Parquet | parquet | 2 | 1,987,973 | 1,320,870 | +18.7% | +20.1% | −4.0% | −4.2% | −9.4% |
 | Parquet | parquet (2) | 3 | 1,152,652 | 832,163 | +5.9% | +3.5% | −2.6% | −2.6% | −8.1% |
 | Files called .dat | dat-of-any-kind | 11 | 4,340,260 | 830,825 | +23.8% | +18.4% | −3.1% | −3.8% | −19.2% |
@@ -262,7 +262,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | HDR, EXR | hdr-exr (2) | 1 | 1,463,672 | 917,563 | +25.2% | +14.1% | −9.6% | −9.6% | −14.7% |
 | JPEG | jpeg | 12 | 2,344,180 | 2,302,120 | +0.6% | −0.2% | −3.6% | −22.9% | −23.4% |
 | JPEG | jpeg (2) | 12 | 2,520,006 | 2,080,427 | +4.9% | −2.3% | −4.7% | −22.6% | −23.9% |
-| PCX, SGI | pcx-sgi | 5 | 1,233,351 | 69,968 | +23.0% | +15.8% | −1.2% | −1.1% | −14.5% |
+| PCX, SGI | pcx-sgi | 5 | 1,233,351 | 69,968 | +23.0% | +15.8% | −1.2% | −1.1% | −14.4% |
 | PCX, SGI | pcx-sgi (2) | 5 | 1,866,790 | 951,175 | +21.4% | +10.8% | −6.4% | −9.5% | −14.8% |
 | Camera RAW | camera-raw | 4 | 14,856,441 | 11,410,172 | +9.2% | −2.9% | −5.0% | −13.5% | −14.0% |
 | Camera RAW | camera-raw (2) | 4 | 11,808,228 | 11,028,381 | +2.3% | −2.1% | −2.2% | −4.8% | −4.9% |
@@ -292,7 +292,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Base64, hexadecimal | base64-hex (2) | 4 | 1,341,978 | 506,576 | +15.4% | +11.2% | −34.8% | −34.7% | −40.3% |
 | XAML, RESX | resx-xaml | 40 | 469,625 | 46,236 | +21.5% | −1.8% | −6.0% | −6.3% | −22.0% |
 | XAML, RESX | resx-xaml (2) | 40 | 514,259 | 172,193 | +6.9% | +0.2% | −41.5% | −41.5% | −52.2% |
-| Certificates, signatures | certificates | 5 | 1,287,647 | 434,975 | +9.6% | +55.9% | −12.7% | −12.8% | −13.0% |
+| Certificates, signatures | certificates | 5 | 1,287,647 | 434,975 | +9.6% | +55.9% | −12.7% | −12.8% | −13.1% |
 | Certificates, signatures | certificates (2) | 33 | 146,029 | 74,527 | +6.6% | +2.0% | −8.3% | −8.3% | −12.4% |
 | XML | xml | 16 | 1,230,078 | 85,731 | +37.2% | +1.1% | −13.7% | −14.0% | −32.7% |
 | XML | xml (2) | 39 | 1,241,591 | 148,512 | +26.7% | +3.8% | −3.5% | −3.7% | −21.7% |
@@ -353,7 +353,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Shaders | shaders | 40 | 702,931 | 213,886 | +12.1% | +0.4% | −17.3% | −21.1% | −31.0% |
 | Shaders | shaders (2) | 32 | 246,540 | 35,139 | +31.0% | +7.9% | −1.6% | −2.0% | −20.7% |
 | HTML | html | 27 | 1,241,477 | 221,975 | +25.4% | +0.1% | −5.7% | −6.1% | −19.6% |
-| HTML | html (2) | 30 | 1,324,086 | 243,797 | +21.7% | +5.0% | −10.2% | −10.5% | −24.8% |
+| HTML | html (2) | 30 | 1,324,086 | 243,797 | +21.7% | +5.0% | −10.2% | −10.5% | −24.7% |
 | Visual Basic | basic | 30 | 913,122 | 106,646 | +26.6% | +3.2% | −4.4% | −4.9% | −23.5% |
 | Visual Basic | basic (2) | 18 | 452,605 | 63,737 | +26.2% | −2.7% | −6.0% | −6.1% | −9.6% |
 | C++, headers | cpp-headers | 40 | 1,123,520 | 169,820 | +32.8% | +4.1% | −5.0% | −5.5% | −23.7% |
@@ -362,7 +362,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Shell, PowerShell, batch files | shell (2) | 40 | 432,772 | 91,420 | +20.2% | +1.1% | −2.7% | −2.9% | −14.8% |
 | Python | python | 40 | 503,770 | 105,656 | +24.5% | −0.2% | −5.6% | −5.9% | −21.4% |
 | Python | python (2) | 40 | 512,450 | 103,674 | +23.3% | +1.8% | −3.6% | −4.1% | −18.7% |
-| Source maps (.map) | source-maps | 12 | 1,289,895 | 172,624 | +36.9% | +21.8% | −1.7% | −2.3% | −20.4% |
+| Source maps (.map) | source-maps | 12 | 1,289,895 | 172,624 | +36.9% | +21.8% | −1.7% | −2.3% | −20.5% |
 | Source maps (.map) | source-maps (2) | 40 | 264,097 | 46,011 | +30.1% | +6.8% | −7.0% | −7.0% | −20.0% |
 | Interfaces (IDL, GIR) | interface-lists | 14 | 1,285,811 | 170,119 | +26.4% | +13.9% | −8.5% | −8.5% | −25.7% |
 | Interfaces (IDL, GIR) | interface-lists (2) | 40 | 631,889 | 69,768 | +22.5% | +9.7% | +0.2% | +0.2% | −16.6% |
@@ -431,7 +431,7 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | Windows libraries, ARM64 | dll-arm64 (2) | 2 | 406,472 | 94,851 | +34.5% | +17.6% | −2.7% | −5.9% | −17.2% |
 | Rust libraries | rust-libraries | 20 | 1,249,067 | 364,902 | +28.4% | +21.8% | −0.9% | −1.1% | −16.7% |
 | Rust libraries | rust-libraries (2) | 14 | 1,374,061 | 415,666 | +26.1% | +23.6% | +0.3% | +0.1% | −7.9% |
-| Linux libraries, RISC-V | so-riscv | 2 | 1,897,336 | 713,912 | +45.0% | +53.6% | +2.0% | −0.2% | +0.5% |
+| Linux libraries, RISC-V | so-riscv | 2 | 1,897,336 | 713,912 | +45.0% | +53.6% | +2.0% | −0.2% | −0.2% |
 | Linux libraries, RISC-V | so-riscv (2) | 9 | 694,744 | 103,071 | +33.0% | +27.9% | −2.4% | −2.7% | −16.9% |
 | Catalogues of Windows (.cat) | signatures | 22 | 1,279,283 | 292,110 | +6.5% | +26.5% | +0.6% | +0.3% | −2.0% |
 | Catalogues of Windows (.cat) | signatures (2) | 13 | 1,369,268 | 420,701 | +6.1% | +12.2% | +0.5% | +0.6% | −4.8% |
@@ -505,9 +505,9 @@ We collected the files on 27 and 28 December 2026 from installed programs, devel
 | MP4, MOV | mp4 (2) | 2 | 2,097,152 | 2,082,439 | −0.6% | −0.6% | −0.6% | −0.6% | −0.6% |
 | WebM, MKV | webm-mkv | 8 | 1,404,029 | 1,381,506 | +0.1% | −0.4% | −0.4% | −0.4% | −0.4% |
 | WebM, MKV | webm-mkv (2) | 4 | 2,790,341 | 2,119,442 | +0.1% | −0.1% | same | same | same |
-| Bink, USM | bik | 2 | 1,249,684 | 1,070,369 | +6.1% | +4.8% | +0.2% | same | +0.2% |
-| Bink, USM | bik (2) | 7 | 1,329,883 | 1,116,096 | +5.8% | +4.3% | −0.2% | −0.4% | −0.3% |
-| Not compressed (Y4M) | raw-video | 2 | 12,596,388 | 1,193,882 | +83.8% | +105.0% | +66.0% | +12.7% | +12.2% |
+| Bink, USM | bik | 2 | 1,249,684 | 1,070,369 | +6.1% | +4.8% | +0.2% | same | same |
+| Bink, USM | bik (2) | 7 | 1,329,883 | 1,116,096 | +5.8% | +4.3% | −0.2% | −0.4% | −0.4% |
+| Not compressed (Y4M) | raw-video | 2 | 12,596,388 | 1,193,882 | +83.8% | +105.0% | +66.0% | +12.7% | +12.6% |
 | Not compressed (Y4M) | raw-video (2) | 4 | 10,062,462 | 2,538,532 | +45.7% | +9.1% | +8.9% | −10.6% | −11.7% |
 
 </details>
@@ -529,13 +529,13 @@ Balanced makes 80 of them smaller than 7-Zip Ultra, Maximum 83.
 | Kind | Folder | Files | Bytes | 7-Zip Ultra | zstd | Fast | Balanced | Maximum | Ultra |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Music scores (MXL) | music-scores | 12 | 98,269 | 96,077 | −0.4% | same | −66.6% | −66.6% | −70.5% |
-| Music scores (MXL) | music-scores (2) | 12 | 1,599,808 | 1,576,888 | +1.2% | +0.4% | −30.9% | −74.7% | −74.1% |
+| Music scores (MXL) | music-scores (2) | 12 | 1,599,808 | 1,576,888 | +1.2% | +0.4% | −30.9% | −74.7% | −76.1% |
 | Music as text | music-xml-krn | 2 | 1,598,150 | 24,378 | +54.6% | +8.4% | −58.8% | −58.8% | −63.1% |
 | Music as text | music-xml-krn (2) | 12 | 222,054 | 53,118 | +22.7% | +7.3% | −3.3% | −3.3% | −23.4% |
-| OpenDocument | opendocument | 2 | 826,681 | 230,099 | +4.7% | +4.1% | −54.4% | −55.5% | −61.3% |
+| OpenDocument | opendocument | 2 | 826,681 | 230,099 | +4.7% | +4.1% | −54.4% | −55.5% | −61.2% |
 | OpenDocument | opendocument (2) | 3 | 1,048,251 | 979,980 | +3.3% | +2.4% | −9.6% | −54.4% | −60.3% |
 | PowerPoint up to 2003 | powerpoint-old | 3 | 1,598,976 | 1,175,397 | +2.2% | +1.4% | −28.4% | −37.4% | −40.8% |
-| PowerPoint up to 2003 | powerpoint-old (2) | 2 | 1,459,200 | 1,047,838 | +3.4% | +2.8% | −27.4% | −29.1% | −30.2% |
+| PowerPoint up to 2003 | powerpoint-old (2) | 2 | 1,459,200 | 1,047,838 | +3.4% | +2.8% | −27.4% | −29.1% | −29.9% |
 | Jupyter notebooks | notebooks | 4 | 1,599,259 | 1,043,552 | +1.0% | +0.8% | −29.1% | −37.6% | −48.3% |
 | Jupyter notebooks | notebooks (2) | 7 | 1,598,650 | 168,953 | +9.9% | +22.3% | −9.4% | −12.4% | −23.6% |
 | Outlook messages (.msg) | outlook-letters | 12 | 772,185 | 175,585 | +13.8% | +14.4% | −7.7% | −11.7% | −19.1% |
@@ -614,7 +614,7 @@ Balanced makes 80 of them smaller than 7-Zip Ultra, Maximum 83.
 | Molecules (PDB, SDF) | molecules | 6 | 1,596,831 | 251,621 | +73.8% | +36.7% | −0.7% | −4.2% | −38.5% |
 | Molecules (PDB, SDF) | molecules (2) | 11 | 512,589 | 61,841 | +63.2% | +10.5% | same | +0.5% | −32.5% |
 | TensorFlow Lite | neural-tflite | 4 | 1,572,166 | 1,160,701 | +1.3% | +4.5% | same | +0.1% | −0.8% |
-| TensorFlow Lite | neural-tflite (2) | 12 | 1,131,920 | 850,580 | +2.3% | +3.4% | −0.3% | same | −0.3% |
+| TensorFlow Lite | neural-tflite (2) | 12 | 1,131,920 | 850,580 | +2.3% | +3.4% | −0.3% | same | same |
 | Laser scans, packed (LAZ) | point-clouds-packed | 5 | 1,589,653 | 1,588,314 | +0.2% | same | same | same | same |
 | Laser scans, packed (LAZ) | point-clouds-packed (2) | 9 | 1,173,702 | 1,124,157 | +0.2% | same | same | same | same |
 | Apache Arrow | arrow | 12 | 1,309,918 | 215,450 | +8.2% | +4.0% | −0.9% | −1.0% | −2.5% |
@@ -691,9 +691,9 @@ Balanced makes 80 of them smaller than 7-Zip Ultra, Maximum 83.
 | Medical pictures (DICOM) | dicom | 8 | 1,599,556 | 392,101 | +30.6% | +2.2% | −8.9% | −9.0% | −15.8% |
 | Medical pictures (DICOM) | dicom (2) | 5 | 1,599,952 | 413,198 | +22.4% | −12.3% | −15.1% | −12.0% | −16.2% |
 | Photoshop | psd | 6 | 1,594,532 | 439,976 | +30.6% | +20.2% | −4.5% | −7.0% | −13.1% |
-| Photoshop | psd (2) | 2 | 958,386 | 163,449 | +22.7% | +60.8% | −1.4% | −1.4% | −1.3% |
+| Photoshop | psd (2) | 2 | 958,386 | 163,449 | +22.7% | +60.8% | −1.4% | −1.4% | −1.4% |
 | Textures (KTX2) | ktx2 | 4 | 1,409,756 | 1,410,096 | +0.2% | same | same | same | same |
-| Textures (KTX2) | ktx2 (2) | 7 | 869,976 | 722,154 | +5.7% | +3.0% | −1.4% | −1.5% | −1.4% |
+| Textures (KTX2) | ktx2 (2) | 7 | 869,976 | 722,154 | +5.7% | +3.0% | −1.4% | −1.5% | −1.5% |
 | AVIF | avif | 12 | 1,531,786 | 771,094 | +0.8% | +16.5% | same | same | −0.1% |
 | AVIF | avif (2) | 7 | 1,599,618 | 1,599,794 | +0.3% | same | same | same | same |
 | HEIC | heic | 4 | 1,599,796 | 1,572,428 | +0.2% | +0.1% | same | +0.1% | +0.1% |

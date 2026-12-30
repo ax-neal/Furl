@@ -17,7 +17,7 @@ Measured with Furl 1.7.0 on a PC with 12 cores.
 | | Fast | Balanced | Maximum | Ultra |
 |---|---:|---:|---:|---:|
 | Larger than with 7-Zip Ultra: public sets |  | 5 of 14 | 1 of 14 | 0 of 14 |
-| ... folders with a single kind of files |  | 71 of 339 | 55 of 339 | 8 of 339 |
+| ... folders with a single kind of files |  | 71 of 339 | 55 of 339 | 5 of 339 |
 | ... by more than 5% |  | 9 of 339 | 5 of 339 | 1 of 339 |
 | Larger than with zstd: folders with a single kind of files | 41 of 339 | 0 of 339 |  |  |
 | Longer than zstd to pack: public sets | 2 of 14 | 11 of 14 |  |  |
@@ -32,13 +32,13 @@ In the order in which it is worked on. A *folder* has a megabyte or two of a sin
 | What | Balanced | Maximum | Ultra | Plan |
 |---|---|---|---|---|
 | **Many programs in one folder or file** | vlc-3.0.21 +13.5%<br>another compiled project +1.6%<br>ubuntu-24.04.3.tar +1.0% |  |  | Libraries have code in common, but a block at Balanced only knows itself. Let blocks copy from each other: 4 to 10% in a first trial |
-| **A few megabytes of programs, databases, fonts and the like** | 29 folders, up to +7.2% (coff-objects) | 24 folders, up to +6.6% (coff-objects) | 2 folders, up to +0.2% (elf-objects (2)) | Since 1.7, Balanced uses the better search for up to 8 MB ([how](RESEARCH.md#a-few-megabytes-at-balanced-29-december)). Next: the same for up to 16 MB, and object files |
-| **Programs for ARM, RISC-V and WebAssembly** | 6 folders, up to +7.7% (webassembly) | 5 folders, up to +7.0% (webassembly) | 1 folder, +0.5% (so-riscv) | ARM64 got 5 to 7% smaller [in 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december), and small folders of all of these in 1.7. Next: the calls of RISC-V and WebAssembly |
+| **A few megabytes of programs, databases, fonts and the like** | 29 folders, up to +7.2% (coff-objects) | 24 folders, up to +6.6% (coff-objects) | 1 folder, +0.2% (elf-objects (2)) | Since 1.7, Balanced uses the better search for up to 8 MB ([how](RESEARCH.md#a-few-megabytes-at-balanced-29-december)). Next: the same for up to 16 MB, and object files |
+| **Programs for ARM, RISC-V and WebAssembly** | 6 folders, up to +7.7% (webassembly) | 5 folders, up to +7.0% (webassembly) |  | ARM64 got 5 to 7% smaller [in 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december), and small folders of all of these in 1.7. Next: the calls of RISC-V and WebAssembly |
 | **Old Office files** | 1 folder, +3.3% (word-old (2)) | 1 folder, +2.8% (word-old (2)) |  | Since 1.7, files full of screenshots are up to 20% smaller at Maximum ([why](RESEARCH.md#photographs)). Next: their parts of 512 bytes |
 | **Source code in one TAR file** | linux-6.12.tar +13.1%<br>Python as one TAR file +9.7% |  |  | What its files have in common lies megabytes apart. Something has to find that and spend less than 40 ns on a byte for everything ([tried so far](RESEARCH.md#what-was-still-missing-with-14)) |
-| **Games** | freedoom-0.13.0 +3.1%<br>4 folders, up to +1.4% (dds (2)) | 2 folders, up to +1.0% (game-levels) | 1 folder, +0.2% (bik) | Textures got 13 to 25% smaller at Maximum in a trial, and 8 to 17% at Ultra. That comes with version 6 of the format. Then pictures and levels in formats of their own |
+| **Games** | freedoom-0.13.0 +3.1%<br>4 folders, up to +1.4% (dds (2)) | 2 folders, up to +1.0% (game-levels) |  | Textures got 13 to 25% smaller at Maximum in a trial, and 8 to 17% at Ultra. That comes with version 6 of the format. Then pictures and levels in formats of their own |
 | **Packed already** | 5 folders, up to +0.9% (blender (2)) | 4 folders, up to +1.6% (jpeg-2000) | 3 folders, up to +1.6% (jpeg-2000) | GIF files get 23 to 38% smaller [with 1.6](RESEARCH.md#pictures-in-gif-files-28-december), as they are opened, and so is base64. Installers and CAB files: open what is DEFLATE in there. The rest is a tie, as nobody gets anything out of it |
-| **Video without compression** | 2 folders, up to +66.0% (raw-video) | 1 folder, +12.7% (raw-video) | 1 folder, +12.2% (raw-video) | Most of a picture stands in the one before it, which is often farther away than a block at Balanced sees. Then its three planes, brightness and two colours, each as a picture of its own |
+| **Video without compression** | 2 folders, up to +66.0% (raw-video) | 1 folder, +12.7% (raw-video) | 1 folder, +12.6% (raw-video) | Most of a picture stands in the one before it, which is often farther away than a block at Balanced sees. Then its three planes, brightness and two colours, each as a picture of its own |
 | **Numbers written as text** | stanford-dragon +3.8%<br>3 folders, up to +5.4% (csv) | stanford-dragon +2.5%<br>2 folders, up to +4.9% (csv) |  | Points, prices and measurements in letters: column by column, as [tables of binary numbers](RESEARCH.md#tables-of-numbers) go already |
 | **Compiled translations and dictionaries** | 5 folders, up to +11.5% (translations-qm (2)) | 2 folders, up to +2.9% (translations-mo (2)) |  | `.qm` files are full of text in UTF-16 whose high byte comes first, which Furl does not take for text |
 | **Small folders of text** | 14 folders, up to +7.2% (logs (2)) | 12 folders, up to +5.0% (logs (2)) |  | 1.6 packs little text in every way at the same time and takes the shortest, [up to 6% smaller](RESEARCH.md#little-text-goes-all-ways-28-december). Next: logs, where most is left |
@@ -52,12 +52,12 @@ In the order in which it is worked on. A *folder* has a megabyte or two of a sin
 Percent more (+) or less (−) than 7-Zip, at Balanced / Maximum / Ultra; "?" is not measured yet. [All folders](BENCHMARKS-KINDS.md), also those where Furl is ahead.
 
 <!-- evidence: larger-each -->
-- **A few megabytes of programs, databases, fonts and the like:** coff-objects +7.2 / +6.6 / −13.3, elf-objects (2) +5.5 / +5.5 / +0.2, coff-objects (2) +5.4 / +5.1 / −17.2, roms +3.8 / +3.4 / −6.0, maps-shapes (2) +3.6 / −0.1 / +0.1, android-dex +3.6 / +3.5 / −27.5, java-classes +2.7 / +2.4 / −18.4, java-classes (2) +2.7 / +2.2 / −23.1, android-dex (2) +2.5 / +2.2 / −11.1, java-modules +2.1 / +2.4 / −15.9, resources +2.2 / +2.1 / −19.2, python-bytecode (2) +1.9 / +1.4 / −23.2, ttf +1.1 / +0.8 / −6.3, ttf (2) +1.1 / +0.7 / −7.8, debug-symbols +1.0 / +0.2 / −11.1, time-zones +0.8 / +0.4 / −26.5, type-libraries (2) +0.7 / +0.4 / −16.7, bitmap-fonts (2) +0.7 / +0.3 / −9.3, signatures +0.6 / +0.3 / −2.0, signatures (2) +0.5 / +0.6 / −4.8, ttc +0.5 / +0.1 / −6.9, otf +0.4 / +0.3 / −8.8, otf (2) +0.4 / −0.2 / −12.3, resources (2) +0.4 / −0.2 / −16.8, rust-libraries (2) +0.3 / +0.1 / −7.9, static-libraries +0.3 / +0.2 / −13.2, ttc (2) +0.3 / −1.4 / −5.9, roms (2) +0.2 / +0.2 / −0.4, sqlite-made +0.1 / −1.0 / −23.0.
-- **Programs for ARM, RISC-V and WebAssembly:** webassembly +7.7 / +7.0 / −7.3, webassembly (2) +2.5 / +1.6 / −16.5, so-riscv +2.0 / −0.2 / +0.5, dll-arm64 +1.8 / +1.3 / −11.8, so-arm64 +0.9 / +0.3 / −14.8, so-arm64 (2) +0.8 / +0.5 / −10.3.
+- **A few megabytes of programs, databases, fonts and the like:** coff-objects +7.2 / +6.6 / −13.3, elf-objects (2) +5.5 / +5.5 / +0.2, coff-objects (2) +5.4 / +5.1 / −17.2, roms +3.8 / +3.4 / −6.0, maps-shapes (2) +3.6 / −0.1 / −2.7, android-dex +3.6 / +3.5 / −27.5, java-classes +2.7 / +2.4 / −18.4, java-classes (2) +2.7 / +2.2 / −23.1, android-dex (2) +2.5 / +2.2 / −11.1, java-modules +2.1 / +2.4 / −15.9, resources +2.2 / +2.1 / −19.2, python-bytecode (2) +1.9 / +1.4 / −23.2, ttf +1.1 / +0.8 / −6.3, ttf (2) +1.1 / +0.7 / −7.8, debug-symbols +1.0 / +0.2 / −11.1, time-zones +0.8 / +0.4 / −26.5, type-libraries (2) +0.7 / +0.4 / −16.7, bitmap-fonts (2) +0.7 / +0.3 / −9.3, signatures +0.6 / +0.3 / −2.0, signatures (2) +0.5 / +0.6 / −4.8, ttc +0.5 / +0.1 / −6.9, otf +0.4 / +0.3 / −8.8, otf (2) +0.4 / −0.2 / −12.3, resources (2) +0.4 / −0.2 / −16.8, rust-libraries (2) +0.3 / +0.1 / −7.9, static-libraries +0.3 / +0.2 / −13.2, ttc (2) +0.3 / −1.4 / −5.9, roms (2) +0.2 / +0.2 / −0.4, sqlite-made +0.1 / −1.0 / −23.0.
+- **Programs for ARM, RISC-V and WebAssembly:** webassembly +7.7 / +7.0 / −7.3, webassembly (2) +2.5 / +1.6 / −16.5, so-riscv +2.0 / −0.2 / −0.2, dll-arm64 +1.8 / +1.3 / −11.8, so-arm64 +0.9 / +0.3 / −14.8, so-arm64 (2) +0.8 / +0.5 / −10.3.
 - **Old Office files:** word-old (2) +3.3 / +2.8 / −15.1.
-- **Games:** dds (2) +1.4 / +0.5 / −7.6, game-levels +1.2 / +1.0 / −11.7, game-levels (2) +0.6 / −0.1 / −11.3, bik +0.2 / same / +0.2.
+- **Games:** dds (2) +1.4 / +0.5 / −7.6, game-levels +1.2 / +1.0 / −11.7, game-levels (2) +0.6 / −0.1 / −11.3, bik +0.2 / same / same.
 - **Packed already:** jpeg-2000 −0.2 / +1.6 / +1.6, blender (2) +0.9 / +0.9 / +0.9, spreadsheets (2) +0.8 / −82.0 / −83.5, blender +0.7 / +0.7 / +0.7, tiff +0.5 / same / −11.4, latex (2) +0.1 / +0.1 / −2.0.
-- **Video without compression:** raw-video +66.0 / +12.7 / +12.2, raw-video (2) +8.9 / −10.6 / −11.7.
+- **Video without compression:** raw-video +66.0 / +12.7 / +12.6, raw-video (2) +8.9 / −10.6 / −11.7.
 - **Numbers written as text:** csv +5.4 / +4.9 / −8.4, postscript +0.5 / same / −25.4, meshes +0.3 / +0.3 / −3.9.
 - **Compiled translations and dictionaries:** translations-qm (2) +11.5 / −0.6 / −18.2, translations-mo (2) +3.9 / +2.9 / −9.7, dictionaries +2.3 / +2.0 / −25.7, translations-qm +0.9 / −0.1 / −15.9, dictionaries (2) +0.5 / −3.9 / −12.4.
 - **Small folders of text:** logs (2) +7.2 / +5.0 / −33.0, toml-lock (2) +3.1 / +3.1 / −12.0, gpu-code (2) +2.1 / +1.8 / −19.1, assembler +2.0 / +1.6 / −22.9, tcl-lua (2) +1.4 / +0.9 / −15.8, csharp (2) +0.7 / +0.3 / −17.7, templates (2) +0.6 / +0.3 / −13.1, templates +0.6 / +0.3 / −15.0, qml +0.5 / +0.5 / −18.2, text-old-encodings (2) +0.5 / +0.5 / −22.8, build-files (2) +0.4 / +0.1 / −21.3, ini-inf (2) +0.2 / −0.1 / −18.3, interface-lists (2) +0.2 / +0.2 / −16.6, kotlin-swift (2) +0.1 / −0.2 / −15.1.
@@ -102,7 +102,7 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 | **Fast** `-1` | +9.0% · +6.4% | −21.4% · −16.2% | 0.66 · 0.50<br>0.49 · 0.45 | 95 · 71<br>8 · 7 | 241 · 384<br>181 · 270 |
 | **Balanced** `-2` | −7.2% · −5.8% | −33.1% · −25.8% | 1.47 · 1.00<br>0.84 · 0.49 | 43 · 36<br>5 · 6 | 404 · 520<br>241 · 366 |
 | **Maximum** `-3` | −16.3% · −18.1% | −39.6% · −35.5% | 4.06 · 3.85<br>1.18 · 0.95 | 16 · 9<br>3 · 3 | 605 · 680<br>315 · 467 |
-| **Ultra** `-4` | −27.0% · −23.2% | −47.4% · −39.5% | 6.00 · 6.60<br>3.36 · 2.06 | 10 · 5<br>1 · 1 | 487 · 669<br>245 · 386 |
+| **Ultra** `-4` | −27.4% · −23.2% | −47.6% · −39.5% | 8.39 · 7.45<br>3.12 · 2.04 | 8 · 5<br>1 · 1 | 651 · 747<br>249 · 386 |
 <!-- end -->
 
 **Next.** The last aims are from 26 December 2026.
@@ -113,7 +113,7 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 | **Fast** `-1` | It has kept its lead, and 1.6 makes mixed data another 6% smaller | Quicker than zstd both ways on all 14 public sets (now 12), smaller for all 339 kinds of files (now 298) | Beat default zstd on size and both times. Keep expensive probes out |
 | **Balanced** `-2` | 3 to 5% smaller archives: only for mixed data (6%), 1 to 2% for source code and programs. 25 to 40% less memory: a tenth to a quarter | Smaller than 7-Zip Ultra on 11 of 14 public sets (now 9) and for 270 of 339 kinds (now 268). At most 1.2 times the time of zstd to pack, in the mean with 12 cores (now 1.47) | Beat 7-Zip `-mx9` on size and match or beat default zstd on both times, for as many kinds of files as possible |
 | **Maximum** `-3` | 8 to 12% smaller archives: 8% for mixed data, 1 to 3% for the rest. 30 to 50% less memory: reached | 20% smaller than 7-Zip Ultra in the mean (now 16.3%), larger on none of the public sets (now 1). Unpacks as quickly as zstd in the mean (now 1.18 times its time) | Extend the size lead over 7-Zip and keep packing many times as fast. Unpacking stays quick: whoever gets the archive has not chosen the level |
-| **Ultra** `-4` | New with 1.6: source code 10 to 12% smaller than at Maximum, programs 5 to 9% | Silesia in 34.4 MB, a quarter more than PAQ8px (now 36.1, 31 % more), and smaller than ZPAQ at its strongest on every public set (now 6 of 9). Whatever is not made of small files unpacks at 100 MB/s (now 104 at least) | The same bytes on every processor. Unpacking in a time that people accept, and nobody gets it without having asked for it |
+| **Ultra** `-4` | New with 1.6: source code 10 to 12% smaller than at Maximum, programs 5 to 9% | Silesia in 34.4 MB, a quarter more than PAQ8px (now 36.1, 31 % more), and smaller than ZPAQ at its strongest on every public set (now 6 of 9). Whatever is not made of small files unpacks at 100 MB/s (now 87 at least) | The same bytes on every processor. Unpacking in a time that people accept, and nobody gets it without having asked for it |
 <!-- end -->
 
 ## Ultra
@@ -130,10 +130,10 @@ takes [more care behind the sort](RESEARCH.md#a-coder-that-weighs-27-december). 
 
 | | Ultra | Maximum | 7-Zip Ultra | Time: Ultra | Maximum | 7-Zip Ultra |
 |---|---:|---:|---:|---:|---:|---:|
-| Silesia, one file of 212 MB | 36.1 | 39.1 | 48.7 | 2.2 / 1.3 | 1.1 / 0.3 | 54 / 1.6 |
-| Python, a folder of 101 MB | 15.0 | 17.1 | 20.0 | 1.4 / 1.3 | 0.9 / 1.0 | 24 / 4.0 |
+| Silesia, one file of 212 MB | 36.1 | 39.1 | 48.7 | 3.5 / 1.4 | 1.1 / 0.3 | 54 / 1.6 |
+| Python, a folder of 101 MB | 15.0 | 17.1 | 20.0 | 1.9 / 1.2 | 0.9 / 1.0 | 24 / 4.0 |
 | Windows programs, 72 MB | 16.6 | 17.4 | 20.5 | 1.0 / 0.7 | 0.4 / 0.1 | 16 / 0.7 |
-| Packages, 260 MB | 98.2 | 108.5 | 228.3 | 10 / 5.7 | 6.1 / 2.0 | 23 / 3.1 |
+| Packages, 260 MB | 98.1 | 108.5 | 228.3 | 12 / 6.2 | 6.1 / 2.0 | 23 / 3.1 |
 
 The 339 folders with a single kind of files, in the mean: −20.2% against 7-Zip Ultra, −12.3% against Maximum.
 <!-- end -->
@@ -148,7 +148,7 @@ With fewer cores it takes longer: on one thread, source code takes four to six t
 | PAQ8px (v218; v206 for enwik8) | 27.5 | 15.8 | 81 / 82 hours |
 | cmix v21 | 28.3 | 14.6 | 173 / 177 hours |
 | ZPAQ at its strongest | 39.0 | 17.9 | 1.9 / 4.1 hours |
-| **Furl Ultra** | **36.1** | **24.5** | 11 / 6 seconds |
+| **Furl Ultra** | **36.1** | **22.7** | 17 / 7 seconds |
 | 7-Zip Ultra | 48.7 | 24.8 | 256 / 8 seconds |
 <!-- end -->
 

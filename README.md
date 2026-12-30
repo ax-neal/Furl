@@ -14,7 +14,7 @@ Furl is a file archiver for Windows and Linux. In the Windows app, **Furl** pack
 <!-- evidence: graph-overview -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img alt="Archive size and time per 1 GB. Furl Fast: size 257 MB, time to pack 1.52 s, time to unpack 1.49 s; Furl Balanced: size 218 MB, time to pack 3.39 s, time to unpack 2.56 s; Furl Maximum: size 197 MB, time to pack 9.34 s, time to unpack 3.63 s; Furl Ultra: size 172 MB, time to pack 13.8 s, time to unpack 10.3 s; zstd: size 326 MB, time to pack 2.30 s, time to unpack 3.06 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="docs/images/overview-light.svg">
+  <img alt="Archive size and time per 1 GB. Furl Fast: size 257 MB, time to pack 1.52 s, time to unpack 1.49 s; Furl Balanced: size 218 MB, time to pack 3.39 s, time to unpack 2.56 s; Furl Maximum: size 197 MB, time to pack 9.34 s, time to unpack 3.63 s; Furl Ultra: size 171 MB, time to pack 19.3 s, time to unpack 9.55 s; zstd: size 326 MB, time to pack 2.30 s, time to unpack 3.06 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="docs/images/overview-light.svg">
 </picture>
 <!-- end -->
 

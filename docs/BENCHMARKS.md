@@ -5,7 +5,7 @@ How Furl compares with 7-Zip and zstd in size, speed and memory. We extracted ev
 <!-- evidence: graph-overview -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/overview-dark.svg">
-  <img alt="Archive size and time per 1 GB. Furl Fast: size 257 MB, time to pack 1.52 s, time to unpack 1.49 s; Furl Balanced: size 218 MB, time to pack 3.39 s, time to unpack 2.56 s; Furl Maximum: size 197 MB, time to pack 9.34 s, time to unpack 3.63 s; Furl Ultra: size 172 MB, time to pack 13.8 s, time to unpack 10.3 s; zstd: size 326 MB, time to pack 2.30 s, time to unpack 3.06 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="images/overview-light.svg">
+  <img alt="Archive size and time per 1 GB. Furl Fast: size 257 MB, time to pack 1.52 s, time to unpack 1.49 s; Furl Balanced: size 218 MB, time to pack 3.39 s, time to unpack 2.56 s; Furl Maximum: size 197 MB, time to pack 9.34 s, time to unpack 3.63 s; Furl Ultra: size 171 MB, time to pack 19.3 s, time to unpack 9.55 s; zstd: size 326 MB, time to pack 2.30 s, time to unpack 3.06 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="images/overview-light.svg">
 </picture>
 <!-- end -->
 
@@ -35,7 +35,7 @@ There are two folders of most file types, with different files. We use the first
 <!-- evidence: graph-public -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra? 9,000 tiny files (JSON): Balanced −39%, Maximum −40%, Ultra −53%; Recorded sounds (WAV): Balanced −37%, Maximum −37%, Ultra −37%; Photographs (PNG): Balanced −11%, Maximum −20%, Ultra −22%; A large table of numbers: Balanced −10%, Maximum −17%, Ultra −37%; A neural network: Balanced −7%, Maximum −7%, Ultra −7%; Log files of servers: Balanced −6%, Maximum −15%, Ultra −52%; PDF and Office files: Balanced −4%, Maximum −22%, Ultra −28%; Wikipedia as text: Balanced −1%, Maximum −7%, Ultra −1%; Photographs (JPEG): Balanced −0.7%, Maximum −24%, Ultra −24%; A system, Ubuntu: Balanced +1%, Maximum −17%, Ultra −22%; A game: Balanced +3%, Maximum −4%, Ultra −16%; A 3D scan: Balanced +4%, Maximum +2%, Ultra −27%; Source code of Linux: Balanced +13%, Maximum −2%, Ultra −19%; A program with its libraries: Balanced +13%, Maximum −7%, Ultra −10%" src="images/public-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? 9,000 tiny files (JSON): Balanced −39%, Maximum −40%, Ultra −53%; Recorded sounds (WAV): Balanced −37%, Maximum −37%, Ultra −37%; Photographs (PNG): Balanced −11%, Maximum −20%, Ultra −22%; A large table of numbers: Balanced −10%, Maximum −17%, Ultra −37%; A neural network: Balanced −7%, Maximum −7%, Ultra −7%; Log files of servers: Balanced −6%, Maximum −15%, Ultra −52%; PDF and Office files: Balanced −4%, Maximum −22%, Ultra −28%; Wikipedia as text: Balanced −1%, Maximum −7%, Ultra −9%; Photographs (JPEG): Balanced −0.7%, Maximum −24%, Ultra −24%; A system, Ubuntu: Balanced +1%, Maximum −17%, Ultra −22%; A game: Balanced +3%, Maximum −4%, Ultra −16%; A 3D scan: Balanced +4%, Maximum +2%, Ultra −27%; Source code of Linux: Balanced +13%, Maximum −2%, Ultra −19%; A program with its libraries: Balanced +13%, Maximum −7%, Ultra −10%" src="images/public-light.svg">
 </picture>
 <!-- end -->
 
@@ -46,7 +46,7 @@ Others made and published these datasets, so you can download them and check our
 <!-- evidence: graph-memory -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/memory-dark.svg">
-  <img alt="Memory usage. Furl Fast: to pack 241 MB, to unpack 181 MB; Furl Balanced: to pack 404 MB, to unpack 241 MB; Furl Maximum: to pack 605 MB, to unpack 315 MB; Furl Ultra: to pack 487 MB, to unpack 245 MB; zstd: to pack 76.2 MB, to unpack 13.3 MB; 7-Zip: to pack 599 MB, to unpack 159 MB; 7-Zip Ultra: to pack 1,151 MB, to unpack 158 MB" src="images/memory-light.svg">
+  <img alt="Memory usage. Furl Fast: to pack 241 MB, to unpack 181 MB; Furl Balanced: to pack 404 MB, to unpack 241 MB; Furl Maximum: to pack 605 MB, to unpack 315 MB; Furl Ultra: to pack 651 MB, to unpack 249 MB; zstd: to pack 76.2 MB, to unpack 13.3 MB; 7-Zip: to pack 599 MB, to unpack 159 MB; 7-Zip Ultra: to pack 1,151 MB, to unpack 158 MB" src="images/memory-light.svg">
 </picture>
 <!-- end -->
 
@@ -92,7 +92,7 @@ Our own sets, with Furl 1.7.0, 7-Zip 26.06 and zstd 1.5.7.
 <!-- evidence: graph-own -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra? Sounds of games and programs: Balanced −25%, Maximum −25%, Ultra −25%; A large project in Rust: Balanced −17%, Maximum −19%, Ultra −22%; Windows programs as one TAR file: Balanced −17%, Maximum −26%, Ultra −30%; Sounds and photographs as one TAR file: Balanced −16%, Maximum −35%, Ultra −35%; Sounds and photographs: Balanced −11%, Maximum −31%, Ultra −31%; Python's source code: Balanced −11%, Maximum −14%, Ultra −25%; Silesia, one large file: Balanced −9%, Maximum −20%, Ultra −26%; Windows programs: Balanced −5%, Maximum −15%, Ultra −19%; 166 kinds of files in one folder: Balanced −4%, Maximum −11%, Ultra −15%; 173 kinds of files in one folder: Balanced −4%, Maximum −12%, Ultra −15%; Packages: Balanced −4%, Maximum −52%, Ultra −57%; Go's source code: Balanced −3%, Maximum −3%, Ultra −17%; Other packages: Balanced −0.7%, Maximum −40%, Ultra −47%; Other photographs: Balanced −0.3%, Maximum −21%, Ultra −21%; Another project in Rust: Balanced +2%, Maximum −0.7%, Ultra −8%; Python's source code as one TAR file: Balanced +10%, Maximum −14%, Ultra −24%" src="images/own-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? Sounds of games and programs: Balanced −25%, Maximum −25%, Ultra −25%; A large project in Rust: Balanced −17%, Maximum −19%, Ultra −23%; Windows programs as one TAR file: Balanced −17%, Maximum −26%, Ultra −30%; Sounds and photographs as one TAR file: Balanced −16%, Maximum −35%, Ultra −35%; Sounds and photographs: Balanced −11%, Maximum −31%, Ultra −31%; Python's source code: Balanced −11%, Maximum −14%, Ultra −25%; Silesia, one large file: Balanced −9%, Maximum −20%, Ultra −26%; Windows programs: Balanced −5%, Maximum −15%, Ultra −19%; 166 kinds of files in one folder: Balanced −4%, Maximum −11%, Ultra −15%; 173 kinds of files in one folder: Balanced −4%, Maximum −12%, Ultra −15%; Packages: Balanced −4%, Maximum −52%, Ultra −57%; Go's source code: Balanced −3%, Maximum −3%, Ultra −17%; Other packages: Balanced −0.7%, Maximum −40%, Ultra −47%; Other photographs: Balanced −0.3%, Maximum −21%, Ultra −21%; Another project in Rust: Balanced +2%, Maximum −0.7%, Ultra −8%; Python's source code as one TAR file: Balanced +10%, Maximum −14%, Ultra −24%" src="images/own-light.svg">
 </picture>
 <!-- end -->
 
@@ -114,7 +114,7 @@ The well-known mix of texts, tables, programs and pictures as one TAR file.
 | Furl -1 | 54,220,878 | 25.58% | 0.146 / 0.148 s | 1,452 | 0.091 / 0.094 s | 2,329 | 207 / 270 MB |
 | **Furl -2** (default) | 44,506,251 | 21.00% | 0.303 / 0.312 s | 699 | 0.197 / 0.198 s | 1,076 | 687 / 497 MB |
 | Furl -3 | 39,057,427 | 18.43% | 1.070 / 1.082 s | 198 | 0.335 / 0.343 s | 633 | 1,033 / 805 MB |
-| Furl -4 | 36,140,514 | 17.05% | 2.236 / 2.248 s | 95 | 1.318 / 1.367 s | 161 | 1,162 / 563 MB |
+| Furl -4 | 36,140,516 | 17.05% | 3.503 / 3.692 s | 61 | 1.417 / 1.443 s | 150 | 979 / 586 MB |
 | zstd (default, -3) | 66,218,492 | 31.24% | 0.259 / 0.264 s | 818 | 0.215 / 0.218 s | 986 | 96 / 11 MB |
 | zstd -T0 | 66,218,492 | 31.24% | 0.188 / 0.198 s | 1,127 | 0.215 / 0.219 s | 986 | 195 / 11 MB |
 | zstd -1 | 73,292,293 | 34.58% | 0.143 / 0.144 s | 1,482 | 0.186 / 0.187 s | 1,140 | 34 / 9 MB |
@@ -139,7 +139,7 @@ Of version 3.12.4.
 | Furl -1 | 22,012,119 | 21.79% | 0.168 / 0.172 s | 601 | 0.926 / 1.073 s | 109 | 273 / 284 MB |
 | **Furl -2** (default) | 17,875,137 | 17.70% | 0.597 / 0.601 s | 169 | 1.008 / 1.028 s | 100 | 704 / 404 MB |
 | Furl -3 | 17,122,251 | 16.95% | 0.929 / 0.939 s | 109 | 1.044 / 1.105 s | 97 | 628 / 567 MB |
-| Furl -4 | 14,983,004 | 14.83% | 1.424 / 1.463 s | 71 | 1.338 / 1.369 s | 75 | 624 / 377 MB |
+| Furl -4 | 14,983,002 | 14.83% | 1.946 / 2.022 s | 52 | 1.235 / 1.256 s | 82 | 750 / 372 MB |
 | tar + zstd (default, -3) | 26,524,223 | 26.26% | 0.541 / 0.550 s | 187 | 2.124 / 2.319 s | 48 | 81 / 16 MB |
 | tar + zstd -T0 | 26,524,223 | 26.26% | 0.549 / 0.564 s | 184 | 2.040 / 2.334 s | 50 | 127 / 16 MB |
 | tar + zstd -1 | 28,484,886 | 28.20% | 0.511 / 0.522 s | 198 | 2.051 / 2.247 s | 49 | 33 / 15 MB |
@@ -164,7 +164,7 @@ Of version 3.12.4.
 | Furl -1 | 231,835,738 | 89.18% | 0.219 / 0.230 s | 1,187 | 0.198 / 0.202 s | 1,313 | 542 / 477 MB |
 | **Furl -2** (default) | 219,699,055 | 84.51% | 0.544 / 0.561 s | 478 | 0.321 / 0.338 s | 810 | 803 / 754 MB |
 | Furl -3 | 108,505,036 | 41.74% | 6.099 / 6.204 s | 43 | 2.036 / 2.060 s | 128 | 1,781 / 1,355 MB |
-| Furl -4 | 98,180,465 | 37.77% | 10.299 / 10.368 s | 25 | 5.685 / 5.717 s | 46 | 1,732 / 1,162 MB |
+| Furl -4 | 98,119,929 | 37.74% | 12.361 / 12.573 s | 21 | 6.167 / 6.336 s | 42 | 2,390 / 1,153 MB |
 | tar + zstd (default, -3) | 236,523,062 | 90.98% | 0.387 / 0.399 s | 672 | 0.545 / 0.590 s | 477 | 102 / 16 MB |
 | tar + zstd -T0 | 236,523,062 | 90.98% | 0.396 / 0.415 s | 656 | 0.527 / 0.534 s | 493 | 186 / 16 MB |
 | tar + zstd -1 | 244,791,485 | 94.16% | 0.345 / 0.361 s | 754 | 0.496 / 0.529 s | 524 | 34 / 15 MB |
@@ -189,7 +189,7 @@ Of version 3.12.4.
 | Furl -1 | 20,829,660 | 28.87% | 0.111 / 0.112 s | 650 | 0.075 / 0.076 s | 962 | 267 / 240 MB |
 | **Furl -2** (default) | 19,485,763 | 27.01% | 0.143 / 0.145 s | 504 | 0.098 / 0.102 s | 736 | 279 / 319 MB |
 | Furl -3 | 17,385,835 | 24.10% | 0.425 / 0.445 s | 170 | 0.097 / 0.099 s | 744 | 459 / 321 MB |
-| Furl -4 | 16,571,603 | 22.97% | 1.009 / 1.099 s | 71 | 0.667 / 0.699 s | 108 | 461 / 233 MB |
+| Furl -4 | 16,571,603 | 22.97% | 1.004 / 1.147 s | 72 | 0.690 / 0.703 s | 105 | 459 / 241 MB |
 | tar + zstd (default, -3) | 31,680,159 | 43.91% | 0.137 / 0.141 s | 527 | 0.113 / 0.121 s | 638 | 99 / 16 MB |
 | tar + zstd -T0 | 31,680,159 | 43.91% | 0.139 / 0.144 s | 519 | 0.098 / 0.108 s | 736 | 113 / 16 MB |
 | tar + zstd -1 | 35,558,240 | 49.29% | 0.107 / 0.110 s | 674 | 0.095 / 0.100 s | 759 | 34 / 15 MB |
@@ -214,7 +214,7 @@ Of version 3.12.4.
 | Furl -1 | 30,254,228 | 60.66% | 0.071 / 0.073 s | 703 | 0.074 / 0.077 s | 674 | 188 / 117 MB |
 | **Furl -2** (default) | 30,219,064 | 60.58% | 0.082 / 0.084 s | 608 | 0.074 / 0.075 s | 674 | 189 / 120 MB |
 | Furl -3 | 23,274,768 | 46.66% | 0.512 / 0.521 s | 97 | 0.309 / 0.312 s | 161 | 314 / 162 MB |
-| Furl -4 | 23,265,404 | 46.64% | 0.509 / 0.516 s | 98 | 0.309 / 0.312 s | 161 | 317 / 165 MB |
+| Furl -4 | 23,265,404 | 46.64% | 0.508 / 0.515 s | 98 | 0.295 / 0.299 s | 169 | 311 / 163 MB |
 | tar + zstd (default, -3) | 41,580,732 | 83.36% | 0.113 / 0.118 s | 441 | 0.126 / 0.139 s | 396 | 97 / 16 MB |
 | tar + zstd -T0 | 41,580,732 | 83.36% | 0.115 / 0.123 s | 434 | 0.121 / 0.124 s | 412 | 99 / 16 MB |
 | tar + zstd -1 | 42,072,075 | 84.35% | 0.079 / 0.082 s | 631 | 0.120 / 0.124 s | 416 | 34 / 15 MB |
@@ -239,7 +239,7 @@ With everything the compiler left there. 7-Zip Ultra ran with 12 threads, becaus
 | Furl -1 | 1,202,509,023 | 20.46% | 3.692 / 7.962 s | 1,592 | 5.489 / 5.491 s | 1,071 | 1,357 / 1,085 MB |
 | **Furl -2** (default) | 782,456,299 | 13.31% | 13.007 / 13.025 s | 452 | 7.223 / 7.287 s | 814 | 1,614 / 2,230 MB |
 | Furl -3 | 762,773,620 | 12.98% | 23.097 / 23.097 s | 254 | 7.054 / 7.054 s | 833 | 2,213 / 2,207 MB |
-| Furl -4 | 734,308,248 | 12.49% | 56.525 / 56.525 s | 104 | 26.429 / 26.429 s | 222 | 2,447 / 2,046 MB |
+| Furl -4 | 733,762,023 | 12.48% | 56.730 / 56.730 s | 104 | 25.579 / 25.579 s | 230 | 2,736 / 2,011 MB |
 | tar + zstd (default, -3) | 1,679,875,362 | 28.58% | 8.926 / 8.951 s | 658 | 22.385 / 23.456 s | 263 | 105 / 16 MB |
 | tar + zstd -T0 | 1,679,875,362 | 28.58% | 8.882 / 8.896 s | 662 | 17.280 / 18.796 s | 340 | 173 / 16 MB |
 | tar + zstd -1 | 1,882,642,992 | 32.03% | 8.169 / 8.181 s | 719 | 18.585 / 19.455 s | 316 | 37 / 15 MB |
@@ -264,7 +264,7 @@ The same files as above.
 | Furl -1 | 24,701,826 | 23.60% | 0.071 / 0.073 s | 1,474 | 0.048 / 0.050 s | 2,181 | 126 / 151 MB |
 | **Furl -2** (default) | 22,058,728 | 21.07% | 0.173 / 0.178 s | 605 | 0.104 / 0.105 s | 1,007 | 466 / 221 MB |
 | Furl -3 | 17,333,787 | 16.56% | 0.952 / 0.971 s | 110 | 0.190 / 0.202 s | 551 | 692 / 659 MB |
-| Furl -4 | 15,182,080 | 14.50% | 1.522 / 1.589 s | 69 | 0.848 / 0.851 s | 123 | 639 / 463 MB |
+| Furl -4 | 15,182,084 | 14.50% | 2.029 / 2.067 s | 52 | 0.902 / 0.922 s | 116 | 757 / 460 MB |
 | zstd (default, -3) | 26,524,475 | 25.34% | 0.128 / 0.132 s | 818 | 0.100 / 0.101 s | 1,047 | 88 / 11 MB |
 | zstd -T0 | 26,524,475 | 25.34% | 0.081 / 0.085 s | 1,292 | 0.099 / 0.101 s | 1,057 | 147 / 11 MB |
 | zstd -1 | 28,483,538 | 27.21% | 0.073 / 0.075 s | 1,434 | 0.088 / 0.089 s | 1,190 | 31 / 9 MB |
@@ -289,7 +289,7 @@ The same files as above.
 | Furl -1 | 20,918,530 | 28.99% | 0.090 / 0.095 s | 802 | 0.064 / 0.065 s | 1,127 | 172 / 164 MB |
 | **Furl -2** (default) | 19,555,542 | 27.11% | 0.121 / 0.123 s | 596 | 0.085 / 0.087 s | 849 | 178 / 244 MB |
 | Furl -3 | 17,404,290 | 24.12% | 0.434 / 0.456 s | 166 | 0.088 / 0.090 s | 820 | 452 / 302 MB |
-| Furl -4 | 16,600,226 | 23.01% | 1.014 / 1.110 s | 71 | 0.640 / 0.656 s | 113 | 457 / 198 MB |
+| Furl -4 | 16,600,226 | 23.01% | 1.155 / 1.188 s | 62 | 0.829 / 0.853 s | 87 | 457 / 197 MB |
 | zstd (default, -3) | 31,680,151 | 43.91% | 0.113 / 0.122 s | 638 | 0.091 / 0.092 s | 793 | 97 / 11 MB |
 | zstd -T0 | 31,680,151 | 43.91% | 0.077 / 0.080 s | 937 | 0.091 / 0.092 s | 793 | 122 / 11 MB |
 | zstd -1 | 35,558,194 | 49.29% | 0.062 / 0.064 s | 1,164 | 0.082 / 0.083 s | 880 | 32 / 9 MB |
@@ -314,7 +314,7 @@ The same files as above.
 | Furl -1 | 30,422,691 | 60.97% | 0.065 / 0.067 s | 768 | 0.054 / 0.055 s | 924 | 142 / 122 MB |
 | **Furl -2** (default) | 30,312,792 | 60.75% | 0.075 / 0.077 s | 665 | 0.055 / 0.057 s | 907 | 132 / 126 MB |
 | Furl -3 | 23,276,993 | 46.65% | 0.523 / 0.528 s | 95 | 0.296 / 0.299 s | 169 | 308 / 187 MB |
-| Furl -4 | 23,267,111 | 46.63% | 0.527 / 0.537 s | 95 | 0.298 / 0.305 s | 167 | 306 / 186 MB |
+| Furl -4 | 23,267,111 | 46.63% | 0.518 / 0.527 s | 96 | 0.292 / 0.297 s | 171 | 306 / 186 MB |
 | zstd (default, -3) | 41,576,626 | 83.32% | 0.079 / 0.087 s | 632 | 0.047 / 0.049 s | 1,062 | 105 / 11 MB |
 | zstd -T0 | 41,576,626 | 83.32% | 0.064 / 0.065 s | 780 | 0.047 / 0.048 s | 1,062 | 107 / 11 MB |
 | zstd -1 | 42,045,933 | 84.26% | 0.040 / 0.041 s | 1,247 | 0.044 / 0.044 s | 1,134 | 35 / 9 MB |
@@ -339,7 +339,7 @@ With its tests; not used for choosing methods.
 | Furl -1 | 22,943,433 | 18.00% | 0.263 / 0.268 s | 485 | 2.931 / 3.144 s | 43 | 329 / 372 MB |
 | **Furl -2** (default) | 19,383,872 | 15.20% | 0.671 / 0.680 s | 190 | 3.048 / 3.199 s | 42 | 702 / 452 MB |
 | Furl -3 | 19,266,953 | 15.11% | 0.904 / 0.905 s | 141 | 3.019 / 3.094 s | 42 | 709 / 505 MB |
-| Furl -4 | 16,611,082 | 13.03% | 1.399 / 1.407 s | 91 | 3.290 / 3.343 s | 39 | 577 / 312 MB |
+| Furl -4 | 16,611,078 | 13.03% | 2.464 / 2.473 s | 52 | 2.910 / 2.915 s | 44 | 737 / 314 MB |
 | tar + zstd (default, -3) | 27,920,237 | 21.90% | 1.183 / 1.206 s | 108 | 5.359 / 5.689 s | 24 | 79 / 16 MB |
 | tar + zstd -T0 | 27,920,237 | 21.90% | 1.173 / 1.189 s | 109 | 5.087 / 5.286 s | 25 | 147 / 16 MB |
 | tar + zstd -1 | 31,096,569 | 24.39% | 1.154 / 1.168 s | 110 | 5.168 / 5.440 s | 25 | 32 / 15 MB |
@@ -364,7 +364,7 @@ For .NET, Java and Rust; not used for choosing methods.
 | Furl -1 | 107,778,606 | 76.99% | 0.137 / 0.141 s | 1,022 | 0.121 / 0.124 s | 1,157 | 396 / 303 MB |
 | **Furl -2** (default) | 103,575,541 | 73.98% | 0.261 / 0.263 s | 536 | 0.159 / 0.165 s | 880 | 586 / 439 MB |
 | Furl -3 | 62,780,701 | 44.84% | 3.129 / 3.137 s | 45 | 0.981 / 0.986 s | 143 | 1,461 / 1,060 MB |
-| Furl -4 | 55,753,803 | 39.83% | 5.463 / 5.507 s | 26 | 3.531 / 3.551 s | 40 | 1,412 / 756 MB |
+| Furl -4 | 55,753,049 | 39.82% | 6.048 / 6.068 s | 23 | 3.469 / 3.499 s | 40 | 1,594 / 751 MB |
 | tar + zstd (default, -3) | 108,571,751 | 77.55% | 0.230 / 0.231 s | 609 | 0.337 / 0.340 s | 415 | 102 / 16 MB |
 | tar + zstd -T0 | 108,571,751 | 77.55% | 0.245 / 0.253 s | 571 | 0.330 / 0.342 s | 424 | 169 / 16 MB |
 | tar + zstd -1 | 110,281,474 | 78.77% | 0.204 / 0.213 s | 686 | 0.323 / 0.329 s | 433 | 34 / 15 MB |
@@ -389,7 +389,7 @@ JPEG; not used for choosing methods.
 | Furl -1 | 37,928,728 | 97.04% | 0.059 / 0.060 s | 662 | 0.082 / 0.087 s | 477 | 177 / 116 MB |
 | **Furl -2** (default) | 37,875,244 | 96.90% | 0.074 / 0.076 s | 528 | 0.082 / 0.085 s | 477 | 176 / 124 MB |
 | Furl -3 | 30,115,815 | 77.05% | 0.556 / 0.556 s | 70 | 0.372 / 0.374 s | 105 | 224 / 163 MB |
-| Furl -4 | 30,112,284 | 77.04% | 0.556 / 0.565 s | 70 | 0.361 / 0.365 s | 108 | 229 / 162 MB |
+| Furl -4 | 30,112,282 | 77.04% | 0.550 / 0.555 s | 71 | 0.358 / 0.361 s | 109 | 226 / 162 MB |
 | tar + zstd (default, -3) | 38,281,310 | 97.94% | 0.095 / 0.099 s | 411 | 0.156 / 0.158 s | 251 | 81 / 16 MB |
 | tar + zstd -T0 | 38,281,310 | 97.94% | 0.097 / 0.104 s | 403 | 0.144 / 0.150 s | 271 | 82 / 16 MB |
 | tar + zstd -1 | 38,527,072 | 98.57% | 0.075 / 0.077 s | 521 | 0.146 / 0.154 s | 268 | 33 / 15 MB |
@@ -414,7 +414,7 @@ WAV files; not used for choosing methods.
 | Furl -1 | 25,424,851 | 42.14% | 0.108 / 0.111 s | 559 | 0.108 / 0.116 s | 559 | 197 / 97 MB |
 | **Furl -2** (default) | 25,396,379 | 42.09% | 0.122 / 0.124 s | 495 | 0.105 / 0.106 s | 575 | 215 / 99 MB |
 | Furl -3 | 25,330,533 | 41.98% | 0.445 / 0.463 s | 136 | 0.133 / 0.134 s | 454 | 205 / 95 MB |
-| Furl -4 | 25,324,465 | 41.97% | 1.004 / 1.040 s | 60 | 0.225 / 0.225 s | 268 | 194 / 100 MB |
+| Furl -4 | 25,324,905 | 41.97% | 0.997 / 1.000 s | 61 | 0.212 / 0.214 s | 285 | 207 / 100 MB |
 | tar + zstd (default, -3) | 46,351,648 | 76.82% | 0.124 / 0.126 s | 487 | 0.192 / 0.208 s | 314 | 98 / 16 MB |
 | tar + zstd -T0 | 46,351,648 | 76.82% | 0.118 / 0.125 s | 511 | 0.180 / 0.187 s | 335 | 100 / 16 MB |
 | tar + zstd -1 | 46,946,576 | 77.81% | 0.100 / 0.103 s | 603 | 0.175 / 0.184 s | 345 | 34 / 15 MB |
@@ -439,7 +439,7 @@ Not used for choosing methods. 7-Zip Ultra ran with 12 threads.
 | Furl -1 | 841,747,750 | 22.70% | 2.705 / 5.732 s | 1,371 | 3.963 / 4.177 s | 936 | 1,305 / 809 MB |
 | **Furl -2** (default) | 547,262,780 | 14.76% | 9.691 / 9.711 s | 383 | 5.230 / 5.237 s | 709 | 1,249 / 1,435 MB |
 | Furl -3 | 534,892,349 | 14.43% | 17.608 / 17.608 s | 211 | 5.086 / 5.086 s | 729 | 2,136 / 1,491 MB |
-| Furl -4 | 495,937,255 | 13.38% | 42.112 / 42.112 s | 88 | 24.886 / 24.886 s | 149 | 2,384 / 1,345 MB |
+| Furl -4 | 495,868,334 | 13.37% | 42.060 / 42.060 s | 88 | 24.738 / 24.738 s | 150 | 2,573 / 1,354 MB |
 | tar + zstd (default, -3) | 985,338,137 | 26.57% | 5.888 / 5.894 s | 630 | 11.072 / 11.226 s | 335 | 99 / 16 MB |
 | tar + zstd -T0 | 985,338,137 | 26.57% | 5.791 / 5.852 s | 640 | 10.212 / 10.322 s | 363 | 162 / 17 MB |
 | tar + zstd -1 | 1,116,111,519 | 30.10% | 5.508 / 5.541 s | 673 | 10.752 / 11.165 s | 345 | 36 / 15 MB |
@@ -464,7 +464,7 @@ We use these to find out where Furl can get better.
 | Furl -1 | 122,598,478 | 43.97% | 0.319 / 0.322 s | 874 | 0.683 / 0.716 s | 408 | 579 / 435 MB |
 | **Furl -2** (default) | 111,113,347 | 39.85% | 0.829 / 0.844 s | 336 | 0.807 / 0.920 s | 345 | 1,020 / 743 MB |
 | Furl -3 | 102,151,041 | 36.64% | 2.892 / 2.991 s | 96 | 0.987 / 0.994 s | 282 | 1,020 / 996 MB |
-| Furl -4 | 98,073,063 | 35.18% | 5.436 / 5.449 s | 51 | 3.121 / 3.256 s | 89 | 920 / 743 MB |
+| Furl -4 | 98,062,617 | 35.17% | 6.698 / 6.773 s | 42 | 3.127 / 3.165 s | 89 | 1,421 / 738 MB |
 | tar + zstd (default, -3) | 134,703,832 | 48.31% | 0.687 / 0.709 s | 406 | 1.974 / 2.086 s | 141 | 95 / 16 MB |
 | tar + zstd -T0 | 134,703,832 | 48.31% | 0.693 / 0.708 s | 402 | 1.830 / 2.097 s | 152 | 165 / 16 MB |
 | tar + zstd -1 | 144,777,916 | 51.93% | 0.626 / 0.648 s | 445 | 1.961 / 2.147 s | 142 | 37 / 15 MB |
@@ -489,7 +489,7 @@ The same kinds, but other files. Not used for choosing methods.
 | Furl -1 | 116,867,650 | 47.42% | 0.291 / 0.297 s | 847 | 0.647 / 0.781 s | 381 | 542 / 376 MB |
 | **Furl -2** (default) | 106,968,102 | 43.41% | 0.770 / 0.773 s | 320 | 0.645 / 0.752 s | 382 | 1,022 / 684 MB |
 | Furl -3 | 99,054,751 | 40.19% | 3.014 / 3.027 s | 82 | 0.936 / 0.937 s | 263 | 974 / 836 MB |
-| Furl -4 | 95,016,328 | 38.56% | 5.293 / 5.330 s | 47 | 3.109 / 3.211 s | 79 | 1,041 / 639 MB |
+| Furl -4 | 95,016,326 | 38.56% | 5.715 / 5.834 s | 43 | 3.678 / 3.722 s | 67 | 1,232 / 638 MB |
 | tar + zstd (default, -3) | 128,155,018 | 52.00% | 0.609 / 0.620 s | 405 | 1.602 / 1.723 s | 154 | 98 / 16 MB |
 | tar + zstd -T0 | 128,155,018 | 52.00% | 0.635 / 0.643 s | 388 | 1.542 / 1.760 s | 160 | 165 / 16 MB |
 | tar + zstd -1 | 135,214,391 | 54.87% | 0.568 / 0.569 s | 434 | 1.484 / 1.613 s | 166 | 36 / 15 MB |
@@ -613,6 +613,7 @@ The Silesia files (212 MB), best of three runs with version 1.5.
 ## How we measured
 
 - **PC:** Ryzen 9 3900X (12 cores, 24 threads), 32 GB DDR4-2133, SATA SSD, Windows 11. The virus scanner was off, and nobody was using the PC.
+- **Ultra** was measured again after a late change. By then, the PC had 16 GB DDR4-3200, which makes Furl about 6% faster. So the times for Ultra are a little better than they would be next to the others. The sizes don't depend on the PC.
 - **Times** cover each program from start to finish, with the files already in the system's cache. The programs took turns. Fast ones ran five to nine times, slower ones one to four times.
 - **Settings:** 7-Zip Ultra is `-mx9`. Everything else runs with its defaults. zstd only handles single files, so folders go through the `tar.exe` that comes with Windows, which is how people use it.
 - **Averages:** we use the geometric mean of the ratios, so each dataset has the same weight, however large it is.

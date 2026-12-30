@@ -67,8 +67,8 @@ You choose how much time Furl may take.
 <!-- evidence: how-levels -->
 | | Fast (`-1`) | Balanced (`-2`) | Maximum (`-3`) | Ultra (`-4`) | zstd | 7-Zip Ultra |
 |---|---:|---:|---:|---:|---:|---:|
-| 101 MB of source code | 22.0 MB in 0.17 s | 17.9 MB in 0.60 s | 17.1 MB in 0.93 s | 15.0 MB in 1.42 s | 26.5 MB in 0.54 s | 20.0 MB in 23.8 s |
-| A folder of 5.9 GB | 1,203 MB in 3.69 s | 782 MB in 13.0 s | 763 MB in 23.1 s | 734 MB in 56.5 s | 1,680 MB in 8.93 s | 947 MB in 231 s |
+| 101 MB of source code | 22.0 MB in 0.17 s | 17.9 MB in 0.60 s | 17.1 MB in 0.93 s | 15.0 MB in 1.95 s | 26.5 MB in 0.54 s | 20.0 MB in 23.8 s |
+| A folder of 5.9 GB | 1,203 MB in 3.69 s | 782 MB in 13.0 s | 763 MB in 23.1 s | 734 MB in 56.7 s | 1,680 MB in 8.93 s | 947 MB in 231 s |
 
 Measured with Furl 1.7.0 on a PC with 12 cores. zstd runs at its default, which is made for speed. 7-Zip Ultra is the strongest setting of 7-Zip (`-mx9`). [BENCHMARKS.md](BENCHMARKS.md) has all the numbers.
 <!-- end -->
