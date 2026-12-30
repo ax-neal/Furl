@@ -2,6 +2,37 @@
 
 What's new in each version. The app shows these lines when it offers an update.
 
+## 1.7.0
+
+### Important
+
+- Important if one archive keeps versions of several folders with the same name: in rare cases, Furl could mix up two files with the same name, size and date. That's fixed.
+
+### New
+
+- Test new archives right after creating them. Turn it on in the settings, or use `--test`. If something is wrong, your old archive stays as it was.
+- See what changed between two versions of a folder: click `Changes` in the version list, or run `furl v work.furl 1 3`.
+- Go back to an earlier version of a folder without rewriting everything. Furl skips files that are already identical and doesn't ask about them.
+- Furl recovers everything it can from archives on a failing disk, and lists the files that are lost.
+- If a file only extracts correctly on the second try, Furl warns you that your PC's memory may be faulty.
+- Open `.lz4` and `.tar.lz4` files on Windows. Until now, that only worked on Linux.
+
+### Improved
+
+- Small folders (up to 8 MB) are about 3% smaller on average at Balanced.
+- Large texts are 6–9% smaller at Balanced. A sample of Wikipedia now comes out smaller than with 7-Zip Ultra.
+- Old Word files full of screenshots are up to 20% smaller at Maximum.
+- Archives with very many files open about 4x faster, and very large folders show their files right away.
+- Programs and source code packed at Maximum extract up to 10% faster on PCs with many cores.
+- Clearer texts everywhere. Warnings now say exactly what will be replaced or deleted.
+
+### Fixed
+
+- Fixed Furl not starting on Windows 10 1809 to 1909 (including LTSC 2019) and Windows Server 2019.
+- Fixed archives up to 3x too large at Maximum and Ultra when a program contained an unfinished WAV header.
+- Fixed tiny malicious archives being able to make Furl use more than 8 GB of memory.
+- Fixed Furl calling files such as `7z.dll.gz` damaged.
+
 ## 1.6.1
 
 ### Fixed
