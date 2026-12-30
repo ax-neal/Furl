@@ -36,7 +36,8 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 
 - [x] **A better search for a few megabytes of anything at Balanced** (the owner on 29 December). With up to 8 MB, 229 kinds of files are now 8.2% smaller than with 7-Zip Ultra on average, before it was 5.2%. 42 are still larger, before it was 75. A few kinds got larger than before: 9 of the 229 by up to 1.7%, and 16 of 217 others by up to 6%. What comes next is in the [research record](RESEARCH.md)
 - [ ] **Maximum is never larger than Balanced.** 3 of 229 kinds still are by more than 0.5%, the worst by 1.8%. The 217 others haven't been counted. Programs that contain the head of a sound file are fixed
-- [x] 56 more kinds of test data. Their numbers for the benchmarks page still have to be measured
+- [x] 56 more kinds of test data, with their own part of the [benchmarks page](BENCHMARKS-KINDS.md)
+- [ ] WAV files at Maximum and Ultra take up to twice as long to compress as in 1.6, and archives are no smaller for it. Furl now checks more carefully whether something is really sound, and a proper WAV file doesn't need that
 - [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
 - [ ] Find contents that are already in the archive when files are added later, also inside a ZIP. Within one go that works well: a ZIP of 1.2 MB of XML files next to the files themselves costs 7 KB. Saved as the next version it costs 35 KB, and added to an archive without versions 81 KB
 - [x] Large texts at Balanced (the owner on 29 December): enwik8 was 5% larger than with 7-Zip Ultra, now it's 1.5% smaller
