@@ -1280,7 +1280,8 @@ fn versions_on_a_disk_that_is_away_for_a_moment() {
                     is_as_it_was(&s, &archive, past.lists.len() as u32 + 1, "", &past.last, &what);
                 }
                 if let Err(e) = &r {
-                    assert!(!e.is_internal(), "{what}: {e:?}");
+                    // what Furl reads back may be what the disk does not have at that moment
+                    assert!(!e.is_internal() || e.detail == NOT_READ_BACK, "{what}: {e:?}");
                 }
                 if r.is_ok() { &worked } else { &failed }.fetch_add(1, Relaxed);
                 remove_all(archive.parent().unwrap()).unwrap();
