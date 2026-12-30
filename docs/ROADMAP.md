@@ -34,7 +34,7 @@ Where Furl is going, what's being worked on, and what has been decided. For what
 - [ ] WAV files at Maximum and Ultra take up to twice as long to compress as in 1.6, and archives are no smaller for it. Furl now checks more carefully whether something is really sound, and a proper WAV file doesn't need that
 - [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
 - [ ] Find contents that are already in the archive when files are added later, also inside a ZIP. Within one go that works well: a ZIP of 1.2 MB of XML files next to the files themselves costs 7 KB. Saved as the next version it costs 35 KB, and added to an archive without versions 81 KB
-- [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
+- [ ] Source code in one TAR file, and large texts at Maximum and Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December). bsc sorts the first gigabyte of Wikipedia in one piece and makes 164 MB of it, Furl sorts 16 MB at a time and makes 196 MB at Ultra. Larger blocks need more memory and a new version of the format
 
 **After that, version 6 of the format**
 

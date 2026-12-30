@@ -23,6 +23,7 @@ What's new in each version. The app shows these lines when it offers an update.
 
 - Small folders (up to 8 MB) are about 3% smaller on average at Balanced.
 - Large texts are 6–9% smaller at Balanced. A sample of Wikipedia now comes out smaller than with 7-Zip Ultra.
+- Ultra no longer makes some large texts bigger than Maximum does: a sample of Wikipedia is now 7% smaller. In return, Ultra takes longer to create archives with a lot of text.
 - Old Word files full of screenshots are up to 20% smaller at Maximum.
 - Backups now notice files that changed but kept their size and date, on NTFS, ReFS and Linux. Until now, only `--read-all` did.
 - Archives with very many files open about 4x faster, and very large folders show their files right away.
