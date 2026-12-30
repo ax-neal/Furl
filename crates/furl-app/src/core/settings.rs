@@ -359,11 +359,15 @@ impl Settings {
         done
     }
     fn changes(&self, before: &Self, mut to: Self) -> Self {
+        // All of them by name, or this does not compile: one that is forgotten here works as long as the window is open, and is never saved.
         macro_rules! changed {
-            ($($field:ident)*) => { $( if self.$field != before.$field { to.$field = self.$field.clone(); } )* };
+            ($($field:ident)*; $($other:ident)*) => {
+                let Self { $($field,)* $($other: _,)* } = self;
+                $( if *$field != before.$field { to.$field = $field.clone(); } )*
+            };
         }
-        changed!(theme level format beside folder threads window columns sort_column sort_descending);
-        changed!(close_after look_for_updates compact language updates_checked old_records);
+        changed!(theme level format beside folder threads window columns sort_column sort_descending close_after
+            look_for_updates compact ultra language updates_checked old_records; recent sources unreadable);
         // a list that is full has lost its last one to a new one, and nobody has taken that out
         if self.recent.len() < Self::MOST_RECENT {
             let gone = before.recent.iter().filter(|r| !self.recent.iter().any(|x| same_path(&x.path, &r.path)));
@@ -452,6 +456,15 @@ mod tests {
         for s in [Settings::default(), full(), Settings { close_after: Some(0), ..full() }] {
             assert_eq!(Settings::from_json(&s.to_json()), s);
         }
+    }
+
+    /// Onto a file that is there already, as it is for everybody but the first time. The switch for Ultra had been forgotten.
+    #[test]
+    fn every_setting_is_saved() {
+        assert_eq!(full().changes(&Settings::default(), Settings::default()), full());
+        // where files came from is remembered all the same
+        let back = Settings { sources: full().sources, ..Default::default() };
+        assert_eq!(Settings::default().changes(&full(), full()), back);
     }
 
     /// As version 1.1.1 wrote it.
