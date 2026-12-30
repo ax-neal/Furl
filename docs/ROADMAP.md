@@ -71,6 +71,7 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
   - Half a `log.txt.gz`: keep the part that can still be read, under a name that says so. Furl leaves nothing today, 7-Zip keeps it
   - Say when more files follow after the end of a TAR archive. Today Furl stops there without a word
   - In version 6 of the format: get files out of a `.furl` archive without its end. Today the list of files is only there
+- [ ] Check whether damaged CAB, LZH and other archives that only Windows' library can read also lose intact files behind the damage. For ZIP and 7z archives with a password that's fixed in 1.7
 - [ ] An archive with versions has a list of fingerprints that helps Furl find what it has already saved. If that list is wrong, for example because of faulty memory, Furl refuses to add another version. It could save one without the list
 - [ ] Repair damaged archives: some percent more in an archive, from which Furl makes damaged places good again
 - [ ] **Full support for ZPAQ archives** (the owner on 29 December), including those made with [zpaqfranz](https://github.com/fcorbelli/zpaqfranz):
