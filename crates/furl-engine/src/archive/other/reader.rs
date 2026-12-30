@@ -476,9 +476,16 @@ fn unsupported(path: &Path) -> Error {
 
 impl Reader {
     pub fn open(path: &Path, password: &str, known: &Arc<Known>, stop: &StopToken, manner: Manner) -> Res<Self> {
-        let lib = Library::get()?;
+        Library::get()?;
         let file = Volumes::open(path, known)?;
-        let file = Arc::new(if manner.no_directory { file.behind_program()? } else { file });
+        let file = if manner.no_directory { file.behind_program()? } else { file };
+        Self::of(file, path, password, known, stop, manner)
+    }
+    /// The same if somebody has opened the file already, or only a part of it counts.
+    pub fn of(
+        file: Volumes, path: &Path, password: &str, known: &Arc<Known>, stop: &StopToken, manner: Manner,
+    ) -> Res<Self> {
+        let (lib, file) = (Library::get()?, Arc::new(file));
         let mut head = [0; 6];
         let there = file.read(0, &mut head, stop)?;
         let begins = |with: &[u8]| head[..there].starts_with(with);

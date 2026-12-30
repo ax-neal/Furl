@@ -1,6 +1,7 @@
 //! Archives of other kinds: made by the engine, and put together by hand with everything that is unusual, old, hostile or
 //! broken about them.
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -876,6 +877,73 @@ fn a_test_names_all_that_is_damaged() {
     assert_eq!((r.files, r.bytes_in), (2, 9), "the good ones");
     // one that is damaged says so with everything that asks whether all is good
     assert_eq!(a.check().unwrap_err().code, Errc::Corrupt);
+}
+/// The library reads encrypted ZIP files from front to back, and may not come past a file that is damaged. All others come out all the same, and the password is still the right one, also if the first
+/// file is the damaged one.
+#[test]
+fn damaged_zip_files_with_a_password() {
+    let (s, mut c) = (Scratch::new("damaged secrets"), Content::new("damaged secrets"));
+    let folder = s.join("in");
+    for i in 0..12 {
+        let kind = if i % 4 == 3 { Kind::Random } else { Kind::Text };
+        let size = 3000 + c.rng.below(20_000);
+        save(folder.join(format!("{i:02}")), c.make(kind, size));
+    }
+    let want = files_in(&folder);
+    let path = s.join("a.zip");
+    let options = CreateOptions { password: "secret".into(), ..Default::default() };
+    good(pack(&path, &folder, &options), "create");
+    let sound = load(&path);
+    // where the entries begin, and the directory behind them
+    let heads: Vec<usize> = (0..sound.len() - 4).filter(|&at| sound[at..].starts_with(b"PK\x03\x04")).collect();
+    let end = (0..sound.len() - 4).find(|&at| sound[at..].starts_with(b"PK\x01\x02")).unwrap();
+    assert_eq!(heads.len(), 12);
+    let name_at = |head: usize| String::from_utf8(sound[head + 30..head + 32].to_vec()).unwrap();
+    let begin_of = |head: usize| {
+        let size = |at: usize| usize::from(sound[head + at]) | usize::from(sound[head + at + 1]) << 8;
+        head + 30 + size(26) + size(28)
+    };
+    let mut places: Vec<(String, Range<usize>)> = Vec::new();
+    for k in [0, 1, 6, 11] {
+        let (head, next) = (heads[k], heads.get(k + 1).copied().unwrap_or(end));
+        let begin = begin_of(head);
+        for (what, at) in [
+            ("the mark in front", head),
+            ("the size of the name", head + 27),
+            ("the salt", begin + 3),
+            ("the first bytes", begin + 20),
+            ("the middle", (begin + next) / 2),
+            ("the end", next - 5),
+        ] {
+            places.push((format!("{what} of file {k}"), at..at + 1));
+        }
+    }
+    places.extend((0..20).map(|_| c.rng.below(end - 4096)).map(|at| (format!("4 KB from {at} on"), at..at + 4096)));
+    for (what, place) in places {
+        let mut bad = sound.clone();
+        bad[place.clone()].iter_mut().for_each(|b| *b ^= 0x5a);
+        save(&path, &bad);
+        let lost: Vec<String> = (0..12)
+            .filter(|&k| place.start < heads.get(k + 1).copied().unwrap_or(end) && heads[k] < place.end)
+            .map(|k| name_at(heads[k]))
+            .collect();
+        fails(open_with(&path, "wrong"), Errc::WrongPassword, &format!("{what}: with a wrong password"));
+        let (a, to) = (good(open_with(&path, "secret"), &what), s.fresh());
+        let r = good(a.extract_all(&to), &what);
+        let there = files_in(&to);
+        for (name, data) in &want {
+            match there.get(name) {
+                Some(is) => assert!(is == data, "{what}: {name} has other contents"),
+                None => assert!(lost.contains(name), "{what}: {name} has not come out, and only {lost:?} are damaged"),
+            }
+        }
+        assert_eq!(there.len() + r.skipped.len(), 12, "{what}: {:?}", r.skipped);
+        // whoever wants a single one gets it as well
+        for (i, e) in a.entries().iter().enumerate().filter(|(_, e)| !lost.contains(&e.path)) {
+            assert!(good(a.whole(i), &format!("{what}: {}", e.path)) == want[&e.path], "{what}: {}", e.path);
+        }
+        remove_all(&to).unwrap();
+    }
 }
 /// Files that are in the way get another name, which must not be that of a file yet to come.
 #[test]

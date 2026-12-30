@@ -8,6 +8,7 @@ use super::catalog::{Catalog, Outcome};
 use super::reader::{Manner, Reader};
 use super::volumes::{Known, Until, Volumes};
 use super::zip::{ZipDirectory, ZipFacts, headers_agree, unpack};
+use super::zip_writer::behind_one;
 use crate::archive::contents::{Contents, Kind, Listing, Request};
 use crate::archive::index::Item;
 use crate::base::heap::{self, Roomy, RoomyTable};
@@ -62,22 +63,8 @@ pub fn open(
         m.bytes_packed += e.packed;
     }
     info.methods = shares.into_iter().filter(|m| m.bytes_in != 0).collect();
-    if info.encrypted {
-        if password.is_empty() {
-            return Err(error(Errc::PasswordRequired));
-        }
-        // The library knows all methods and ciphers. It lists the entries in the order in which they lie in the file, as we
-        // do.
-        let mut r = Reader::open(path, password, known, stop, Manner::default())?;
-        for f in &facts {
-            if !r.next()? {
-                break;
-            }
-            if f.encrypted && !f.folder {
-                r.content(|_, _| Ok(false))?;
-                break;
-            }
-        }
+    if info.encrypted && password.is_empty() {
+        return Err(error(Errc::PasswordRequired));
     }
     catalog.finish();
     let entry_of = catalog.entries();
@@ -86,10 +73,77 @@ pub fn open(
         e.packed = catalog.packed[i as usize];
     }
     let (path, password, known) = (path.to_path_buf(), password.into(), known.clone());
-    Ok(Contents { list, kind: ZipArchive { catalog, path, password, known, file, directory, facts, entry_of } })
+    let kind = ZipArchive { catalog, path, password, known, file, directory, facts, entry_of };
+    if list.info.encrypted {
+        kind.check_password(stop)?;
+    }
+    Ok(Contents { list, kind })
 }
 
+/// Whether something is wrong with a single entry, and others may be in order.
+fn is_about_one(fault: &Fault) -> bool {
+    use Errc::*;
+    match fault {
+        Fault::Damaged => true,
+        Fault::Error(e) => matches!(e.code, Corrupt | Unsupported | WrongPassword | NotAnArchive),
+        _ => false,
+    }
+}
 impl ZipArchive {
+    /// For all entries, in the order in which they lie in the file, as here. The library knows all methods and ciphers.
+    fn reader(&self, stop: &StopToken) -> Res<Reader> {
+        Reader::open(&self.path, &self.password, &self.known, stop, Manner::default())
+    }
+    /// For just one, as if there was nothing else. The library goes from one to the next, and does not come past some that are damaged.
+    fn reader_of(&self, entry: usize, stop: &StopToken) -> Res<Reader> {
+        let e = &self.directory.entries[entry];
+        let behind = behind_one(e, self.directory.record(e))?;
+        let file = Volumes::open(&self.path, &self.known)?.only(e.at..e.end, behind);
+        let mut r = Reader::of(file, &self.path, &self.password, &self.known, stop, Manner::default())?;
+        if r.next()? { Ok(r) } else { Err(Fault::Damaged) }
+    }
+    /// The first file that has a password tells whether this is the right one. But if that file is damaged, the password looks wrong as well. Then it is right if another one can be read with
+    /// it, all of it: with a wrong one the first bytes can look right by chance.
+    fn check_password(&self, stop: &StopToken) -> Res {
+        const TRIES: usize = 8;
+        const LARGE: u64 = 64 << 20;
+        let mut locked: Vec<usize> =
+            heap::gather((0..self.facts.len()).filter(|&k| self.facts[k].encrypted && !self.facts[k].folder));
+        let Some(&first) = locked.first() else { return Ok(()) };
+        let look = || {
+            let mut r = self.reader(stop)?;
+            for _ in 0..=first {
+                if !r.next()? {
+                    return Ok(());
+                }
+            }
+            r.content(|_, _| Ok(false))
+        };
+        let mut why = match look() {
+            Err(why) if is_about_one(&why) => why,
+            done => return done,
+        };
+        let entries = &self.directory.entries;
+        locked.retain(|&k| k != first && entries[k].size != 0 && entries[k].packed.max(entries[k].size) <= LARGE);
+        locked.sort_by_key(|&k| entries[k].packed);
+        for &k in locked.iter().take(TRIES) {
+            let mut size = 0;
+            let read = self.reader_of(k, stop).and_then(|mut r| {
+                r.content(|at, data| {
+                    size = at + data.len() as u64;
+                    Ok(true)
+                })
+            });
+            match read {
+                Ok(()) if size == entries[k].size => return Ok(()),
+                Err(fault) if !is_about_one(&fault) => return Err(fault),
+                // that says more than that the first one is damaged
+                Err(fault) if matches!(&fault, Fault::Error(e) if e.code == Errc::WrongPassword) => why = fault,
+                _ => {}
+            }
+        }
+        Err(why)
+    }
     /// Encrypted, or packed in ways that are rare in ZIP files.
     fn decode_others(&self, list: &Listing, items: &[u32], request: &Request, outcome: &Outcome) -> Res {
         let Request { target, job, status, limit, .. } = *request;
@@ -101,59 +155,69 @@ impl ZipArchive {
         let size_of = |i: u32| list.item(i).size.min(limit.unwrap_or(u64::MAX));
         let bytes: u64 = items.iter().map(|&i| size_of(i)).sum();
         let taken: Vec<AtomicBool> = heap::gather(self.facts.iter().map(|_| AtomicBool::new(false)));
+        // the content of the entry where a reader is
+        let read = |r: &mut Reader, i: u32| {
+            status.current(&list.item(i).path);
+            let size = size_of(i);
+            let mut got = 0;
+            let done = r.content(|at, data| {
+                if at + data.len() as u64 > size && limit.is_none() {
+                    return Err(Errc::Corrupt.into());
+                }
+                let end = (at + data.len() as u64).min(size);
+                if end > at {
+                    unsafe { target.write(i, at, &data[..(end - at) as usize]) }?;
+                    job.done(end - at);
+                }
+                got = got.max(end);
+                Ok(got < size || limit.is_none())
+            });
+            match done {
+                // who is here has a checksum, so nothing at all is not what it should be
+                Ok(()) => outcome.close(i, got == size && (got != 0 || limit.is_some())),
+                Err(Fault::Error(e)) => match e.code {
+                    // every file can have a password of its own
+                    Errc::Unsupported | Errc::WrongPassword => outcome.refuse(i, *e),
+                    Errc::Corrupt => outcome.close(i, false),
+                    _ => Err(Fault::Error(e)),
+                },
+                Err(fault) => Err(fault),
+            }
+        };
         // each one has to read all headers on its way
         let readers = (bytes >> 23).clamp(1, job.pool.size().min(8) as u64) as usize;
         job.pool.each(readers, Priority::Normal, |_| {
-            let mut r = Reader::open(&self.path, &self.password, &self.known, job.stop, Manner::default())?;
+            let mut r = self.reader(job.stop)?;
             for (entry, taken) in taken.iter().enumerate() {
-                if !r.next()? {
-                    return Err(Fault::Damaged);
+                match r.next() {
+                    Ok(true) => {}
+                    Err(fault) if !is_about_one(&fault) => return Err(fault),
+                    _ => return Ok(()),
                 }
                 let Some(&i) = wanted.get(&(entry as u32)) else { continue };
                 if taken.swap(true, Ordering::Relaxed) {
                     continue;
                 }
-                status.current(&list.item(i).path);
-                let size = size_of(i);
-                let mut got = 0;
-                let done = r.content(|at, data| {
-                    if at + data.len() as u64 > size && limit.is_none() {
-                        return Err(Errc::Corrupt.into());
-                    }
-                    let end = (at + data.len() as u64).min(size);
-                    if end > at {
-                        unsafe { target.write(i, at, &data[..(end - at) as usize]) }?;
-                        job.done(end - at);
-                    }
-                    got = got.max(end);
-                    Ok(got < size || limit.is_none())
-                });
-                match done {
-                    // who is here has a checksum, so nothing at all is not what it should be
-                    Ok(()) => outcome.close(i, got == size && (got != 0 || limit.is_some()))?,
-                    Err(Fault::Error(e)) => {
-                        match e.code {
-                            // every file can have a password of its own
-                            Errc::Unsupported | Errc::WrongPassword => outcome.refuse(i, *e)?,
-                            Errc::Corrupt => outcome.close(i, false)?,
-                            _ => return Err(Fault::Error(e)),
-                        }
-                        if r.is_lost() {
-                            return Ok(());
-                        }
-                    }
-                    Err(fault) => return Err(fault),
+                read(&mut r, i)?;
+                if r.is_lost() {
+                    return Ok(());
                 }
             }
             Ok(())
         })?;
-        // where a reader had to give up, another one may not have come
-        for (&entry, &i) in &wanted {
-            if !taken[entry as usize].load(Ordering::Relaxed) {
-                outcome.close(i, false)?;
+        // In a damaged archive a reader may have had to give up, and nobody has come to what lies behind that. So each of these is read by itself.
+        let rest = wanted.iter().filter(|(entry, _)| !taken[**entry as usize].load(Ordering::Relaxed));
+        let mut rest: Vec<(u32, u32)> = heap::gather(rest.map(|(entry, i)| (*entry, *i)));
+        rest.sort_unstable();
+        job.pool.each(rest.len(), Priority::Normal, |k| {
+            job.check()?;
+            let (entry, i) = rest[k];
+            match self.reader_of(entry as usize, job.stop) {
+                Ok(mut r) => read(&mut r, i),
+                Err(fault) if is_about_one(&fault) => outcome.close(i, false),
+                Err(fault) => Err(fault),
             }
-        }
-        Ok(())
+        })
     }
 }
 

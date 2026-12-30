@@ -35,6 +35,8 @@ pub struct Volumes {
     ends: Vec<u64>,
     /// What is in front of the archive: a program that unpacks it.
     front: u64,
+    /// Just this stretch, and bytes that come behind it as if they were there.
+    only: Option<(Range<u64>, Vec<u8>)>,
 }
 fn is_first(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "001")
@@ -86,7 +88,7 @@ impl Volumes {
     }
     /// Just this file.
     pub fn single(path: &Path, known: &Known) -> Result<Self> {
-        let mut v = Self { files: Vec::new(), ends: Vec::new(), front: 0 };
+        let mut v = Self { files: Vec::new(), ends: Vec::new(), front: 0, only: None };
         v.add(File::open(path)?, known)?;
         Ok(v)
     }
@@ -104,6 +106,10 @@ impl Volumes {
         self.front = front;
         self
     }
+    /// Just a stretch of it, and bytes that come behind that as if they were there.
+    pub fn only(self, stretch: Range<u64>, behind: Vec<u8>) -> Self {
+        Self { only: Some((stretch, behind)), ..self }
+    }
     /// It says that there are others, and none of them is there.
     pub fn is_alone(&self, path: &Path) -> bool {
         is_first(path) && self.files.len() == 1
@@ -119,10 +125,30 @@ impl Volumes {
         Ok(())
     }
     pub fn size(&self) -> u64 {
-        self.ends.last().map_or(0, |end| end.saturating_sub(self.front))
+        match &self.only {
+            Some((stretch, behind)) => stretch.end - stretch.start + behind.len() as u64,
+            None => self.ends.last().map_or(0, |end| end.saturating_sub(self.front)),
+        }
     }
     /// Returns fewer bytes only at the end. In place of what the disk refuses there is something that means nothing. Whoever has no checksums has to ask for these places.
     pub fn read(&self, offset: u64, to: &mut [u8], stop: &StopToken) -> Res<usize> {
+        let Some((stretch, behind)) = &self.only else { return self.read_files(offset, to, stop) };
+        let size = stretch.end - stretch.start;
+        let mut done = size.saturating_sub(offset).min(to.len() as u64) as usize;
+        if done != 0 {
+            let got = self.read_files(stretch.start + offset, &mut to[..done], stop)?;
+            if got != done {
+                return Ok(got);
+            }
+        }
+        let more = usize::try_from(offset.saturating_sub(size)).ok().and_then(|from| behind.get(from..));
+        let more = more.unwrap_or_default();
+        let n = more.len().min(to.len() - done);
+        to[done..done + n].copy_from_slice(&more[..n]);
+        done += n;
+        Ok(done)
+    }
+    fn read_files(&self, offset: u64, to: &mut [u8], stop: &StopToken) -> Res<usize> {
         let (mut at, mut done) = (offset.saturating_add(self.front), 0);
         for k in self.ends.partition_point(|&end| end <= at)..self.files.len() {
             let begin = if k != 0 { self.ends[k - 1] } else { 0 };
@@ -138,6 +164,11 @@ impl Volumes {
     }
     /// The first byte of a stretch that the disk has refused to read.
     pub fn first_refused(&self, part: Range<u64>) -> Option<u64> {
+        let Some((stretch, _)) = &self.only else { return self.first_refused_in_files(part) };
+        let there = |at: u64| at.saturating_add(stretch.start).min(stretch.end);
+        self.first_refused_in_files(there(part.start)..there(part.end)).map(|at| at - stretch.start)
+    }
+    fn first_refused_in_files(&self, part: Range<u64>) -> Option<u64> {
         let part = part.start.saturating_add(self.front)..part.end.saturating_add(self.front);
         let first = self.ends.partition_point(|&end| end <= part.start);
         (first..self.files.len()).find_map(|k| {
