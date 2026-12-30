@@ -652,7 +652,11 @@ impl Decoder<'_> {
         let plain = Arc::new(Handed::new(Buffer::<u8>::with_size(content)));
         let to = unsafe { plain.get() }.mut_ptr();
         // nobody writes there any more once it is said to be ready
-        let part = move |x: &Range<usize>| unsafe { core::slice::from_raw_parts(to.add(x.start), x.len()) };
+        // if somebody has made up that there is nothing at all, there is no memory either
+        let part = move |x: &Range<usize>| match x.len() {
+            0 => &[][..],
+            n => unsafe { core::slice::from_raw_parts(to.add(x.start), n) },
+        };
         let mut waiting = rest.iter();
         let mut ready = |done: usize| {
             while let Some((p, place)) = waiting.as_slice().first().filter(|x| x.1.end <= done) {

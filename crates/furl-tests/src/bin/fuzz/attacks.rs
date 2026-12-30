@@ -69,6 +69,14 @@ fn one_file(size: usize) -> Model {
     let index = Index { groups: vec![g], items: vec![file_item("file", 0, &content)], ..Default::default() };
     Model { index, payloads: vec![payloads], ..Default::default() }
 }
+/// A block of mixed text with nothing in it, for a file that has something.
+fn mixed_nothing() -> Attack {
+    let mut m = one_file(1000);
+    m.index.groups[0].blocks = vec![block_of(Codec::Mixed, Lane::Text, vec![piece(0, 1000, 0, WORDS)])];
+    // that many bytes are packed, and this is all of them
+    m.payloads = vec![vec![vec![0]]];
+    attack(m, REFUSED)
+}
 /// An LZ block that holds one byte many times over, as few sequences or as many as there can be.
 fn long_run(n: usize, in_steps: bool) -> Bytes {
     let end = Sequence { literals: 0, length: 0, distance: 0 };
@@ -1991,7 +1999,8 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 106] = [
+const ATTACKS: [(&str, How, bool); 107] = [
+    ("mixed text of nothing", A(mixed_nothing), false),
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
