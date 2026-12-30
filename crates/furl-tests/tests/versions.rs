@@ -10,7 +10,7 @@ use furl_engine::archive::container::{Container, HEADER_SIZE};
 use furl_engine::archive::crypto::Cipher;
 use furl_engine::archive::group::PATIENCE;
 use furl_engine::archive::io::{self, BadDisk, HAS_LINKS, IN_USE, never_map, pretend_bad, repair};
-use furl_engine::archive::ledger::{Book, Ledger, Scribe, VERSIONS};
+use furl_engine::archive::ledger::{Book, Ledger, PAGE, Scribe, VERSIONS};
 use furl_engine::archive::versions::keeps_versions;
 use furl_engine::base::hash::hash_leaf;
 use furl_engine::base::pool::Pool;
@@ -1458,6 +1458,89 @@ fn a_list_that_is_wrong_about_a_packed_file() {
         with_size(less);
         let e = fails(drop_versions(&archive, &[1], &options), Errc::Corrupt, &format!("{less} of {size} bytes"));
         assert!(!e.is_internal() && there() == 2, "{less} of {size} bytes: {e}");
+    }
+}
+
+/// Pages on which one number is as large as it can be, or nearly. What is added is there afterwards, or nothing has changed: no version may be made that nobody can read.
+#[test]
+fn numbers_at_their_limits() {
+    let _alone = alone();
+    let s = Scratch::new("limits");
+    let (archive, folder) = (s.join("a.furl"), s.join("in"));
+    let mut desk = Desk::new(folder.clone(), "limits");
+    let options = at_level(Level::Fast);
+    for i in 0..3 {
+        let data = desk.c.make(Kind::Text, 30_000);
+        desk.write(&folder.join(format!("{i}.txt")), &data);
+        good(keep(&archive, &folder, &options), "a version");
+    }
+    let data = desk.c.make(Kind::Text, 30_000);
+    desk.write(&folder.join("new.txt"), &data);
+    save(s.join("more.txt"), "more");
+    let sound = load(&archive);
+    let ledger = {
+        let c = Container::open(&archive, "", &never()).unwrap_or_else(|_| panic!("open"));
+        c.book.as_ref().unwrap().ledger.clone()
+    };
+    const MOST: u64 = 1 << 60;
+    let at_the_limit = |l: &Ledger| -> Vec<(&str, bool, Ledger)> {
+        let changed = |change: &dyn Fn(&mut Ledger)| {
+            let mut l = l.clone();
+            change(&mut l);
+            l
+        };
+        vec![
+            ("the usual numbers", true, l.clone()),
+            ("the place of files", false, changed(&|l| l.stream = MOST)),
+            ("the place of files, with some room", true, changed(&|l| l.stream = MOST - 1_000_000)),
+            ("the place in memory", false, changed(&|l| l.held = MOST - 1)),
+            ("the place in memory, with some room", true, changed(&|l| l.held = MOST - 1_000_000)),
+            ("the number of the next version", false, changed(&|l| l.next_version = u32::MAX.into())),
+            ("the number of the last but one", true, changed(&|l| l.next_version = u64::from(u32::MAX) - 1)),
+            ("the number of the next sheet", false, changed(&|l| l.next_serial = u64::MAX)),
+            ("the number of the next sheet, with some room", true, changed(&|l| l.next_serial = u64::MAX - 100)),
+            ("the number of the page", false, changed(&|l| l.count = u64::MAX)),
+            ("the number of the page, with some room", true, changed(&|l| l.count = u64::MAX - 100)),
+        ]
+    };
+    for (what, has_room, ledger) in at_the_limit(&ledger) {
+        let header = sound.first_chunk::<HEADER_SIZE>().unwrap();
+        let page = |l: &Ledger| l.page(header, None).unwrap_or_else(|_| panic!("a page"));
+        let mut bytes = sound.clone();
+        let place = ledger.place() as usize;
+        bytes[3 * PAGE - place..][..PAGE].copy_from_slice(&page(&Ledger::new()));
+        bytes[place..][..PAGE].copy_from_slice(&page(&ledger));
+        let add = UpdateRequest { add: vec![s.join("more.txt").into()], ..Default::default() };
+        let ways: [(&str, &dyn Fn() -> Result<Stats>, &[u32]); 3] = [
+            ("another version", &|| keep(&archive, &folder, &options), &[1, 2, 3]),
+            ("a change", &|| change(&archive, &add, &options), &[1, 2, 3]),
+            ("without a version", &|| drop_versions(&archive, &[2], &options), &[1, 3]),
+        ];
+        for (how, go_on, old) in ways {
+            save(&archive, &bytes);
+            assert_eq!(good(open_with(&archive, ""), what).info().versions.len(), 3, "{what}");
+            let r = go_on();
+            let a = good(open_with(&archive, ""), &format!("{what}, {how}"));
+            good(a.check(), &format!("{what}, {how}"));
+            let mut numbers: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
+            match r {
+                Ok(_) => {
+                    numbers.retain(|n| *n <= 3);
+                    let is_more = a.info().versions.len() == numbers.len() + usize::from(old.len() == 3);
+                    assert!(numbers == old && is_more, "{what}, {how}: {:?}", a.info().versions);
+                }
+                Err(e) => {
+                    assert!(!has_room && e.code == Errc::Corrupt && !e.is_internal(), "{what}, {how}: {e:?}");
+                    assert_eq!(numbers, [1, 2, 3], "{what}, {how}");
+                }
+            }
+            drop(a);
+            for (n, count) in [(1, 1), (3, 3)] {
+                let a = good(open_at(&archive, n, ""), &format!("{what}, {how}: version {n}"));
+                good(a.check(), &format!("{what}, {how}: version {n}"));
+                assert_eq!(a.info().files, count, "{what}, {how}: version {n}");
+            }
+        }
     }
 }
 

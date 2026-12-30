@@ -273,7 +273,13 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
     }
     // The header stays what it is, and the copy on the page says who has written that.
     let copy = Header { program: VERSION_NUMBER, ..header.clone() }.pack();
+    let own = Header::unpack(&copy, file.path())?;
     let (header, page) = (header.pack(), ledger.page(&copy, cipher.as_deref())?);
+    // Every number on a page has a limit. Only a page that was wrong before leads beyond it, and nobody could read this one: the state before would count again, without a word.
+    let there = Ledger::unpack(&page, &own, cipher.as_deref(), file.path())?;
+    if there != Some(Ledger { program: VERSION_NUMBER, ..ledger.clone() }) {
+        return Err(corrupt(file.path()));
+    }
     let look = || {
         let mut index = Index::default();
         let (file_size, header, refused) = (file.size()?, Header::default(), Refused::strict());
@@ -758,6 +764,11 @@ impl Container {
     }
 }
 
+/// The next number. Nobody has ever counted that far, so if there is none the archive is wrong.
+fn one_more(number: u64) -> Res<u64> {
+    number.checked_add(1).ok_or(Fault::Damaged)
+}
+
 /// Writes sheets, one behind the other.
 pub struct Scribe<'a> {
     pub write: &'a dyn Fn(u64, &[u8]) -> Res,
@@ -780,7 +791,7 @@ impl Scribe<'_> {
             Sheet { at: self.at, size, check: hash_leaf(&stored, 0), serial: self.serial, plain: plain.len() as u64 };
         (self.write)(self.at, &stored)?;
         self.at += size;
-        self.serial += 1;
+        self.serial = one_more(self.serial)?;
         Ok(sheet)
     }
     /// Takes a sheet over as it is.
@@ -866,7 +877,7 @@ impl Book {
         scribe.shelve(&mut ledger.versions, of_versions, versions.len(), |from| {
             Self::write_versions(&versions[from..])
         })?;
-        ledger.count += 1;
+        ledger.count = one_more(ledger.count)?;
         (ledger.end, ledger.next_serial) = (scribe.at, scribe.serial);
         Ok(())
     }
@@ -890,7 +901,7 @@ impl Book {
         self.close(&mut scribe)?;
         let stop = &StopToken::new();
         turn_page(file, &self.ledger, cipher, Fresh { from: 0, files: &[], pool, stop, status: None })?;
-        self.ledger.count += 1;
+        self.ledger.count = one_more(self.ledger.count)?;
         turn_page(file, &self.ledger, cipher, Fresh { from: u64::MAX, files: &[], pool, stop, status: None })
     }
 }
