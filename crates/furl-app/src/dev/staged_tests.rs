@@ -19,6 +19,7 @@ use crate::core::job::JobKind;
 use crate::core::names::folder_name;
 use crate::core::settings::Settings;
 use crate::gfx::density;
+use crate::gfx::icons::Icon;
 use crate::shell::explorer::pretend::Pretend;
 use crate::shell::explorer::{self, RegistryStore, RegistryValue};
 use crate::shell::selection::Selection;
@@ -2368,6 +2369,16 @@ fn languages(r: &Report) {
 /// Buttons and menus have room for their words, in the narrowest window, at every scale and in both looks.
 fn labels(r: &Report) {
     r.section("Labels");
+    let s = Stage::new(Setup::default()).unwrap();
+    let signs =
+        include_str!("../gfx/icons.rs").split("Icon(0x").skip(1).map(|rest| u16::from_str_radix(&rest[..4], 16));
+    let boxes =
+        signs.map(|code| Icon(code.unwrap())).filter(|&icon| s.text.icon(icon).is_some_and(|sign| sign.index == 0));
+    let boxes: Vec<String> = boxes.map(|icon| format!("{:X}", icon.0)).collect();
+    if !boxes.is_empty() {
+        r.note(format!("empty boxes: {boxes:?}"));
+    }
+    r.check(boxes.is_empty(), "the icon font of this Windows has all signs");
     // What has to end in an ellipsis in the normal look: long names.
     let long = RefCell::new(BTreeSet::new());
     let looks = [1.0, 1.25, 1.5, 1.75, 2.0].map(|scale| (scale, false)).into_iter().chain([(1.0, true), (1.5, true)]);

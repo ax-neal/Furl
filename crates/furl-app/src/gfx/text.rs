@@ -382,9 +382,12 @@ impl TextEngine {
     pub fn icon(&self, icon: Icon) -> Option<IconGlyph> {
         let (face, ascent) = self.icons.as_ref().filter(|_| icon.is_some())?;
         let index = *self.glyphs.borrow_mut().entry(icon).or_insert_with(|| {
-            let mut index = 0;
-            _ = unsafe { face.GetGlyphIndices(&u32::from(icon.0), 1, &mut index) };
-            index
+            let find = |icon: Icon| {
+                let mut index = 0;
+                _ = unsafe { face.GetGlyphIndices(&u32::from(icon.0), 1, &mut index) };
+                Some(index).filter(|&index| index != 0)
+            };
+            find(icon).or_else(|| icon.stand_in().and_then(find)).unwrap_or(0)
         });
         Some(IconGlyph { face: face.clone(), index, ascent: *ascent })
     }
