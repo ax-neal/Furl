@@ -7,6 +7,8 @@ use super::io::HAS_MODES;
 pub const READ_ONLY: u32 = 0x1;
 pub const HIDDEN: u32 = 0x2;
 pub const SYSTEM: u32 = 0x4;
+/// Only in versions: this file, or everything in this folder, was out of reach. So nobody has looked at it, and it is as in the version before. Windows has no use for this bit, and whoever extracts files ignores it.
+pub const NOT_SEEN: u32 = 0x8;
 pub const FOLDER: u32 = 0x10;
 /// Of all files that have changed since somebody has last taken this away, which nobody does any more.
 pub const ARCHIVE: u32 = 0x20;

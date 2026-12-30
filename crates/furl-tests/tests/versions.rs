@@ -2777,38 +2777,120 @@ fn in_doubt_and_out_of_reach() {
         io::set_folder_times(&s.join(folder), YEAR_2020 + 10_000_000 * i as u64).unwrap();
     }
     let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
-    // whether versions have to stay, and what "jobs/item" and "jobs/item (2)" are, with their dates
+    // whether versions have to stay, and what "jobs/item" and "jobs/item (2)" are
     let shot = |archive: &str, inputs: &[&str]| {
         let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(s.join(x))).collect();
         let r = good(snapshot(&s.join(archive), &inputs, &options, NO_PROGRESS, &never()), "a version");
         let a = good(open_with(s.join(archive), ""), "open");
         let find = |name| {
             let i = (0..a.entries().len()).find(|&i| a.entries()[i].path == name)?;
-            Some((String::from_utf8(a.whole(i).unwrap()).unwrap(), a.entries()[i].modified - YEAR_2020))
+            assert_eq!(a.entries()[i].modified, YEAR_2020);
+            Some(String::from_utf8(a.whole(i).unwrap()).unwrap())
         };
         (r.stale.is_some(), find("jobs/item"), find("jobs/item (2)"))
     };
-    let is = |text: &str, later| Some((text.to_string(), later));
+    let is = |text: &str| Some(text.to_string());
     for (archive, before) in [("1.furl", &["A/jobs", "B/jobs"][..]), ("2.furl", &["A/jobs"])] {
-        assert_eq!(shot(archive, before).1, is("alpha", 0));
+        assert_eq!(shot(archive, before).1, is("alpha"));
         let Some(lock) = keep_away_from(&s.join("B/jobs/item")) else {
             return println!("Nobody can be kept away from files here");
         };
         for _ in 0..3 {
-            assert_eq!(shot(archive, &["B/jobs"]), (true, is("alpha", 1), None), "it stays, and versions do as well");
+            assert_eq!(shot(archive, &["B/jobs"]), (true, is("alpha"), None), "it stays, and versions do as well");
         }
         good(drop_versions(&s.join(archive), &[1, 2, 3], &options), "forget");
         drop(lock);
-        assert_eq!(shot(archive, &["B/jobs"]), (false, is("bravo", 0), None));
+        assert_eq!(shot(archive, &["B/jobs"]), (false, is("bravo"), None));
     }
-    // Two that look alike, and one of them cannot be read. It gets another date, but still gives away that this look says nothing.
-    assert_eq!(shot("3.furl", &["C/jobs"]), (false, is("alpha", 0), is("bravo", 0)));
+    // Two that look alike, and one of them cannot be read. It still gives away that this look says nothing.
+    assert_eq!(shot("3.furl", &["C/jobs"]), (false, is("alpha"), is("bravo")));
     let lock = keep_away_from(&s.join("C/jobs/item (2)")).unwrap();
-    assert_eq!(shot("3.furl", &["C/jobs"]), (true, is("alpha", 0), is("bravo", 1)));
+    assert_eq!(shot("3.furl", &["C/jobs"]), (true, is("alpha"), is("bravo")));
     drop(lock);
     good(drop_versions(&s.join("3.furl"), &[1], &options), "forget");
     io::set_folder_times(&s.join("B/jobs"), io::now()).unwrap(); // so its date does not speak against it
-    assert_eq!(shot("3.furl", &["B/jobs"]), (false, is("bravo", 0), None));
+    assert_eq!(shot("3.furl", &["B/jobs"]), (false, is("bravo"), None));
+}
+/// A file changes, keeps its size and date, and is out of reach when the next version is made, alone or with its folder. The version after that must not believe that somebody has looked at it, however long it was away, and whatever has
+/// become of the older versions. But nobody reads again what has not changed, or a drive that is only there now and then would be read as a whole every time. And that so much is out of reach takes next to no room.
+#[test]
+fn what_changed_while_it_was_out_of_reach() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Away {
+        Folder,
+        Listing,
+        File,
+        /// And all the others are read, whatever their dates say.
+        FileOfAll,
+    }
+    let _alone = alone();
+    const FILES: u64 = 60;
+    for away in [Away::Folder, Away::Listing, Away::File, Away::FileOfAll] {
+        // for how many versions, whether something else is added meanwhile, and whether the older ones go
+        for (often, adds, forgets) in
+            [(1, false, false), (3, false, false), (2, true, false), (1, false, true), (2, true, true)]
+        {
+            let what = format!("{away:?} is away {often} times, added: {adds}, forgotten: {forgets}");
+            let s = Scratch::new("out-of-reach");
+            let (archive, docs, gone) = (s.join("a.furl"), s.join("docs"), s.join("gone"));
+            let write = |name: &str, text: &str| {
+                save(s.join(name), text);
+                io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
+            };
+            write("note", "note");
+            write("docs/deep/changes", "old");
+            write("more/extra", "extra");
+            (0..FILES).for_each(|i| write(&format!("docs/deep/{i}"), "same"));
+            let shot = |read_all| {
+                let options = CreateOptions { read_all, skip_unreadable: true, ..at_level(Level::Fast) };
+                let inputs = [Input::from(docs.clone()), Input::from(s.join("note"))];
+                let r = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), &what);
+                (r.stale.is_some(), r.version.unwrap())
+            };
+            a_moment_later();
+            assert_eq!((shot(false).1.read, shot(false).1.read), (4 + 3 + 4 * FILES, 0), "{what}");
+            a_moment_later();
+            write("docs/deep/changes", "new");
+            a_moment_later();
+            for k in 0..often {
+                let is_file = matches!(away, Away::File | Away::FileOfAll);
+                let lock = is_file.then(|| keep_away_from(&docs.join("deep/changes")));
+                if let Some(None) = lock {
+                    println!("Nobody can be kept away from files here");
+                    break;
+                }
+                let listing = (away == Away::Listing).then(|| BrokenListing::at("changes"));
+                if away == Away::Folder {
+                    fs::rename(&docs, &gone).unwrap();
+                }
+                let (is_stale, v) = shot(away == Away::FileOfAll);
+                assert!(is_stale, "{what}");
+                // one note for the whole folder
+                assert!(k != 0 || is_file || v.added < 50, "{what}: {v:?}");
+                if away == Away::Folder {
+                    fs::rename(&gone, &docs).unwrap();
+                }
+                drop((lock, listing));
+                if adds && k == 0 {
+                    // the folder comes anew with that, and says nothing any more about what lies in it
+                    let add = vec![input(s.join("more"), "docs/deep")];
+                    good(change(&archive, &UpdateRequest { add, ..Default::default() }, &at_level(Level::Fast)), &what);
+                }
+            }
+            if forgets {
+                let all: Vec<u32> =
+                    good(open_with(&archive, ""), &what).info().versions.iter().map(|v| v.number).collect();
+                good(drop_versions(&archive, &all[..all.len() - 1], &at_level(Level::Fast)), &what);
+            }
+            let (is_stale, v) = shot(false);
+            // if nobody knows any more when they were read, all of them are
+            let all = if forgets && matches!(away, Away::Folder | Away::Listing) { 4 * FILES } else { 0 };
+            assert_eq!((is_stale, v.read), (false, 3 + all), "{what}");
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), &what);
+            assert!(files_in(&to.join("docs")) == files_in(&docs), "{what}");
+        }
+    }
 }
 /// A file can have a date that is older than itself: copies and unpacked files keep that of the original, and many tools give the same one to everything. So an old date does not say that the file has been there for that long.
 #[test]
@@ -2977,16 +3059,16 @@ fn versions_to_which_all_files_were_added() {
 }
 /// Furl up to 1.6 did not say whether it had looked at the disk for a version or only added something, and it missed files that had changed but kept their size and date. This archive is one of 1.6.1: a folder with "a.txt" and "b.txt",
 /// and then a version to which only "more.txt" was added. In between, "a.txt" has changed. So what counts is when each file was read, and not when the last version was made. If the first version has gone, nobody knows that, and
-/// every file is read that has changed after it got its date.
+/// every file is read that has changed after it got its date. The other archive has two versions of 1.7, the second one made while the folder was away, and then one of 1.6.1, which does not say any more that nobody had looked at it.
 #[test]
 fn what_an_older_furl_has_missed() {
     let _alone = alone();
-    for has_gone in [false, true] {
+    for (example, has_gone) in [("added-to", false), ("added-to", true), ("taken-over", false)] {
         let s = Scratch::new("missed");
         let archive = s.join("a.furl");
-        save(&archive, load(Path::new("tests/released/1.6.1-2-added-to.furl")));
+        save(&archive, load(Path::new(&format!("tests/released/1.6.1-2-{example}.furl"))));
         let made: Vec<u64> = good(open_with(&archive, ""), "open").info().versions.iter().map(|v| v.created).collect();
-        assert!(made.len() == 2 && made[1] % 2 == 0, "that is how versions say today that somebody has looked");
+        assert!(made.iter().all(|x| x % 2 == 0), "that is how versions say today that somebody has looked");
         if has_gone {
             good(drop_versions(&archive, &[1], &at_level(Level::Fast)), "forget");
         }
@@ -3003,7 +3085,7 @@ fn what_an_older_furl_has_missed() {
             let r = snapshot(&archive, &[s.join("in").into()], &at_level(Level::Fast), NO_PROGRESS, &never());
             good(r, "a version").version.unwrap().read
         };
-        let what = format!("the first version has gone: {has_gone}");
+        let what = format!("{example}, the first version has gone: {has_gone}");
         assert_eq!(
             (shot(), shot()),
             (5, 5),
