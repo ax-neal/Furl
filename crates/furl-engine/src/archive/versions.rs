@@ -26,6 +26,8 @@ use crate::*;
 const READ_BACK: u64 = 2 << 30;
 /// In so many versions somebody looks for files that look like others, see `Twins`. A hard disk can take a hundredth of a second for each of them.
 const LOOKS_BACK: usize = 100;
+/// A list of files with more bytes than that is one of many thousands.
+const LARGE_LIST: u64 = 4 << 20;
 /// A file that is in doubt every time, and is no larger than that, is read every time.
 const SMALL: u64 = 1 << 20;
 /// Where so little is in doubt because one of several inputs is away, it is read, and nobody asks whether that is really necessary.
@@ -834,13 +836,14 @@ impl Work<'_> {
             };
             is_one(&key) || shorter_names(&key).any(|name| is_one(&name))
         };
-        // Some of them are complete lists, and those of a whole drive take a lot of memory. So there are never more than a few at a time.
-        let (next, all) = (AtomicUsize::new(first), Mutex::new(Vec::new()));
+        // Some of them are complete lists, and those of a whole drive take a lot of memory. So there is never more than one of these at a time.
+        let (next, all, large) = (AtomicUsize::new(first), Mutex::new(Vec::new()), Mutex::new(()));
         pool.each((last - first).min(4), Priority::Normal, |_| {
             while let k = next.fetch_add(1, Ordering::Relaxed)
                 && k < last
             {
                 self.check()?;
+                let _alone = (c.book.as_ref().unwrap().versions[k].items.plain > LARGE_LIST).then(|| lock(&large));
                 let list = match c.new_in(k) {
                     Err(Fault::Damaged) => continue,
                     list => list?,
