@@ -21,6 +21,7 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds of data a little comes before what helps one of them a lot, unless that is cheap. What counts is the mean over all kinds, and how many of them 7-Zip still makes smaller.
 
 - [ ] **A better search for a few megabytes of anything at Balanced** (the owner on 29 December). Some forty kinds are larger than with 7-Zip only because of that. It could bring the mean over all kinds from 4 to 9 % smaller than 7-Zip Ultra, for a few hundredths of a second
+- [ ] **Maximum is never larger than Balanced.** Large Linux programs with their symbols are three times as large there, since 1.5.0: a sample from the middle answers for up to 4 MB, and nobody looks whether it was right. 20 of 339 kinds are larger as well, by up to 14 %
 - [ ] More kinds of test data, small ones, from what people really keep: e-books, CAD, medical pictures, weather, save games, databases and others
 - [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
 - [ ] Text of Wikipedia at Balanced: enwik8 is 5 % larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
