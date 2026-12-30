@@ -331,7 +331,9 @@ impl LiveMap {
     }
 }
 
-#[derive(Clone, Default, Debug)]
+/// Its lists can become large, so the programs have to use `copy()`, which can deal with a refusal. Only tests may `clone()`.
+#[cfg_attr(any(test, feature = "testing"), derive(Clone))]
+#[derive(Default, Debug)]
 pub struct Group {
     /// Position in the stream.
     pub start: u64,
@@ -357,7 +359,6 @@ pub struct Group {
     pub vintage: Vintage,
 }
 impl Group {
-    /// `clone()` for whoever has to deal with a refusal: these lists can become large.
     pub fn copy(&self) -> Self {
         let block = |b: &Block| Block { pieces: heap::copy_of(&b.pieces), ..*b };
         Self {
@@ -514,7 +515,8 @@ const fn most_letters(packed: u64) -> u64 {
     (1 << 28) + 4096 * packed
 }
 
-#[derive(Clone, Default, Debug)]
+#[cfg_attr(any(test, feature = "testing"), derive(Clone))]
+#[derive(Default, Debug)]
 pub struct Index {
     pub level: Level,
     pub created: u64,
@@ -886,7 +888,7 @@ impl Index {
             // Nobody may refer to what is made again: `far` is what copies in here must not begin in.
             let mut far: Vec<(u64, u64)> =
                 heap::gather(g.remakes.iter().flat_map(|x| x.holes()).map(|x| (x.to, x.end())));
-            let mut closed = far.clone();
+            let mut closed = heap::copy_of(&far);
             let mut done = 0;
             for c in &mut g.repeats {
                 let (gap, distance) = (c.to, c.from);

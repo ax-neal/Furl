@@ -107,7 +107,7 @@ fn without_dead_copies(g: &Group, live: &Live) -> Group {
         }
         hole(at, c.end(), &mut repeats);
     }
-    Group { repeats, ..g.clone() }
+    Group { repeats, ..g.copy() }
 }
 
 /// Where the pieces of a stretch begin, and their sizes.

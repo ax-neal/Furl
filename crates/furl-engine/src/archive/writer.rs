@@ -508,7 +508,7 @@ impl<'a> Writer<'a> {
             self.works.out.put_early(self.position + at, &buffer)?;
             at += buffer.len() as u64;
         }
-        self.index.groups.add(Group { at: self.position - self.works.out.start, ..g.clone() });
+        self.index.groups.add(Group { at: self.position - self.works.out.start, ..g.copy() });
         self.position += size;
         self.stream = self.stream.max(g.end());
         self.held = self.held.max(g.held_end());
