@@ -362,7 +362,9 @@ impl<K: Kind> Contents<K> {
             pool.each(files.len(), Priority::Normal, |k| {
                 let (item, path) = (list.item(files[k]), &target.outs[files[k] as usize].path);
                 let may_be =
-                    !is_link(item.attributes) && beside_others(path) && io::size_of_plain(path) == Some(item.size);
+                    !is_link(item.attributes) && beside_others(path) && io::size_of_plain(path) == Some(item.size)
+                    // its time and attributes would change under its other names as well, which may lie anywhere
+                    && !io::has_other_names(path);
                 same[k].store(may_be && has_checksum(path, item, &job)?, Ordering::Relaxed);
                 Ok(())
             })?;
@@ -953,7 +955,7 @@ impl FileTarget<'_> {
             let _ = io::set_folder_times(path, item.modified);
         }
         if self.options.restore_attributes {
-            io::set_attributes(path, item.attributes);
+            io::change_attributes(path, item.attributes);
         }
         self.count(item.size);
         self.unchanged.fetch_add(1, Ordering::Relaxed);

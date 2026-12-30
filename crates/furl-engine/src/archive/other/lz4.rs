@@ -65,11 +65,14 @@ pub struct Lz4<P> {
     /// What has come out of this frame.
     size: u64,
     check: Xxh32,
+    /// A frame with something in it had no checksum.
+    unchecked: bool,
 }
 impl<P: Portions> Lz4<P> {
     pub fn new(input: P) -> Self {
         let (held, block, out) = (Vec::new(), Buffer::new(), Buffer::new());
-        Self { input, held, at: 0, frame: None, first: true, block, out, end: 0, size: 0, check: Xxh32::new() }
+        let check = Xxh32::new();
+        Self { input, held, at: 0, frame: None, first: true, block, out, end: 0, size: 0, check, unchecked: false }
     }
     /// What there is of the last portion, or the next one. Empty at the end.
     fn portion(&mut self) -> Res<&[u8]> {
@@ -250,6 +253,9 @@ impl<P: Portions> Lz4<P> {
     }
 }
 impl<P: Portions> Unpacker for Lz4<P> {
+    fn lacks_checksums(&self) -> bool {
+        self.unchecked
+    }
     fn next(&mut self) -> Res<&[u8]> {
         loop {
             let Some(frame) = self.frame else {
@@ -260,6 +266,7 @@ impl<P: Portions> Unpacker for Lz4<P> {
             };
             let part = self.next_block(frame)?;
             if !part.is_empty() {
+                self.unchecked |= !frame.checks_blocks && !frame.checks_all;
                 return Ok(&self.out[part]);
             }
         }

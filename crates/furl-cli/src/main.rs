@@ -637,7 +637,7 @@ fn changes(o: &Options, a: &dyn Archive) -> Code {
         }
     }
     show!("{out}");
-    0
+    tell_damage(a.info())
 }
 fn versions(o: &Options) -> Code {
     let a = match o.open() {

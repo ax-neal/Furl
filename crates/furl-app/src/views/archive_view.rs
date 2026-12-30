@@ -470,7 +470,7 @@ impl ArchiveView {
         let rows = move |model: &ArchiveModel, stop: &StopToken| {
             if searching { model.search(&wanted, sort, stop) } else { model.list(folder, sort, stop) }
         };
-        if let Some(rows) = model.ready(folder, sort).filter(|_| !searching) {
+        if !searching && let Some(rows) = model.ready(folder, sort) {
             self.worker.cancel();
             return self.rows_ready(rows, query, scroll);
         }

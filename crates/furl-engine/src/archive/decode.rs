@@ -14,7 +14,7 @@ use crate::base::hash::hash_leaf;
 use crate::base::heap::{self, Roomy};
 use crate::base::memory::{Lease, Stock};
 use crate::base::per_thread::PerThread;
-use crate::base::pool::{Priority, attempt, for_many, lock};
+use crate::base::pool::{Priority, attempt, for_tasks, lock};
 use crate::base::system::raise_priority;
 use crate::base::topology::cache_groups;
 use crate::base::{Buffer, Fault, Handed, Res, SLACK, Sent, trace};
@@ -1465,7 +1465,7 @@ pub fn unpack_parts(packed: &[u8]) -> Res<Vec<u8>> {
         place.copy_from_slice(&part);
         Ok(())
     };
-    match for_many(size) {
+    match for_tasks(places.len()) {
         Some(pool) => pool.each_of(&mut places, Priority::Urgent, unpack)?,
         None => places.iter_mut().try_for_each(|x| unpack(0, x))?,
     }

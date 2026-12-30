@@ -889,8 +889,8 @@ Version {} created in {}
 Archive created in {}
 压缩包已创建，用时 {}
 
-Version {}. Nothing in the files has changed
-版本 {}。文件内容没有变化
+Version {}. No new data
+版本 {}。无新增数据
 
 Version {}. {} were new or had changed and take up {}
 版本 {}。{} 为新增或已更改，占用 {}
@@ -901,8 +901,8 @@ Version {}. {} were new or had changed and take up {}
 Something with that name came first, so it is called {}
 已有同名文件，因此命名为 {}
 
-Tested, everything is in order
-已测试，一切正常
+Tested, no problems found
+已测试，未发现问题
 
 CPU on average
 CPU 平均
@@ -1055,14 +1055,17 @@ One version has to stay
 , {} could not be read
 ，{} 无法读取
 
-nothing changed
-没有变化
+no new data
+无新增数据
 
 everything new
 全部为新内容
 
 {} changed
 {} 已更改
+
+{} read
+读取 {}
 
 {} added
 增加 {}

@@ -471,6 +471,15 @@ pub fn set_attributes(path: &Path, attributes: u32) {
         unsafe { SetFileAttributesW(name_for(path).as_ptr(), attributes & (KEEP | ARCHIVE)) };
     }
 }
+/// The same for a file that was there before, which may have some that it should not have.
+pub fn change_attributes(path: &Path, attributes: u32) {
+    const KEEP: u32 = READ_ONLY | HIDDEN | SYSTEM;
+    let Ok(facts) = own_facts_of(path) else { return };
+    let wanted = facts.attributes & !KEEP | attributes & KEEP;
+    if wanted != facts.attributes {
+        unsafe { SetFileAttributesW(name_for(path).as_ptr(), wanted) };
+    }
+}
 /// Makes a link.
 pub fn make_link(_target: &[u8], path: &Path, _modified: Option<u64>, _replace: bool) -> Result {
     Err(crate::Error::new(Errc::Unsupported, "Links are not extracted.", path))

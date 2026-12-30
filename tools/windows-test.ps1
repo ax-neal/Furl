@@ -10,7 +10,7 @@
 # -App: the app with its fake engine, as tools/app-test.py builds it. Its self-test runs there as well.
 #
 # The virtual PC has no network. Nothing is done to a disk that is not certainly the file that has just been made in the folder: Attach looks at that, and stops everything otherwise. In the end the virtual
-# PC and the folder are gone, whatever has happened; what it said and the pictures stay in -Log.
+# PC and the folder are gone, whatever has happened; what it said and the pictures stay in a new folder in -Log. It never removes anything that was there before.
 param(
     [Parameter(Mandatory)][string]$Iso, [string]$Before, [string]$App, [int]$Index = 1, [string]$Work = (Join-Path ([IO.Path]::GetTempPath()) "furl-windows-test-$PID"), [string]$Log
 )
@@ -29,6 +29,8 @@ $Iso = (Resolve-Path $Iso).Path
 foreach ($file in $Before, $App) { if ($file -and !(Test-Path $file)) { throw "There is no $file." } }
 if (Test-Path $Work) { throw "There is a folder $Work already." }
 if (!$Log) { $Log = Join-Path $root 'target\windows-test' }
+$Log = Join-Path $Log "$(Get-Date -Format 'yyyy-MM-dd HH-mm-ss') $PID"
+if (Test-Path -LiteralPath $Log) { throw "There is a folder $Log already." }
 $vmName, $size = "furl-windows-test-$PID", 40GB
 $who = [pscredential]::new('FURLTEST\Furl', (ConvertTo-SecureString 'furl-test-1' -AsPlainText -Force)) # of a PC that nobody can reach and that is gone in the end
 
@@ -109,7 +111,13 @@ function New-System([string]$File) {
 # ---- the virtual PC
 
 $there = $null
-function Remove-Pc { Get-VM -Name $vmName -ErrorAction SilentlyContinue | ForEach-Object { if ($_.State -ne 'Off') { Stop-VM -VM $_ -TurnOff -Force -WarningAction SilentlyContinue }; Remove-VM -VM $_ -Force } }
+$script:pc = $null # the one that this run has made, and no other that is called like it
+function Remove-Pc {
+    if (!$script:pc) { return }
+    $vm = Get-VM -Id $script:pc.Id
+    if ($vm.State -ne 'Off') { Stop-VM -VM $vm -TurnOff -Force -WarningAction SilentlyContinue }
+    Remove-VM -VM $vm -Force
+}
 # Until somebody is signed in and has a desktop.
 function Wait-There {
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -351,7 +359,6 @@ function Read-Payload([string]$Archive) {
     $bytes = [IO.File]::ReadAllBytes($Archive)
     [Convert]::ToHexString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes, 64, [BitConverter]::ToUInt64($bytes, 16) - 64))
 }
-if (Test-Path $Log) { Remove-Item $Log -Recurse }
 New-Item -ItemType Directory $Log | Out-Null
 Start-Transcript "$Log\said.txt" | Out-Null
 New-Item -ItemType Directory $Work | Out-Null
@@ -378,7 +385,8 @@ try {
     foreach ($level in 1, 2, 3, 4) { Run "$programs\furl.exe" a "$box\data\here-$level.furl" "$box\data\in" "-$level" -q }
 
     New-System "$Work\pc.vhdx"
-    $vm = New-VM -Name $vmName -Generation 2 -MemoryStartupBytes 4GB -VHDPath "$Work\pc.vhdx" -Path $Work
+    if (Get-VM -Name $vmName -ErrorAction SilentlyContinue) { throw "There is a virtual PC called $vmName already." }
+    $script:pc = $vm = New-VM -Name $vmName -Generation 2 -MemoryStartupBytes 4GB -VHDPath "$Work\pc.vhdx" -Path $Work
     Set-VM -VM $vm -ProcessorCount 4 -StaticMemory -AutomaticCheckpointsEnabled $false -CheckpointType Disabled -AutomaticStartAction Nothing
     Get-VMNetworkAdapter -VM $vm | Remove-VMNetworkAdapter
     Set-VMVideo -VM $vm -ResolutionType Single -HorizontalResolution 1280 -VerticalResolution 800

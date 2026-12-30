@@ -40,12 +40,12 @@ fn contents(v: &Version) -> String {
     text
 }
 
-/// What there was to read for it.
+/// What there was to read for it. That says nothing about files that are gone, or empty, or that were only read to be sure.
 fn news(v: &Version) -> String {
     match v.read {
-        0 => t!("nothing changed").into(),
-        all if all == v.bytes => t!("everything new").into(),
-        some => t!("{} changed", format::size(some)),
+        0 => t!("no new data").into(),
+        all if all == v.bytes && v.number == 1 => t!("everything new").into(),
+        some => t!("{} read", format::size(some)),
     }
 }
 

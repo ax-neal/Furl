@@ -357,8 +357,12 @@ const MANY: usize = 20_000;
 
 /// Threads for a single step outside of a job, such as making the list of a million files. None if there are too few things for that, and also if there is no memory for threads: then whoever asks does it alone.
 pub fn for_many(things: usize) -> Option<Pool> {
-    let threads = topology::processor_count().min(16);
-    if things >= MANY && threads > 1 { Pool::new(threads).ok() } else { None }
+    if things >= MANY { for_tasks(16) } else { None }
+}
+/// The same for a few tasks that take long enough each, and no more threads than that.
+pub fn for_tasks(n: usize) -> Option<Pool> {
+    let threads = topology::processor_count().min(n.min(16) as u32);
+    if threads > 1 { Pool::new(threads).ok() } else { None }
 }
 /// A list of what `make` says for every number below n, by the threads of the pool, if there is one.
 pub fn list_of<T: Send>(pool: Option<&Pool>, n: usize, make: impl Fn(usize) -> T + Sync) -> Res<Vec<T>> {

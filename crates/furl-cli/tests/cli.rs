@@ -997,6 +997,112 @@ fn new_archives_that_are_tested() {
     assert_eq!(run(&["t", "v.furl"]).0, 0);
 }
 
+/// `--test` covers everything in a new version, also what an older one has stored. Or `--keep` would delete the last version that still works.
+#[test]
+fn a_damaged_version_is_never_the_last_one() {
+    let s = Scratch::new("cli-last-one");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let mut c = Content::new("cli-last-one");
+    let (older, newer) = (c.make(Kind::Random, 50_000), c.make(Kind::Random, 60_000));
+    for (content, seconds) in [(&older, 1_100_000_000), (&newer, 1_200_000_000)] {
+        save(s.join("keep.bin"), content);
+        // a file that has just been written is read again in any case
+        let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        std::fs::File::options().write(true).open(s.join("keep.bin")).unwrap().set_modified(long_ago).unwrap();
+        assert_eq!(run(&["s", "b.furl", "keep.bin"]).0, 0);
+    }
+    let mut all = load(s.join("b.furl"));
+    let at = all.windows(64).position(|x| *x == newer[30_000..30_064]).unwrap();
+    all[at] ^= 1;
+    save(s.join("b.furl"), &all);
+    let (code, out, complaint) = run(&["s", "b.furl", "keep.bin", "--test", "--keep", "1"]);
+    assert!(code == 1 && !out.contains("tested") && complaint.contains("damaged"), "{code}, {out}{complaint}");
+    assert_eq!(run(&["x", "b.furl", "-v", "1", "-o", "first"]).0, 0);
+    assert!(load(s.join("first/keep.bin")) == older);
+    // the file itself is fine, so it is stored once more
+    let (code, out, complaint) = run(&["s", "b.furl", "keep.bin", "--test", "--read-all", "--keep", "1"]);
+    assert!(code == 0 && out.contains("tested"), "{code}, {out}{complaint}");
+    assert_eq!(run(&["x", "b.furl", "-o", "latest"]).0, 0);
+    assert!(load(s.join("latest/keep.bin")) == newer);
+}
+
+/// A TAR archive begins with the name of its first file, and one with nothing in it is only known by its own name.
+#[test]
+fn tar_archives_that_look_like_something_else() {
+    let s = Scratch::new("cli-tar-looks");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("MZnotes.txt"), "one short line\n");
+    save(s.join("more.txt"), "more");
+    if furl_tests::can_be_made("a.tar.gz") {
+        assert_eq!(run(&["a", "a.tar.gz", "MZnotes.txt", "--test"]).0, 0);
+        assert_eq!(run(&["a", "a.tar.gz", "more.txt"]).0, 0);
+        assert_eq!(run(&["x", "a.tar.gz", "-o", "out"]).0, 0);
+        assert_eq!(files_in(&s.join("out")).into_keys().collect::<Vec<_>>(), ["MZnotes.txt", "more.txt"]);
+    }
+    for name in ["last.furl", "last.zip", "last.tar", "last.tar.gz"] {
+        if furl_tests::can_be_made(name) {
+            assert_eq!(run(&["a", name, "more.txt", "--test"]).0, 0, "{name}");
+            let (code, _, complaint) = run(&["d", name, "more.txt", "--test"]);
+            assert_eq!(code, 0, "{name}: {complaint}");
+        }
+    }
+}
+
+/// Files with the same contents stay when an archive is extracted over them. They get the time and the attributes of the archive, but nothing changes for other names of theirs.
+#[test]
+fn files_that_stay() {
+    let s = Scratch::new("cli-stay");
+    let run = |args: &[&str]| furl(s.path(), args);
+    save(s.join("in/a.txt"), "same");
+    assert_eq!(run(&["a", "a.furl", "in"]).0, 0);
+    let (first, other, linked) = (s.join("first/in/a.txt"), s.join("other.txt"), s.join("second/in/a.txt"));
+    save(&first, "same");
+    let lock = |on: bool| {
+        let mut rights = std::fs::metadata(&first).unwrap().permissions();
+        rights.set_readonly(on);
+        std::fs::set_permissions(&first, rights).unwrap();
+    };
+    lock(true);
+    assert_eq!(run(&["x", "a.furl", "-o", "first", "-y"]).0, 0);
+    let is_locked = std::fs::metadata(&first).unwrap().permissions().readonly();
+    if is_locked {
+        lock(false);
+    }
+    assert!(!is_locked, "the archive says that it can be written to");
+    save(&other, "same");
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_211_111_111);
+    std::fs::File::options().write(true).open(&other).unwrap().set_modified(long_ago).unwrap();
+    std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    std::fs::hard_link(&other, &linked).unwrap();
+    assert_eq!(run(&["x", "a.furl", "-o", "second", "-y"]).0, 0);
+    assert_eq!(std::fs::metadata(&other).unwrap().modified().unwrap(), long_ago, "nobody has asked for this one");
+    assert_eq!((load(&other), load(&linked)), (b"same".to_vec(), b"same".to_vec()));
+}
+
+/// Each frame of an LZ4 file can have checksums or not, and some say nothing about the contents at all.
+#[test]
+fn checksums_of_lz4() {
+    let s = Scratch::new("cli-lz4-checksums");
+    let bytes = |hex: &str| -> Vec<u8> {
+        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+    };
+    let checked = bytes("04224d187440bd0600008068656c6c6f20ba53ad8f00000000ba53ad8f");
+    let plain = bytes("04224d1860408206000080706c616e657400000000");
+    let note = bytes("502a4d180100000061");
+    for (name, parts, is_checked) in [
+        ("checked", vec![&checked], true),
+        ("plain", vec![&plain], false),
+        ("both", vec![&checked, &plain], false),
+        ("other way", vec![&plain, &checked], false),
+        ("with a note", vec![&note, &checked], true),
+    ] {
+        let name = format!("{name}.txt.lz4");
+        save(s.join(&name), parts.into_iter().flatten().copied().collect::<Vec<u8>>());
+        let (code, out, complaint) = furl(s.path(), &["t", &name]);
+        assert_eq!((code, out.contains("no checksums")), (0, !is_checked), "{name}: {out}{complaint}");
+    }
+}
+
 /// Snapshots from the command line, from the first one to the last one that is left.
 #[test]
 fn snapshots() {
@@ -1026,6 +1132,16 @@ fn snapshots() {
     assert!(run(&["v", "diary.furl", "3", "1"]).1.starts_with("From version 3 to version 1: 1 new, 1 changed, 1 gone"));
     assert_eq!(run(&["v", "diary.furl", "3", "3"]).1.trim_end(), "From version 3 to version 3: nothing is different");
     assert_eq!(run(&["v", "diary.furl", "3", "-q"]).1.lines().count(), 1);
+    // without its newest state it says so in any case
+    let mut torn = load(s.join("diary.furl"));
+    let page = |at: usize| u64::from_le_bytes(torn[at + 8..at + 16].try_into().unwrap());
+    let newest = if page(4096) > page(8192) { 4096 } else { 8192 };
+    torn[newest..newest + 4096].fill(0);
+    save(s.join("torn.furl"), &torn);
+    for args in [&["v", "torn.furl"][..], &["v", "torn.furl", "2"], &["v", "torn.furl", "1", "2", "-q"]] {
+        let (code, _, complaint) = run(args);
+        assert!(code == 1 && complaint.starts_with("furl: "), "{args:?}: {code}, {complaint}");
+    }
     let wrong = |numbers: &[&str]| run(&[&["v", "diary.furl"], numbers].concat());
     for (numbers, code, why) in [
         (&["1"][..], 1, "version 1 is the first one here"),

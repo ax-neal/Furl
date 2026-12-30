@@ -57,9 +57,20 @@ fn prove(new: &NewFile, options: &CreateOptions, status: &Status, stop: &StopTok
             status.memory_fails.fetch_or(r.memory_fails, Ordering::Relaxed);
             Ok(())
         }
+        // that is only recognized by its name, and it has another one so far
+        Err(e) if e.code == Errc::NotAnArchive && is_empty_tar(new) => Ok(()),
         Err(e) if !matches!(e.code, Errc::Corrupt | Errc::NotAnArchive | Errc::WrongPassword) => Err(e.into()),
         _ => Err(not_proven(new.target())),
     }
+}
+/// A TAR archive with nothing in it consists of zeros.
+fn is_empty_tar(new: &NewFile) -> bool {
+    let zeros = |path: &Path| {
+        let file = io::File::open(path).ok()?;
+        let mut all = vec![1; usize::try_from(file.size().ok()?).ok().filter(|n| *n <= 1 << 16)?];
+        (file.read_at(0, &mut all).ok()? == all.len()).then(|| all.iter().all(|x| *x == 0))
+    };
+    format_of(new.target()) == Some(Format::Tar) && zeros(new.temporary()) == Some(true)
 }
 /// What to say then. Nobody has lost anything: what was there so far still counts.
 fn not_proven(path: &Path) -> Fault {

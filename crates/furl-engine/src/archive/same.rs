@@ -53,6 +53,9 @@ impl Same {
 
 /// Which of these files have the same contents, whichever versions of the archive they belong to.
 pub fn among(c: &Container, files: Vec<Content>, stop: &StopToken) -> Res<Same> {
+    if files.len() < 2 {
+        return Ok(Same::default());
+    }
     find(c, &c.index.groups, files, &Pool::new(thread_count(0))?, stop)
 }
 /// Finds out which of these files have the same contents. What cannot be read counts as different. `groups`: those of the archive, and what a new version has added to them.
@@ -62,6 +65,9 @@ pub fn find(c: &Container, groups: &[Group], mut files: Vec<Content>, pool: &Poo
     let mut same = Same::default();
     // Those that are not like the first one may be like each other. Nobody has so many that look the same and are not, unless they are made up. Then the rest counts as different.
     for _ in 0..8 {
+        if files.len() < 2 {
+            break;
+        }
         files = unlike_the_first(c, groups, files, &mut same, pool, stop)?;
     }
     Ok(same)

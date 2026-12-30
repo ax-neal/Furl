@@ -16,6 +16,7 @@ use super::zip::crc32;
 use crate::archive::attributes::{HIDDEN, READ_ONLY, SYSTEM, from_mode};
 use crate::archive::index::path_is_plain;
 use crate::archive::io::{HAS_LINKS, HAS_MODES, name_from_outside};
+use crate::archive::tar;
 use crate::base::heap;
 use crate::base::pool::{attempt, lock, wait};
 use crate::base::system::{encoded, old_code_pages};
@@ -97,6 +98,10 @@ pub trait Unpacker {
     /// How much of the file has been read, if it reads it itself.
     fn position(&self) -> Option<u64> {
         None
+    }
+    /// Whether something in what has been unpacked so far had no checksum.
+    fn lacks_checksums(&self) -> bool {
+        false
     }
 }
 
@@ -335,12 +340,16 @@ impl Begun {
         let first = rest.next().map(heap::copy_of);
         Self { first: Some(first), now: Vec::new(), rest }
     }
-    /// For Windows or for Linux.
+    /// For Windows or for Linux. A TAR archive begins with the name of its first file, which can be anything.
     fn is_program(&self) -> bool {
-        self.first.iter().flatten().any(|x| x.starts_with(b"MZ") || x.starts_with(b"\x7fELF"))
+        let is_one = |x: &&Vec<u8>| (x.starts_with(b"MZ") || x.starts_with(b"\x7fELF")) && !tar::begins(x);
+        self.first.iter().flatten().any(|x| is_one(&x))
     }
 }
 impl Unpacker for Begun {
+    fn lacks_checksums(&self) -> bool {
+        self.rest.lacks_checksums()
+    }
     fn next(&mut self) -> Res<&[u8]> {
         let Some(first) = self.first.take() else { return self.rest.next() };
         self.now = first?;
@@ -750,7 +759,7 @@ impl Reader {
             // whoever packed it had the choice, and the header says so
             XZ => return head[7] & 15 != 0,
             ZSTD => return head[4] & 4 != 0,
-            LZ4 => return head.starts_with(b"\x04\x22\x4d\x18") && head[4] & (4 | 16) != 0,
+            LZ4 => return !self.source.unpacker.as_ref().is_some_and(|x| x.lacks_checksums()),
             _ => {}
         }
         // of the successor of RAR the library does not check files that are just stored

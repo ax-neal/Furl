@@ -701,7 +701,7 @@ impl JobView {
                 let saved = format::saved_text(s.bytes_in, s.bytes_packed);
                 let saved = if saved.is_empty() { saved } else { format!(", {saved}") };
                 let mut text = match next {
-                    Some(v) if v.read == 0 => t!("Version {}. Nothing in the files has changed", v.number),
+                    Some(v) if v.read == 0 => t!("Version {}. No new data", v.number),
                     Some(v) => {
                         let (new, added) = (format::size_round(v.read), format::size_round(v.added));
                         t!("Version {}. {} were new or had changed and take up {}", v.number, new, added)
@@ -713,9 +713,11 @@ impl JobView {
                     text += ".\n";
                     text += &t!("Something with that name came first, so it is called {}", name);
                 }
-                if self.proves {
+                // a list of what was skipped comes first, and a TAR archive has no checksums
+                if self.proves && s.skipped.is_empty() {
+                    let checked = furl_engine::format_of(&s.archive) != Some(furl_engine::Format::Tar);
                     text += ".\n";
-                    text += t!("Tested, everything is in order");
+                    text += if checked { t!("Tested, no problems found") } else { t!("Everything could be read") };
                 }
                 summary = text;
                 if !self.small {

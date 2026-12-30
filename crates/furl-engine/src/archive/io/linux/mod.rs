@@ -353,6 +353,18 @@ fn umask_here() -> u32 {
 /// not work.
 pub fn set_attributes(path: &Path, attributes: u32) {
     let folder = attributes & attributes::FOLDER != 0;
+    let new = if folder { 0o777 } else { 0o666 } & !umask_here();
+    set_mode(path, attributes, new);
+}
+/// The same for a file that was there before, which may have other rights.
+pub fn change_attributes(path: &Path, attributes: u32) {
+    if let Ok(m) = fs::symlink_metadata(path) {
+        set_mode(path, attributes, m.mode() & 0o777);
+    }
+}
+/// `now`: what it has.
+fn set_mode(path: &Path, attributes: u32, now: u32) {
+    let folder = attributes & attributes::FOLDER != 0;
     let usual = match (folder, attributes & READ_ONLY != 0) {
         (true, _) => 0o755,
         (_, true) => 0o444,
@@ -360,8 +372,7 @@ pub fn set_attributes(path: &Path, attributes: u32) {
     };
     // whose files they become is for others to decide, so nobody gets the rights of their owner
     let wanted = mode_of(attributes).map_or(usual, |mode| mode & 0o777) & !umask_here();
-    let new = if folder { 0o777 } else { 0o666 } & !umask_here();
-    if wanted != new {
+    if wanted != now {
         unsafe { chmod(name_for(path).as_ptr(), wanted) };
     }
 }
