@@ -122,7 +122,7 @@ It also undoes the lowest disk and memory priority that programs started from a 
 The profile `sizes` checks every number for overflow and is not optimised across crates: never time with it.
 
 **Judging.** Changes are judged by every set, not by the sum. `bench/sets.json` lists the test data: `tune` for choosing, `check` only for confirming what was chosen. Whoever looks at the latter while choosing spoils them, and some of them have been (`go.tar` and `photos2` decided
-about limits). So there are three more, which `tools/wide.py` has made of files of 600 installed programs and development kits, and of 66 small public files for what no program brings along (`bench/downloads.json` has
+about limits). So there are three more, which `tools/wide.py` has made of files of 600 installed programs and development kits, and of small public files for what no program brings along (`bench/downloads.json` has
 their addresses, licences and checksums, `python tools/wide.py fetch` gets them):
 
 | | |
@@ -130,6 +130,7 @@ their addresses, licences and checksums, `python tools/wide.py fetch` gets them)
 | `wide` | 173 kinds of data, 279 MB, from CSV and SQL over fonts, textures, neural networks and programs for eight processors to camera RAW, maps, genomes and disk images. Until 28 December 2026 there were 162: results from before that are about these. Every kind is a set of its own (`wide/csv`) and counts the same. `tools/sizes.py NEW OLD --sets wide` takes ten seconds for a level |
 | `micro` | the same with a single file of each, 12 MB: two seconds, for trying things out |
 | `blind` | the same kinds, 246 MB, but other files, from other programs or other public sources. Only for changes that are finished: one has to name it, whoever does is written down in `blind.txt` beside the data, and the tools only tell what comes out of all of them together |
+| `wide2`, `blind2` | 56 more kinds, 85 and 60 MB, collected on 29 December 2026 from public test files with free licences: 3D models, scientific formats, databases, event logs, old Office files, whole Linux programs with symbols and more. They are separate, so that older numbers for `wide` and `blind` stay comparable, and follow the same rules |
 
 `tables` is what `bench/tables.py` makes. The data lies in the
 folder `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py check` tells whether it is what it was, `restore` brings it back. It is not public, because other people have rights in some of it. What
