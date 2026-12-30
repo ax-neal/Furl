@@ -61,6 +61,7 @@ Where Furl is going, what's being worked on, and what has been decided. For what
 - [ ] Say "Unfurl all" or "Unfurl 3" on the button, depending on the selection
 - [ ] Extract over identical files while reading them only once, not twice
 - [ ] Start tests and "Unfurl here" of very large archives without preparing a list that nobody sees
+- [ ] Show what's in a ZIP or 7z archive with a password before asking for it, if the file names aren't encrypted. The command line can do the same for `furl l`
 
 **Everywhere**
 
