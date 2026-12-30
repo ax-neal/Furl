@@ -1,13 +1,12 @@
 # Furl
 
-**Small archives in seconds.** Furl packs files about as small as 7-Zip at its strongest, or smaller, in a small part of the time. For Windows it is an app, an entry in the right-click menu and a command line tool, for Linux a command line tool.
-It opens ZIP, 7z, RAR, TAR and many other archives as well.
+**Small archives in seconds.** Furl compresses as well as 7-Zip Ultra or better, in a fraction of the time. You get a Windows app with a right-click menu, and a command line tool for Windows and Linux. It also opens ZIP, 7z, RAR, TAR and many other archives.
 
-**[Download Furl](https://github.com/rockenrooster/Furl/releases/latest)**: `Furl-Setup.exe` installs it, the ZIP file works without installing. For Linux there are packages for x86-64 and ARM64.
+**[Download Furl](https://github.com/rockenrooster/Furl/releases/latest)**: `Furl-Setup.exe` installs it, the ZIP file runs without installing. Linux packages are available for x86-64 and ARM64.
 
 ![An archive in Furl](docs/images/archive.png)
 
-## How small, how fast?
+## How does it compare?
 
 <!-- evidence: graph-overview -->
 <picture>
@@ -17,13 +16,13 @@ It opens ZIP, 7z, RAR, TAR and many other archives as well.
 <!-- end -->
 
 <!-- evidence: levels -->
-- **Balanced**, the default: 7 % smaller than 7-Zip at its strongest, packed 43 times as quickly and unpacked 4 times as quickly.
-- **Maximum:** 16 % smaller than 7-Zip at its strongest, packed 15 times as quickly.
-- **Fast:** 21 % smaller than zstd, and quicker both ways.
-- **Ultra,** if you switch it on: 27 % smaller than 7-Zip at its strongest. It takes longer, to unpack as well.
+- **Balanced** (default): 7 % smaller than 7-Zip Ultra. Packs 43x faster and unpacks 4x faster.
+- **Maximum:** 16 % smaller than 7-Zip Ultra. Packs 15x faster.
+- **Fast:** 21 % smaller than zstd, and faster both ways.
+- **Ultra** (optional): 27 % smaller than 7-Zip Ultra, but slower, also to unpack.
 <!-- end -->
 
-**It depends on your files:**
+**The savings depend on your files:**
 
 <!-- evidence: graph-kinds -->
 <picture>
@@ -32,51 +31,51 @@ It opens ZIP, 7z, RAR, TAR and many other archives as well.
 </picture>
 <!-- end -->
 
-[All results](docs/BENCHMARKS.md), good and bad, and how you can measure it yourself.
+See [all results](docs/BENCHMARKS.md), good and bad, and how to run them yourself.
 
-## What speaks against it
+## Limitations
 
-- **Only Furl opens `.furl` files,** and it is young: version 1.0 is from December 2026. Keep the originals of what you cannot lose. For people without Furl, make a ZIP file, or an archive that unpacks itself.
-- **It takes more memory than zstd:** some hundred megabytes, and a few gigabytes for very large folders.
-- **It needs many cores to be quick.** On a small PC with one or two of them, zstd is far quicker.
+- **Only Furl opens `.furl` files,** and it's young: version 1.0 came out in December 2026. Keep the originals of anything you can't afford to lose. To share with people who don't have Furl, create a ZIP or a self-extracting archive.
+- **It uses more memory than zstd:** a few hundred MB, and several GB for very large folders.
+- **It's built for multi-core CPUs.** With one or two cores, zstd is much faster.
 
-## What else it can do
+## Features
 
-- **Keep versions of a folder,** like a backup. Only what has changed takes time and room, and every version can be opened again.
-- **Pack once more what is packed already:** packages, documents, pictures. When you unpack them they are the very same files.
-- **Make archives that unpack themselves,** for people who do not have Furl.
-- **Lock an archive with a password** (AES-256), names of files included.
-- **Save what can be saved** from a damaged archive.
+- **Versions:** keep the history of a folder in one archive, like a backup. Only changes take up time and space, and you can open any version.
+- **Recompression:** packages, documents and pictures get smaller even though they're already compressed. You get the exact same files back.
+- **Self-extracting archives** for people who don't have Furl.
+- **Password protection** with AES-256, including file names.
+- **Recovery:** if an archive is damaged, Furl saves everything that's still intact.
 
 | | | |
 |---|---|---|
 | ![A new archive](docs/images/create.png) | ![The versions in an archive](docs/images/versions.png) | ![Unfurling](docs/images/unfurling.png) |
 
-[Using Furl](docs/GUIDE.md) shows all of it.
+The [user guide](docs/GUIDE.md) covers all of this.
 
-## On the command line
+## Command line
 
 ```
-furl a photos.furl D:\Photos         pack
-furl x photos.furl -o D:\Restored    unpack
-furl l photos.furl                   list
-furl t photos.furl                   test
-furl s work.furl D:\Work             keep another version of a folder
+furl a photos.furl D:\Photos         create an archive
+furl x photos.furl -o D:\Restored    extract it
+furl l photos.furl                   list what's inside
+furl t photos.furl                   test it
+furl s work.furl D:\Work             save a new version of a folder
 ```
 
-`-1`, `-2`, `-3` and `-4` are the levels, `-p` sets a password, and `furl` alone lists the rest.
+`-1` to `-4` set the compression level and `-p` sets a password. Run `furl` to see everything else.
 
-## What it needs
+## Requirements
 
-Windows 10 or 11, or Linux, and a processor from about the last ten years (with AVX2: Intel since 2013, AMD since 2015). On Linux ARM64 will do as well.
+Windows 10 or 11, or Linux, and a CPU with AVX2 (Intel since 2013, AMD since 2015). On Linux, ARM64 works too.
 
-## Read on
+## Learn more
 
-- [Using Furl](docs/GUIDE.md): the app, the menu, versions, other kinds of archives, limits
+- [User guide](docs/GUIDE.md): the app, the right-click menu, versions, other archive types, limits
 - [How Furl works](docs/HOW-IT-WORKS.md), in plain words
-- [Benchmarks](docs/BENCHMARKS.md) · [Is it safe?](docs/SAFETY.md) · [What is new](CHANGELOG.md) · [What comes next](docs/ROADMAP.md)
-- For developers: [working on Furl](docs/DEVELOPMENT.md) · [the format](docs/FORMAT.md) · [contributing](CONTRIBUTING.md)
+- [Benchmarks](docs/BENCHMARKS.md) · [Is it safe?](docs/SAFETY.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
+- For developers: [development guide](docs/DEVELOPMENT.md) · [file format](docs/FORMAT.md) · [contributing](CONTRIBUTING.md)
 
-Does Furl pack some files badly, or get something wrong? [Tell us](https://github.com/rockenrooster/Furl/issues), such cases help most.
+Does Furl compress something badly, or did something go wrong? Please [open an issue](https://github.com/rockenrooster/Furl/issues), it really helps.
 
-Furl is free, under the [MIT License](LICENSE). [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists what others have contributed.
+Furl is free under the [MIT License](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party code.

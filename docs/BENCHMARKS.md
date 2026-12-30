@@ -10,10 +10,10 @@ How small, how fast, and how much memory: Furl beside 7-Zip and zstd. Everything
 <!-- end -->
 
 <!-- evidence: levels -->
-- **Balanced**, the default: 7 % smaller than 7-Zip at its strongest, packed 43 times as quickly and unpacked 4 times as quickly.
-- **Maximum:** 16 % smaller than 7-Zip at its strongest, packed 15 times as quickly.
-- **Fast:** 21 % smaller than zstd, and quicker both ways.
-- **Ultra,** if you switch it on: 27 % smaller than 7-Zip at its strongest. It takes longer, to unpack as well.
+- **Balanced** (default): 7 % smaller than 7-Zip Ultra. Packs 43x faster and unpacks 4x faster.
+- **Maximum:** 16 % smaller than 7-Zip Ultra. Packs 15x faster.
+- **Fast:** 21 % smaller than zstd, and faster both ways.
+- **Ultra** (optional): 27 % smaller than 7-Zip Ultra, but slower, also to unpack.
 <!-- end -->
 
 ## By kind of file

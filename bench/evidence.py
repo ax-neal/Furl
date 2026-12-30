@@ -216,11 +216,11 @@ def in_words(n):
     size = lambda name, other: n.against(n.public, n.public, name, other) - 1
     quick = lambda name, what: f"{1 / n.against(n.public, n.public, name, REFERENCE, what):.0f}"
     both = all(n.against(n.public, n.public, "Furl -1", ZSTD, what) < 1 for what in (pack, unpack))
-    lines = [f"- **Balanced**, the default: {than(size(BALANCED, REFERENCE))} than 7-Zip at its strongest, packed {quick(BALANCED, pack)} times as quickly and unpacked {quick(BALANCED, unpack)} times as quickly.",
-             f"- **Maximum:** {than(size('Furl -3', REFERENCE))} than 7-Zip at its strongest, packed {quick('Furl -3', pack)} times as quickly.",
-             f"- **Fast:** {than(size('Furl -1', ZSTD))} than zstd" + (", and quicker both ways." if both else ".")]
+    lines = [f"- **Balanced** (default): {than(size(BALANCED, REFERENCE))} than 7-Zip Ultra. Packs {quick(BALANCED, pack)}x faster and unpacks {quick(BALANCED, unpack)}x faster.",
+             f"- **Maximum:** {than(size('Furl -3', REFERENCE))} than 7-Zip Ultra. Packs {quick('Furl -3', pack)}x faster.",
+             f"- **Fast:** {than(size('Furl -1', ZSTD))} than zstd" + (", and faster both ways." if both else ".")]
     if n.has(n.public, "Furl -4"):
-        lines.append(f"- **Ultra,** if you switch it on: {than(size('Furl -4', REFERENCE))} than 7-Zip at its strongest. It takes longer, to unpack as well.")
+        lines.append(f"- **Ultra** (optional): {than(size('Furl -4', REFERENCE))} than 7-Zip Ultra, but slower, also to unpack.")
     return "\n".join(lines)
 
 
