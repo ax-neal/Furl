@@ -67,12 +67,14 @@ pub struct Lz4<P> {
     check: Xxh32,
     /// A frame with something in it had no checksum.
     unchecked: bool,
+    /// The file ends in the middle of the last block, or the disk refuses the rest of it.
+    is_cut: bool,
 }
 impl<P: Portions> Lz4<P> {
     pub fn new(input: P) -> Self {
         let (held, block, out) = (Vec::new(), Buffer::new(), Buffer::new());
-        let check = Xxh32::new();
-        Self { input, held, at: 0, frame: None, first: true, block, out, end: 0, size: 0, check, unchecked: false }
+        let (check, unchecked, is_cut) = (Xxh32::new(), false, false);
+        Self { input, held, at: 0, frame: None, first: true, block, out, end: 0, size: 0, check, unchecked, is_cut }
     }
     /// What there is of the last portion, or the next one. Empty at the end.
     fn portion(&mut self) -> Res<&[u8]> {
@@ -83,11 +85,14 @@ impl<P: Portions> Lz4<P> {
         }
         Ok(&self.held[self.at..])
     }
-    /// Fills `to`, and returns how much there was for it.
+    /// Fills `to`, and returns how much there was for it until the file ends or the disk refuses the rest.
     fn read(&mut self, to: &mut [u8]) -> Res<usize> {
         let mut done = 0;
         while done != to.len() {
-            let there = self.portion()?;
+            let there = match self.portion() {
+                Err(Fault::DiskFailed) if done != 0 => break,
+                there => there?,
+            };
             let n = there.len().min(to.len() - done);
             if n == 0 {
                 break;
@@ -218,8 +223,11 @@ impl<P: Portions> Lz4<P> {
         let mut block = core::mem::take(&mut self.block);
         block.resize(n);
         let there = self.read(&mut block)?;
+        block.resize(there);
         self.block = block;
-        if there != n || (f.checks_blocks && self.number()? != xxh32(&self.block)) {
+        // then all that is there can still be unpacked, and is right
+        self.is_cut = there != n;
+        if !self.is_cut && f.checks_blocks && self.number()? != xxh32(&self.block) {
             return Err(Fault::Damaged);
         }
         // small blocks move what came before them out of the way once in a while, and not every time
@@ -237,12 +245,14 @@ impl<P: Portions> Lz4<P> {
         }
         let begin = self.end;
         if as_it_is {
-            self.out[begin..begin + n].copy_from_slice(&self.block);
-            self.end = begin + n;
+            self.end = begin + there;
+            self.out[begin..self.end].copy_from_slice(&self.block);
         } else {
             self.block.clear_slack();
-            let end = unsafe { unpack(&self.block, self.out.mut_ptr(), begin, begin + f.most) };
-            self.end = end.ok_or(Fault::Damaged)?;
+            self.end = match unsafe { unpack(&self.block, self.out.mut_ptr(), begin, begin + f.most) } {
+                Err(so_far) if self.is_cut => so_far,
+                end => end.map_err(|_| Fault::Damaged)?,
+            };
         }
         let part = begin..self.end;
         self.size += part.len() as u64;
@@ -258,6 +268,9 @@ impl<P: Portions> Unpacker for Lz4<P> {
     }
     fn next(&mut self) -> Res<&[u8]> {
         loop {
+            if self.is_cut {
+                return Err(Fault::Damaged);
+            }
             let Some(frame) = self.frame else {
                 if self.begin()? {
                     continue;
@@ -288,11 +301,11 @@ static EACH: [[u8; 16]; 16] = {
     t
 };
 
-/// Unpacks a block behind the first `at` bytes of `out`, which it may copy from. Returns where it ends, or None if it makes no sense or would go on beyond `most`.
+/// Unpacks a block behind the first `at` bytes of `out`, which it may copy from. Returns where it ends. If it makes no sense, stops in the middle or would go on beyond `most`, the error says how far it came.
 ///
 /// # Safety
 /// `block` and the first `most` bytes of `out` have `SLACK` more behind them.
-unsafe fn unpack(block: &[u8], out: *mut u8, mut at: usize, most: usize) -> Option<usize> {
+unsafe fn unpack(block: &[u8], out: *mut u8, mut at: usize, most: usize) -> Result<usize, usize> {
     let mut from = block.as_ptr();
     let end = from.add(block.len());
     let left = |from: *const u8| end.offset_from(from) as usize;
@@ -314,10 +327,15 @@ unsafe fn unpack(block: &[u8], out: *mut u8, mut at: usize, most: usize) -> Opti
         from = from.add(1);
         let mut n = token >> 4;
         if unlikely(n == 15) {
-            n = long(&mut from)?;
+            n = long(&mut from).ok_or(at)?;
         }
-        if unlikely(n > left(from) || n > most - at) {
-            return None;
+        if unlikely(n > most - at) {
+            return Err(at);
+        }
+        if unlikely(n > left(from)) {
+            // it ends in the middle of them
+            core::ptr::copy_nonoverlapping(from, out.add(at), left(from));
+            return Err(at + left(from));
         }
         let to = out.add(at);
         store(to, load::<__m128i>(from));
@@ -329,17 +347,17 @@ unsafe fn unpack(block: &[u8], out: *mut u8, mut at: usize, most: usize) -> Opti
         (from, at) = (from.add(n), at + n);
         if unlikely(left(from) < 2) {
             // the last ones have no copy behind them
-            return (from == end).then_some(at);
+            return if from == end { Ok(at) } else { Err(at) };
         }
         let back = usize::from(load::<u16>(from));
         from = from.add(2);
         let mut n = token & 15;
         if unlikely(n == 15) {
-            n = long(&mut from)?;
+            n = long(&mut from).ok_or(at)?;
         }
         n += 4;
         if unlikely(back.wrapping_sub(1) >= at || n > most - at) {
-            return None;
+            return Err(at);
         }
         let to = out.add(at);
         let there = to.sub(back);
@@ -362,7 +380,7 @@ unsafe fn unpack(block: &[u8], out: *mut u8, mut at: usize, most: usize) -> Opti
         }
         at += n;
     }
-    None
+    Err(at)
 }
 
 /// The checksum, bit by bit.

@@ -9,6 +9,7 @@ use furl_engine::archive::io::{BadDisk, CASE_MATTERS, HAS_LINKS, pretend_bad, re
 use furl_engine::archive::other::pack::{Method, pack_part};
 use furl_engine::*;
 use furl_tests::handmade::*;
+use furl_tests::packers::{Packer, Wrap};
 use furl_tests::system::{add_peculiar_files, make_sparse, odd_names, set_attributes, write_at};
 use furl_tests::*;
 
@@ -1726,7 +1727,7 @@ fn archives_on_a_disk_with_bad_sectors() {
         let (there, complaint) = salvage(&s, &*good(open(&path), name));
         assert!(there == *want && !complaint, "{name}: {:?} came out, not {:?}", there.keys(), want.keys());
         let sectors = sound.len().div_ceil(SECTOR);
-        let (costs, asked, more) = (AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0));
+        let (costs, asked) = (AtomicU32::new(0), AtomicU32::new(0));
         let look = |n: usize| {
             let what = format!("{name}, sector {n} of {sectors}");
             let fault = |of: String| faults.lock().unwrap().push(format!("{what}: {of}"));
@@ -1773,10 +1774,10 @@ fn archives_on_a_disk_with_bad_sectors() {
                 }
             }
             others.retain(|name, data| want.get(name) == Some(data));
-            more.fetch_add(u32::from(there.len() > others.len()), Ordering::Relaxed);
+            // whoever unpacks these is ours, and hands on everything up to there
+            let is_ours = name.ends_with(".gz") || name.ends_with(".lz4");
             let is_enough = match is_packed {
-                // of one that is cut the last bit of its content is not handed on
-                true => others.keys().all(|name| there.contains_key(name)),
+                true => others.keys().all(|name| there.contains_key(name)) && (!is_ours || there.len() == others.len()),
                 // behind a damaged header the library may find the next one or not
                 false => there.keys().eq(others.keys()) || name == "a.cpio" && contains(&sound[place], b"070701"),
             };
@@ -1829,14 +1830,10 @@ fn archives_on_a_disk_with_bad_sectors() {
                 });
             });
         });
-        let (costs, asked, more) = (costs.into_inner(), asked.into_inner(), more.into_inner());
+        let (costs, asked) = (costs.into_inner(), asked.into_inner());
         println!("{name}: {costs} of {sectors} sectors cost something, and the disk was asked {asked} times at most");
         if costs as usize * 2 < sectors {
             faults.lock().unwrap().push(format!("{name}: only {costs} of {sectors} sectors are needed"));
-        }
-        // the last bit in front of the place comes out as well
-        if name == "a.tar.gz" && more == 0 {
-            faults.lock().unwrap().push(format!("{name}: never more than of one that is cut there"));
         }
         if asked > 20 {
             faults.lock().unwrap().push(format!("{name}: the disk was asked {asked} times for the same place"));
@@ -1844,6 +1841,62 @@ fn archives_on_a_disk_with_bad_sectors() {
     }
     let faults = faults.into_inner().unwrap();
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// A download that has stopped halfway: every file that is complete in front of the cut comes out, none is wrong, and somebody says that something is missing.
+#[test]
+fn archives_that_are_cut_off() {
+    let (s, mut c) = (Scratch::new("cut-off"), Content::new("cut-off"));
+    // nothing to pack, copies of what came before, and words
+    let mut one = |i: usize| match i % 3 {
+        0 => c.make(Kind::Random, 22_000),
+        1 => c.make(Kind::Random, 700).repeat(28),
+        _ => c.make(Kind::Text, 17_000),
+    };
+    let want = files((0..16).map(|i| (format!("in/{i:02}.dat"), one(i))));
+    let members: Vec<TarMember> = want.iter().map(|(name, data)| entry(name, data)).collect();
+    let deflated = |data: &[u8]| {
+        let rng = &mut Rng::new("cut-off");
+        Wrap::Gzip.around(&Packer::usual(5).pack(data, rng), data, rng)
+    };
+    let in_blocks = |flags: u8, blocks: u8| move |data: &[u8]| lz4(data, Lz4 { flags, blocks });
+    type Pack<'a> = &'a dyn Fn(&[u8]) -> Vec<u8>;
+    let ways: [(&str, &str, Pack); 7] = [
+        ("stored", "a.tar.gz", &|data| gzip(data)),
+        ("packed", "a.tar.gz", &deflated),
+        ("small blocks", "a.tar.lz4", &in_blocks(0x20, 4)),
+        ("small blocks that know each other", "a.tar.lz4", &in_blocks(0x3c & !0x20, 4)),
+        ("a large block", "a.tar.lz4", &in_blocks(0, 7)),
+        ("a large block with checksums", "a.tar.lz4", &in_blocks(0x3c, 7)),
+        ("the old kind", "a.tar.lz4", &old_lz4),
+    ];
+    for (what, name, pack) in ways {
+        let whole = pack(&tar(&members));
+        // Whoever packs only the files up to this one makes nearly the same, so that is how much it takes until this one is complete.
+        let takes: Vec<usize> = (1..=members.len()).map(|n| pack(&tar_part(&members[..n])).len() + 1500).collect();
+        let (path, mut most) = (s.join(name), 0);
+        for cut in (1..24).map(|n| whole.len() * n / 24 + n % 7) {
+            let what = format!("{name}, {what}, {cut} of {} bytes", whole.len());
+            save(&path, &whole[..cut]);
+            let complete = takes.iter().filter(|&&n| n <= cut).count();
+            most = most.max(complete);
+            let a = match open_with(&path, "") {
+                Ok(a) => a,
+                Err(e) => {
+                    assert!(complete == 0, "{what}: {complete} files are complete, and {e:?}");
+                    continue;
+                }
+            };
+            fails(a.check(), Errc::Corrupt, &what);
+            let (there, complaint) = salvage(&s, &*a);
+            assert!(complaint, "{what}: something is missing, and nobody says so");
+            for (name, data) in &there {
+                assert!(want[name] == *data, "{what}: {name} is wrong");
+            }
+            assert!(there.len() >= complete, "{what}: {} files instead of {complete}", there.len());
+        }
+        assert!(most > 12, "{name}, {what}: never more than {most} files were expected");
+    }
 }
 
 /// A file that claims to be empty but has a checksum is damaged, however it is packed, and somebody has to say so.

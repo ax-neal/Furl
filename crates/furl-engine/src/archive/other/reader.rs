@@ -142,15 +142,15 @@ struct Gunzip {
     first: bool,
     inside: bool,
     ended: bool,
-    /// The disk refuses what comes next.
-    refused: bool,
+    /// Why it can't go on. What was unpacked before that is handed over first.
+    broken: Option<Fault>,
     crc: u32,
     size: u32,
 }
 impl Gunzip {
     fn new(input: Input) -> Self {
         let (input, inflate) = (BitSource::new(input), Inflater::new(false));
-        Self { input, inflate, first: true, inside: false, ended: false, refused: false, crc: 0, size: 0 }
+        Self { input, inflate, first: true, inside: false, ended: false, broken: None, crc: 0, size: 0 }
     }
     fn byte(&mut self) -> Res<u8> {
         self.input.byte().ok_or_else(|| self.input.fault())
@@ -198,7 +198,7 @@ impl Gunzip {
 }
 impl Unpacker for Gunzip {
     fn next(&mut self) -> Res<&[u8]> {
-        while !self.ended && !self.refused {
+        while !self.ended && self.broken.is_none() {
             if !self.inside {
                 if !self.begin_member()? {
                     self.ended = true;
@@ -209,8 +209,9 @@ impl Unpacker for Gunzip {
                 (self.crc, self.size) = (0, 0);
             }
             let data = match self.inflate.next(&mut self.input) {
-                Err(Fault::DiskFailed) => {
-                    self.refused = true;
+                // If the file is cut off or the disk refuses the rest, everything before that is right. Damage in the middle is only noticed some way behind it.
+                Err(fault @ (Fault::Damaged | Fault::DiskFailed)) if self.input.has_ended() => {
+                    self.broken = Some(fault);
                     self.inflate.so_far()
                 }
                 data => data?,
@@ -221,7 +222,7 @@ impl Unpacker for Gunzip {
                 // the checker does not see that nothing else borrows it when this returns
                 return Ok(unsafe { &*core::ptr::from_ref(data) });
             }
-            if self.refused {
+            if self.broken.is_some() {
                 break;
             }
             self.input.to_byte_border();
@@ -230,7 +231,7 @@ impl Unpacker for Gunzip {
             }
             self.inside = false;
         }
-        if self.refused { Err(Fault::DiskFailed) } else { Ok(&[]) }
+        self.broken.clone().map_or(Ok(&[]), Err)
     }
 }
 

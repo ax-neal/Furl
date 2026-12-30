@@ -597,8 +597,9 @@ type Known = Option<(Vec<(String, u64)>, BTreeMap<String, Option<Bytes>>)>;
 fn list_of(a: &dyn Archive) -> Vec<(String, u64)> {
     a.entries().iter().map(|e| (e.path.clone(), e.size)).collect()
 }
-/// `right`: what is in there according to a disk that reads everything.
-fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known) {
+/// `right`: what is in there according to a disk that reads everything. `cut`: what is in there if the file ends where the disk refuses to go on. If a name is in there twice, the later file
+/// counts, and without it the earlier one.
+fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known, cut: &Known) {
     note("open");
     let a = match open_with(file, "") {
         Ok(a) => a,
@@ -640,7 +641,8 @@ fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known) {
         && list_of(&*a) == *list
     {
         for (name, data) in &before {
-            let is_right = data.is_none() || right.get(name).is_none_or(|x| x.is_none() || x == data);
+            let is_earlier = || cut.as_ref().is_some_and(|(_, files)| files.get(name) == Some(data));
+            let is_right = data.is_none() || right.get(name).is_none_or(|x| x.is_none() || x == data) || is_earlier();
             check(is_right, format!("{name:?} is wrong, because the disk has not read all of it, and nobody says so"));
         }
         tally("compared with a good disk");
@@ -701,17 +703,25 @@ pub fn run(seconds: f64) {
             save_file(&base.join("as it was"), &bytes);
         }
         let by_disk = rng.one_in(3) && !bytes.is_empty();
-        let mut right = None;
+        let (mut right, mut cut) = (None, None);
         if by_disk {
             tally("on a bad disk");
             let size = |a: &dyn Archive| a.entries().iter().fold(0u64, |n, e| n.saturating_add(e.size));
-            let a = open_with(&file, "").ok().filter(|a| size(&**a) < 50_000_000 && !is_endless(&bytes));
-            right = a.map(|a| (list_of(&*a), contents_of(&*a)));
+            let known = |bytes: &[u8]| {
+                save_file(&file, bytes);
+                let a = open_with(&file, "").ok().filter(|a| size(&**a) < 50_000_000 && !is_endless(bytes));
+                a.map(|a| (list_of(&*a), contents_of(&*a)))
+            };
             let places = refused(bytes.len(), 512, rng);
+            // what is packed as a whole comes to an end there
+            if name.starts_with("a.tar.") {
+                cut = known(&bytes[..places.iter().map(|x| x.start as usize).min().unwrap()]);
+            }
+            right = known(&bytes);
             pretend_bad(BadDisk { file: file.clone(), places, code: BAD_SECTOR, ..Default::default() });
         }
         begin_case();
-        examine(&base, &file, &bytes, &right);
+        examine(&base, &file, &bytes, &right, &cut);
         end_case();
         repair(&file);
     });

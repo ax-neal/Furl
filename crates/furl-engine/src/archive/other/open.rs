@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::catalog::{Belongs, Catalog};
+use super::lz4::is_lz4;
 use super::seven_zip::SevenZip;
 use super::volumes::{Known, Volumes};
 use super::zip::{Without, ZipDirectory};
@@ -148,7 +149,9 @@ fn open_what_is_there(path: &Path, password: &str, stop: &StopToken) -> Res<Cont
     }
     if library::Library::get().is_err() && seven().is_none() {
         // nobody asks for a library because of a file that is no archive
-        let Some(kind) = seven_zip::kind_of(&Volumes::open(path, known)?, 0) else {
+        let file = Volumes::open(path, known)?;
+        let is_lz4 = is_lz4(|at, to| file.read(at, to, stop))?;
+        let Some(kind) = seven_zip::kind_of(&file, 0).or(is_lz4.then_some("LZ4")) else {
             return Err(Error::new(Errc::NotAnArchive, "", path).into());
         };
         return Err(Error::new(Errc::Unsupported, format!("{kind}: {}", library::no_support().detail), path).into());
