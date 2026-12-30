@@ -142,6 +142,9 @@ mod tests {
                 .is_ok_and(|a| a.test(None, &StopToken::new()).is_ok_and(|r| r.skipped.is_empty()))
         };
         for name in ["a.furl", "a.zip", "a.tar.gz", "versions.furl"] {
+            if name == "a.tar.gz" && crate::can_make(crate::Format::TarGz).is_err() {
+                continue; // that takes libarchive, which not every Linux has
+            }
             let archive = folder.join(name);
             let pack = |what: &str, prove, stop: &StopToken| {
                 let options = CreateOptions { prove, ..Default::default() };
