@@ -4,8 +4,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
-use furl_engine::OLDER_ONES_STAY;
 use furl_engine::archive::other::crc32;
+use furl_engine::{NOTHING_RECOVERED, OLDER_ONES_STAY};
 use furl_tests::handmade::{Member, Zip, entry, gzip, member, tar, zip};
 use furl_tests::{
     Content, Kind, Scratch, a_folder, files_in, in_old_letters, load, make, remove_all, same_files, save,
@@ -252,6 +252,14 @@ fn what_damage_leaves_out() {
         let (code, _, complaint) = run(&["x", "bad.tar.gz", "report.txt", "-o", "7"]);
         assert!(code == 1 && complaint.contains("recovered are in 7. Some may be missing or damaged"), "{complaint}");
         assert_eq!(load(s.join("7/report.txt")), b"The price is 9333.");
+        // It ends in the middle of the only file that somebody wants. Nobody is sent to look for what is not there, and the older one stays.
+        for (folder, there) in [("8", None), ("9", Some(&b"older"[..]))] {
+            there.into_iter().for_each(|text| save(s.join(folder).join("docs/c.txt"), text));
+            let (code, _, complaint) = run(&["x", "cut.tar.gz", "docs/c.txt", "-o", folder, "-y"]);
+            assert!(code == 1 && complaint.contains(NOTHING_RECOVERED), "{complaint}");
+            assert!(!complaint.contains("recovered are in"), "{complaint}");
+            assert_eq!(files_in(&s.join(folder)).get("docs/c.txt").map(|x| &x[..]), there);
+        }
     }
     // the newest version is damaged, those before it are not
     save(s.join("in/a.txt"), "one");

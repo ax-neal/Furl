@@ -105,6 +105,8 @@ pub const NOT_VERIFIED: &str =
     "Furl couldn't verify the new archive and discarded it. Try a different compression level.";
 /// For files that were there already when a damaged archive was extracted, if it can't tell which of its files are right.
 pub const OLDER_ONES_STAY: &str = "Furl didn't replace existing files, because recovered files may be damaged. To get them all, extract to an empty folder.";
+/// If nothing at all has come out of a damaged archive.
+pub const NOTHING_RECOVERED: &str = "Furl couldn't recover any of the files.";
 impl Error {
     /// Whether it is one of these.
     pub fn is_internal(&self) -> bool {

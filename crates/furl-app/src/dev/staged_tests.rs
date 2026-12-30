@@ -6,7 +6,9 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use furl_engine::{CREATABLE_FORMATS, DISK_FAILS, Format, Level, MEMORY_FAILS, OFFERS_ULTRA, OLDER_ONES_STAY};
+use furl_engine::{
+    CREATABLE_FORMATS, DISK_FAILS, Format, Level, MEMORY_FAILS, NOTHING_RECOVERED, OFFERS_ULTRA, OLDER_ONES_STAY,
+};
 
 use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
@@ -2060,6 +2062,15 @@ fn other_archives(r: &Report) {
     r.check(
         kept.headline() == "Not everything was extracted" && kept.label().ends_with(OLDER_ONES_STAY),
         "nobody takes older files for what has come out of it",
+    );
+    s.click("done");
+    s.advance(0.3);
+    let hopeless = unfurl("D:\\Backups\\quick clean torn hopeless.zip");
+    r.check(
+        hopeless.headline() == "Not everything was extracted"
+            && hopeless.label().ends_with(NOTHING_RECOVERED)
+            && s.find("show").is_none(),
+        "if nothing has come out of it, nobody is sent to look for that",
     );
     s.click("done");
     s.advance(0.3);

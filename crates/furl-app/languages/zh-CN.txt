@@ -841,6 +841,9 @@ The archive was not changed
 Edit and try again
 修改后重试
 
+Furl couldn't recover any of the files.
+Furl 未能恢复任何文件。
+
 Furl didn't replace existing files, because recovered files may be damaged. To get them all, extract to an empty folder.
 恢复的文件可能已损坏，因此 Furl 未替换现有文件。若要获取所有恢复的文件，请解压到空文件夹。
 

@@ -425,7 +425,7 @@ impl<K: Kind> Contents<K> {
             Ok(())
         })?;
         let done = self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None });
-        done.map_err(|fault| target.about_older_ones(fault))?;
+        done.map_err(|fault| target.what_came_out(fault))?;
         // Some have only looked the same, or somebody has changed them meanwhile. Now they come like all others.
         let mut others = core::mem::take(&mut *lock(&target.others));
         if !others.is_empty() {
@@ -440,7 +440,7 @@ impl<K: Kind> Contents<K> {
                 }
             }
             let done = self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None });
-            done.map_err(|fault| target.about_older_ones(fault))?;
+            done.map_err(|fault| target.what_came_out(fault))?;
         }
         target.place_late_ones()?;
         target.make_links()?;
@@ -810,12 +810,16 @@ impl FileTarget<'_> {
         self.files.fetch_add(1, Ordering::Relaxed);
         self.bytes.fetch_add(size, Ordering::Relaxed);
     }
-    /// Older files stay if the archive turns out to be damaged and nobody can tell which files are right. People have to hear of that, or they take the old ones for what has come out.
-    fn about_older_ones(&self, fault: Fault) -> Fault {
+    /// Older files stay if the archive turns out to be damaged and nobody can tell which files are right. People have to hear of that, or they take the old ones for what has come out. Nor should they look for files if none has.
+    fn what_came_out(&self, fault: Fault) -> Fault {
         let some_stay = || self.late.as_ref().is_some_and(|late| !lock(late).is_empty());
+        let has_none = || self.files.load(Ordering::Relaxed) == 0;
         match fault {
             Fault::Error(e) if e.code == Errc::Corrupt && some_stay() => {
                 Fault::Error(Box::new(Error { detail: OLDER_ONES_STAY.into(), ..*e }))
+            }
+            Fault::Error(e) if e.code == Errc::Corrupt && has_none() => {
+                Fault::Error(Box::new(Error { detail: NOTHING_RECOVERED.into(), ..*e }))
             }
             fault => fault,
         }

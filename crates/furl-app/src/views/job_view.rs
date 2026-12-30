@@ -7,7 +7,9 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
-use furl_engine::{DISK_FAILS, Errc, MEMORY_FAILS, OLDER_ONES_STAY, Phase, Progress, Result, Skipped, Stats};
+use furl_engine::{
+    DISK_FAILS, Errc, MEMORY_FAILS, NOTHING_RECOVERED, OLDER_ONES_STAY, Phase, Progress, Result, Skipped, Stats,
+};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::ID2D1PathGeometry1;
 use windows_numerics::Vector2;
@@ -621,9 +623,10 @@ impl JobView {
         };
         if self.kind == JobKind::Extract && matches!(e.code, Errc::Corrupt | Errc::DiskFull) {
             // The engine has written all that it could read, or that there was room for, before it gave up on the rest.
+            let has_none = e.code == Errc::Corrupt && e.detail == NOTHING_RECOVERED;
             summary += "\n";
             summary += &match e.code {
-                Errc::Corrupt if e.detail == OLDER_ONES_STAY => words::of_any(&e.detail),
+                Errc::Corrupt if has_none || e.detail == OLDER_ONES_STAY => words::of_any(&e.detail),
                 // some kinds have no checksums for single files, so nobody can say which of them are right
                 Errc::Corrupt => {
                     let folder = self.folder();
@@ -631,7 +634,9 @@ impl JobView {
                 }
                 _ => t!("Files already extracted are in {}. Free up space and try again.", self.folder()),
             };
-            self.add_result_button(t!("Show in folder"), "show", Self::reveal);
+            if !has_none {
+                self.add_result_button(t!("Show in folder"), "show", Self::reveal);
+            }
         }
         if self.app().unpacks_itself() {
             // another folder may do
