@@ -620,8 +620,10 @@ impl JobView {
             // The engine has written all that it could read, or that there was room for, before it gave up on the rest.
             summary += "\n";
             summary += &match e.code {
+                // some kinds have no checksums for single files, so nobody can say which of them are right
                 Errc::Corrupt => {
-                    t!("Furl saved the files it could recover in {}. Some files may be missing.", self.folder())
+                    let folder = self.folder();
+                    t!("Furl saved the files it could recover in {}. Some files may be missing or damaged.", folder)
                 }
                 _ => t!("Files already extracted are in {}. Free up space and try again.", self.folder()),
             };

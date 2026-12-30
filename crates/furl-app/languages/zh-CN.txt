@@ -838,8 +838,8 @@ The archive was not changed
 Edit and try again
 修改后重试
 
-Furl saved the files it could recover in {}. Some files may be missing.
-可读取的内容已保存在 {}，但可能不完整。
+Furl saved the files it could recover in {}. Some files may be missing or damaged.
+可读取的内容已保存在 {}，但部分文件可能缺失或已损坏。
 
 No problems found
 未发现问题

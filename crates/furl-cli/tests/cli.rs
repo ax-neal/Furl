@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use furl_engine::archive::other::crc32;
-use furl_tests::handmade::{Member, Zip, entry, member, tar, zip};
+use furl_tests::handmade::{Member, Zip, entry, gzip, member, tar, zip};
 use furl_tests::{
     Content, Kind, Scratch, a_folder, files_in, in_old_letters, load, make, remove_all, same_files, save,
 };
@@ -229,6 +229,13 @@ fn what_damage_leaves_out() {
             assert_eq!((got, complaint.contains("damaged")), (code, code == 1), "{args:?}: {complaint}");
         }
         assert_eq!(files_in(&s.join("3")).len(), 1);
+        // packed as a whole: what is complete comes out, and people hear where it is
+        let packed = gzip(tar(&["a.txt", "docs/b.txt", "docs/c.txt"].map(|name| entry(name, [7; 9000]))));
+        save(s.join("cut.tar.gz"), &packed[..packed.len() * 3 / 4]);
+        let (code, _, complaint) = run(&["x", "cut.tar.gz", "-o", "5"]);
+        let told = "\"cut.tar.gz\" is damaged.\nfurl: the files that could be recovered are in 5. Some may be missing or damaged\n";
+        assert!(code == 1 && complaint.replace('\r', "").ends_with(told), "{complaint}");
+        assert_eq!(files_in(&s.join("5")).len(), 2);
     }
     // the newest version is damaged, those before it are not
     save(s.join("in/a.txt"), "one");

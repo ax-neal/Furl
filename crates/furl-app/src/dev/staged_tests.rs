@@ -2037,7 +2037,7 @@ fn other_archives(r: &Report) {
     let torn = unfurl("D:\\Backups\\quick clean torn.zip");
     r.check(
         torn.headline() == "Not everything was extracted"
-            && torn.label().ends_with("Furl saved the files it could recover in Harbour. Some files may be missing.")
+            && torn.label().ends_with("in Harbour. Some files may be missing or damaged.")
             && s.find("show").is_some()
             && s.find("done").is_some(),
         "what came out of a damaged archive can be looked at, with a warning",

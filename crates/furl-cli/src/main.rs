@@ -721,7 +721,15 @@ fn extract(o: &Options) -> Code {
     let to = if o.folder.as_os_str().is_empty() { Path::new(".") } else { &o.folder };
     let r = match o.watch(|progress| a.extract(&which, to, &options, progress, stop())) {
         Ok(r) => r,
-        Err(e) => return fail(e),
+        Err(e) => {
+            let is_damage = e.code == Errc::Corrupt;
+            let code = fail(e);
+            if is_damage {
+                let folder = if o.folder.as_os_str().is_empty() { "the current folder".into() } else { path_of(to) };
+                complain!("furl: the files that could be recovered are in {folder}. Some may be missing or damaged");
+            }
+            return code;
+        }
     };
     report_skipped(&r.skipped);
     let i = a.info();
