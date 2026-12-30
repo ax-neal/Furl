@@ -2,6 +2,12 @@
 
 What is new in each version, for people who use Furl. The app shows these lines when it offers an update.
 
+## 1.6.1
+
+### Fixed
+
+- The switch for Ultra in the settings was off again when you opened Furl the next time. Now it stays as you have set it.
+
 ## 1.6.0
 
 ### Important
