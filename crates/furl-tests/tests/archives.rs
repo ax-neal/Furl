@@ -3554,6 +3554,58 @@ fn files_that_are_there_already() {
     }
 }
 
+/// While somebody thinks about an answer, another program changes a file that was the same as in the archive. That one is not lost, and not taken for the one in the archive, even if that is empty and there is nothing to be read.
+#[test]
+fn files_that_change_during_a_question() {
+    let _alone = alone();
+    let s = Scratch::new("during-a-question");
+    for original in ["", "abc"] {
+        let folder = s.fresh();
+        save(folder.join("a"), "from the archive");
+        save(folder.join("b"), original);
+        good(pack(s.join("a.furl"), &folder, &Balanced.options()), "create");
+        let a = good(open_with(s.join("a.furl"), ""), "open");
+        for (answer, now) in [
+            (Conflict::Replace, None),
+            (Conflict::Replace, Some("new data")),
+            (Conflict::Skip, Some("new data")),
+            (Conflict::Rename, Some("new data")),
+            (Conflict::Replace, Some(original)),
+        ] {
+            let what = format!("{original:?}, then {now:?}, {answer:?}");
+            let (to, asked) = (s.fresh(), Mutex::new(Vec::new()));
+            save(to.join("a"), "old");
+            save(to.join("b"), original);
+            let ask = |i: &ConflictInfo| {
+                asked.lock().unwrap().push(i.incoming.path.clone());
+                if i.incoming.path == "b" {
+                    return answer;
+                }
+                match now {
+                    Some(now) => save(to.join("b"), now),
+                    None => fs::remove_file(to.join("b")).unwrap(),
+                }
+                Conflict::Replace
+            };
+            let options = ExtractOptions { on_conflict: Some(&ask), ..Default::default() };
+            let r = good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
+            let is_other = now.is_some_and(|now| now != original);
+            assert_eq!(asked.into_inner().unwrap(), if is_other { &["a", "b"][..] } else { &["a"] }, "{what}");
+            let mut want = files([("a", "from the archive"), ("b", original)]);
+            match answer {
+                Conflict::Skip => _ = want.insert("b".into(), b"new data".to_vec()),
+                Conflict::Rename => {
+                    want.insert("b".into(), b"new data".to_vec());
+                    want.insert("b (2)".into(), original.into());
+                }
+                _ => {}
+            }
+            assert!(files_in(&to) == want, "{what}: {:?}", files_in(&to));
+            assert_eq!(r.unchanged, u32::from(now == Some(original)), "{what}");
+        }
+    }
+}
+
 /// Files with the same contents stay where they are: nobody is asked about them, and nothing is written but their time. That goes for Furl's own archives; others do not say enough about contents.
 #[test]
 fn files_that_are_the_same_already() {

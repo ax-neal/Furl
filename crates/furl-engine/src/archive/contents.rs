@@ -379,6 +379,8 @@ impl<K: Kind> Contents<K> {
 
         // files that are in the way
         let mut todo: Vec<u32> = Vec::new();
+        // Nobody compares these later on, as there is nothing in them. So they are looked at once more when all questions have been answered.
+        let mut empty: Vec<u32> = Vec::new();
         for (&i, same) in files.iter().zip(&same) {
             let size = list.item(i).size;
             if same.load(Ordering::Relaxed) {
@@ -386,8 +388,7 @@ impl<K: Kind> Contents<K> {
                     target.outs[i as usize].there = Some(Box::default());
                     todo.add(i);
                 } else {
-                    target.is_there(i);
-                    status.files_done.fetch_add(1, Ordering::Relaxed);
+                    empty.add(i);
                 }
                 continue;
             }
@@ -398,6 +399,16 @@ impl<K: Kind> Contents<K> {
             }
             todo.add(i);
         }
+        for i in empty {
+            if io::size_of_plain(&target.outs[i as usize].path) == Some(0) {
+                target.is_there(i);
+            } else if target.may_come(i)? {
+                todo.add(i);
+                continue;
+            }
+            status.files_done.fetch_add(1, Ordering::Relaxed);
+        }
+        todo.sort_unstable();
         if !io::HAS_LINKS {
             for i in todo.extract_if(.., |i| is_link(list.item(*i).attributes)) {
                 target.refuse(i, Error::new(Errc::Unsupported, "Links are not extracted.", ""))?;
