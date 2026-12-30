@@ -2929,14 +2929,28 @@ fn versions_that_nobody_compared_with_the_disk() {
     change(UpdateRequest { add: vec![s.join("other").into()], ..Default::default() });
     change(UpdateRequest { remove: vec!["other".into()], ..Default::default() });
     assert_eq!(shot(), 3, "only the new one");
-    let to = s.fresh();
-    good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
-    assert_eq!(files_in(&to.join("in")), files_in(&s.join("in")));
+    let is_there = || {
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+        assert_eq!(files_in(&to.join("in")), files_in(&s.join("in")));
+    };
+    is_there();
+    // Now only such a version is left, and a file has changed before that. Nobody knows when somebody has looked for the last time, so all of them are read, and only once.
+    a_moment_later();
+    save(s.join("in/3"), "bravo");
+    io::set_folder_times(&s.join("in/3"), YEAR_2020).unwrap();
+    a_moment_later();
+    change(UpdateRequest { add: vec![s.join("other").into()], ..Default::default() });
+    let there: Vec<u32> = good(open_with(&archive, ""), "open").info().versions.iter().map(|v| v.number).collect();
+    good(drop_versions(&archive, &there[..there.len() - 1], &at_level(Level::Fast)), "forget");
+    // after that only the one of which there have been two, and the one that is hardly older than its version
+    assert_eq!((shot(), shot()), (45 + 3, 5 + 3));
+    is_there();
 }
-/// Two inputs have had a folder in common, and only one of them is given now. The version has the date of the other one for that folder, but it also has all the files, so nobody has to read thousands of them again. If a folder
-/// is really another one, it has something that the version does not know, or a date that it does.
+/// Thousands of files of another folder can look like those that the version has, every single one. If the folder may be another one, all of them are read, and only once. That goes for folders deep inside as well, whatever has a number in
+/// its name elsewhere. But if one of several inputs is just away for some time, nobody reads the others again.
 #[test]
-fn one_of_two_large_folders() {
+fn large_folders_that_look_alike() {
     let _alone = alone();
     let s = Scratch::new("large-folders");
     let write = |name: &str, text: &str| {
@@ -2944,67 +2958,69 @@ fn one_of_two_large_folders() {
         io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
     };
     let date = |folder: &str, later| io::set_folder_times(&s.join(folder), YEAR_2020 + later).unwrap();
+    let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
     // the bytes that were read
-    let shot = |archive: &str, inputs: &[&str], read_all| {
+    let shot = |archive: &str, inputs: &[&str]| {
         let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(s.join(x))).collect();
-        let options = CreateOptions { read_all, ..at_level(Level::Fast) };
         good(snapshot(&s.join(archive), &inputs, &options, NO_PROGRESS, &never()), "a version").version.unwrap().read
     };
     let is_there = |archive: &str, input: &str| {
         let to = s.fresh();
         good(open_with(s.join(archive), "").and_then(|a| a.extract_all(&to)), "extract");
-        assert!(files_in(&to.join("jobs")) == files_in(&s.join(input)), "{archive} does not have what is in {input}");
+        let name = Path::new(input).file_name().unwrap();
+        assert!(files_in(&to.join(name)) == files_in(&s.join(input)), "{archive} does not have what is in {input}");
         remove_all(&to).unwrap();
     };
     // more than what is read without asking whether that is necessary
-    for i in 0..1100 {
+    const MANY: u64 = 1100;
+    for i in 0..MANY {
         write(&format!("B/jobs/{i}"), "bravo");
         write(&format!("C/jobs/{i}"), "charl");
+        write(&format!("root/jobs/{i}"), "bravo");
+        write(&format!("other/{i}"), "charl");
     }
-    for name in ["A/jobs/7", "A/jobs/8", "A/jobs/of A", "C/jobs/of C"] {
+    for name in ["A/jobs/7", "A/jobs/8", "A/jobs/of A", "root/small/a", "D/jobs/of D"] {
         write(name, "alpha");
     }
-    write("B/jobs/8", "larger");
-    date("A/jobs", 1);
-    date("B/jobs", 2);
-    date("C/jobs", 3);
+    write("root/small/a (2)", "bravo");
+    for (i, folder) in ["A/jobs", "B/jobs", "C/jobs", "D/jobs", "root/small", "root/jobs", "root"].iter().enumerate() {
+        date(folder, 10_000_000 * i as u64);
+    }
+    date("other", 80_000_000);
 
-    // only the one that looks like that of A, and the one whose name is that of a file with another size
-    shot("a.furl", &["A/jobs", "B/jobs"], false);
-    assert_eq!(shot("a.furl", &["B/jobs"], false), 5 + 6);
+    // Only one of two is given now. The version has the date of the first one for that folder. After that only those are read of which there have been two.
+    shot("a.furl", &["A/jobs", "B/jobs"]);
+    assert_eq!(shot("a.furl", &["B/jobs"]), 5 * MANY);
     is_there("a.furl", "B/jobs");
-    // all of these look like the files of B as well, but for a single one that the version has never seen
-    shot("b.furl", &["A/jobs", "B/jobs"], false);
-    assert_eq!(shot("b.furl", &["C/jobs"], false), 1101 * 5);
-    is_there("b.furl", "C/jobs");
+    assert_eq!(shot("a.furl", &["B/jobs"]), 5 * 2);
+    // a third one that looks like the second one, file by file
+    assert_eq!(shot("a.furl", &["C/jobs"]), 5 * MANY);
+    is_there("a.furl", "C/jobs");
+    // the first one of several is exchanged, and none is away
+    shot("b.furl", &["B/jobs", "D/jobs"]);
+    assert_eq!(shot("b.furl", &["C/jobs", "D/jobs"]), 5 * MANY + 5);
+    let to = s.fresh();
+    good(open_with(s.join("b.furl"), "").and_then(|a| a.extract_all(&to)), "extract");
+    let all: Files = files_in(&s.join("C/jobs")).into_iter().chain(files_in(&s.join("D/jobs"))).collect();
+    assert!(files_in(&to.join("jobs")) == all, "b.furl does not have what is in C and D");
+    // a folder in there is another one now, and somewhere else is a file with a number
+    let root = 5 * MANY + 10;
+    assert_eq!(shot("c.furl", &["root"]), root);
+    assert_eq!(shot("c.furl", &["root"]), 10, "two that look alike, and are not");
+    fs::rename(s.join("root/jobs"), s.join("gone")).unwrap();
+    fs::rename(s.join("other"), s.join("root/jobs")).unwrap();
+    date("root", 60_000_000); // as if nothing had happened
+    assert_eq!(shot("c.furl", &["root"]), root);
+    is_there("c.furl", "root");
 
-    // A folder in there has the date of its counterpart. That does not make it the same one, and an older version shows that they are not.
-    write("B/jobs/in/item", "bravo");
-    write("C/jobs/in/item", "charl");
-    date("B/jobs/in", 4);
-    date("C/jobs/in", 4);
-    date("B/jobs", 2);
-    date("C/jobs", 3);
-    shot("c.furl", &["B/jobs"], false);
-    shot("c.furl", &["C/jobs"], true);
-    shot("c.furl", &["B/jobs"], false);
-    is_there("c.furl", "B/jobs");
-
-    // two folders in there have changed their names, and all their files look alike, but the version knows the dates of both
-    for i in 0..500 {
-        write(&format!("B/jobs/x/{i}"), "xray.");
-        write(&format!("B/jobs/y/{i}"), "young");
+    // The first one is away, and then the second one. Nobody has to read thousands of files for that.
+    shot("d.furl", &["D/jobs", "B/jobs"]);
+    for name in ["D", "B"] {
+        fs::rename(s.join(name), s.join("away")).unwrap();
+        assert_eq!(shot("d.furl", &["D/jobs", "B/jobs"]), 0, "{name} is away");
+        fs::rename(s.join("away"), s.join(name)).unwrap();
+        assert_eq!(shot("d.furl", &["D/jobs", "B/jobs"]), 0, "{name} is there again");
     }
-    date("B/jobs/x", 5);
-    date("B/jobs/y", 6);
-    date("B/jobs", 2);
-    shot("d.furl", &["A/jobs", "B/jobs"], false);
-    for (from, to) in [("x", "z"), ("y", "x"), ("z", "y")] {
-        fs::rename(s.join("B/jobs").join(from), s.join("B/jobs").join(to)).unwrap();
-    }
-    date("B/jobs", 2);
-    assert_eq!(shot("d.furl", &["B/jobs"], false), 1000 * 5 + 5 + 6);
-    is_there("d.furl", "B/jobs");
 }
 /// Furl up to 1.5.6 took such files for each other. In this archive, which it has made, "jobs/item" of the second version has the contents of a file that had gone by then. Nothing in there tells, and size and date still fit. So all files
 /// whose names several inputs have are read once, for the first version for which none of these inputs is out of reach, and no others. Every version says which Furl has made it and whether it vouches for its files, so nothing else that
@@ -3070,7 +3086,6 @@ fn what_an_older_furl_has_mixed_up() {
     let request = UpdateRequest { add: vec![input(s.join("new"), "new")], ..Default::default() };
     good(update(&archive, &request, &o, NO_PROGRESS, &never()), "add");
     assert_eq!((last(), latest()), ((VERSION_NUMBER, false), wrong.clone()), "nobody has read that file");
-    late.set(0); // this version is newer than the files
     heals("something was added before");
 
     // a drive that is away, whichever of them
@@ -3093,7 +3108,9 @@ fn what_an_older_furl_has_mixed_up() {
     heals("one input");
     begin();
     good(drop_versions(&archive, &[1], &o), "forget");
-    assert_eq!(shot(&["B/jobs", "other"], "one input"), (0, wrong, false));
+    // unless the file has come after that archive was made
+    let want = if late.get() == 0 { (0, wrong, false) } else { (5, right.clone(), false) };
+    assert_eq!(shot(&["B/jobs", "other"], "one input"), want);
     heals("one input, and the first version has gone");
 
     // a file that is always open must not cost the reading of all others every time

@@ -97,7 +97,8 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 **Backups with several folders of the same name**
 
 - If one of them is away while files of the same name change again and again in the other one, at most twice as many old copies stay in the newest version as there are folders. The others are in earlier versions, which `--keep` leaves alone as long as that lasts.
-- If a file changes but its size and date stay the same, Furl can miss the change. Use `--read-all` to read every file again. The same goes for a new file in one folder that looks like that of another folder which is away. Version 6 of the format could note which folder each file came from.
+- Furl can still take one file for another with the same name, size and date in a few cases: you give a different folder with the same name, or rename another folder to that name, and something in it was added or removed since the last version; you give several folders with the same name and exchange one that isn't the first, or any of them while another one is away; or you give single files instead of folders. With `--keep`, the right copy can then be deleted along with the older versions. This only concerns files that are older than the last version. `--read-all` reads every file again. Version 6 of the format could note which folder each file came from.
+- On FAT, exFAT and network drives, Furl can miss a change if size and date stay the same. `--read-all` finds it.
 
 **Other programs that change something at just the wrong moment**
 

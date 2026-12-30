@@ -117,7 +117,6 @@ pub fn link_to(there: &Path, link: &Path) -> bool {
     if there.is_dir() { symlink_dir(there, link).is_ok() } else { symlink_file(there, link).is_ok() }
 }
 
-/// Marks the link itself, not what it leads to, as Windows does with those for old programs.
 /// Makes a file look as if nothing about it had changed since then, whatever its date says.
 pub fn unchanged_since(path: &Path, time: u64) -> bool {
     let file = File::options().access_mode(FILE_WRITE_ATTRIBUTES).open(path).unwrap();
@@ -127,6 +126,7 @@ pub fn unchanged_since(path: &Path, time: u64) -> bool {
         SetFileInformationByHandle(file.as_raw_handle(), FileBasicInfo, (&raw const about).cast(), size as u32) != 0
     }
 }
+/// Marks the link itself, not what it leads to, as Windows does with those for old programs.
 pub fn hide_link(link: &Path) {
     let name: Vec<u16> = link.as_os_str().encode_wide().chain([0]).collect();
     assert_ne!(unsafe { SetFileAttributesW(name.as_ptr(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) }, 0);

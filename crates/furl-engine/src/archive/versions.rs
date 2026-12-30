@@ -28,9 +28,11 @@ const READ_BACK: u64 = 2 << 30;
 const LOOKS_BACK: usize = 100;
 /// A file that is in doubt every time, and is no larger than that, is read every time.
 const SMALL: u64 = 1 << 20;
-/// Where so little is in doubt, it is read, and nobody asks whether that is really necessary.
+/// Where so little is in doubt because one of several inputs is away, it is read, and nobody asks whether that is really necessary.
 const FEW_FILES: usize = 1000;
 const FEW_BYTES: u64 = 64 << 20;
+/// From this Furl on, 1.7.0, the time of a version says whether somebody has looked at the disk for it, see `seen_at`.
+const SAYS_WHO_LOOKED: u32 = 0x1_07_00;
 /// The times of some disks are no more exact than that, in ticks of 100 ns.
 const TWO_SECONDS: u64 = 20_000_000;
 
@@ -309,10 +311,11 @@ impl Twins {
     }
 }
 /// When somebody has looked for the last time how the files of a version are on the disk. If files were only added to it or taken out of it, all others are as in the version before, and nobody has looked at them: then its time is an odd
-/// number of the smallest steps there are. Before Furl 1.7 that said nothing, and by mistake somebody may read a little too much.
+/// number of the smallest steps there are. If all others have gone, nobody knows. Before Furl 1.7 that number said nothing, and by mistake somebody may read a little too much.
 fn seen_at(versions: &[Edition]) -> u64 {
-    let mut times = versions.iter().rev().map(|x| x.about.created);
-    times.find(|x| x % 2 == 0).unwrap_or(versions.last().unwrap().about.created)
+    let looked = versions.iter().rev().find(|x| x.about.created % 2 == 0);
+    let oldest = || if versions[0].by < SAYS_WHO_LOOKED { versions[0].about.created } else { 0 };
+    looked.map_or_else(oldest, |x| x.about.created)
 }
 /// How large and how old the file on the disk can have been. If nobody could read it, it has a date that is later by the smallest step there is, see `Work::run`.
 fn looks_of(x: &Item) -> [(u64, u64); 2] {
@@ -321,10 +324,6 @@ fn looks_of(x: &Item) -> [(u64, u64); 2] {
 /// The folder that something lies in. Empty if it lies in none.
 fn folder_of(key: &str) -> &str {
     key.rsplit_once('/').map_or("", |x| x.0)
-}
-/// The input that it comes from.
-fn input_of(key: &str) -> &str {
-    key.split('/').next().unwrap()
 }
 /// All that `io::numbered` can have made this name of, one number less each time.
 fn shorter_names(key: &str) -> impl Iterator<Item = String> {
@@ -856,77 +855,22 @@ impl Work<'_> {
     }
     /// Folders that are not those of this version, although they are called the same: they were renamed, or somebody has given others. Whatever comes or goes gives a folder the date of that moment, so its date can only be a
     /// newer one than that of the version, or the one that it had. Of several inputs with the same name, that is the first one: if it has another date, others have been given, or in another order.
-    /// `list`: the files of the version, `names`: where to find them there, `dates`: those that its folders have now and had then, `files`: those of now.
-    fn other_folders(
-        list: &[Item], names: &HashMap<String, usize>, dates: &HashMap<String, (u64, u64)>, files: &[(String, Found)],
-        created: u64, shared: &Shared,
-    ) -> HashSet<String> {
-        let gather = |is_one: &dyn Fn(&str, (u64, u64)) -> bool| {
-            let mut all: HashSet<String> = HashSet::new();
-            for (key, _) in dates.iter().filter(|(key, dates)| is_one(key, **dates)) {
-                all.make_room();
-                all.insert(key.clone());
-            }
-            all
-        };
-        let mut others = gather(&|_, (now, then)| now != then && now < created);
-        if others.is_empty() {
-            return others;
+    /// `dates`: those that the folders of the version have now and had then.
+    fn other_folders(dates: &HashMap<String, (u64, u64)>, created: u64) -> HashSet<String> {
+        let mut others: HashSet<String> = HashSet::new();
+        for (key, _) in dates.iter().filter(|(_, (now, then))| now != then && *now < created) {
+            others.make_room();
+            others.insert(key.clone());
         }
-        let looks_like = |i: &usize, f: &Found| (list[*i].size, list[*i].modified) == (f.size, f.modified);
-        let takes_long = |folders: &HashSet<String>| {
-            let as_before = |key: &str, f: &Found| names.get(key).is_some_and(|i| looks_like(i, f));
-            let all = files.iter().filter(|(key, f)| folders.contains(folder_of(key)) && as_before(key, f));
-            let (count, bytes) = all.fold((0, 0u64), |(n, bytes), (_, f)| (n + 1, bytes.saturating_add(f.size)));
-            count >= FEW_FILES || bytes >= FEW_BYTES
-        };
-        // What lies in another folder are others as well, even if they were made in the same moment, or somebody has given all of them the same date.
-        let with_theirs = gather(&|key, _| ways_to(key).any(|x| others.contains(x)));
-        if !takes_long(&with_theirs) {
-            return with_theirs;
-        }
-        if !takes_long(&others) {
-            return others;
-        }
-        // One of several inputs may just be away for some time. That is no reason to read all of the others.
-        others.retain(|key| !shared.has(key));
-        if !takes_long(&others) {
-            return others;
-        }
-        // It would take long to read all of these. If several inputs had a folder in common, the version only has the date of the first one, and any other one that is given alone now has another date. But then the version has
-        // all of its files, some of them with a number because the first one had the same names.
-        let mut numbered: HashSet<(String, u64, u64)> = HashSet::new();
-        let mut in_common: HashSet<&str> = HashSet::new();
-        for (key, &i) in names {
-            if let Some(name) = shorter_names(key).filter(|name| names.contains_key(name)).last() {
-                numbered.make_room();
-                numbered.insert((name, list[i].size, list[i].modified));
-                in_common.make_room();
-                in_common.insert(input_of(key));
-            }
-        }
-        for (key, f) in files.iter().filter(|(_, f)| f.size != 0 && f.modified < created && f.since < created) {
-            let has_number = |name: String| numbered.contains(&(name, f.size, f.modified));
-            let is_there = names.get(key).is_some_and(|i| looks_like(i, f))
-                || has_number(key.clone())
-                || shorter_names(key).any(has_number);
-            if !is_there {
-                in_common.remove(input_of(key));
-            }
-        }
-        // but one that was called differently then has been renamed
-        let mut known: HashSet<u64> = HashSet::new();
-        for x in list.iter().filter(|x| x.folder) {
-            known.make_room();
-            known.insert(x.modified);
-        }
-        others.retain(|key| !in_common.contains(input_of(key)) || known.contains(&dates[key].0));
         others
     }
     /// Finds out which files are as some version has them. Those with the same size and date are, unless they have changed while that
-    /// version was being made: then the date does not tell. Nor does it if the file has come to its place since, or if it may be another one than that of the version, see `Shared` and `Twins`. `proven`: see `Edition`, for the new version.
+    /// version was being made: then the date does not tell. Nor does it if the file has come to its place since, or if it may be another one than that of the version, see `Shared`, `Twins` and `other_folders`.
+    /// `is_away`: something is out of reach whose name others have as well. `proven`: see `Edition`, for the new version.
+    #[expect(clippy::too_many_arguments)]
     fn sort_out(
-        &self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared, proven: bool, pool: &Pool,
+        &self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared, is_away: bool,
+        proven: bool, pool: &Pool,
     ) -> Res<Sorted> {
         let _span = trace::span("(sort out)");
         let mut out = Sorted::default();
@@ -987,21 +931,36 @@ impl Work<'_> {
                     dates.insert(key, (now, x.modified));
                 }
             }
-            let others = Work::other_folders(&list, &by_path, &dates, &open, created, shared);
+            // What lies in another folder is another one as well, even if it was made in the same moment, or somebody has given all of them the same date. It can look like what the version has, file by file. So all of it is read, however long
+            // that takes, but only once: the next version knows this folder.
+            let mut others = Work::other_folders(&dates, created);
+            let is_in_one = |others: &HashSet<String>, key: &str| {
+                !others.is_empty() && ways_to(folder_of(key)).any(|x| others.contains(x))
+            };
+            if !others.is_empty() && (is_away || lacks) {
+                // One of several inputs is just away for some time, or has been. Then a folder of theirs has the date of another one, and that alone is no reason to read all of the others.
+                let looks_like = |f: &Found, x: &Item| (x.size, x.modified) == (f.size, f.modified);
+                let as_before = |(key, f): &&(String, Found)| {
+                    is_in_one(&others, key) && by_path.get(key).is_some_and(|&i| looks_like(f, &list[i]))
+                };
+                let of_these = open.iter().filter(as_before);
+                let (count, bytes) = of_these.fold((0, 0u64), |(n, all), (_, f)| (n + 1, all.saturating_add(f.size)));
+                if count >= FEW_FILES || bytes >= FEW_BYTES {
+                    others.retain(|key| !shared.has(key));
+                }
+            }
             let may_be_another = |key: &str, x: &Item| {
                 if x.size == 0 || is_last && others.is_empty() && twins.all.is_empty() {
                     return false;
                 }
+                let (folder, is_in_another) = (folder_of(key), is_in_one(&others, key));
                 // Two folders can have been made in the same moment, but hardly all that they lie in as well. Of several that are called the same only one has its date in the archive.
                 let is_same = || {
-                    let folder = folder_of(key);
-                    dates.get(folder).is_some_and(|(now, then)| now == then)
-                        && !ways_to(folder).any(|x| others.contains(x))
-                        && !shared.has(folder)
+                    dates.get(folder).is_some_and(|(now, then)| now == then) && !is_in_another && !shared.has(folder)
                 };
                 // The last version has a folder of this name and not this file. So there have been several folders of that name in turn, and who knows whether this is the one of long ago.
-                let in_turn = !is_last && last_folders.contains(folder_of(key));
-                others.contains(folder_of(key)) || twins.has(key, x, is_same()) || in_turn && !is_same()
+                let in_turn = !is_last && last_folders.contains(folder);
+                is_in_another || twins.has(key, x, is_same()) || in_turn && !is_same()
             };
             let (mut rest, mut hits) = (Vec::new(), 0);
             for (key, mut f) in open {
@@ -1152,7 +1111,8 @@ impl Work<'_> {
         // read, it does as well: that may be one that is always open.
         let latest = book.and_then(|b| b.versions.last());
         let proven = latest.is_none_or(|v| v.proven) || unread.shared.any && !unread.has_shared();
-        let mut sorted = self.sort_out(found, there.as_ref(), &mut older, &unread.shared, proven, &pool)?;
+        let is_away = unread.has_shared();
+        let mut sorted = self.sort_out(found, there.as_ref(), &mut older, &unread.shared, is_away, proven, &pool)?;
         let changed = core::mem::take(&mut sorted.changed);
         let (mut w, kept) = match (&there, end) {
             (Some(c), Some(end)) => {

@@ -73,7 +73,7 @@ To see what changed, select a version and click **Changes**. Furl compares it wi
 
 **If a drive is disconnected or a file can't be read**, Furl reports the problem and reuses the previous copy when available. It skips automatic deletion for that backup, even if you specified `--keep`. If you're backing up multiple folders with the same name, some files may be available only in [earlier versions](ROADMAP.md#known-limitations).
 
-If a file changed but its size and modification date stayed the same, Furl can miss the change. Use `--read-all` to have Furl reread every file.
+To save time, Furl only reads files that are new or may have changed. In [rare cases](ROADMAP.md#known-limitations), it can miss a change if the size and modification date stayed the same, for example on a network drive. Use `--read-all` to have Furl reread every file.
 
 ## Self-extracting archives
 
