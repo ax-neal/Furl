@@ -26,6 +26,7 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - [ ] Text of Wikipedia at Balanced: enwik8 is 5 % larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
 - [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
 - [ ] Photographs at Balanced, textures of games, tables with prices: version 6 of the format
+- [ ] A trial first, then perhaps the heart of version 6: **recipes**. An archive says itself, for each block, with which of some fifteen simple steps its data has been taken apart (records into columns, numbers into bytes, differences to the neighbour, the row above or the picture before). Then later versions can learn new kinds of data, and every Furl from version 6 on can still open what they make
 
 **The app**
 
