@@ -932,7 +932,8 @@ impl Work<'_> {
         status.phase(Phase::Finishing);
         let base = sorted.base.as_ref().map(|(k, list)| (*k, &list[..]));
         let edition = Edition { about, level: options.level, by: VERSION_NUMBER, proven, ..Default::default() };
-        let finished = finish(&mut there, original, written, kept, edition, &items, base, prints, &pool, stop)?;
+        let prove = options.prove.then_some(status);
+        let finished = finish(&mut there, original, written, kept, edition, &items, base, prints, &pool, stop, prove)?;
         let v = finished.version;
         (stats.files, stats.folders, stats.bytes_in) = (v.files, v.folders, v.bytes);
         (stats.archive, stats.bytes_packed) = (finished.archive, finished.size);
@@ -949,11 +950,12 @@ struct Finished {
     size: u64,
 }
 /// Writes down what there is now, and lets it count. `there`: the archive so far; it is closed if another file takes its place, which only happens if it is still the `original`. `kept`: how
-/// many of the groups come from there in that case.
+/// many of the groups come from there in that case. `prove`: all that is new is read back before it counts, and that is shown there.
 #[expect(clippy::too_many_arguments)]
 fn finish(
     there: &mut Option<Container>, original: Original, mut written: Written, kept: usize, mut edition: Edition,
     items: &[Item], base: Option<(usize, &[Item])>, prints: Option<Prints>, pool: &Pool, stop: &StopToken,
+    prove: Option<&Status>,
 ) -> Res<Finished> {
     let _span = trace::span("(finish version)");
     let mut groups: Vec<Group> = Vec::new();
@@ -1012,8 +1014,12 @@ fn finish(
     }
     // The first version of an archive is made like any other archive. From then on what is new may consist of what is old.
     let bytes = written.items.iter().map(|x| x.size).sum::<u64>();
-    let files = if there.is_some() && bytes <= READ_BACK { &written.items[..] } else { &[] };
-    let fresh = Fresh { from: end, files, pool, stop };
+    let all = prove.is_some() || there.is_some() && bytes <= READ_BACK;
+    if let Some(status) = prove {
+        status.again(Phase::Testing);
+        status.bytes_total.store(bytes, Ordering::Relaxed);
+    }
+    let fresh = Fresh { from: end, files: if all { &written.items[..] } else { &[] }, pool, stop, status: prove };
     let archive = match written.out.settle()? {
         Place::Same(file) => {
             turn_page(&file, ledger, &cipher, fresh)?;
@@ -1027,6 +1033,8 @@ fn finish(
             let file = new.file();
             begin(file, written.header, cipher.as_deref())?;
             file.set_size(ledger.end)?;
+            #[cfg(test)]
+            super::tests::perhaps_spoil(file, stop);
             turn_page(file, ledger, &cipher, fresh)?;
             // the old content comes from where it came from
             let mark = if there.is_some() { io::web_mark(new.target()) } else { Vec::new() };

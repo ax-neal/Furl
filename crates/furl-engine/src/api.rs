@@ -509,6 +509,8 @@ pub struct CreateOptions {
     pub only_new: bool,
     /// For archives that keep versions: reads all files, also those whose size and date are as before.
     pub read_all: bool,
+    /// Unpacks everything in the new archive before it takes its place, and compares the checksums. If anything is not as it should be, all stays as it was. Of another version: what it adds.
+    pub prove: bool,
     pub links_outside: LinksOutside,
 }
 impl Default for CreateOptions {
@@ -525,6 +527,7 @@ impl Default for CreateOptions {
             keep_existing: false,
             only_new: false,
             read_all: false,
+            prove: false,
             links_outside: LinksOutside::Follow,
         }
     }

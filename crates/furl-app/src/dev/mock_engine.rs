@@ -24,6 +24,7 @@
 //! *quick*       jobs take 0.3 s instead of 4 s
 //! *clean*       jobs without conflicts and skipped files
 //! *again*       all of its files but one are there already, with the same contents
+//! *unsound*     a new one that is tested before it counts is not what it should be
 //! *outside*     links in what goes into it lead elsewhere
 //! *twice*       and so do others in what these lead to
 //! *mistake*     jobs come upon a mistake in Furl itself, and mistaken.* cannot even be opened for that
@@ -1075,8 +1076,25 @@ pub fn create(
         progress,
         stop,
     };
-    if !work.run(|i| names[i as usize * 3 % names.len()].path.clone(), |_| true) {
+    let name = |i: u32| names[i as usize * 3 % names.len()].path.clone();
+    if !work.run(name, |_| true) {
         return cancelled();
+    }
+    if options.prove {
+        let so_far = start.elapsed().as_secs_f64();
+        let on = |p: &Progress| progress.iter().for_each(|f| f(&Progress { seconds: so_far + p.seconds, ..p.clone() }));
+        let again = Work { phase: Phase::Testing, seconds: work.seconds / 3.0, progress: Some(&on), ..work };
+        if !again.run(name, |_| true) {
+            return cancelled();
+        }
+        if says(archive, "unsound") {
+            return failed(
+                Errc::Io,
+                "The test has shown that not everything would come out again as it was packed, so this was not kept. The memory or a disk of this PC may be faulty.",
+                archive,
+                0,
+            );
+        }
     }
     if !says(archive, "clean") {
         for (path, code, os_code) in [

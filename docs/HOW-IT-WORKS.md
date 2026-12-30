@@ -484,7 +484,8 @@ furl t test.furl                    # unpack it in memory and compare all checks
 furl x test.furl -o D:\Unpacked     # unpack it to another place, as D:\Unpacked\Photos
 ```
 
-(The installer can add the command `furl`; where the ZIP file was unpacked it is `.\furl.exe`.) Now compare the two folders. These lines let Windows, and not
+(The installer can add the command `furl`; where the ZIP file was unpacked it is `.\furl.exe`.) If you want the second step for every new archive, add `--test` to the first one, or switch on "Test new archives" in the settings of the app: then nothing takes the place of an
+old archive before it has been unpacked once. Now compare the two folders. These lines let Windows, and not
 Furl, work out a checksum for every file (SHA-256). If they print nothing, all names and contents are the same:
 
 ```powershell

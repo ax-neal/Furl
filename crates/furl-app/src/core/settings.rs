@@ -87,6 +87,8 @@ pub struct Settings {
     pub compact: bool,
     /// The level Ultra can be chosen. It is an experiment, so nobody meets it without having asked for it.
     pub ultra: bool,
+    /// See `CreateOptions::prove`.
+    pub prove: bool,
     /// None: the one of Windows.
     pub language: Option<Language>,
     /// FILETIME of the last time.
@@ -114,6 +116,7 @@ impl Default for Settings {
             look_for_updates: true,
             compact: false,
             ultra: false,
+            prove: false,
             language: None,
             updates_checked: 0,
             old_records: Default::default(),
@@ -248,6 +251,7 @@ impl Settings {
             "theme": THEMES[self.theme as usize],
             "compact": self.compact,
             "ultra": self.ultra,
+            "testNewArchives": self.prove,
             "language": self.language.map_or("system", Language::code),
             "level": LEVELS[self.level as usize],
             "format": find_format(self.format).map_or("", |f| f.extension),
@@ -302,6 +306,7 @@ impl Settings {
             theme: pick(&THEMES, &v["theme"]).map_or(d.theme, |i| ThemeChoice::ALL[i]),
             compact: v["compact"].as_bool().unwrap_or(d.compact),
             ultra: v["ultra"].as_bool().unwrap_or(d.ultra),
+            prove: v["testNewArchives"].as_bool().unwrap_or(d.prove),
             language: Language::ALL.into_iter().find(|l| v["language"].as_str() == Some(l.code())),
             level: pick(&LEVELS, &v["level"]).map_or(d.level, |i| Level::ALL[i]),
             format: format_of(Path::new(&format!("new{}", text(&v["format"]))))
@@ -372,7 +377,7 @@ impl Settings {
             };
         }
         changed!(theme level format beside folder threads window columns sort_column sort_descending close_after
-            look_for_updates compact ultra language updates_checked old_records; recent sources unreadable);
+            look_for_updates compact ultra prove language updates_checked old_records; recent sources unreadable);
         // a list that is full has lost its last one to a new one, and nobody has taken that out
         if self.recent.len() < Self::MOST_RECENT {
             let gone = before.recent.iter().filter(|r| !self.recent.iter().any(|x| same_path(&x.path, &r.path)));
@@ -449,6 +454,7 @@ mod tests {
             look_for_updates: false,
             compact: true,
             ultra: true,
+            prove: true,
             language: Some(Language::Chinese),
             updates_checked: u64::MAX,
             old_records: [record, Default::default(), Default::default(), Default::default()],

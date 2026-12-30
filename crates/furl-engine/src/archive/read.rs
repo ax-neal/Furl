@@ -367,8 +367,8 @@ pub fn restore(c: &Container, g: &Group, which: &Ranges, job: Job, chained: bool
     unsafe { Kept::new(g, which, raw.get(), job.pool) }
 }
 
-/// Reads files as if somebody extracted them, and says whether they are what they should be.
-pub fn read_back(c: &Container, files: &[Item], pool: &Pool, stop: &StopToken) -> Res {
+/// Reads files as if somebody extracted them, and says whether they are what they should be. `status` shows how far that is, if somebody wants to know.
+pub fn read_back(c: &Container, files: &[Item], pool: &Pool, stop: &StopToken, status: Option<&Status>) -> Res {
     struct Judge;
     impl Target for Judge {
         unsafe fn write(&self, _: u32, _: u64, _: &[u8]) -> Res {
@@ -379,10 +379,11 @@ pub fn read_back(c: &Container, files: &[Item], pool: &Pool, stop: &StopToken) -
         }
     }
     let _span = trace::span("(read back)");
-    let status = Status::new(Phase::Finishing, stop);
+    let own = Status::new(Phase::Finishing, stop);
+    let status = status.unwrap_or(&own);
     let job = Job { pool, stop, bytes_done: &status.bytes_done };
     let items = heap::gather(0..files.len() as u32);
-    decode_items(c, files, false, Request { items, target: &Judge, job, status: &status, limit: None })
+    decode_items(c, files, false, Request { items, target: &Judge, job, status, limit: None })
 }
 
 impl Kind for Own {

@@ -762,7 +762,7 @@ impl<'a> Writer<'a> {
     }
 
     /// `items`: that part of the index, packed. `there`: what is to become of an archive that has the name. Returns the size of the archive and where it is.
-    pub fn finish(self, items: Vec<u8>, there: There) -> Res<(u64, PathBuf)> {
+    pub fn finish(self, items: Vec<u8>, there: There, options: &CreateOptions) -> Res<(u64, PathBuf)> {
         let _span = trace::span("finish");
         let Self { works, mut header, updates, index, position, .. } = self;
         let Works { status, stop, out, cipher, pool, .. } = works;
@@ -796,6 +796,12 @@ impl<'a> Writer<'a> {
             return Err(Fault::Cancelled);
         }
         can_be_opened(&new, out_start, cipher.as_deref(), stop)?;
+        #[cfg(test)]
+        super::tests::perhaps_spoil(new.file(), stop);
+        if options.prove {
+            pool.trim_memory();
+            super::prove(&new, options, status, stop)?;
+        }
         let _span = trace::span("(close and rename)");
         // the old content comes from where it came from
         let mark = if updates { io::web_mark(new.target()) } else { Vec::new() };

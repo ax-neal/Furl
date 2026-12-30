@@ -805,6 +805,9 @@ Looking inside...
 Finishing...
 正在收尾...
 
+Testing the archive...
+正在测试压缩包...
+
 {}, paused
 {}，已暂停
 
@@ -898,6 +901,9 @@ Version {}. {} were new or had changed and take up {}
 Something with that name came first, so it is called {}
 已有同名文件，因此命名为 {}
 
+Tested, everything is in order
+已测试，一切正常
+
 CPU on average
 CPU 平均
 
@@ -944,6 +950,12 @@ Ultra level (experimental)
 
 Makes text smaller still. Slow, also for whoever unpacks it.
 可进一步减小文本体积，但压缩和解压都很慢。
+
+Test new archives
+测试新压缩包
+
+Unpacks everything once more. If anything is wrong, the old archive stays. Takes a little longer.
+再完整解压一遍。如有任何错误，原有压缩包保持不变。耗时稍长。
 
 New archives go
 新压缩包保存到
@@ -1518,6 +1530,9 @@ This name is too long for the disk.
 
 Furl or the disk has made a mistake: what was written cannot be read. It does not count, and does no harm to the archive.
 Furl 或磁盘出现错误：无法读取刚写入的内容。该内容不会生效，也不会损坏压缩包。
+
+The test has shown that not everything would come out again as it was packed, so this was not kept. The memory or a disk of this PC may be faulty.
+测试发现并非所有内容都能原样解压，因此未予保留。这台电脑的内存或磁盘可能有故障。
 
 This archive does not say how large its files are.
 此压缩包未说明其中文件的大小。

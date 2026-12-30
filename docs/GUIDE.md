@@ -79,6 +79,7 @@ furl m system.furl C: --disk          the same with all of the disk that the dri
 | `-x PATTERN` | leave something out |
 | `-t N` | use only so many threads |
 | `--background` | let everything else on the PC go first |
+| `--test` | unpack a new archive once before it counts. If anything is wrong, the old one stays |
 | `--links-outside skip` | leave out links that lead to something outside of the folder |
 
 It ends with 0 if all went well, 1 if something failed or was left out, 2 if the command makes no sense, 130 after Ctrl+C. `furl` alone lists everything.

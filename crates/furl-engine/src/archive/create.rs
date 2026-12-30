@@ -415,7 +415,7 @@ impl Work<'_> {
             stats.folders += u32::from(i.folder);
             stats.bytes_in += i.size;
         }
-        (stats.bytes_packed, stats.archive) = w.finish(items, there)?;
+        (stats.bytes_packed, stats.archive) = w.finish(items, there, options)?;
         stats.seconds = status.seconds();
         Ok(stats)
     }

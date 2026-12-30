@@ -983,12 +983,13 @@ impl CreateView {
 
     fn begin(&self, archive: &std::path::Path) {
         let app = self.app();
+        let options = app.options();
         let mut plan = {
             let (d, mut s) = (self.draft.borrow(), app.settings.borrow_mut());
             if d.next_of.is_none() {
                 s.remember_format(d.kind().format);
             }
-            d.plan(archive, s.threads)
+            d.plan(archive, options)
         };
         app.save_settings();
         // it may be the one that is open

@@ -50,6 +50,22 @@ impl Status {
     pub fn phase(&self, phase: Phase) {
         *lock(&self.phase) = phase;
     }
+    /// Everything is gone through once more, and counted from the beginning.
+    pub fn again(&self, phase: Phase) {
+        self.phase(phase);
+        for x in [&self.bytes_done, &self.bytes_opened, &self.seen] {
+            x.store(0, Ordering::Relaxed);
+        }
+        self.files_done.store(0, Ordering::Relaxed);
+    }
+    /// Shows what another one says of its part of this job.
+    pub fn follow(&self, p: &Progress) {
+        self.bytes_total.store(p.bytes_total, Ordering::Relaxed);
+        self.bytes_done.store(p.bytes_done, Ordering::Relaxed);
+        self.files_total.store(p.files_total, Ordering::Relaxed);
+        self.files_done.store(p.files_done, Ordering::Relaxed);
+        self.current(&p.current);
+    }
     /// Something that is to be packed.
     pub fn found(&self, f: &Found) {
         self.bytes_total.fetch_add(f.size, Ordering::Relaxed);

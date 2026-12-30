@@ -51,6 +51,7 @@ Options
   --keep <n>      forget all but the last n versions, for s, m and f
   --read-all      read all files for a snapshot, also those whose size and date are as before
   --disk          for m: all of the disk that the drive lies on, with what a PC needs to start from it
+  --test          test what has been packed before it counts; if anything is wrong, all stays as it was
   --links-outside <what>
                   links that lead out of what is named here: follow (default) packs what they lead to as well, skip
                   leaves them out and names them, ask waits for an answer
@@ -194,6 +195,10 @@ impl Options {
         if self.terminal {
             show!("\r{:70}\r", "");
         }
+    }
+    /// What the last line says about it.
+    fn tested(&self) -> &str {
+        if self.create.prove { ", tested" } else { "" }
     }
     fn archive(&self) -> &Path {
         Path::new(&self.names[0])
@@ -371,21 +376,22 @@ fn add(o: &Options) -> Code {
         let name = path_of(Path::new(archive.file_name().unwrap_or_default()));
         let (before, after) = (bytes(r.bytes_in), bytes(r.bytes_packed));
         let gain = gain(r.bytes_in, r.bytes_packed);
-        say!("{name}: {} files, {before} -> {after} ({gain}), {}", r.files, speed(&r));
+        say!("{name}: {} files, {before} -> {after} ({gain}), {}{}", r.files, speed(&r), o.tested());
     }
     Code::from(!r.skipped.is_empty())
 }
 
 /// What a snapshot has brought.
-fn tell_version(archive: &Path, r: &Stats) {
+fn tell_version(o: &Options, archive: &Path, r: &Stats) {
     let Some(v) = &r.version else { return };
     let name = path_of(Path::new(archive.file_name().unwrap_or_default()));
     let (all, read, added, size) = (bytes(v.bytes), bytes(v.read), bytes(v.added), bytes(r.bytes_packed));
     say!(
-        "{name}: version {}: {} files, {all}. New or changed: {read}. Added {added}, {size} now, {:.2} s",
+        "{name}: version {}: {} files, {all}. New or changed: {read}. Added {added}, {size} now, {:.2} s{}",
         v.number,
         v.files,
-        r.seconds
+        r.seconds,
+        o.tested()
     );
 }
 /// What an image was made of.
@@ -465,7 +471,7 @@ fn after_snapshot(o: &Options, archive: &Path, r: &Stats, images: &[ImageInfo]) 
     }
     let in_use = tell_in_use(images);
     if !o.quiet {
-        tell_version(archive, r);
+        tell_version(o, archive, r);
     }
     // A drive that is missing, or a single file that cannot be read any more, is reason to keep the earlier backups, and so is a drive that may be damaged in the new one. What has never been in the
     // archive is none, like links that lead to nothing, or nothing would ever be forgotten.
@@ -922,6 +928,7 @@ fn parse(o: &mut Options, mut arguments: impl Iterator<Item = OsString>) -> Opti
             "-sfx" | "--sfx" => o.unpacks_itself = true,
             "--no-card" => o.no_card = true,
             "--read-all" => o.create.read_all = true,
+            "--test" => o.create.prove = true,
             "--disk" => o.whole_disk = true,
             "--background" => run_in_background(true), // at once: on Linux it only counts for threads that come later
             "--links-outside" => {

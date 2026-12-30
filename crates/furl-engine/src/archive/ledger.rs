@@ -28,6 +28,7 @@ use super::decode::unpack_parts;
 use super::group::pack_in_parts;
 use super::index::{Group, Index, Item, LATEST_VERSION, MOST_RAW, SoFar};
 use super::io::File;
+use super::progress::Status;
 use super::read::read_back;
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::hash::hash_leaf;
@@ -260,6 +261,8 @@ pub struct Fresh<'a> {
     pub files: &'a [Item],
     pub pool: &'a Pool,
     pub stop: &'a StopToken,
+    /// Who shows how far that is.
+    pub status: Option<&'a Status>,
 }
 /// Makes a page the one that counts. Everything that it knows of has been written by then: somebody reads what is fresh, because after that
 /// there is no way back.
@@ -286,7 +289,7 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
         for s in sheets.filter(|s| s.at >= fresh.from) {
             c.read_sheet(s)?;
         }
-        if fresh.files.is_empty() { Ok(()) } else { read_back(&c, fresh.files, fresh.pool, fresh.stop) }
+        if fresh.files.is_empty() { Ok(()) } else { read_back(&c, fresh.files, fresh.pool, fresh.stop, fresh.status) }
     };
     if let Err(e) = look() {
         return Err(if !matches!(e, Fault::Damaged) {
@@ -324,7 +327,7 @@ fn is_damaged(file: &Arc<File>, cipher: &Option<Arc<Cipher>>, fresh: &Fresh) -> 
         for s in &c.book.as_ref().unwrap().ledger.prints {
             c.read_sheet(s)?;
         }
-        read_back(&c, &c.all_files()?, fresh.pool, fresh.stop)
+        read_back(&c, &c.all_files()?, fresh.pool, fresh.stop, None)
     };
     look()
         .is_err_and(|e: Fault| matches!(&e, Fault::Damaged) || matches!(&e, Fault::Error(e) if e.code == Errc::Corrupt))
@@ -866,9 +869,9 @@ impl Book {
         self.of_versions.clear();
         self.close(&mut scribe)?;
         let stop = &StopToken::new();
-        turn_page(file, &self.ledger, cipher, Fresh { from: 0, files: &[], pool, stop })?;
+        turn_page(file, &self.ledger, cipher, Fresh { from: 0, files: &[], pool, stop, status: None })?;
         self.ledger.count += 1;
-        turn_page(file, &self.ledger, cipher, Fresh { from: u64::MAX, files: &[], pool, stop })
+        turn_page(file, &self.ledger, cipher, Fresh { from: u64::MAX, files: &[], pool, stop, status: None })
     }
 }
 fn write_groups(groups: &[Group]) -> Vec<u8> {

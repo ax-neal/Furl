@@ -478,6 +478,11 @@ pub fn write(mut task: Task) -> Res<Written> {
         return Err(s.reason.clone().into());
     }
     new.file().set_size(w.size)?;
+    #[cfg(test)]
+    crate::archive::tests::perhaps_spoil(new.file(), task.stop);
+    if task.options.prove {
+        crate::archive::prove(&new, task.options, task.status, task.stop)?;
+    }
     w.archive = new.put_in_place(&mark, task.there)?;
     Ok(w)
 }

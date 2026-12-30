@@ -159,7 +159,8 @@ impl Draft {
         }
         if self.folder.as_os_str().is_empty() { documents().join(file) } else { self.folder.join(file) }
     }
-    pub fn plan(&self, archive: &Path, threads: u32) -> JobPlan {
+    /// `options`: what the settings say, see `App::options`.
+    pub fn plan(&self, archive: &Path, options: CreateOptions) -> JobPlan {
         // One roll out of the rolls of all items, each as long as it is big.
         let weight = |item: &DraftItem| item.totals.bytes as f64 + 1.0;
         let all: f64 = self.items.iter().map(weight).sum();
@@ -178,10 +179,9 @@ impl Draft {
             keep_existing: !archive.exists(),
             format: Some(self.kind().format),
             level: self.level,
-            threads,
             password: if self.encrypted() { self.password.clone() } else { String::new() },
             open_after: if self.unpacks_itself() { self.open_after.trim().into() } else { String::new() },
-            ..Default::default()
+            ..options
         };
         let inputs = self.items.iter().map(|item| item.path.clone().into()).collect();
         let kind = if self.keeps_versions() { JobKind::Snapshot } else { JobKind::Create };
@@ -298,7 +298,7 @@ mod tests {
     fn versions() {
         let mut d = draft(&[("C:\\a\\b", true)]);
         d.suggest(&Settings::default());
-        let kind = |d: &Draft| d.plan(&d.target(), 1).work.kind;
+        let kind = |d: &Draft| d.plan(&d.target(), Default::default()).work.kind;
         assert_eq!(kind(&d), JobKind::Create);
         d.versions = true;
         assert_eq!(kind(&d), JobKind::Snapshot);
@@ -308,7 +308,7 @@ mod tests {
         let mut next = Draft::next_version(Path::new("D:\\x\\a.furl"), Level::Maximum, "secret");
         next.items = d.items.clone();
         next.suggest(&Settings::default());
-        let plan = next.plan(&next.target(), 1);
+        let plan = next.plan(&next.target(), Default::default());
         assert_eq!((plan.work.archive, plan.work.kind), ("D:\\x\\a.furl".into(), JobKind::Snapshot));
         assert_eq!((plan.work.options.level, &plan.work.options.password[..]), (Level::Maximum, "secret"));
         // somebody chooses Ultra for the next version, and then the settings do not offer it any more
@@ -366,7 +366,7 @@ mod tests {
         d.items[1].totals = ScanTotals { bytes: 999, stripes: both, ..Default::default() };
         d.protect = true;
         d.password = "x".into();
-        let plan = d.plan(Path::new("C:\\c.furl"), 3);
+        let plan = d.plan(Path::new("C:\\c.furl"), CreateOptions { threads: 3, prove: true, ..Default::default() });
         assert_eq!(plan.stripes, [stripe(Text, 0.75), stripe(Media, 0.25)]);
         assert_eq!(
             (plan.subject, plan.work.options.password, plan.work.inputs.len()),

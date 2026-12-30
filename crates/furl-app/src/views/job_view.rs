@@ -45,6 +45,8 @@ const TUG: f64 = 0.9;
 /// How long an unfurled ribbon swings, in seconds.
 const SWING: f64 = 1.3;
 const GRAPH_SECONDS: f64 = 30.0;
+/// So much of a job is packing if the archive is tested afterwards.
+const PACKED: f64 = 0.75;
 const PAUSE: &str = "Leaves the disk and the processor to others until you resume";
 const BACKGROUND: &str = "Goes on, but lets everything else on this PC go first";
 const FULL_SPEED: &str = "Takes all that it can get again";
@@ -184,6 +186,8 @@ pub struct JobView {
     app: Weak<App>,
     small: bool,
     kind: JobKind,
+    /// What has been packed is tested before it counts.
+    proves: bool,
     /// Of the archive that is tested.
     checksums: bool,
     /// Why its newest state cannot be read, if that is so.
@@ -203,6 +207,8 @@ pub struct JobView {
 
     /// How long it has been going on.
     seconds: Cell<f64>,
+    /// How far it has come, from 0 to 1.
+    share: Cell<f64>,
     speed: Cell<f64>,
     last_seconds: Cell<f64>,
     last_bytes: Cell<u64>,
@@ -273,6 +279,7 @@ impl JobView {
             app: app.clone(),
             small,
             kind: w.kind,
+            proves: w.options.prove && !matches!(w.kind, JobKind::Extract | JobKind::Test | JobKind::Forget),
             checksums: w.source.as_ref().is_none_or(|s| s.info().has_checksums),
             flaw: w.source.as_ref().map_or(String::new(), |s| s.info().flaw.clone()),
             subject: plan.subject.clone(),
@@ -291,6 +298,7 @@ impl JobView {
                 ..Default::default()
             }),
             seconds: Cell::default(),
+            share: Cell::default(),
             speed: Cell::default(),
             last_seconds: Cell::default(),
             last_bytes: Cell::default(),
@@ -364,6 +372,11 @@ impl JobView {
     }
     pub fn finished(&self) -> bool {
         !self.running()
+    }
+    /// For tests: whether what has been packed is being tested.
+    #[cfg(feature = "dev")]
+    pub fn tests_it(&self) -> bool {
+        self.proves && self.texts.borrow().phase == Phase::Testing
     }
     pub fn headline(&self) -> String {
         self.texts.borrow().headline.clone()
@@ -450,6 +463,18 @@ impl JobView {
         self.look_at_usage();
         // files can grow while they are read
         let share = if p.bytes_total != 0 { (p.bytes_done as f64 / p.bytes_total as f64).min(1.0) } else { 0.0 };
+        // Everything comes by twice then. To unpack it is mostly quicker, and there is no way back between the two.
+        let share = match p.phase {
+            _ if !self.proves => share,
+            Phase::Testing => PACKED + (1.0 - PACKED) * share,
+            _ => PACKED * share,
+        };
+        let share = if self.proves { share.max(self.share.get()) } else { share };
+        self.share.set(share);
+        if p.bytes_done < self.last_bytes.get() {
+            self.last_seconds.set(p.seconds);
+            self.last_bytes.set(p.bytes_done);
+        }
         self.wind(|roll| roll.to(share));
         self.seconds.set(p.seconds);
         let headline = format!("{}%", (share * 100.0) as u32);
@@ -486,16 +511,17 @@ impl JobView {
             });
         }
         // The rest at the average speed so far, which wanders less than the current one.
-        let average = if p.seconds > 0.4 { p.bytes_done as f64 / p.seconds } else { 0.0 };
-        let left = p.bytes_total.saturating_sub(p.bytes_done) as f64 / average;
+        let left = if p.seconds > 0.4 && share > 0.0 { Some(p.seconds * (1.0 / share - 1.0)) } else { None };
         let (done, total, packed) =
             (format::size_round(p.bytes_done), format::size_round(p.bytes_total), format::size_round(p.bytes_packed));
         let mut t = self.texts.borrow_mut();
         t.facts = [
             if self.speed.get() > 0.0 && !self.paused.get() { format::speed(self.speed.get()) } else { "-".into() },
             format::clock(p.seconds),
-            if average > 0.0 && p.bytes_total != 0 { format::clock(left.ceil()) } else { "-".into() },
+            left.map_or("-".into(), |left| format::clock(left.ceil())),
             match self.kind {
+                // it stays what it was when all had been packed
+                _ if self.proves && p.phase == Phase::Testing => core::mem::take(&mut t.facts[3]),
                 _ if self.small => t!("{} of {}", done, total),
                 JobKind::Test => t!("{} of {}", done, total),
                 JobKind::Extract => t!("{} to {}", packed, done),
@@ -685,6 +711,10 @@ impl JobView {
                 if !name.is_empty() && name != name_of(&self.archive.replace(s.archive.clone())) {
                     text += ".\n";
                     text += &t!("Something with that name came first, so it is called {}", name);
+                }
+                if self.proves {
+                    text += ".\n";
+                    text += t!("Tested, everything is in order");
                 }
                 summary = text;
                 if !self.small {
@@ -1024,6 +1054,7 @@ impl JobView {
             _ if self.paused.get() => t!("Paused").into(),
             Phase::Scanning => t!("Looking at the files...").into(),
             Phase::Finishing => t!("Finishing...").into(),
+            Phase::Testing if self.proves => t!("Testing the archive...").into(),
             _ => c.text_engine.fit_middle(&t.file, Type::Caption, width),
         }
     }

@@ -213,6 +213,8 @@ Files that were there already with the same contents are not written again, and 
 Between that line and the buttons there is everything else that is known, as a row of numbers with small names under them. It never repeats what the lines above say: files, folders, "202 MB"
 `unpacked`, "43 MB" `archive`, speed, `CPU on average`, `CPU at most`, `RAM at most`. What says nothing is left out: no folders, the speed of a further version, for which most files are not even
 read, and the processors of a job that was over before they could be measured. The average is about the time that the headline names, so without pauses. Jobs that did not work have no numbers.
+Whoever has new archives tested sees one job, not two: packing goes up to 75 %, the test from there to the end ("Testing the archive..." in place of the file), and the result says "Tested, everything is in order".
+If something is wrong it is a job that did not work: the old archive is still there, and the message names memory and disk, as nothing else can be the reason.
 Skipped files and errors list below when there are any. Taskbar shows progress; the window flashes if it finished in the background after more
 than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and is done a moment later: it brings back the view
 before, filled in as it was, with the message "Cancelled. No archive was left behind." Escape asks first once a job has run for
@@ -291,7 +293,7 @@ written as for those of 7-Zip and WinRAR. It writes nothing to the registry, kee
 it lies in, where anybody may have put something.
 
 ### Settings (sheet)
-Theme (System, Light, Dark) and beside it a globe for the language and `Compact UI`, default level, `Ultra level (experimental)`, which is off, where new archives go (next to the files, or a folder), processor use
+Theme (System, Light, Dark) and beside it a globe for the language and `Compact UI`, default level, `Ultra level (experimental)` and beside it `Test new archives`, both off, where new archives go (next to the files, or a folder), processor use
 (slider up to all cores), Explorer: open `.furl` with Furl, right-click menu, both also for archives of other
 kinds, and when the small window closes. Changes apply at once. Theme and `Compact UI` are for all windows of Furl that are open, not only for this one; the language is for this one
 and all that are opened from then on. In its menu each language stands under its own name, so that whoever cannot read the others finds it.

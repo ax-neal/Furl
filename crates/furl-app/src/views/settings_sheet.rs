@@ -26,12 +26,10 @@ use crate::update::Stage;
 // Everything has to fit into the window as it opens for the first time, without scrolling.
 const ROW: f32 = 38.0;
 const TALL_ROW: f32 = 50.0;
-/// Of the switch for Ultra.
-const ULTRA_ROW: f32 = if OFFERS_ULTRA { TALL_ROW } else { 0.0 };
 const FOLDER: f32 = 44.0;
 const ABOUT: f32 = 46.0;
 const GAP: f32 = 12.0;
-const TITLE: f32 = 24.0;
+const TITLE: f32 = 22.0;
 const INDENT: f32 = 20.0;
 const PAD: f32 = 16.0;
 const ROLL: f32 = 42.0;
@@ -40,6 +38,7 @@ const BUTTON_GAP: f32 = 16.0;
 const THEME: &str = "Theme";
 const COMPACT: &str = "Compact UI";
 const ULTRA: &str = "Ultra level (experimental)";
+const PROVE: &str = "Test new archives";
 
 /// A sentence in small print.
 struct SmallPrint {
@@ -105,6 +104,7 @@ struct SettingsBody {
     language: Rc<Button>,
     level: Rc<Segmented>,
     ultra: Rc<Switch>,
+    prove: Rc<Switch>,
     place: Rc<Segmented>,
     folder: Rc<TextField>,
     browse: Rc<Button>,
@@ -132,7 +132,8 @@ impl SettingsBody {
             compact: Switch::new(words::of(COMPACT), ""),
             language: Button::new("", Icon::Language, Look::Ghost),
             level: Segmented::new(t!("Level for new archives"), &[t!("Fast"), t!("Balanced"), t!("Maximum")]),
-            ultra: Switch::new(words::of(ULTRA), t!("Makes text smaller still. Slow, also for whoever unpacks it.")),
+            ultra: Switch::new(words::of(ULTRA), ""),
+            prove: Switch::new(words::of(PROVE), ""),
             place: Segmented::new(t!("New archives go"), &[t!("Next to the files"), t!("In a folder")]),
             folder: TextField::new(t!("Folder for new archives"), t!("Choose a folder")),
             browse: Button::plain(t!("Browse")),
@@ -207,9 +208,20 @@ impl SettingsBody {
         }));
 
         self.add(self.ultra.clone()).set_tag("offer-ultra");
+        self.ultra.set_tooltip(t!("Makes text smaller still. Slow, also for whoever unpacks it."));
         self.ultra.show(OFFERS_ULTRA);
         self.ultra.set_on(s.ultra);
         self.ultra.on_change.set_with(when_told(&self.app, |app: &App, &on: &bool| app.offer_ultra(on)));
+
+        self.add(self.prove.clone()).set_tag("prove");
+        self.prove.set_tooltip(t!(
+            "Unpacks everything once more. If anything is wrong, the old archive stays. Takes a little longer."
+        ));
+        self.prove.set_on(s.prove);
+        self.prove.on_change.set_with(when_told(&self.app, |app: &App, &on: &bool| {
+            app.settings.borrow_mut().prove = on;
+            app.save_settings();
+        }));
 
         self.add(self.place.clone()).set_tag("place");
         self.place.select(usize::from(!s.beside));
@@ -354,7 +366,7 @@ impl Widget for SettingsBody {
         }
     }
     fn measure(&self, max_width: f32) -> Size {
-        let fixed = 3.0 * TITLE + 3.0 * GAP + 5.0 * ROW + ULTRA_ROW + self.explorer_height();
+        let fixed = 3.0 * TITLE + 3.0 * GAP + 6.0 * ROW + self.explorer_height();
         size(max_width, fixed + self.folder_height() + self.about_height(max_width))
     }
     fn layout(&self) {
@@ -383,10 +395,13 @@ impl Widget for SettingsBody {
 
         p.titles[0] = r.cut_top(TITLE, 0.0);
         let folder = self.folder_height();
-        p.packing = r.cut_top(3.0 * ROW + ULTRA_ROW + folder, GAP);
+        p.packing = r.cut_top(4.0 * ROW + folder, GAP);
         let mut inner = p.packing;
         control(inner.cut_top(ROW, 0.0), &*self.level, self.level.measure(0.0).w);
-        let row = inner.cut_top(ULTRA_ROW, 0.0).inset_by(PAD, 0.0);
+        // two switches in one row, or not everything would fit
+        let mut row = inner.cut_top(ROW, 0.0).inset_by(PAD, 0.0);
+        let prove = row.cut_right(name(words::of(PROVE)) + 12.0 + 20.0 + 40.0, 24.0);
+        self.prove.place(prove.middle(prove.w, self.prove.measure(prove.w).h));
         self.ultra.place(row.middle(row.w, self.ultra.measure(row.w).h));
         control(inner.cut_top(ROW, 0.0), &*self.place, self.place.measure(0.0).w);
         self.folder.show(folder > 0.0);
@@ -451,10 +466,8 @@ impl Widget for SettingsBody {
         let mut r = p.packing;
         name(r.cut_top(ROW, 0.0), t!("Level"));
         rule(p.packing, r.y);
-        if OFFERS_ULTRA {
-            r.cut_top(ULTRA_ROW, 0.0);
-            rule(p.packing, r.y);
-        }
+        r.cut_top(ROW, 0.0);
+        rule(p.packing, r.y);
         name(r.cut_top(ROW, 0.0), t!("Save in"));
         r.cut_top(self.folder_height(), 0.0);
         rule(p.packing, r.y);

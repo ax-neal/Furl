@@ -959,6 +959,44 @@ fn archives_of_old_programs() {
     assert_eq!(furl(s.path(), &["t", "locked.zip", "-p", "Strasse"]).0, 1, "a wrong password");
 }
 
+/// All kinds that can be made are tested while they still have a name of their own that says nothing about them.
+#[test]
+fn new_archives_that_are_tested() {
+    let s = Scratch::new("cli-tested");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let mut c = Content::new("cli-tested");
+    save(s.join("in/one.txt"), c.make(Kind::Text, 200_000));
+    save(s.join("in/deep/zwei Käfer 🐞.bin"), c.make(Kind::Random, 100_000));
+    save(s.join("more.txt"), "more");
+    let mut names = vec!["a.furl", "a.zip", "a.7z", "a.tar", "a.tar.gz", "a.tar.xz", "a.tar.bz2", "a.tar.zst"];
+    names.retain(|name| furl_tests::can_be_made(name));
+    if Path::new(env!("CARGO_BIN_EXE_furl")).with_file_name("Furl.sfx").exists() {
+        names.push("a.furl.exe");
+    }
+    for name in names {
+        for password in [None, Some("secret")] {
+            if password.is_some() && name.contains(".tar") {
+                continue;
+            }
+            let with = |args: &[&str]| run(&[args, &password.map_or(vec![], |p| vec!["-p", p])].concat());
+            let (code, out, complaint) = with(&["a", name, "in", "--test"]);
+            assert!(code == 0 && out.trim_end().ends_with(", tested"), "{name}: {code}, {out}{complaint}");
+            let (code, out, complaint) = with(&["a", name, "more.txt", "--test"]);
+            assert!(code == 0 && out.trim_end().ends_with(", tested"), "{name}: {code}, {out}{complaint}");
+            assert_eq!(with(&["t", name]).0, 0, "{name}");
+            let list = with(&["l", name]).1;
+            assert!(list.contains("more.txt") && list.contains("zwei Käfer"), "{name}: {list}");
+            std::fs::remove_file(s.join(name)).unwrap();
+        }
+    }
+    let (code, out, _) = run(&["s", "v.furl", "in", "--test"]);
+    assert!(code == 0 && out.trim_end().ends_with(" s, tested"), "{out}");
+    save(s.join("in/one.txt"), c.make(Kind::Text, 210_000));
+    let (code, out, _) = run(&["s", "v.furl", "in", "--test"]);
+    assert!(code == 0 && out.contains("version 2") && out.trim_end().ends_with(" s, tested"), "{out}");
+    assert_eq!(run(&["t", "v.furl"]).0, 0);
+}
+
 /// Snapshots from the command line, from the first one to the last one that is left.
 #[test]
 fn snapshots() {

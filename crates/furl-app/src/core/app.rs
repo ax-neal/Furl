@@ -1082,14 +1082,16 @@ impl App {
                 which,
                 destination,
                 strip_prefix,
-                options: self.with_threads(),
+                options: self.options(),
                 ..Default::default()
             },
             ..Default::default()
         });
     }
-    fn with_threads(&self) -> CreateOptions {
-        CreateOptions { threads: self.settings.borrow().threads, ..Default::default() }
+    /// What the settings say about every job.
+    pub fn options(&self) -> CreateOptions {
+        let settings = self.settings.borrow();
+        CreateOptions { threads: settings.threads, prove: settings.prove, ..Default::default() }
     }
     pub fn test_archive(&self) {
         let Some((archive, model)) = self.open_model() else { return };
@@ -1100,7 +1102,7 @@ impl App {
                 kind: JobKind::Test,
                 archive,
                 source: Some(model),
-                options: self.with_threads(),
+                options: self.options(),
                 ..Default::default()
             },
             ..Default::default()
@@ -1130,11 +1132,8 @@ impl App {
         if self.working() || !(model.info().can_change || work.kind == JobKind::Forget) {
             return;
         }
-        let options = CreateOptions {
-            level: model.info().level,
-            password: session.password.borrow().clone(),
-            ..self.with_threads()
-        };
+        let options =
+            CreateOptions { level: model.info().level, password: session.password.borrow().clone(), ..self.options() };
         let (stripes, subject) = (model.stripes().to_vec(), name_of(&archive));
         drop(model);
         let work = Work { wait_for: self.let_go(&archive), archive, options, ..work };
@@ -1294,7 +1293,7 @@ impl App {
                 which: vec![entry],
                 strip_prefix: model.path(id)[..(n.name_at as usize).saturating_sub(1)].into(),
                 destination,
-                options: self.with_threads(),
+                options: self.options(),
                 source: Some(model.clone()),
                 ..Default::default()
             },
@@ -1344,7 +1343,7 @@ impl App {
                     which: model.entries_of(&nodes),
                     strip_prefix: prefix.clone(),
                     destination: folder.clone(),
-                    options: app.with_threads(),
+                    options: app.options(),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1648,7 +1647,7 @@ impl App {
                     let items = app.gathered.take().into_iter().map(item).collect();
                     let mut draft = Draft { items, ..Draft::new(&settings) };
                     draft.suggest(&settings);
-                    draft.plan(&free_name(&draft.target()), settings.threads)
+                    draft.plan(&free_name(&draft.target()), app.options())
                 };
                 app.start(plan);
             }),

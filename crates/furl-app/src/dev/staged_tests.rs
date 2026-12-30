@@ -1159,6 +1159,46 @@ fn formats(r: &Report) {
     s.advance(0.3);
     r.check(s.app.model().unwrap().info().format == Format::SevenZip, "and opens as that");
 
+    // tested before it counts, if somebody wants that
+    let prove = || {
+        s.app.show_settings();
+        s.advance(0.3);
+        s.click("prove");
+        s.click("ok");
+        s.advance(0.3);
+    };
+    prove();
+    for (name, sound) in [("quick clean proven", true), ("quick clean unsound", false)] {
+        s.app.show_home();
+        begin();
+        retype(name);
+        create_view(&s).create();
+        let view = job_view(&s).unwrap();
+        let shown = RefCell::new(Vec::new());
+        s.wait_for(|| {
+            let percent = view.headline().strip_suffix('%').and_then(|n| n.parse::<u32>().ok());
+            shown.borrow_mut().extend(percent.map(|n| (n, view.tests_it())));
+            view.finished()
+        });
+        let shown = shown.into_inner();
+        let goes_on = shown.is_sorted_by_key(|x| x.0) && shown.iter().all(|(n, tests)| *tests == (*n >= 75));
+        r.check(
+            goes_on && shown.iter().any(|x| x.1),
+            format!("{name}: from packing to testing without a way back: {shown:?}"),
+        );
+        let (headline, said) = (view.headline(), view.label());
+        let good = match sound {
+            true => headline.starts_with("Furled in") && said.contains("Tested, everything is in order"),
+            false => {
+                !headline.starts_with("Furled in") && said.contains("The memory or a disk of this PC may be faulty")
+            }
+        };
+        r.check(good, format!("{name}: {headline}, {said}"));
+        s.click("done");
+        s.advance(0.3);
+    }
+    prove();
+
     s.app.show_home();
     begin();
     r.check(kind() == Format::SevenZip && target() == "Harbour.7z", "the next one starts with the same kind");
