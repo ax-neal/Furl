@@ -1354,16 +1354,20 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
     // No memory is no damage: whoever looks for what is left of a damaged archive must not call more of it lost.
     let (folder, damaged) = (Inputs::new(desk), desk.more.join("damaged.furl"));
     // Machine code alone: a program as a whole has all sorts of things in it, others with every build, and then the blocks are others as well.
+    // What cannot be packed is cut into small files: how large blocks are depends on what else there is, and one of them has to belong to several files in any case.
     for i in 0..12 {
-        let content = match i % 3 {
-            0 => c.make(Kind::Random, 300_000),
-            1 => c.code(300_000),
-            _ => c.make(Kind::Text, 300_000),
-        };
-        save_file(&folder.join(format!("{i:02}")), &content);
+        let kind = [Kind::Random, Kind::Program, Kind::Text][i % 3];
+        for part in if kind == Kind::Random { &["a", "b", "c"][..] } else { &[""] } {
+            let content = match kind {
+                Kind::Random => c.make(kind, 100_000),
+                Kind::Program => c.code(300_000),
+                _ => c.make(kind, 300_000),
+            };
+            save_file(&folder.join(format!("{i:02}{part}")), &content);
+        }
     }
     // and one that is put together from another, so that the lists of the group become long
-    let first = fs::read(folder.join("00")).unwrap();
+    let first = fs::read(folder.join("00a")).unwrap();
     let mut mosaic = Vec::new();
     for _ in 0..8000 {
         let at = c.rng.below(first.len() - 1500);
@@ -1380,7 +1384,7 @@ fn no_memory(desk: &Desk, rng: &mut Rng) {
     let mut bytes = fs::read(&damaged).unwrap();
     let blocks = || index.groups.iter().flat_map(|g| g.blocks.iter().map(move |b| (g.at + b.at, b)));
     // several files share it, and only one of them is lost
-    let stored = blocks().find(|(_, b)| b.codec == Codec::Stored && b.pieces.len() > 1);
+    let stored = blocks().find(|(_, b)| b.codec == Codec::Stored && b.size > 200_000);
     let packed = blocks().find(|(_, b)| !matches!(b.codec, Codec::Stored | Codec::Dictionary));
     for (at, b) in stored.into_iter().chain(packed) {
         bytes[at as usize + b.size as usize / 4] ^= 1;

@@ -24,6 +24,14 @@ fn stored_as_zstd(data: &[u8]) -> Vec<u8> {
     b
 }
 
+/// Here only the library of 7-Zip can read these, and it does since 24.01. The one that comes with Furl is newer, that of Ubuntu 24.04 is not.
+fn knows_zstandard(s: &Scratch) -> bool {
+    save(s.join("known.zst"), stored_as_zstd(b"content"));
+    let is_known = open_with(s.join("known.zst"), "").and_then(|a| a.check()).is_ok();
+    assert!(is_known || !cfg!(windows), "the library that comes with Furl does not know Zstandard");
+    is_known
+}
+
 #[test]
 fn what_cannot_be_made() {
     let s = Scratch::new("cannot");
@@ -37,8 +45,8 @@ fn what_cannot_be_made() {
     let archive = folder.join("a.tar.zst");
     refused(pack(&archive, &s.join("in"), &CreateOptions::default()), "TAR.ZST", "a new one");
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "something was left behind");
-    if !with_7zip() {
-        return println!("there is no 7-Zip here, so nobody can read them either");
+    if !with_7zip() || !knows_zstandard(&s) {
+        return println!("there is no 7-Zip here that is new enough, so nobody can read them either");
     }
     // but it can be read, like all the others
     good(pack(s.join("a.tar"), &s.join("in"), &CreateOptions::default()), "a TAR archive");
@@ -67,7 +75,11 @@ fn zip_files_with_other_methods() {
     }
     let text = "some words, some more words".repeat(100);
     let bzip2 = pack_part(Method::Bzip2, Level::Fast, text.as_bytes(), &StopToken::new()).unwrap();
-    for (method, packed) in [(12, bzip2), (93, stored_as_zstd(text.as_bytes()))] {
+    let mut all = vec![(12, bzip2)];
+    if knows_zstandard(&s) {
+        all.push((93, stored_as_zstd(text.as_bytes())));
+    }
+    for (method, packed) in all {
         let mut b = handmade::zip(&[handmade::Member { method, ..handmade::member("a.txt", packed) }]);
         // the size and the checksum are those of the text
         for (record, at) in [(b"PK\x01\x02", 16), (b"PK\x03\x04", 14)] {
