@@ -1179,6 +1179,9 @@ program, in turns, it is 1,516 and 670 s, and the suite takes 85 s. A quarter of
   already: touched as needed 30.5 ms, `PrefetchVirtualMemory` 30.4, `VirtualLock` 65.3, `MEM_RESET` and used again 25.2. So keep it.
 - With all threads at work an eighth of the time goes into fresh pages. Most of that is the memory itself, which is busy; to have
   other threads touch the pages beforehand changes nothing.
+- **One thread that waits for memory** (29 December). Blocks of LZ are unpacked side by side, and at the end one thread fills in what they copy from each other, in order. For 72 MB of programs at `-3` that took 42 of 92 ms with 24 threads, and the others waited for it. Nearly all of that time it waited itself: for memory that other cores
+  had written. The list of copies says beforehand where they lie, so what the next 64 need is fetched while the ones before are made. With 24 threads Windows programs unpack in 102 instead of 113 ms, `py.tar` in 186 instead of 199, VLC in 344 instead of 351; with 8 and 4 threads nothing changes. *A shorter list*, only with copies from other
+  blocks and those that build on them, does not help at `-3`: they are so frequent that nearly all others build on them.
 - **Threads that only start when there is something for them to do** (29 December): each one that takes a task starts another if more are waiting. With 32 processors, 30 files with 1.4 MB are packed in 37 instead of 41 ms and tested in 11.5 instead of 14; a single small file
   gains nothing, as that is the start of the program. The tests, which make thousands of small archives, were to get a fifth quicker by that and did not (263 s against 241 and 281 for `archives`). Left out.
 
