@@ -317,12 +317,12 @@ impl Twins {
 fn has_looked(version: &Edition) -> bool {
     version.by >= SAYS_WHO_LOOKED && version.about.created % 2 == 0
 }
-/// When the contents of all files have come into the archive, by where they begin in the stream. As long as nobody has looked at everything since, that is all that is certain about them. Empty if nobody can tell.
+/// When the contents of all files have come into the archive, by where they begin in the stream. As long as nobody has looked at everything since, that is all that is certain about them. 0, or not in there: nobody can tell.
 fn when_read(c: &Container) -> Res<HashMap<u64, u64>> {
     let mut all: HashMap<u64, u64> = HashMap::new();
     for (k, version) in c.book.as_ref().unwrap().versions.iter().enumerate() {
-        // if the versions before this one have gone, it has files that nobody has read for it
-        let is_left_over = k == 0 && version.by >= SAYS_WHO_LOOKED && !has_looked(version);
+        // if the versions before this one have gone, it has files that were read for one of them, and nobody knows when
+        let is_left_over = k == 0 && version.about.number != 1 && !has_looked(version);
         let when = if is_left_over { 0 } else { version.about.created };
         let list = match c.new_in(k) {
             Err(Fault::Damaged) => return Ok(HashMap::new()),
@@ -931,8 +931,14 @@ impl Work<'_> {
                 each = Some(when_read(c)?);
             }
             let created = looked.unwrap_or(edition.about.created);
-            let seen = |x: &Item| match (looked, &each) {
-                (None, Some(each)) if x.size != 0 => each.get(&x.start).copied().unwrap_or(0),
+            // if nobody can tell, it is enough that nothing about a file has changed since it got its date
+            let is_untouched = |f: &Found| f.since != 0 && f.since <= f.modified.saturating_add(TWO_SECONDS);
+            let seen = |f: &Found, x: &Item| match (looked, &each) {
+                (None, Some(each)) if x.size != 0 => match each.get(&x.start) {
+                    Some(&when) if when != 0 => when,
+                    _ if is_untouched(f) => created,
+                    _ => 0,
+                },
                 _ => created,
             };
             let in_doubt = proven && !edition.proven;
@@ -1008,8 +1014,8 @@ impl Work<'_> {
                 hits += 1;
                 let looks_as_before = (x.size, x.modified) == (f.size, f.modified);
                 let is_certain = !f.unsure
-                    && x.modified.saturating_add(TWO_SECONDS) < seen(x)
-                    && f.since < seen(x)
+                    && x.modified.saturating_add(TWO_SECONDS) < seen(&f, x)
+                    && f.since < seen(&f, x)
                     && shared.is_certain(&key, x, &looks, lacks, in_doubt)
                     && !may_be_another(&key, x);
                 if looks_as_before && is_certain && !self.options.read_all {
