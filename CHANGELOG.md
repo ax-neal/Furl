@@ -6,7 +6,7 @@ What's new in each version. The app shows these lines when it offers an update.
 
 ### Important
 
-- Important if one archive keeps versions of several folders with the same name: in rare cases, Furl could mix up two files with the same name, size and date. That's fixed.
+- Important if one archive keeps versions of several folders with the same name: in rare cases, Furl could save the wrong one of two files with the same name, size and date. That's fixed. If you have such an archive, save a new version once with `--read-all` to be sure the latest one is right. This doesn't change earlier versions.
 
 ### New
 
