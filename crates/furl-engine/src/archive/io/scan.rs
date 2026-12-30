@@ -20,6 +20,8 @@ use crate::{Errc, Error, Input, LinkOutside, Result, Skipped};
 pub struct Facts {
     pub size: u64,
     pub modified: u64,
+    /// Since when it has been there as it is, as far as the system knows. A file that was copied, unpacked or renamed can have a much older date. 0: nobody knows.
+    pub since: u64,
     pub attributes: u32,
     pub folder: bool,
     /// What is in the folder goes into the archive as well.
@@ -35,6 +37,8 @@ pub struct Found {
     pub name: String,
     pub size: u64,
     pub modified: u64,
+    /// See `Facts`.
+    pub since: u64,
     pub attributes: u32,
     pub folder: bool,
     /// What an earlier version of the archive has of it: where that begins in the stream, and its size.
@@ -47,8 +51,8 @@ pub struct Found {
 
 impl Found {
     fn new(source: PathBuf, name: String, facts: &Facts) -> Self {
-        let Facts { size, modified, attributes, folder, .. } = *facts;
-        Self { source, name, size, modified, attributes, folder, older: None, made: None, unsure: false }
+        let Facts { size, modified, since, attributes, folder, .. } = *facts;
+        Self { source, name, size, modified, since, attributes, folder, older: None, made: None, unsure: false }
     }
     /// The file, or where the link leads.
     pub fn open(&self) -> Result<File> {
@@ -89,7 +93,7 @@ pub fn refresh<'a>(files: impl Iterator<Item = &'a mut Found>) {
             last = Some((folder.into(), Fresh::new(folder)));
         }
         match last.as_ref().unwrap().1.ask(&file.source) {
-            Ok(now) => (file.size, file.modified) = now,
+            Ok(now) => (file.size, file.modified, file.since) = (now.size, now.modified, now.since),
             Err(_) => file.unsure = true,
         }
     }

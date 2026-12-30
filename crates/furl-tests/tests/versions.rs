@@ -1,4 +1,5 @@
 //! Archives that keep versions of what is in them: whatever happens, every version comes back as it was.
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ use furl_engine::base::pool::Pool;
 use furl_engine::*;
 use furl_tests::system::{
     BrokenListing, add_peculiar_files, junction_to, keep_away_from, keep_the_beginning, link_to, never_mind,
-    open_below, open_to_write, when_listed, write_at,
+    open_below, open_to_write, set_attributes, unchanged_since, when_listed, write_at,
 };
 use furl_tests::*;
 
@@ -411,16 +412,17 @@ fn only_what_has_changed_is_read() {
     let tree = desk.settle();
     good(keep(&archive, &desk.folder, &o), "now it can be read");
     is_as_it_was(&s, &archive, 5, "", &tree, "now it can be read");
-    // a change that neither size nor date tell of: only who reads everything notices
+    // a change that neither size nor date tell of, but the system knows that there was one
     let (mut data, time) = (load(&a), look(&desk.folder)["a.txt"].modified);
     data[100] ^= 1;
     a_moment_later();
     save(&a, &data);
     io::set_folder_times(&a, time).unwrap();
-    assert_eq!(good(keep(&archive, &desk.folder, &o), "in secret").version.unwrap().read, 0);
+    assert_eq!(good(keep(&archive, &desk.folder, &o), "in secret").version.unwrap().read, data.len() as u64);
+    is_as_it_was(&s, &archive, 6, "", &desk.settle(), "what was changed in secret");
     let r = good(keep(&archive, &desk.folder, &CreateOptions { read_all: true, ..o }), "all read");
     assert!(r.version.unwrap().read > 10_000);
-    is_as_it_was(&s, &archive, 7, "", &desk.settle(), "what was changed in secret");
+    is_as_it_was(&s, &archive, 7, "", &desk.settle(), "all read");
 }
 
 /// Files that have changed while a snapshot was made have a date that says nothing.
@@ -2808,6 +2810,64 @@ fn in_doubt_and_out_of_reach() {
     io::set_folder_times(&s.join("B/jobs"), io::now()).unwrap(); // so its date does not speak against it
     assert_eq!(shot("3.furl", &["B/jobs"]), (false, is("bravo", 0), None));
 }
+/// A file can have a date that is older than itself: copies and unpacked files keep that of the original, and many tools give the same one to everything. So an old date does not say that the file has been there for that long.
+#[test]
+fn files_that_are_newer_than_their_date() {
+    let _alone = alone();
+    let s = Scratch::new("newer");
+    let write = |name: &str, text: &str| {
+        save(s.join(name), text);
+        io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
+    };
+    let shot = |archive: &str| {
+        let r = good(keep(&s.join(archive), &s.join("in"), &at_level(Level::Fast)), "a version");
+        let to = s.fresh();
+        good(open_with(s.join(archive), "").and_then(|a| a.extract_all(&to)), "extract");
+        assert_eq!(files_in(&to), files_in(&s.join("in")));
+        r.version.unwrap().read
+    };
+    let names = ["in/app/version", "in/app/other", "in/more"];
+    let begin = |archive: &str| {
+        for name in names {
+            write(name, "1.2.3");
+        }
+        write("in/next", "1.2.4");
+        assert_eq!((shot(archive), shot(archive)), (20, 0), "nothing has changed");
+        a_moment_later();
+    };
+    begin("1.furl");
+    fs::remove_file(s.join("in/app/version")).unwrap();
+    write("in/app/version", "1.2.4");
+    assert_eq!(shot("1.furl"), 5, "another one has its place");
+    begin("2.furl");
+    fs::rename(s.join("in/next"), s.join("in/more")).unwrap();
+    assert_eq!(shot("2.furl"), 5, "another one has got its name");
+    begin("3.furl");
+    write("in/app/other", "1.2.4");
+    assert_eq!(shot("3.furl"), 5, "it was written again, and has got its old date back");
+    // Something else about it can have changed as well. Then it is read once.
+    begin("4.furl");
+    set_attributes(&s.join("in/more"), true, false);
+    assert_eq!((shot("4.furl"), shot("4.furl")), (5, 0), "only its attributes");
+    set_attributes(&s.join("in/more"), false, false);
+    // somebody adds a file to the archive after that, and nobody looks at the disk
+    begin("6.furl");
+    write("in/app/other", "1.2.4");
+    let request = UpdateRequest { add: vec![input(s.join("in/next"), "beside")], ..Default::default() };
+    good(update(&s.join("6.furl"), &request, &at_level(Level::Fast), NO_PROGRESS, &never()), "a change");
+    assert_eq!(shot("6.furl"), 5, "it has changed before that");
+    // Several contents have looked the same by now. As long as nothing comes or goes beside such a file, a large one is still taken for the same. A small one is read to be sure.
+    begin("5.furl");
+    write("in/app/large", &"large".repeat(300_000));
+    assert_eq!((shot("5.furl"), shot("5.furl")), (1_500_000, 0));
+    a_moment_later();
+    write("in/app/large", &"other".repeat(300_000));
+    write("in/app/other", "1.2.4");
+    assert_eq!((shot("5.furl"), shot("5.furl")), (1_500_005, 5), "nothing has changed since");
+    a_moment_later();
+    save(s.join("in/app/new"), "new");
+    assert_eq!((shot("5.furl"), shot("5.furl")), (3 + 1_500_005, 3 + 5), "something has come beside it");
+}
 /// What nobody doubts is not read again, however many files have a number in their name.
 #[test]
 fn a_few_numbers_among_many_files() {
@@ -2965,13 +3025,15 @@ fn what_an_older_furl_has_mixed_up() {
         let v = c.book.as_ref().unwrap().versions.last().unwrap();
         (v.by, v.proven)
     };
+    // That archive is older than the files here, and whatever has come since then is read once: "other" as well, which has 5 bytes and nothing to do with this. Only on Windows files can be made to look older.
+    let late = Cell::new(0);
     // the bytes that were read for another version, what the file is in there, and whether that vouches for its files
     let shot = |inputs: &[&str], what: &str| {
         let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(folder.join(x))).collect();
         let r = good(snapshot(&archive, &inputs, &o, NO_PROGRESS, &never()), what);
         let (by, proven) = last();
         assert_eq!(by, VERSION_NUMBER, "{what}");
-        (r.version.unwrap().read, latest(), proven)
+        (r.version.unwrap().read - late.take(), latest(), proven)
     };
     let all = ["A/jobs", "B/jobs", "other"];
     let begin = || {
@@ -2981,6 +3043,7 @@ fn what_an_older_furl_has_mixed_up() {
         for (name, text) in [("B/jobs/item", "bravo"), ("other", "other")] {
             save(folder.join(name), text);
             io::set_folder_times(&folder.join(name), YEAR_2020).unwrap();
+            late.set(if unchanged_since(&folder.join(name), YEAR_2020) { 0 } else { 5 });
         }
         assert_eq!((latest(), last()), ("alpha".into(), (0, false)), "that archive is in order, so this says nothing");
     };
@@ -3007,6 +3070,7 @@ fn what_an_older_furl_has_mixed_up() {
     let request = UpdateRequest { add: vec![input(s.join("new"), "new")], ..Default::default() };
     good(update(&archive, &request, &o, NO_PROGRESS, &never()), "add");
     assert_eq!((last(), latest()), ((VERSION_NUMBER, false), wrong.clone()), "nobody has read that file");
+    late.set(0); // this version is newer than the files
     heals("something was added before");
 
     // a drive that is away, whichever of them

@@ -524,6 +524,7 @@ fn facts(m: &fs::Metadata) -> Option<Facts> {
     Some(Facts {
         size: if folder { 0 } else { m.len() },
         modified: ticks(m.mtime(), m.mtime_nsec()),
+        since: ticks(m.ctime(), m.ctime_nsec()),
         attributes,
         folder,
         go_inside: folder,
@@ -561,8 +562,8 @@ impl Fresh {
     pub fn new(_folder: &Path) -> Self {
         Self
     }
-    pub fn ask(&self, path: &Path) -> Result<(u64, u64)> {
-        facts_of(path).map(|facts| (facts.size, facts.modified))
+    pub fn ask(&self, path: &Path) -> Result<Facts> {
+        facts_of(path)
     }
 }
 /// Calls f for all that is in a folder, until it returns false; also for what is there but cannot go into an archive, with the reason. An error if the folder cannot

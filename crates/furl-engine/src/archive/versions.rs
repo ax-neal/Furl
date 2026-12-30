@@ -905,7 +905,7 @@ impl Work<'_> {
                 in_common.insert(input_of(key));
             }
         }
-        for (key, f) in files.iter().filter(|(_, f)| f.size != 0 && f.modified < created) {
+        for (key, f) in files.iter().filter(|(_, f)| f.size != 0 && f.modified < created && f.since < created) {
             let has_number = |name: String| numbered.contains(&(name, f.size, f.modified));
             let is_there = names.get(key).is_some_and(|i| looks_like(i, f))
                 || has_number(key.clone())
@@ -924,7 +924,7 @@ impl Work<'_> {
         others
     }
     /// Finds out which files are as some version has them. Those with the same size and date are, unless they have changed while that
-    /// version was being made: then the date does not tell. Nor does it if the file may be another one than that of the version, see `Shared` and `Twins`. `proven`: see `Edition`, for the new version.
+    /// version was being made: then the date does not tell. Nor does it if the file has come to its place since, or if it may be another one than that of the version, see `Shared` and `Twins`. `proven`: see `Edition`, for the new version.
     fn sort_out(
         &self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared, proven: bool, pool: &Pool,
     ) -> Res<Sorted> {
@@ -1020,6 +1020,7 @@ impl Work<'_> {
                 let looks_as_before = (x.size, x.modified) == (f.size, f.modified);
                 let is_certain = !f.unsure
                     && x.modified.saturating_add(TWO_SECONDS) < created
+                    && f.since < created
                     && shared.is_certain(&key, x, &looks, lacks, in_doubt)
                     && !may_be_another(&key, x);
                 if looks_as_before && is_certain && !self.options.read_all {
@@ -1144,6 +1145,8 @@ impl Work<'_> {
             self.look_again(&mut found, &pool)?;
             unread.shared.look_again(&found);
         }
+        // Some systems always answer with the time of now, and that says nothing.
+        found.iter_mut().filter(|f| f.since >= began).for_each(|f| f.since = 0);
         // In a version of Furl up to 1.5.6 a file can have the contents of another one that had the same name in another input, and the same size and date. Nothing in there tells. So all files with such names are read
         // once, but not every time because a drive is away: the new version vouches for all of them as soon as nothing of that is out of reach, and what comes from such a version is as good. If just a single file cannot be
         // read, it does as well: that may be one that is always open.
