@@ -6,8 +6,9 @@ What's new in each version. The app shows these lines when it offers an update.
 
 ### Important
 
+- Important if you keep backups in an archive with versions: if you renamed or swapped folders, or backed up several with the same name, Furl could in rare cases keep the wrong one of two files with the same name, size and date. That's fixed. To be sure the latest version is right, save a new one once with `--read-all`.
 - Important if you have a damaged archive: try it again with this version. Furl sometimes skipped files that were still intact, rejected the right password, or got nothing out of an incomplete `.tar.gz` download.
-- Important if one archive keeps versions of several folders with the same name: in rare cases, Furl could save the wrong one of two files with the same name, size and date. That's fixed. If you have such an archive, save a new version once with `--read-all` to be sure the latest one is right. This doesn't change earlier versions.
+- Important if you've extracted single files from a `.tar.gz` or similar archive: if the archive was damaged, Furl didn't tell you and could replace a good file with a damaged one. Now it warns you and keeps your file.
 
 ### New
 
@@ -23,6 +24,7 @@ What's new in each version. The app shows these lines when it offers an update.
 - Small folders (up to 8 MB) are about 3% smaller on average at Balanced.
 - Large texts are 6–9% smaller at Balanced. A sample of Wikipedia now comes out smaller than with 7-Zip Ultra.
 - Old Word files full of screenshots are up to 20% smaller at Maximum.
+- Backups now notice files that changed but kept their size and date, on NTFS, ReFS and Linux. Until now, only `--read-all` did.
 - Archives with very many files open about 4x faster, and very large folders show their files right away.
 - Programs and source code packed at Maximum extract up to 10% faster on PCs with many cores.
 - Clearer texts everywhere. Warnings now say exactly what will be replaced or deleted.
@@ -33,6 +35,7 @@ What's new in each version. The app shows these lines when it offers an update.
 - Fixed archives up to 3x too large at Maximum and Ultra when a program contained an unfinished WAV header.
 - Fixed tiny malicious archives being able to make Furl use more than 8 GB of memory.
 - Fixed Furl calling files such as `7z.dll.gz` damaged.
+- Fixed intact files in a ZIP being called damaged because they have a different password.
 - Fixed a rare problem with TAR archives: deleting or replacing a file could make other files in the archive unreadable. Furl now refuses such changes.
 
 ## 1.6.1
