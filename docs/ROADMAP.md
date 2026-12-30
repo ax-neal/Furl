@@ -12,12 +12,17 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 
 **1.6 is out** since 29 December 2026: version 5 of the format, Ultra, smaller archives at all levels.
 
+**1.7 is being made.** Smaller archives for as many kinds of data as possible, on more old PCs, and safer on faulty disks and memory. The format stays version 5.
+
 ## Next
 
 **Smaller archives, for all kinds of files.** First where 7-Zip or zstd is better today; the [dream sheet](DREAM-SHEET.md#what-comes-next) has the list.
 
-- [ ] Programs at Balanced: blocks that copy from each other, and a better search for a few megabytes
-- [ ] Old Word files at Maximum
+For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds of data a little comes before what helps one of them a lot, unless that is cheap. What counts is the mean over all kinds, and how many of them 7-Zip still makes smaller.
+
+- [ ] A better search for a few megabytes of anything at Balanced: some forty kinds are larger than with 7-Zip only because of that
+- [ ] More kinds of test data, small ones, from what people really keep: e-books, CAD, medical pictures, weather, save games, databases and others
+- [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
 - [ ] Text of Wikipedia at Balanced: enwik8 is 5 % larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
 - [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
 - [ ] Photographs at Balanced, textures of games, tables with prices: version 6 of the format
