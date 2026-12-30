@@ -170,7 +170,10 @@ impl Refused {
                 self.add(part.clone());
                 to.fill(NOTHING);
             } else {
-                self.pick(file, part.start, to, FINE, between, stop)?;
+                let n = self.pick(file, part.start, to, FINE, between, stop)?;
+                if n < to.len() {
+                    return Ok(Some(n)); // the file ends in there
+                }
             }
             Ok(None)
         };
@@ -442,6 +445,35 @@ mod tests {
             let (file, r, mut all) = (File::open(&path).unwrap(), Refused::default(), vec![7; 600_000]);
             assert_eq!(r.pick(&file, 0, &mut all, STEP, false, &stop).ok(), Some(300_000));
             assert!(all[..300_000].iter().all(|x| [1, NOTHING].contains(x)));
+        }
+        repair(&path);
+        std::fs::remove_file(&path).unwrap();
+    }
+    /// The same, wherever the new end lies, and how close to it a sector is bad.
+    #[test]
+    fn a_file_that_gets_shorter_beside_a_bad_sector() {
+        let path = std::env::temp_dir().join(format!("furl-shorter-beside-{}", std::process::id()));
+        let (code, stop) = (if cfg!(windows) { 23 } else { 5 }, StopToken::new());
+        let sector = |n: u64| n * FINE as u64..(n + 1) * FINE as u64;
+        for size in [100_000usize, 65_536, 131_072, 131_073, 300_000, 262_145] {
+            std::fs::write(&path, vec![1; size]).unwrap();
+            for bad in [
+                vec![0],
+                vec![2],
+                vec![size as u64 / 4096 - 1],
+                vec![1, size as u64 / 4096],
+                vec![2, 5, size as u64 / 4096 - 1],
+            ] {
+                let places: Vec<_> = bad.iter().map(|n| sector(*n)).filter(|x| x.start < size as u64).collect();
+                pretend_bad(BadDisk { file: path.clone(), places: places.clone(), code, ..Default::default() });
+                let (file, r, mut all) = (File::open(&path).unwrap(), Refused::default(), vec![7; 600_000]);
+                let got = r.pick(&file, 0, &mut all, STEP, false, &stop).ok().unwrap();
+                let stale = all[..got].iter().filter(|x| **x == 7).count();
+                assert!(
+                    stale == 0,
+                    "{size} bytes, bad {bad:?}: says {got}, and {stale} of these are what was in memory before"
+                );
+            }
         }
         repair(&path);
         std::fs::remove_file(&path).unwrap();
