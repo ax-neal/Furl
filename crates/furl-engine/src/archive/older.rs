@@ -4,7 +4,7 @@
 //! gathered in years that would be far too many, so it only keeps fingerprints of larger pieces, and only of files that have such. They
 //! find what is unchanged in large files, and what has moved. What has changed in between, and all small files, are compared with their
 //! older selves: these are read from the archive and cut into small pieces, and then everything goes on as if they had just gone by.
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
@@ -375,7 +375,7 @@ impl<'a> Older<'a> {
         }
         let mut kept: Vec<Option<Kept>> = heap::list(wanted.len());
         for (g, which) in &wanted {
-            let not_counted = Default::default();
+            let not_counted = AtomicU64::new(0);
             let job = Job { pool: hands.pool, stop: hands.stop, bytes_done: &not_counted };
             kept.push(match restore(self.c.unwrap(), &groups[*g], which, job, false) {
                 Ok(x) => Some(x),

@@ -45,6 +45,28 @@ Written while Furl was in C++ (up to version 1.1.1). The Rust version works the 
 - What single pieces really cost when they go the other way shows that LZ is better for headers than even the trial of the whole piece says, by 10 to 20 KB per megabyte: they repeat
   each other over many megabytes. Still, the choices were wrong for only 7 of 311 pieces in twelve sets, and only three of these cost more than 3 KB (3, 9 and 23), so that is not worth more effort.
 
+### What samples do not show (30 December)
+
+Ultra made three of 476 sets more than 0.3% larger than Maximum: Wikipedia (`enwik8` 5.5%, all of `enwik9` 4.8%), a folder of music scores (2.5%) and libraries for RISC-V (0.6%, their search for repeats was a quicker one). Samples had told it to foretell these texts. How often samples are right shows if all of the text really goes both ways, foretold
+and as Maximum does it. Size of the first against the second:
+
+| Text | in samples | in fact |
+|---|---:|---:|
+| `enwik8`, prose | 0.92 | 1.08 |
+| 3D models in ZIP files (3MF) | 0.59 | 1.04 |
+| 17 MB from a compiled project | 0.88 | 1.26 |
+| Logs, 135 MB | 0.57 | 0.92 |
+| Points of a 3D scan, 43 MB | 0.61 | 0.98 |
+| Source of Linux, 108 MB | 0.73 | 0.92 |
+| Python, 68 MB | 0.83 | 0.95 |
+
+Samples see neither what comes again far away nor what sorting makes of 16 MB at a time, while foretelling only has 4. No lead in the samples was large enough to be safe. So Ultra does both, and then knows what each piece costs each way. If the better way for each promises half a percent, all of it is packed once more.
+
+- `enwik8` 24,452,003 to 22,666,612 bytes (Maximum 23,176,485), `enwik9` 209,864,194 to 196,477,161, music scores 408,054 to 377,292, map data 2.8% smaller. All others stay as they are, within 0.1%.
+- Packing takes longer: 18% for the packages, 30 to 55% for mixed folders, 70 to 85% if nearly all of it is text. Unpacking takes half the time for prose, as most of it is sorted now, and as long as before for the rest.
+- Both ways one after the other: side by side they are done no sooner, for they need all threads anyway, and take up to 270 MB more memory.
+- *Not worth it:* all of the text sorted, and all of it with LZ (nearly twice the time for Silesia, and nothing gets smaller).
+
 ### A coder that weighs (27 December)
 
 (Version 5 of the format, only Ultra.) A much stronger model, with more contexts and two passes, had gained 0.7% at some time, so the run coder passed for good. But of the very same text, sorted in one piece and without replacing words, it makes 4% more than bsc: 2,351,901 bytes of `sil-dickens` against 2,259,134, and 1,022,096 of

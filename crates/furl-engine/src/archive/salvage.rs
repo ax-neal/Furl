@@ -334,7 +334,7 @@ pub fn decode(c: &Container, items: &[Item], chained: bool, request: Request) ->
             next.iter().try_for_each(|&i| target.again(i))?;
             let open: u64 = next.iter().chain(todo.iter().flatten().filter(|i| is_open(i))).map(|&i| size(i)).sum();
             let all = status.bytes_total.load(Ordering::Relaxed);
-            job.bytes_done.store(all.saturating_sub(open), Ordering::Relaxed);
+            status.bytes_done.store(all.saturating_sub(open), Ordering::Relaxed);
             match go(&next, Some(&damage)) {
                 Err(e) if e.is_damage() => break next,
                 done => done?,

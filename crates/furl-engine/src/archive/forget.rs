@@ -4,7 +4,7 @@
 //! that is needed stays at its place in the stream, so whoever refers to it does not notice, and the rest becomes a hole. Then what lies at
 //! the end of the file moves into the gaps, and the file gets as much shorter. In between, a page is turned whenever something is to be
 //! overwritten that the pages still know of. So whatever happens, all versions that are to stay are there at any moment.
-use core::sync::atomic::Ordering;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -324,7 +324,7 @@ impl Work<'_> {
             let from = group_at(groups, at).unwrap();
             note(&mut sources, from, at - groups[from].held, c.size);
         }
-        let not_counted = Default::default();
+        let not_counted = AtomicU64::new(0);
         let job = Job { pool, stop: self.stop, bytes_done: &not_counted };
         let mut kept: Vec<(usize, Kept)> = heap::list(sources.len());
         for (from, which) in &sources {

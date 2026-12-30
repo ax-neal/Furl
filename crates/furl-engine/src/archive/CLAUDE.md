@@ -24,10 +24,11 @@ Scan folders, order files by type and name, cut the stream of contents into grou
 - **Thorough** (`thorough.rs`, `-3` and `-4`): lanes run side by side; each is a chain of `Pool::each` loops driven by a thread that only waits.
 
 `Level::Ultra` does what `Level::Maximum` does (ask for `level >= Level::Maximum`), but text may go a third way, piece by piece (`Coder::judge`): sorted, LZ, or foretold by many contexts (`codec/mix`), if that saves
-3 to 5%, the more text there is the more (`against_mix`). It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
+3 to 5%, the more text there is the more (`against_mix`). It takes many times as long, also to unpack. A small sample is asked, and a larger one where that leaves it open (`is_open`). But samples can be wrong by half: they don't see what comes again far away, nor what sorting makes of 16 MB
+(mixed blocks have 4 at most). So all of the text is also packed as Maximum does it, and once more with the better way for each piece if that promises half a percent (`Coder::settle`). The shortest one counts, so Ultra never makes more of a text than Maximum. Mixed text is cut into at most 32 blocks
 that take equally long (`cut_evenly`), whatever the number of threads; they know nothing of each other, so repeats between them are taken out as copies (`copy_between`).
 
-Up to 2 MB of text (`LITTLE`) are not judged by samples, from `-2` on: they go all ways at the same time, and the shortest counts (`Coder::all_ways`). Each way has a `Coder` of its own there, with its own `Job`, `Sequence` and list of late copies: whatever a lane
+Up to 2 MB of text (`LITTLE`) are not judged by samples, from `-2` on: they go all ways at the same time, and the shortest counts (`Coder::all_ways`). Whatever is still open is packed by a `Coder` of its own (`in_these_ways`), with its own `Job`, `Sequence` and list of late copies: what a lane
 leaves behind outside of its blocks has to go into one of these, or the ways that have lost leave it in the group as well.
 
 Blocks of the stream for LZ are also foretold bit by bit at that level (`codec/foretell`), both in full, and the smaller one stays if it saves 1% (`lz_stream`). Such a block copies from nobody, but those with LZ may copy from it, as from any other: `Codec::is_in_stream`.

@@ -1081,6 +1081,38 @@ fn blocks_with_too_much_in_them() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
+/// Whoever takes the time for the highest level never gets a larger archive for it. In a sample of this text nobody sees that every line comes again, four megabytes farther on, with another word in it. Sorting does see that.
+#[test]
+fn ultra_is_never_larger_than_maximum() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("never-larger"), Content::new("never-larger"));
+    let folder = s.join("in");
+    let text = c.make(Kind::Text, 4 << 20);
+    let mut again = Vec::with_capacity(text.len() + (1 << 20));
+    for line in text.split_inclusive(|b| *b == b'\n') {
+        let mut words: Vec<&[u8]> = line.split(|b| *b == b' ').collect();
+        let (which, other) = (c.rng.below(words.len()), format!("w{}", c.rng.below(5000)));
+        if which + 1 < words.len() {
+            words[which] = other.as_bytes(); // not the last one, which has the end of the line
+        }
+        again.extend(words.join(&b' '));
+    }
+    save(folder.join("one.txt"), text);
+    save(folder.join("two.txt"), again);
+    let sizes = [Maximum, Ultra].map(|way| {
+        let (archive, seen) = (s.join(format!("{way:?}.furl")), Mutex::new((0, 0)));
+        let watch = |p: &Progress| *seen.lock().unwrap() = (p.bytes_done, p.bytes_total);
+        good(create(&archive, &inputs_in(&folder), &way.options(), Some(&watch), &never()), "create");
+        let (done, total) = *seen.lock().unwrap();
+        assert!(done == total && total != 0, "{done} of {total} bytes are done in the end, {way:?}");
+        let to = s.fresh();
+        good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
+        assert!(files_in(&to) == files_in(&folder), "{way:?}");
+        fs::metadata(&archive).unwrap().len()
+    });
+    // the time of creation is in the packed index, and that takes some bytes more or less
+    assert!(sizes[1] <= sizes[0] + 16, "Maximum makes {} bytes of it, and Ultra {}", sizes[0], sizes[1]);
+}
 /// Whatever a released version of Furl has made can be opened for ever, changed and unpacked. Checksums tell whether it is all right. See
 /// `released/make.py` for what is in there.
 #[test]
@@ -1100,7 +1132,9 @@ fn released_archives() {
         assert_eq!(a.info().format_version == 5, what.starts_with("1.6"), "{what}: {}", a.info().format_version);
         good(a.check(), &what);
         let versions: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
-        let how_many = [("versions", 4), ("notes", 2), ("mixed", 2), ("added", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
+        let how_many = [("versions", 4), ("notes", 2), ("mixed", 2), ("added", 2), ("image", 1)]
+            .iter()
+            .find(|x| what.contains(x.0));
         assert_eq!(versions.len(), how_many.map_or(0, |x| x.1), "{what}");
         for n in &versions {
             good(good(open_version(&path, password, *n, &never()), &what).check(), &what);

@@ -206,6 +206,8 @@ pub fn find(
 
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::AtomicU64;
+
     use super::super::index::Repeat;
     use super::super::tar;
     use super::*;
@@ -286,7 +288,7 @@ mod tests {
                 all.resize(all.len() + crate::base::SLACK, 0);
                 let files = [FilePart { offset: 0, size, file_offset: 0 }];
                 let raw = RawBytes::new(all.as_ptr(), size as usize);
-                let (pool, stop, done) = (Pool::new(2).unwrap(), Default::default(), Default::default());
+                let (pool, stop, done) = (Pool::new(2).unwrap(), Default::default(), AtomicU64::new(0));
                 let job = Job { pool: &pool, stop: &stop, bytes_done: &done };
                 let found = find(raw, &files, &members, &LiveMap::new(&[], size), true, &job).unwrap();
                 assert_eq!(found.len(), usize::from(i != 2 || !is_endless), "{claimed}, {i}: {found:?}");
@@ -311,7 +313,7 @@ mod tests {
         let members: Vec<_> = members.map(|m| m.start as u64..m.end as u64).collect();
         let raw = RawBytes::new(all.as_ptr(), size as usize);
         let pool = Pool::new(3).unwrap();
-        let (stop, done) = (Default::default(), Default::default());
+        let (stop, done) = (Default::default(), AtomicU64::new(0));
         let job = Job { pool: &pool, stop: &stop, bytes_done: &done };
         // what has been taken out: a piece of the first sound that is not made of whole samples
         let copies = [Repeat { to: 512 + 44 + 40_001, from: 0, size: 20_000 }];

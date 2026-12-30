@@ -73,7 +73,7 @@ You choose how much time Furl may take.
 Measured with Furl 1.7.0 on a PC with 12 cores. zstd runs at its default, which is made for speed. 7-Zip Ultra is the strongest setting of 7-Zip (`-mx9`). [BENCHMARKS.md](BENCHMARKS.md) has all the numbers.
 <!-- end -->
 
-**Ultra** is experimental, and the app only offers it after you turn it on in the settings. It makes source code another tenth smaller than Maximum, and programs 5 to 9%. One exception so far: large texts in a natural language, such as a copy of Wikipedia, get smaller with Maximum.
+**Ultra** is experimental, and the app only offers it after you turn it on in the settings. It makes source code another tenth smaller than Maximum, programs 5 to 9%, and large texts in a natural language, such as a copy of Wikipedia, 2%.
 
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to compress them almost as thoroughly as Maximum. It does the same with up to 8 MB of files, because nobody notices the extra 0.05 seconds or so.
 
@@ -83,7 +83,7 @@ With thousands of small files, most of the time goes into opening them. Balanced
 - **Fast** replaces common words, separates the numbers in programs and predicts sound, just like the other levels (see below). Everything else goes through one quick search, in blocks of about 1 MB that don't depend on each other.
 - **Balanced** usually makes each block in one go, from reading to the finished result, so everything stays in a core's fast memory. It sorts text in blocks of 2 MB, or 8 MB if most of it was written for people to read. Several cores share such a large block, and the archive gets 6 to 8% smaller. Balanced takes a more thorough way, with longer searches and 8 MB blocks for all text, in four cases: up to 8 MB of files in total, folders of small files (48 KB or less on average), folders of more than about 300 MB whose files average 2 MB or less, and usually text if there's no more than 64 MB of it.
 - **Maximum** tries both ways for every piece of text: sorting in blocks of up to 16 MB, and searching for repeats. It searches the whole group for them. It also has a method for photos.
-- **Ultra** tries a third way for text, and a second one for programs and other data that isn't text: predicting what comes next (see below). It also stores sorted text more carefully. Everything else is the same as with Maximum.
+- **Ultra** tries a third way for text, and a second one for programs and other data that isn't text: predicting what comes next (see below). It also stores sorted text more carefully. Small samples often say the wrong thing about large texts, so Ultra compresses these the way Maximum does as well, and keeps what's really smaller. Everything else is the same as with Maximum.
 - `-0` only puts files together and adds checksums.
 
 The archive records how each block was made, so nobody needs to know the level to extract it.
