@@ -105,7 +105,8 @@ fn read_list(
     };
     // For further names of the same file: the entry, and the one that its content comes with; links have none.
     let mut by_name: HashMap<String, (u32, Option<u32>)> = HashMap::new();
-    let mut checked = false;
+    // whether the password has been right for a file
+    let mut fits = false;
     while next_of_damaged(&mut r, !a.sizes.is_empty(), &mut a.damage)? {
         let encrypted = r.is_encrypted();
         info.encrypted |= encrypted;
@@ -158,19 +159,27 @@ fn read_list(
             remember(None);
         } else {
             remember(Some(entry));
-            match r.size() {
-                Some(size) => item.size = size,
+            let read = match r.size() {
+                Some(size) => {
+                    item.size = size;
+                    // a wrong password shows with the first file that has one
+                    if encrypted && size != 0 && !fits { r.content(|_, _| Ok(false)) } else { Ok(()) }
+                }
                 // nobody knows before everything has been unpacked
                 None => r.content(|at, data| {
                     item.size = at + data.len() as u64;
                     Ok(true)
-                })?,
+                }),
+            };
+            match read {
+                // Each file can have a password of its own. Nobody can tell where one ends that is not even told how large it is, so that is as if the archive ended here.
+                Err(Fault::Error(e)) if e.code == Errc::WrongPassword && fits => {
+                    a.damage = Some(Error::new(Errc::Corrupt, "", path));
+                    break;
+                }
+                read => read?,
             }
-            // a wrong password shows with the first file that has one
-            if encrypted && item.size != 0 && !checked {
-                checked = true;
-                r.content(|_, _| Ok(false))?;
-            }
+            fits |= encrypted && item.size != 0;
         }
         a.sizes.add(item.size);
         a.begins.add(r.begin());
@@ -450,7 +459,8 @@ impl LibraryArchive {
             });
             match done {
                 Ok(()) => {}
-                Err(Fault::Error(e)) if matches!(e.code, Errc::Corrupt | Errc::Unsupported) => {
+                // It has been right for the first file that has one, see `open()`, but each can have a password of its own.
+                Err(Fault::Error(e)) if matches!(e.code, Errc::Corrupt | Errc::Unsupported | Errc::WrongPassword) => {
                     for &i in &to {
                         if e.code == Errc::Corrupt {
                             outcome.close(i, false)?;

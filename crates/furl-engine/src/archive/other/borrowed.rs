@@ -284,7 +284,7 @@ impl Receiver for Unpacking<'_> {
         let i = self.a.item(entry);
         self.missing[entry as usize] = false;
         if let Some(why) = why
-            && why.code == Errc::Unsupported
+            && matches!(why.code, Errc::Unsupported | Errc::WrongPassword)
         {
             return self.outcome.refuse(i, why.clone());
         }

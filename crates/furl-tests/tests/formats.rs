@@ -1744,6 +1744,45 @@ fn zip_files_with_two_passwords() {
         assert!(why.path.ends_with(other) && why.reason.leaves_it_open(), "{password}: {why:?}");
         assert_eq!(why.reason.to_string(), "The password is not correct for this file.");
     }
+    // The same if the end is missing, and with it the directory. Files behind the one with another password come out as well.
+    if !with_library() {
+        return;
+    }
+    let all = load(&p);
+    let find = |b: &[u8], what: &[u8]| b.windows(4).position(|x| x == what).unwrap();
+    let directory = find(&all, b"PK\x01\x02");
+    let cut = s.join("cut.zip");
+    // Furl only says behind a file how large it is, and nobody can find that without its password. So the second one ends the archive.
+    save(&cut, &all[..directory]);
+    let x = good(open_with(&cut, "first"), "open what is left of Furl's own");
+    assert!(x.entries().len() == 1 && x.info().damaged);
+    let to = s.fresh();
+    fails(x.extract_all(&to), Errc::Corrupt, "the directory is missing");
+    assert_eq!(files_in(&to), files([("a.txt", "a.txt")]));
+    fails(open_with(&cut, "third"), Errc::WrongPassword, "right for none");
+    // Others say it in front of the file.
+    let second = 4 + find(&all[4..], b"PK\x03\x04");
+    let mut parts = Vec::new();
+    for (at, record) in [(0, directory), (second, directory + 4 + find(&all[directory + 4..], b"PK\x01\x02"))] {
+        let sizes = &all[record + 16..record + 28];
+        let packed = u32::from_le_bytes(sizes[4..8].try_into().unwrap()) as usize;
+        let names = usize::from(all[at + 26]) + usize::from(all[at + 28]);
+        let header = [&all[at..at + 6], &number(1, 2), &all[at + 8..at + 14], sizes, &all[at + 26..at + 30 + names]];
+        parts.push([&header.concat()[..], &all[at + 30 + names..][..packed]].concat());
+    }
+    let last = zip(&[member("c.txt", "c.txt")]);
+    parts.push(last[..find(&last, b"PK\x01\x02")].to_vec());
+    save(&cut, parts.concat());
+    let x = good(open_with(&cut, "first"), "open what is left");
+    let to = s.fresh();
+    let why = fails(x.extract_all(&to), Errc::Corrupt, "the directory is missing");
+    assert!(why.detail != NOTHING_RECOVERED, "{why:?}");
+    assert_eq!(files_in(&to), files([("a.txt", "a.txt"), ("c.txt", "c.txt")]));
+    let named = |name: &str| x.entries().iter().position(|e| e.path == name).unwrap() as u32;
+    let r = x.extract(&[named("a.txt"), named("b.txt")], &s.fresh(), &ExtractOptions::default(), NO_PROGRESS, &never());
+    let r = good(r, "two of them");
+    assert_eq!((r.files, r.skipped.len()), (1, 1), "{:?}", r.skipped);
+    assert_eq!(r.skipped[0].reason.to_string(), "The password is not correct for this file.");
 }
 
 /// Single flipped bits, missing ends, exchanged bytes: whatever `test()` says is in order must be right.
