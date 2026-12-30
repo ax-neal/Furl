@@ -1,6 +1,6 @@
-# Benchmarks with data that everybody can fetch
+# Benchmarks with public datasets
 
-14 public datasets, 3.7 GB in 17,179 files. Others have chosen what is in them, not we.
+14 public datasets, 3.7 GB in 17,179 files. Anyone can download them, and others chose what is in them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
@@ -12,7 +12,7 @@
   <img alt="All programs. Furl Ultra: size 172 MB, time to pack 14.4 s, time to unpack 10.5 s; Furl Maximum: size 197 MB, time to pack 9.42 s, time to unpack 3.65 s; Furl Balanced: size 220 MB, time to pack 3.37 s, time to unpack 2.61 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; Brotli: size 245 MB, time to pack 1,858 s, time to unpack 6.35 s; PPMd: size 253 MB, time to pack 161 s, time to unpack 194 s; xz: size 255 MB, time to pack 75.3 s, time to unpack 5.94 s; Furl Fast: size 257 MB, time to pack 1.55 s, time to unpack 1.52 s; zstd -19: size 262 MB, time to pack 129 s, time to unpack 3.15 s; BZip2: size 278 MB, time to pack 63.6 s, time to unpack 16.9 s; zstd: size 326 MB, time to pack 2.44 s, time to unpack 3.11 s; LZ4: size 464 MB, time to pack 1.97 s, time to unpack 2.57 s" src="images/programs-light.svg">
 </picture>
 
-**How they were chosen.** To cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models, many small files. The list was written down before anything of it had been measured, three days after the methods of Furl 1.5.6 had been released, and nothing was taken out afterwards.
+**How we chose them.** They should cover what people keep: text, source code, documents, programs, pictures, sound, tables, logs, models and many small files. We wrote the list before measuring any of it, three days after releasing the methods of Furl 1.5.6, and took nothing out afterwards.
 
 ## Do it yourself
 
@@ -23,13 +23,13 @@ python bench/public.py programs programs
 python bench/public.py measure data -- --programs programs --furl furl.exe
 ```
 
-That fetches 1.2 GB, checks every file, measures, compares everything that was unpacked with the original, and puts your sizes beside these. Sizes are the same on every PC. All of it takes hours, because of the slow programs; `python bench/public.py measure data enwik8 kodak -- ...` only takes two sets.
+This downloads 1.2 GB, checks every file, runs the benchmarks, compares everything it extracts with the original, and shows your sizes next to ours. Sizes are the same on every PC. The whole run takes hours, because some of the programs are slow. `python bench/public.py measure data enwik8 kodak -- ...` only measures two datasets.
 
 ## All numbers
 
 Furl 1.6.0, 7-Zip 26.06, zstd 1.6.0, LZ4 1.12.0, xz 5.8.5, Brotli 1.2.1, ZPAQ 7.15, on a PC with 12 cores.
 
-What becomes of each collection:
+Each dataset on its own:
 
 <details open>
 <summary><b>Wikipedia as text</b>, 100 MB (enwik8)</summary>
@@ -171,14 +171,14 @@ What becomes of each collection:
 
 </details>
 
-What else it takes:
+CPU time and memory:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/programs-more-dark.svg">
   <img alt="Processor time and memory. Furl Fast: processor time to pack 21.9 s, memory to pack 241 MB, memory to unpack 179 MB; Furl Balanced: processor time to pack 58.8 s, memory to pack 388 MB, memory to unpack 237 MB; Furl Maximum: processor time to pack 151 s, memory to pack 602 MB, memory to unpack 320 MB; Furl Ultra: processor time to pack 229 s, memory to pack 480 MB, memory to unpack 248 MB; zstd: processor time to pack 5.71 s, memory to pack 75.8 MB, memory to unpack 13.5 MB; zstd -19: processor time to pack 382 s, memory to pack 467 MB, memory to unpack 19.8 MB; LZ4: processor time to pack 3.53 s, memory to pack 23.7 MB, memory to unpack 36.0 MB; 7-Zip: processor time to pack 223 s, memory to pack 599 MB, memory to unpack 159 MB; 7-Zip Ultra: processor time to pack 269 s, memory to pack 1,151 MB, memory to unpack 158 MB; xz: processor time to pack 296 s, memory to pack 622 MB, memory to unpack 197 MB; Brotli: processor time to pack 1,856 s, memory to pack 214 MB, memory to unpack 26.6 MB; BZip2: processor time to pack 1,129 s, memory to pack 230 MB, memory to unpack 13.9 MB; PPMd: processor time to pack 161 s, memory to pack 267 MB, memory to unpack 264 MB" src="images/programs-more-light.svg">
 </picture>
 
-All cores together: four cores for a second count as four. That is closer to what it costs in energy than the time on the clock.
+CPU time adds up all cores: four cores for one second count as four seconds. That says more about the energy used than the time on the clock.
 
 <details>
 <summary><b>Tables</b> of size, time, processor time and memory</summary>
@@ -282,9 +282,9 @@ All cores together: four cores for a second count as four. That is closer to wha
 </details>
 
 <details>
-<summary><b>The data:</b> what it is, where it comes from, on what terms</summary>
+<summary><b>The data:</b> what it is, where it comes from and its license</summary>
 
-Nothing of it comes with Furl. Six small files of VLC also lie in the folders with [single kinds of files](BENCHMARKS-KINDS.md).
+None of it comes with Furl. Six small files from VLC are also in the folders of the [benchmarks by file type](BENCHMARKS-KINDS.md).
 
 | | What | Files | Bytes | From | Terms |
 |---|---|---:|---:|---|---|
@@ -305,4 +305,4 @@ Nothing of it comes with Furl. Six small files of VLC also lie in the folders wi
 
 </details>
 
-ZPAQ, by far the slowest, was only measured with the sets below 110 MB. zstd, LZ4, xz and Brotli only know single files and got folders by way of the `tar.exe` of Windows. BZip2 and PPMd are the methods of 7-Zip. Programs without another word ran with their default settings.
+ZPAQ is by far the slowest, so we only measured it with datasets below 110 MB. zstd, LZ4, xz and Brotli only handle single files, so folders went through the `tar.exe` that comes with Windows. BZip2 and PPMd are methods of 7-Zip. Unless noted otherwise, programs ran with their default settings.

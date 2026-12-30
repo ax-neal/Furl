@@ -1,20 +1,21 @@
-# Benchmarks with single kinds of files
+# Benchmarks by file type
 
-339 folders, each with one kind of files and nothing else.
+339 folders, each with a single type of file.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/kinds-levels-dark.svg">
   <img alt="Smaller or larger than 7-Zip Ultra? Packages, packed files: Balanced −18%, Maximum −23%, Ultra −30%; Office files, PDF, mail: Balanced −11%, Maximum −21%, Ultra −31%; Sound: Balanced −10%, Maximum −10%, Ultra −13%; Photographs and pictures: Balanced −7%, Maximum −10%, Ultra −17%; Other text (JSON, XML, logs): Balanced −6%, Maximum −7%, Ultra −24%; Databases, science, maps: Balanced −6%, Maximum −10%, Ultra −18%; Games and 3D: Balanced −6%, Maximum −9%, Ultra −19%; Source code: Balanced −4%, Maximum −4%, Ultra −21%; Windows and Linux programs: Balanced +1%, Maximum −8%, Ultra −20%; Fonts and translations: Balanced +4%, Maximum −2%, Ultra −13%; Video: Balanced +6%, Maximum −3%, Ultra −3%; Programs for ARM, Java, web: Balanced +7%, Maximum −3%, Ultra −15%" src="images/kinds-levels-light.svg">
 </picture>
 
-Balanced makes 216 of them smaller than 7-Zip Ultra, Maximum 269. What we do about the others stands on the [dream sheet](DREAM-SHEET.md).
+Balanced makes 216 of them smaller than 7-Zip Ultra does, and Maximum 269. The [dream sheet](DREAM-SHEET.md) lists what we want to do about the others.
 
-**Nobody could have made Furl for these files.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files, after the methods of Furl 1.5 had been released. Most folders have a megabyte or two; in a large folder more repeats, and that is where Furl gains most.
-The files belong to others, so they cannot be published. For numbers that you can check there are the [public datasets](BENCHMARKS-PUBLIC.md).
+**Did we tune Furl for these files?** For half of them. There are two folders of most file types, with files from different programs. We use the first ones to find out where Furl can get better. The second ones are only measured once a change is finished. The result is the same: at Balanced, the first ones get 4.3% smaller on average than with 7-Zip Ultra, and the second ones 4.2%.
 
-## Every kind
+We collected the files on 27 and 28 December 2026 from installed programs, development kits and public files. Most folders have a megabyte or two. Larger folders repeat more, and that's where Furl gains the most. The files belong to others, so we can't publish them. The [public datasets](BENCHMARKS-PUBLIC.md) have numbers you can check yourself.
 
-525 MB in 6,303 files. Sizes against 7-Zip Ultra, below zero is smaller. There are two folders of most kinds, collected on different days; a graph shows their mean, and the table below it each of them.
+## All file types
+
+525 MB in 6,303 files. Sizes are compared with 7-Zip Ultra: below zero means smaller. The graphs show the average of both folders. The tables list each of them, and (2) marks the second one.
 
 <details open>
 <summary><b>Packages, packed files</b>, 10 kinds: 18% smaller than 7-Zip Ultra at Balanced</summary>

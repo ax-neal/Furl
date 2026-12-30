@@ -57,7 +57,11 @@ The results depend on the files and the CPU. We ran these tests on a 12-core PC.
 
 Furl 1.0 came out in December 2026. Keep a separate copy of important files.
 
-Furl uses more memory than zstd, typically a few hundred MB and sometimes several GB for large folders. On computers with only one or two CPU cores, zstd is usually faster.
+Furl uses more memory than zstd, typically a few hundred MB and sometimes several GB for large folders.
+
+<!-- evidence: few-cores -->
+Furl is made for PCs with many CPU cores. The fewer you have, the further zstd is ahead. With four threads, zstd compressed files 3.8x as fast as Balanced in our tests, though into larger archives.
+<!-- end -->
 
 ## Command line
 
@@ -75,7 +79,7 @@ Use `-1` through `-4` to choose a compression level and `-p` to set a password.
 
 ## Requirements
 
-- **Windows 10 or 11** on an x86-64 processor with AVX2 and BMI2.
+- **Windows 11, or Windows 10 version 1809 or later,** on an x86-64 processor with AVX2 and BMI2. Most Intel processors since 2013 and AMD processors since 2015 have both, but some Celeron, Pentium and Atom models don't.
 - **Linux** on an x86-64 processor with AVX2 and BMI2, or on an ARM64 processor with CRC32 instructions. The Linux packages require glibc 2.17 or later.
 
 ## Learn more

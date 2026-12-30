@@ -18,7 +18,7 @@ SMALLEST = [("PAQ8px (v218; v206 for enwik8)", PAQ8PX, 15_849_084, 291_916, 294_
 # Ultra and Maximum on 8 cores, from docs/RESEARCH.md, "The branch against 1.5.6": only until docs/benchmarks.json has numbers for Ultra. Size, seconds to pack and to unpack; 7-Zip at its strongest needed 24 s to pack the packages with 12 cores
 BEFORE = {"silesia.tar": {"Furl -4": (36_145_843, 2.84, 1.79), "Furl -3": (39_048_090, 1.20, .32), SEVEN: (48_690_074, 53.2, 1.39)}, "py": {"Furl -4": (14_988_261, 1.84, 1.16), "Furl -3": (17_127_451, 1.18, .38), SEVEN: (20_021_623, 21.1, 1.73)},
           "x64": {"Furl -4": (16_571_602, 1.42, 1.01), "Furl -3": (17_385_834, .63, .11), SEVEN: (20_496_190, 18.9, .63)}, "packages": {"Furl -4": (98_180_520, 14.7, 7.72), "Furl -3": (108_505_005, 9.20, 2.58), SEVEN: (228_300_000, 24, None)}}
-KEPT_ASIDE = ["go", "packages2", "photos2", "everyday-wav", "bigfolder2", "wide", "blind"]  # nothing was chosen with these
+KEPT_ASIDE = ["go", "packages2", "photos2", "everyday-wav", "bigfolder2", "blind"]  # nothing was chosen with these, only measured once a change was finished
 NAMES = {
     "py": "Python as a folder", "packages": "packages", "x64": "Windows programs", "media": "sounds and photographs", "py.tar": "Python as one TAR file", "x64.tar": "Windows programs as one TAR file", "media.tar": "sounds and photographs as one TAR file",
     "bigfolder": "a compiled project", "bigfolder2": "another compiled project", "wide": "173 kinds in one folder", "blind": "166 kinds in one folder", "everyday-wav": "sounds of programs", "photos2": "other photographs", "packages2": "other packages", "go": "Go as a folder",

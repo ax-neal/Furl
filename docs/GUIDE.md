@@ -89,6 +89,8 @@ Run `photos.furl.exe -?` for help.
 
 **Silent extraction overwrites existing files without asking.** Choose an empty destination folder before running `photos.furl.exe -s -o D:\Restored`. With `furl x`, the `-s` flag has a different meaning. It skips existing files.
 
+With `-s`, a self-extracting archive returns `0` for success, `1` for an error, `2` for invalid arguments and `3` if the password is missing or wrong.
+
 ## Command line
 
 Run `furl` without arguments for the full command list. The examples use Windows paths.
@@ -107,7 +109,7 @@ Run `furl` without arguments for the full command list. The examples use Windows
 
 | Option | Effect |
 |---|---|
-| `-1` through `-4` | Choose a [compression level](#compression-levels). |
+| `-1` through `-4` | Choose a [compression level](#compression-levels). `-0` stores files without compressing them. |
 | `-p PASSWORD` | Encrypt a new archive or supply the password for an existing one. |
 | `-x PATTERN` | Exclude matching paths. |
 | `-t N` | Limit Furl to N threads. |
@@ -152,7 +154,7 @@ On Windows, a link inside a folder can point to files outside it. The app shows 
 
 The command-line tool follows these links by default and reports them. Use `--links-outside skip` to exclude them or `--links-outside ask` for a prompt in an interactive terminal.
 
-When extracting other archive formats, Furl reports links it skips.
+On Windows, Furl never creates links when it extracts an archive. If an archive in another format contains links, Furl skips them and lists them. On Linux, Furl stores links as links and creates them again when you extract the archive, also from other formats.
 
 ## Installation and updates
 
@@ -173,5 +175,7 @@ On Linux, `.furl` archives preserve file permissions and symbolic links. They do
 - **Compatibility.** Opening a `.furl` archive created by Furl 1.6 requires Furl 1.6 or later. Furl 1.6 can open earlier archives. Adding a version to an older archive upgrades its format. You'll need Furl 1.6 or later to open it afterward.
 - **Split archives.** Furl can open multipart archives but can't create them.
 - **Damage.** If part of an archive is damaged, or the disk can't read it, Furl may lose the files stored there. It extracts everything else it can and lists the files it couldn't recover.
-- **Memory.** In a test with a 5.9 GB folder and 24 threads, Furl used 1.1 GB at Fast, 1.5 GB at Balanced, 2.0 GB at Maximum and 2.4 GB at Ultra. Extraction used up to 2.3 GB. Limiting Balanced to four threads (`-t 4`) reduced compression memory usage to 1.3 GB.
-- **File metadata.** Furl doesn't preserve file ownership, access control lists or hard link relationships.
+<!-- evidence: memory-used -->
+- **Memory.** In a test with a 5.9 GB folder and 24 threads, Furl used 1.3 GB at Fast, 1.7 GB at Balanced, 2.3 GB at Maximum and 2.4 GB at Ultra. Extraction used up to 2.2 GB. Fewer threads need less memory: compressing 189 MB of programs at Balanced took 392 MB with four threads (`-t 4`) instead of 725 MB.
+<!-- end -->
+- **File metadata.** Furl keeps the date of the last change and basic attributes. It doesn't preserve creation dates, file ownership, access control lists, alternate data streams, extended attributes or hard link relationships.

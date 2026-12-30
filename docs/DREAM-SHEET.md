@@ -97,15 +97,15 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 
 ## What each level is to reach
 
-**Today.** The first number is the mean over the 14 [public sets](BENCHMARKS-PUBLIC.md), the second one over seven [sets of our own](BENCHMARKS.md#was-furl-made-to-fit-its-benchmarks) that nothing was chosen with. Every set counts the same.
+**Today.** The first number is the mean over the 14 [public sets](BENCHMARKS-PUBLIC.md), the second one over six [sets of our own](BENCHMARKS.md#was-furl-made-to-fit-its-benchmarks) that nothing was chosen with. Every set counts the same.
 
 <!-- evidence: standing -->
 | | Size against 7-Zip Ultra | Size against zstd | Time, zstd = 1:<br>to pack, to unpack | Times as quick as 7-Zip Ultra:<br>to pack, to unpack | Memory in MB:<br>to pack, to unpack |
 |---|---:|---:|---:|---:|---:|
-| **Fast** `-1` | +9.0% · +6.4% | −21.4% · −15.2% | 0.64 · 0.50<br>0.49 · 0.44 | 94 · 74<br>8 · 6 | 241 · 402<br>179 · 285 |
-| **Balanced** `-2` | −6.6% · −5.5% | −32.6% · −24.7% | 1.38 · 1.03<br>0.84 · 0.47 | 43 · 36<br>4 · 6 | 388 · 566<br>237 · 404 |
-| **Maximum** `-3` | −16.2% · −17.1% | −39.6% · −34.0% | 3.86 · 3.65<br>1.17 · 0.83 | 15 · 10<br>3 · 3 | 602 · 703<br>320 · 518 |
-| **Ultra** `-4` | −26.9% · −22.0% | −47.3% · −37.8% | 5.89 · 6.23<br>3.38 · 2.07 | 10 · 6<br>1 · 1 | 480 · 704<br>248 · 422 |
+| **Fast** `-1` | +9.0% · +6.4% | −21.4% · −16.2% | 0.64 · 0.50<br>0.49 · 0.46 | 94 · 71<br>8 · 6 | 241 · 379<br>179 · 266 |
+| **Balanced** `-2` | −6.6% · −5.8% | −32.6% · −25.8% | 1.38 · 1.00<br>0.84 · 0.49 | 43 · 36<br>4 · 6 | 388 · 513<br>237 · 364 |
+| **Maximum** `-3` | −16.2% · −18.0% | −39.6% · −35.5% | 3.86 · 3.54<br>1.17 · 0.91 | 15 · 10<br>3 · 3 | 602 · 664<br>320 · 464 |
+| **Ultra** `-4` | −26.9% · −23.1% | −47.3% · −39.5% | 5.89 · 5.97<br>3.38 · 2.16 | 10 · 6<br>1 · 1 | 480 · 664<br>248 · 385 |
 <!-- end -->
 
 **Next.** The last aims are from 26 December 2026.

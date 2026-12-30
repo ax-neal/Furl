@@ -13,7 +13,7 @@ This page explains what a malicious archive can try, how Furl protects you, and 
 
 | It tries to | What Furl does |
 |---|---|
-| write outside your folder, with names like `..\..\Startup\x.exe` or `C:\x` | Those parts of the name lose their meaning. The file ends up inside the folder you chose. |
+| write outside your folder, with names like `..\..\Startup\x.exe` or `C:\x` | Furl doesn't open a `.furl` archive with such a name at all. In other formats, those parts of the name lose their meaning, and the file ends up inside the folder you chose. |
 | use names that mean something to Windows, such as `CON`, `NUL` or `file.txt:hidden` | The files get ordinary names. |
 | lead out of the folder through a link (Linux) | Furl creates links last, when all files are in place, and never writes through a link that's already there. On Windows, Furl doesn't create any links. |
 | replace one of your files | The app asks you first. In scripts, `furl x` skips existing files unless you add `-y`. An old file only goes when the new one is complete and its checksum is right. |
@@ -49,6 +49,7 @@ If you leave update checks on, Furl asks GitHub for a newer version at most once
 - It doesn't run in a sandbox. Furl can do whatever you can do on this PC.
 - It doesn't look for viruses. It writes files as they are, and your virus scanner sees them then.
 - It doesn't hide that a password-protected archive exists: its size and the fact that Furl made it are visible.
+- It can't always stop another program on your PC that interferes. If one swaps a folder for a link at just the wrong moment, files can end up somewhere else. See the [known limitations](ROADMAP.md#known-limitations).
 - It can't notice if someone puts back an older copy of an archive, even one with a password. If the archive keeps versions, check the date of the newest one.
 
 ## Found something?

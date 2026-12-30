@@ -26,7 +26,9 @@ In our tests across 14 public datasets, **Balanced**, the default setting, produ
 </picture>
 <!-- end -->
 
-We collected these files after releasing the compression methods tested here, so they show how Furl handles files we didn't use during development. [All file types](BENCHMARKS-KINDS.md)
+<!-- evidence: kinds-used -->
+There are two folders of most file types, with different files. We use the first ones to find out where Furl can get better. The second ones are only measured once a change is finished, and Furl does just as well with them: at Balanced, they get 4.2% smaller on average than with 7-Zip Ultra, and the first ones 4.3%. [All file types](BENCHMARKS-KINDS.md)
+<!-- end -->
 
 ## Public datasets
 
@@ -37,7 +39,7 @@ We collected these files after releasing the compression methods tested here, so
 </picture>
 <!-- end -->
 
-Collections that others have made and published. [What is in them, ten more programs, and how to do it yourself](BENCHMARKS-PUBLIC.md).
+Others made and published these datasets, so you can download them and check our numbers. [What's in them, results for LZ4, xz, Brotli, ZPAQ and others, and how to run it yourself](BENCHMARKS-PUBLIC.md)
 
 ## Memory
 
@@ -48,7 +50,7 @@ Collections that others have made and published. [What is in them, ten more prog
 </picture>
 <!-- end -->
 
-Furl takes several times as much as zstd. For very large folders it is a few gigabytes; on a small PC it makes do with less.
+Furl uses several times as much memory as zstd, and a few gigabytes for very large folders. On a PC with little memory, it makes do with less.
 
 ## Performance with fewer CPU cores
 
@@ -66,20 +68,20 @@ Furl takes several times as much as zstd. For very large folders it is a few gig
 </picture>
 <!-- end -->
 
-Furl does more with your files than zstd, and is quick because it uses all cores at once. The fewer there are, the farther ahead zstd is.
+Furl does more work on your files than zstd, and gets its speed from using all cores at once. The fewer cores you have, the further zstd is ahead.
 
 ## Was Furl made to fit its benchmarks?
 
 <!-- evidence: graph-fit -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/fit-dark.svg">
-  <img alt="Data used during development, and other data. 6 sets that it was made with: Balanced −9%, Maximum −27%, Ultra −32%; 7 other sets of ours: Balanced −5%, Maximum −17%, Ultra −22%; 14 public datasets: Balanced −7%, Maximum −16%, Ultra −27%" src="images/fit-light.svg">
+  <img alt="Data used during development, and other data. 7 sets used to improve Furl: Balanced −8%, Maximum −25%, Ultra −29%; 6 other sets of our own: Balanced −6%, Maximum −18%, Ultra −23%; 14 public datasets: Balanced −7%, Maximum −16%, Ultra −27%" src="images/fit-light.svg">
 </picture>
 <!-- end -->
 
-We chose its methods with six of our own datasets, and Furl does best with those, as the first row shows. The other two rows are the ones that count.
+We use seven of our own datasets to improve Furl, and it does best with those, as the first row shows. The other two rows are the ones that count: we only measure the six other sets once a change is finished, and the public datasets were chosen by others.
 
-Nothing out of these files is built into Furl, no dictionary and no list of words. It only has typical statistics of programs (106 KB), with which it begins when it packs code for Intel and AMD processors.
+Furl doesn't contain anything from these files, no dictionary and no word list. It only comes with typical statistics about programs (106 KB), which give it a head start with code for Intel and AMD processors.
 
 ## All tables
 
@@ -94,13 +96,13 @@ Our own sets, with Furl 1.6.0, 7-Zip 26.06 and zstd 1.5.7.
 </picture>
 <!-- end -->
 
-Each set by itself, the graph first and the table below it:
+Each dataset on its own, with a graph and a table:
 
 <!-- evidence: own-tables -->
 <details open>
 <summary><b>Silesia, one large file</b>, 212 MB</summary>
 
-The well-known mixture of texts, tables, programs and pictures as one TAR file.
+The well-known mix of texts, tables, programs and pictures as one TAR file.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/silesia-tar-dark.svg">
@@ -150,7 +152,7 @@ Of version 3.12.4.
 <details>
 <summary><b>Packages</b>, 260 MB, 392 files</summary>
 
-60 for .NET, 119 for Java and 213 for Rust: ZIP and GZIP files, which Furl opens and makes again.
+60 for .NET, 119 for Java and 213 for Rust: ZIP and GZIP files, which Furl opens and rebuilds.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/packages-dark.svg">
@@ -200,7 +202,7 @@ Of version 3.12.4.
 <details>
 <summary><b>Sounds and photographs</b>, 50 MB, 106 files</summary>
 
-70 sounds without compression and 36 photographs (JPEG).
+70 uncompressed sounds and 36 photos (JPEG).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/media-dark.svg">
@@ -225,7 +227,7 @@ Of version 3.12.4.
 <details>
 <summary><b>A large project in Rust</b>, 5.9 GB, 10,061 files</summary>
 
-With everything that the compiler has left there. 7-Zip Ultra had 12 threads, as it takes more memory than the PC has with 24.
+With everything the compiler left there. 7-Zip Ultra ran with 12 threads, because with 24 it needs more memory than the PC has.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/bigfolder-dark.svg">
@@ -425,7 +427,7 @@ WAV files; not used for choosing methods.
 <details>
 <summary><b>Another project in Rust</b>, 3.7 GB, 6,027 files</summary>
 
-Not used for choosing methods. 7-Zip Ultra had 12 threads.
+Not used for choosing methods. 7-Zip Ultra ran with 12 threads.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/bigfolder2-dark.svg">
@@ -450,7 +452,7 @@ Not used for choosing methods. 7-Zip Ultra had 12 threads.
 <details>
 <summary><b>173 kinds of files in one folder</b>, 279 MB, 3,444 files</summary>
 
-Collected after the methods had been released.
+We use these to find out where Furl can get better.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/wide-dark.svg">
@@ -475,7 +477,7 @@ Collected after the methods had been released.
 <details>
 <summary><b>166 kinds of files in one folder</b>, 246 MB, 2,859 files</summary>
 
-Collected after the methods had been released.
+The same kinds, but other files. Not used for choosing methods.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/own/blind-dark.svg">
@@ -501,7 +503,7 @@ Collected after the methods had been released.
 <details>
 <summary><b>One thread and four</b></summary>
 
-Four of the public collections.
+Four of the public datasets.
 
 <!-- evidence: graph-threads-pack-sets -->
 <picture>
@@ -517,7 +519,7 @@ Four of the public collections.
 </picture>
 <!-- end -->
 
-Seconds, the best run:
+Best run, in seconds:
 
 <!-- evidence: threads -->
 | | Threads | Pack: Balanced | zstd | 7-Zip Ultra | Unpack: Balanced | zstd | 7-Zip Ultra |
@@ -537,7 +539,7 @@ Seconds, the best run:
 <details>
 <summary><b>8, 12 and 16 cores</b></summary>
 
-How long Balanced takes to pack / to unpack, as a part of the time of zstd; below 1.00 Furl is quicker. 8 and 16 cores are another PC than 12 (Ryzen 9 5950X) and older versions, so this only shows the direction.
+How long Balanced takes to compress / extract, compared with zstd. Below 1.00, Furl is faster. All of this was measured with older versions, and 8 and 16 cores on a different PC (Ryzen 9 5950X), so it only shows the trend.
 
 <!-- evidence: graph-cores-pack -->
 <picture>
@@ -570,7 +572,7 @@ How long Balanced takes to pack / to unpack, as a part of the time of zstd; belo
 <details>
 <summary><b>ZIP, 7z and TAR made by Furl</b></summary>
 
-The 212 MB of Silesia, best of three runs with version 1.5.
+The Silesia files (212 MB), best of three runs with version 1.5.
 
 <!-- evidence: graph-formats -->
 <picture>
@@ -610,14 +612,14 @@ The 212 MB of Silesia, best of three runs with version 1.5.
 
 ## How we measured
 
-- **PC:** Ryzen 9 3900X (12 cores, 24 threads), 32 GB DDR4-2133, SATA SSD, Windows 11, virus scanner off, nobody at work on it.
-- **Times** are for the whole program, from start to end, with the files in the cache of the system. The programs took turns; quick ones ran five to nine times, slow ones once or twice.
-- **Settings:** 7-Zip Ultra is `-mx9`, everything else runs with its defaults. zstd only knows single files and gets folders through the `tar.exe` of Windows, which is how people use it.
+- **PC:** Ryzen 9 3900X (12 cores, 24 threads), 32 GB DDR4-2133, SATA SSD, Windows 11. The virus scanner was off, and nobody was using the PC.
+- **Times** cover each program from start to finish, with the files already in the system's cache. The programs took turns. Fast ones ran five to nine times, slower ones one to four times.
+- **Settings:** 7-Zip Ultra is `-mx9`. Everything else runs with its defaults. zstd only handles single files, so folders go through the `tar.exe` that comes with Windows, which is how people use it.
 - **Averages:** we use the geometric mean of the ratios, so each dataset has the same weight, however large it is.
 
 ## Run the benchmarks yourself
 
-The [public collections](BENCHMARKS-PUBLIC.md#do-it-yourself) take two commands. For files of your own:
+The [public datasets](BENCHMARKS-PUBLIC.md#do-it-yourself) take two commands. To measure your own files:
 
 ```
 python bench/compare.py -n 5 --furl furl.exe --zstd zstd.exe D:\Some\folder
