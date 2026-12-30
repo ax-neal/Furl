@@ -959,6 +959,34 @@ little for the time.
 
 **Does Balanced choose well?** Every set packed with one way ruled out at a time, and the best of all put together: Balanced could save 0.04 % by choosing perfectly, Maximum 0.27 %, nearly all of it the tables above. So choices are not where anything is left.
 
+### Larger sorted blocks for large texts at Balanced (29 December)
+
+With 1.6 `-2` made `enwik8` 5.1 % larger than 7-Zip Ultra does: up to 64 MB of text go the thorough way, more than that was sorted 2 MB at a time. Chosen with other parts of Wikipedia (100 MB each) and 380 other sets, confirmed with 26 sets that nothing was chosen with (VLC gets 0.5 % smaller, nothing gets larger) and with `enwik8` once at the end:
+26,057,630 bytes before, 24,439,660 now, 24,799,463 with 7-Zip Ultra in 52 seconds.
+
+| Blocks of | 4 MB | 6 MB | **8 MB** | 12 MB | 16 MB |
+|---|---:|---:|---:|---:|---:|
+| Wikipedia, three parts | -3.2 to -3.8 % | -5.0 % | **-6.3 to -8.1 %** | -8.1 to -10.4 % | -9.4 to -11.6 % |
+| Silesia | -0.8 % | | **-1.6 %** | -1.9 % | -1.9 % |
+| all text, not only prose: Rust, Python, Go | | | -3.1, -0.9, -0.6 % | | |
+
+- **Only prose.** Source code gains little by it and would take 15 % longer to pack (Python), and what files have in common lies farther apart than 8 MB anyway. A block is large if most of what has room in it is prose.
+- **Threads.** 100 MB are 12 such blocks. With one thread for each, packing took 27 % longer with 24 threads. So all steps are shared: words and repeats piece by piece, the sort by four threads, the coder part by part. Helpers only come when no block is waiting to be begun: if they came first, 4 threads would take 7 % longer.
+- **Memory.** Each block needs 40 MB to work in. When every block took that anew, 24 threads spent 27 % more processor time on 900 MB of text, waiting for Windows to hand out the pages. So large blocks work in the arenas that all other tasks use, no more than 12 at a time. An arena must go back as soon as nobody needs it any more: when large blocks counted as four in what is left to do, all of them went back at the very end, by one thread, and that took 50 ms.
+- **What it costs.** On 12 cores, in milliseconds with 24, 8 and 4 threads:
+
+  | | 100 MB, 2 MB at a time | 100 MB, 8 MB | 900 MB, 2 MB at a time | 900 MB, 8 MB |
+  |---|---:|---:|---:|---:|
+  | to pack | 197 / 294 / 518 | 214 / 312 / 512 | 1,352 / 2,359 / 4,404 | 1,488 / 2,356 / 4,255 |
+  | to unpack | 116 / 184 / 329 | 121 / 188 / 340 | 769 / 1,429 / 2,660 | 854 / 1,448 / 2,819 |
+  | memory to pack, MB | 353 / 148 / 98 | 540 / 352 / 199 | 635 / 377 / 310 | 1,218 / 610 / 425 |
+
+  With many threads the caches are the limit: a sort of 4 MB of symbols needs more than its share of 16 MB for three cores.
+- *16 MB* would save 3 % more, but unpacking takes 18 to 35 % longer at any number of threads, because the table for undoing such a sort has no room in the cache.
+- *Fewer blocks at a time*, one for every three or four threads, need as little memory as before, but take 4 to 13 % longer, with 4 threads 40 %.
+- *The thorough way for all of it*, with samples and in small blocks, took 45 % longer: every step has to be done for all of the text before the next one begins.
+- *To take long repeats out* before the sort, from 192 bytes on, is worth 1 % for articles that programs have written (32 bytes, as the direct way does it, cost that), but it takes 4 ns for every letter to look for them in all of the text.
+
 ## Photographs
 
 Measured on the 36 photographs of `media` (29.08 MB, 28 baseline with a mark after every row of units and 1 bit per dot, 8 progressive; two of them twice) and,

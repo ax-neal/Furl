@@ -4418,6 +4418,24 @@ fn big_files() {
     }
 }
 
+/// Large texts that people wrote are sorted four times as much at a time as others. Threads share the steps of such a block, which must not show in the archive: `any_number_of_threads_much` has some of them.
+#[test]
+fn large_blocks_of_prose() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("prose"), Content::new("prose"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    save(folder.join("book.txt"), c.make(Kind::Text, 11_000_000));
+    save(folder.join("program.rs"), c.make(Kind::Code, 9_000_000)); // comes first, and up to half of a block at the border
+    round_trip(&s, &folder, &Much.options(), "prose");
+    good(pack(&archive, &folder, &Much.options()), "prose");
+    let index = Container::open(&archive, "", &StopToken::default()).ok().unwrap().index;
+    let blocks = index.groups.iter().flat_map(|g| &g.blocks).filter(|b| b.codec == Codec::Sorted);
+    let sizes: Vec<u64> = blocks.map(|b| b.pieces.iter().map(|p| u64::from(p.size)).sum()).collect();
+    let (large, small): (Vec<u64>, Vec<u64>) = sizes.iter().partition(|x| **x > 4 << 20);
+    assert!(large.iter().sum::<u64>() >= 7 << 20 && large.iter().all(|x| *x <= 8 << 20), "prose: {sizes:?}");
+    assert!(small.iter().sum::<u64>() >= 4 << 20 && small.iter().all(|x| *x <= 2 << 20), "source code: {sizes:?}");
+}
+
 // The archive is the same whatever the number of threads.
 one_for_each! { with_any_number_of_threads:
     any_number_of_threads_fast (Fast, false);

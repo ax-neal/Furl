@@ -38,6 +38,8 @@ What is sorted goes through both coders behind the sort (`sort_and_code`), and t
 - in haste (`MUCH`) what takes several groups, if files have 2 MB or less on average, but for groups that are full of packed data;
 - else the text, if there is no more than 64 MB of it (`encode_little_text`).
 
+More text than that goes the direct way, sorted in blocks of 2 MB, a task for one thread each. Only where most of it is prose they have 8 MB (`Plan::add_text`): other text gains less than it costs. Their steps are for all threads that have no block to begin (`make_large`, `Coder::sort_large`), as there are fewer of them than threads.
+
 `-1` gives its blocks to the quick codec, but if files have 48 KB or less on average to LZ with the quick search and the better coder (`SMALL_FILES` in `direct.rs`).
 
 **Random values that come again far away**, as in lists of keys, show in no sample. The survey marks some places in all that is not text, and `Recurring` counts how many of the

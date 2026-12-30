@@ -106,7 +106,7 @@ With thousands of small files, most of the time goes into opening them. Balanced
 - **Fast** replaces frequent words, separates the numbers in programs and foretells sound like the other levels (see below). Everything else goes through one
   quick search in blocks of about 1 MB that know nothing of each other.
 - **Balanced** usually makes each block in one go, from reading to the finished result, so that everything stays in the fast memory of a core. Text is sorted
-  in blocks of 2 MB. It goes a more thorough way, with text blocks of 8 MB and longer searches, for folders of small files (48 KB or less on average), for
+  in blocks of 2 MB, and in blocks of 8 MB where most of it is written for people to read: for that it takes several cores, and the archive gets 6 to 8 % smaller. It goes a more thorough way, with text blocks of 8 MB and longer searches, for folders of small files (48 KB or less on average), for
   folders of more than about 300 MB whose files have 2 MB or less on average, and usually for text if there is no more than 64 MB of it.
 - **Maximum** tries both ways for every piece of text: sorting in blocks of up to 16 MB, and searching for repeats. It searches the whole group for them, and
   has a method for photographs.

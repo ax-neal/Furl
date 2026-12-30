@@ -15,7 +15,7 @@ use crate::base::aside::Aside;
 use crate::base::bytes::ByteWriter;
 use crate::base::capture;
 use crate::base::heap::{self, Roomy};
-use crate::base::memory::{Arena, Lease, Stock};
+use crate::base::memory::{Arena, Lease, Stock, outside};
 use crate::base::pool::{Priority, SomeFree, lock};
 use crate::base::{Apart, Buffer, Res, SLACK, trace};
 use crate::codec::text::words::Dictionary;
@@ -172,7 +172,7 @@ fn is_open(&[sorted, matched, mixed]: &Prices, look: Look) -> bool {
 /// Brings the bytes of a piece.
 type Bring<'a> = &'a (dyn Fn(&mut Work) + Sync);
 
-struct Coder<'a> {
+pub struct Coder<'a> {
     p: &'a Pieces<'a>,
     t: &'static Tuning,
     // Those of the pieces, unless it is still open what becomes of the blocks.
@@ -183,6 +183,8 @@ struct Coder<'a> {
     scratch: bool,
     /// For pieces that do not lie in the group's memory.
     bring: Option<Bring<'a>>,
+    /// Of the steps of a sorted block that threads share.
+    steps: Priority,
 
     // Working memory, shared by all lanes.
     sort_space: Stock<bwt::Workspace>,
@@ -237,6 +239,7 @@ impl<'a> Coder<'a> {
             late: &p.late,
             scratch,
             bring,
+            steps: Priority::Urgent,
             sort_space: Stock::new(),
             run_space: Stock::new(),
             weigh_space: Stock::new(),
@@ -365,9 +368,8 @@ impl<'a> Coder<'a> {
     }
 
     fn sort_and_code(&self, s: &SortJob, works: &mut [Work], lane: Lane, helpers: usize) -> Res<(Block, Buffer<u8>)> {
-        let job = self.job;
-        job.check()?;
-        let (mut text, mut sorted) = (self.buffers.take(), self.buffers.take());
+        self.job.check()?;
+        let mut text = self.buffers.take();
         text.resize(s.symbols + SLACK);
         let mut pieces = heap::list(works.len());
         let (mut bytes, mut n) = (0, 0);
@@ -383,19 +385,28 @@ impl<'a> Coder<'a> {
             }
         }
         text[n..].fill(0);
+        let (codec, payload) = self.sort_text(&text, lane, s.part, helpers)?;
+        let block = Pieces::finish(codec, lane, pieces, &payload);
+        self.job.done(bytes);
+        Ok((block, payload))
+    }
+    /// The same for a whole block that is ready to be sorted, with `SLACK` zeros behind it. `at_once`: symbols coded in one go.
+    pub fn sort_text(&self, text: &[u8], lane: Lane, at_once: usize, helpers: usize) -> Res<(Codec, Buffer<u8>)> {
+        let (job, n) = (self.job, text.len() - SLACK);
+        let mut sorted = self.buffers.take();
         sorted.resize(n + SLACK);
         let mut starts = [0; bwt::MAX_LANES];
         let starts = &mut starts[..lanes_for(n)];
         job.check()?;
         {
             let mut space = self.sort_space.take();
-            let (from, to) = (text.ptr(), sorted.mut_ptr());
+            let (from, to) = (text.as_ptr(), sorted.mut_ptr());
             if helpers < 2 || n < 256 << 10 {
                 let _span = trace::span("sort");
                 unsafe { bwt::forward(from, n, to, starts, &mut space) };
             } else {
                 let sort = unsafe { bwt::ForwardJob::new(from, n, to, starts, &mut space, helpers) };
-                job.pool.each(helpers, Priority::Urgent, |_| {
+                job.pool.each(helpers, self.steps, |_| {
                     job.check()?;
                     let _span = trace::span("sort");
                     sort.work();
@@ -405,14 +416,16 @@ impl<'a> Coder<'a> {
             }
         }
         let symbols = &sorted[..n];
-        let parts = ((n + s.part / 2) / s.part).max(1);
+        let parts = ((n + at_once / 2) / at_once).max(1);
         // with the quick coder, and at the highest level with the one that weighs as well
         let mut coded: Vec<[Buffer<u8>; 2]> = Vec::new();
         coded.resize_with(parts, Default::default);
         self.run_space.expect(parts);
         self.weigh_space.expect(if self.t.mixes { parts } else { 0 });
-        job.pool.each_of(&mut coded, Priority::Urgent, |k, [quick, weighed]| {
+        job.pool.each_of(&mut coded, self.steps, |k, [quick, weighed]| {
             job.check()?;
+            // the workspaces go on to others, also if this one works in an arena
+            let _lasting = outside();
             let part = &symbols[part_begin(n, k, parts)..part_begin(n, k + 1, parts)];
             {
                 let _span = trace::span("runs");
@@ -447,9 +460,7 @@ impl<'a> Coder<'a> {
             (codec, best) = (Codec::Weighed, spans(1));
         }
         let payload = sorted_payload(symbols, starts, &best);
-        let block = Pieces::finish(codec, lane, pieces, &payload);
-        job.done(bytes);
-        Ok((block, payload))
+        Ok((codec, payload))
     }
 
     fn sort_all(&self, mut works: Vec<Work>, lane: Lane) -> Res {
@@ -1351,6 +1362,12 @@ pub fn encode_thoroughly(
         _ => &STANDARD,
     };
     Coder::new(p, tuning, scratch, None).run(survey, words, owner)
+}
+
+/// For blocks of text in the direct way that are so large that threads share the steps of each, see `Coder::sort_text`. Whoever finds a block that nobody has begun does that first.
+/// Nothing is announced to its stocks: what the direct way takes comes from the arena of its task and goes back there.
+pub fn for_large_blocks<'a>(p: &'a Pieces<'a>) -> Coder<'a> {
+    Coder { steps: Priority::Normal, ..Coder::new(p, &STANDARD, false, None) }
 }
 
 /// Text gains a good deal from larger blocks and from repeats far away. As long as there is only little of it, not all
