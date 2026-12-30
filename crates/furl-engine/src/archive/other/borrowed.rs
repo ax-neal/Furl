@@ -12,7 +12,7 @@ use crate::archive::index::Item;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::lock;
 use crate::base::{Fault, Res};
-use crate::{ArchiveInfo, Errc, Error, Format, StopToken};
+use crate::{ArchiveInfo, DAMAGED_OR_LOCKED, Errc, Error, Format, StopToken};
 
 pub struct BorrowedArchive {
     pub catalog: Catalog,
@@ -29,6 +29,7 @@ pub struct BorrowedArchive {
     entry_of: Vec<u32>,
     /// Links and devices.
     links: Vec<bool>,
+    encrypted: Vec<bool>,
     /// They are said to be empty but have the checksum of something, in ZIP files. The library passes over them without a word.
     not_empty: Vec<bool>,
 }
@@ -92,6 +93,7 @@ pub fn open(
             is_zip && !x.folder && !x.link && x.size == Some(0) && x.checksum != 0
         })),
         links: heap::gather(entry_of.iter().map(|&k| all[k as usize].link || all[k as usize].device)),
+        encrypted: heap::gather(entry_of.iter().map(|&k| all[k as usize].encrypted)),
         entry_of,
     };
     Ok(Contents { list, kind })
@@ -289,6 +291,9 @@ impl Receiver for Unpacking<'_> {
             return self.outcome.refuse(i, why.clone());
         }
         let good = why.is_none() && self.got == self.size(i);
+        if !good && self.a.encrypted[i as usize] {
+            return self.outcome.refuse(i, Error::new(Errc::Corrupt, DAMAGED_OR_LOCKED, ""));
+        }
         if self.size(i) > SMALL || !good {
             return self.outcome.close(i, good);
         }

@@ -105,6 +105,8 @@ pub const NOT_VERIFIED: &str =
     "Furl couldn't verify the new archive and discarded it. Try a different compression level.";
 /// For files that were there already when a damaged archive was extracted, if it can't tell which of its files are right.
 pub const OLDER_ONES_STAY: &str = "Furl didn't replace existing files, because recovered files may be damaged. To get them all, extract to an empty folder.";
+/// For a file with a password that is not right, in archives that cannot tell these two apart. Others have shown that the password is the right one for them.
+pub const DAMAGED_OR_LOCKED: &str = "This file is damaged, or it has a different password.";
 /// If nothing at all has come out of a damaged archive.
 pub const NOTHING_RECOVERED: &str = "Furl couldn't recover any of the files.";
 impl Error {

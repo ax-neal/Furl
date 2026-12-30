@@ -1785,6 +1785,29 @@ fn zip_files_with_two_passwords() {
     assert_eq!(r.skipped[0].reason.to_string(), "The password is not correct for this file.");
 }
 
+/// In 7z archives, too, each file can have a password of its own, but a wrong one looks like damage there. So Furl names both, for the files that it cannot read and for no others.
+#[test]
+fn a_7z_archive_with_two_passwords() {
+    if !with_7zip() {
+        return;
+    }
+    let (s, archive) = (Scratch::new("two-passwords-7z"), Path::new("tests/others/two-passwords.7z"));
+    let all = [("a.txt", "The price is 1333.", "first"), ("b.txt", "The price is 2666.", "second")];
+    for (mine, other) in [(0, 1), (1, 0)] {
+        let (name, text, password) = all[mine];
+        let a = good(open_with(archive, password), password);
+        let r = good(a.test(NO_PROGRESS, &never()), password);
+        assert_eq!((r.files, r.skipped.len()), (1, 1), "{password}: {:?}", r.skipped);
+        assert!(r.skipped[0].path.ends_with(all[other].0), "{password}: {:?}", r.skipped);
+        assert_eq!(r.skipped[0].reason.detail, DAMAGED_OR_LOCKED, "{password}");
+        let to = s.fresh();
+        let r = good(a.extract_all(&to), password);
+        assert_eq!(r.skipped.len(), 1, "{password}: {:?}", r.skipped);
+        assert_eq!(files_in(&to), files([(name, text)]), "{password}");
+    }
+    fails(open_with(archive, "third"), Errc::WrongPassword, "right for none");
+}
+
 /// Single flipped bits, missing ends, exchanged bytes: whatever `test()` says is in order must be right.
 #[test]
 fn damage() {
