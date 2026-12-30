@@ -133,7 +133,7 @@ their addresses, licences and checksums, `python tools/wide.py fetch` gets them)
 | `wide2`, `blind2` | 56 more kinds, 85 and 60 MB, collected on 29 December 2026 from public test files with free licences: 3D models, scientific formats, databases, event logs, old Office files, whole Linux programs with symbols and more. They are separate, so that older numbers for `wide` and `blind` stay comparable, and follow the same rules |
 
 `tables` is what `bench/tables.py` makes. The data lies in the
-folder `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py check` tells whether it is what it was, `restore` brings it back. It is not public, because other people have rights in some of it. What
+folder that `git config furl.data FOLDER` names once for all worktrees, or `FURL_DATA`, with master copies in `corpora\`; `python tools/corpora.py check` tells whether it is what it was, `restore` brings it back. It is not public, because other people have rights in some of it. What
 [docs/BENCHMARKS.md](BENCHMARKS.md) says about the sets is enough to make similar ones.
 
 ## Benchmarks
