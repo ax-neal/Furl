@@ -1,6 +1,6 @@
 # Furl
 
-**Small archives in seconds.** Furl packs files about as small as 7-Zip at its strongest, or smaller, in a small part of the time. For Windows it is an app, an entry in the right-click menu and a command line tool, for Linux a command line tool.
+**Small archives in seconds.** Furl packs files about as small as 7-Zip Ultra, or smaller, in a small part of the time. For Windows it is an app, an entry in the right-click menu and a command line tool, for Linux a command line tool.
 It opens ZIP, 7z, RAR, TAR and many other archives as well.
 
 **[Download Furl](https://github.com/rockenrooster/Furl/releases/latest)**: `Furl-Setup.exe` installs it, the ZIP file works without installing. For Linux there are packages for x86-64 and ARM64.
