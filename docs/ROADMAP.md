@@ -46,6 +46,12 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - [ ] Tell faulty memory from a damaged archive: a file whose checksum does not agree is unpacked once more, and if it is right then, Furl says that the memory of the PC may be faulty. While 1.6 was measured, exactly that cost an afternoon
 - [ ] Archives on a disk with bad sectors: everything that can still be read comes out
 - [ ] Repair damaged archives: some percent more in an archive, from which Furl makes damaged places good again
+- [ ] **Full support for ZPAQ archives** (the owner on 29 December), including those made with [zpaqfranz](https://github.com/fcorbelli/zpaqfranz):
+  1. Open, list, extract and test `.zpaq` files, with every version in them, multi-part and encrypted archives.
+  2. Create them and add new versions, so that zpaq and zpaqfranz can read the result.
+  3. Convert a `.zpaq` archive with all its versions to `.furl`.
+
+  ZPAQ archives contain the code that unpacks them. Furl has to run that safely, with limits on memory and time, so this gets its own decoder in Rust and its own fuzzer tests. zpaqfranz is under the MIT License, so its code can serve as the reference.
 - [ ] An own decoder for `.lz4`, so that no other library is needed for it
 - [ ] [#13](https://github.com/rockenrooster/Furl/issues/13): somebody who speaks Chinese reads the translation
 
