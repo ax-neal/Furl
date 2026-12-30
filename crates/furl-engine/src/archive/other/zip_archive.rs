@@ -79,7 +79,7 @@ pub fn open(
     }
     catalog.finish();
     let entry_of = catalog.entries();
-    let mut list = Listing::new(path.to_path_buf(), core::mem::take(&mut catalog.items), info);
+    let mut list = Listing::new(path.to_path_buf(), core::mem::take(&mut catalog.items), info)?;
     for (e, &i) in list.entries.iter_mut().zip(&list.order) {
         e.packed = catalog.packed[i as usize];
     }

@@ -15,7 +15,7 @@ use super::progress::{Status, reporting};
 use super::same::Content;
 use crate::base::hash::{HASH_LEAF, hash_combine, hash_leaf};
 use crate::base::heap::{self, Roomy, RoomyTable};
-use crate::base::pool::{Pool, Priority, attempt, lock};
+use crate::base::pool::{Pool, Priority, attempt, for_many, list_of, lock, sort_by};
 use crate::base::{Buffer, Fault, Handed, Res, topology, trace};
 use crate::*;
 
@@ -75,13 +75,16 @@ pub struct Listing {
 }
 impl Listing {
     /// Lists the items and counts them. Paths must be plain and unique.
-    pub fn new(path: PathBuf, items: Vec<Item>, mut info: ArchiveInfo) -> Self {
+    pub fn new(path: PathBuf, items: Vec<Item>, info: ArchiveInfo) -> Res<Self> {
+        Self::with(for_many(items.len()).as_ref(), path, items, info)
+    }
+    /// The same with the threads of a pool, if there is one.
+    pub fn with(pool: Option<&Pool>, path: PathBuf, items: Vec<Item>, mut info: ArchiveInfo) -> Res<Self> {
         let mut order: Vec<u32> = heap::gather(0..items.len() as u32);
-        order.sort_unstable_by(|&a, &b| items[a as usize].path.cmp(&items[b as usize].path));
-        let mut entries = heap::list(items.len());
-        for &i in &order {
-            let f = &items[i as usize];
-            entries.push(Entry {
+        sort_by(pool, &mut order, |&a, &b| items[a as usize].path.cmp(&items[b as usize].path))?;
+        let entries = list_of(pool, order.len(), |i| {
+            let f = &items[order[i] as usize];
+            Entry {
                 path: f.path.clone(),
                 kind: if f.folder { EntryKind::Folder } else { EntryKind::File },
                 size: f.size,
@@ -91,12 +94,14 @@ impl Listing {
                 checksum: f.checksum,
                 // empty ones are all the same
                 start: if f.size == 0 { 0 } else { f.start },
-            });
+            }
+        })?;
+        for f in &items {
             info.files += u32::from(!f.folder);
             info.folders += u32::from(f.folder);
             info.bytes_unpacked += f.size;
         }
-        Self { path, items, order, entries, info }
+        Ok(Self { path, items, order, entries, info })
     }
     pub fn item(&self, i: u32) -> &Item {
         &self.items[i as usize]
@@ -1131,6 +1136,32 @@ impl Drop for FileTarget<'_> {
 mod tests {
     use super::*;
 
+    /// With one thread or with several, a list is in the order of its paths, and every entry is that of its item.
+    #[test]
+    fn listing_with_many_threads() {
+        let item = |i: usize| Item {
+            path: format!("{}/{}", i * 7919 % 41, i * 104_729 % 30_011),
+            folder: i % 10 == 0,
+            size: if i % 10 == 0 { 0 } else { i as u64 },
+            ..Default::default()
+        };
+        let items: Vec<Item> = (0..30_000).map(item).collect();
+        let pool = Pool::new(5).unwrap();
+        let [one, many] = [None, Some(&pool)]
+            .map(|pool| Listing::with(pool, PathBuf::new(), items.clone(), ArchiveInfo::default()).unwrap());
+        assert!(one.entries.is_sorted_by(|a, b| a.path < b.path));
+        assert_eq!(one.order, many.order);
+        for list in [&one, &many] {
+            let same = |(e, &i): (&Entry, &u32)| {
+                let x = &items[i as usize];
+                (&e.path, e.size, e.is_folder()) == (&x.path, x.size, x.folder)
+            };
+            assert!(list.entries.iter().zip(&list.order).all(same));
+            assert_eq!((list.info.files, list.info.folders), (27_000, 3000));
+            assert_eq!(list.info.bytes_unpacked, items.iter().map(|x| x.size).sum::<u64>());
+        }
+    }
+
     #[test]
     fn testing_with_one_worker() {
         struct Count;
@@ -1143,7 +1174,7 @@ mod tests {
                 true
             }
         }
-        let list = Listing::new(PathBuf::new(), Vec::new(), ArchiveInfo::default());
+        let list = Listing::new(PathBuf::new(), Vec::new(), ArchiveInfo::default()).unwrap();
         let a = Contents { list, kind: Count };
         a.test_with_threads(1, None, &StopToken::new()).unwrap();
     }

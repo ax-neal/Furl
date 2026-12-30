@@ -453,7 +453,7 @@ fn read_sheet(file: &File, start: u64, s: &Sheet, cipher: Option<&Cipher>) -> Re
         refuse(cipher.open(&stored, &[FOR_SHEETS, s.serial], &mut plain))?;
         stored = plain;
     }
-    unpack_parts(&stored).ok_or(Fault::Damaged)
+    unpack_parts(&stored)
 }
 
 /// The order that files have in a list: that of the stream, and before it folders and empty files by name. Differences count in it.
@@ -722,9 +722,9 @@ impl Container {
             }
             let mut gone = gone.into_iter();
             items.retain(|_| !gone.next().unwrap());
-            r.ok().then(|| Index::read_items(&self.index.groups, r.rest(), sheet.size))?
+            r.ok().then(|| r.rest())
         };
-        let more = parse().ok_or(Fault::Damaged)?;
+        let more = Index::read_items(&self.index.groups, parse().ok_or(Fault::Damaged)?, sheet.size)?;
         items.add_each(more);
         put_in_order(&mut items);
         let files = items.iter().filter(|x| !x.folder && x.size != 0);

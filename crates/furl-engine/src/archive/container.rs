@@ -330,12 +330,15 @@ pub fn read_index(
         return Err(Fault::Cancelled);
     }
     let parse = || {
-        let (groups, items) = halves_of(&packed, header.version)?;
+        let (groups, items) = halves_of(&packed, header.version).ok_or(Fault::Damaged)?;
         let packed_items = items.len() as u64;
-        let unpack = if header.version == FIRST_VERSION { unpack_small } else { unpack_parts };
+        let unpack: fn(&[u8]) -> Res<Vec<u8>> = match header.version {
+            FIRST_VERSION => |packed| unpack_small(packed).ok_or(Fault::Damaged),
+            _ => unpack_parts,
+        };
         Index::parse(&unpack(groups)?, &unpack(items)?, header.index_at, packed_items, header.version, overlaps)
     };
-    parse().ok_or_else(|| corrupt(path))
+    parse().map_err(|e| if e.is_damage() { corrupt(path) } else { e })
 }
 
 // Encrypted payloads are longer than the block says; blocks lie one behind the other.

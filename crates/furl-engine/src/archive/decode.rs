@@ -14,7 +14,7 @@ use crate::base::hash::hash_leaf;
 use crate::base::heap::{self, Roomy};
 use crate::base::memory::{Lease, Stock};
 use crate::base::per_thread::PerThread;
-use crate::base::pool::{Priority, attempt, lock};
+use crate::base::pool::{Priority, attempt, for_many, lock};
 use crate::base::system::raise_priority;
 use crate::base::topology::cache_groups;
 use crate::base::{Buffer, Fault, Handed, Res, SLACK, Sent, trace};
@@ -1447,23 +1447,30 @@ impl<'a> LzLane<'a> {
     }
 }
 
-/// The opposite of `pack_in_parts()`, which only makes a difference if there are several.
-pub fn unpack_parts(packed: &[u8]) -> Option<Vec<u8>> {
+/// The opposite of `pack_in_parts()`, which only makes a difference if there are several. All of them have the same size but for the last one, so several threads can put them where they belong.
+pub fn unpack_parts(packed: &[u8]) -> Res<Vec<u8>> {
     if packed.first() != Some(&IN_PARTS) {
-        return unpack_small(packed);
+        return unpack_small(packed).ok_or(Fault::Damaged);
     }
     let mut r = ByteReader::new(&packed[1..]);
-    let size = r.number_up_to(most_in_parts(packed.len()) as u64);
-    let mut out: Vec<u8> = heap::list(size as usize);
-    while !r.at_end() {
-        let part = unpack_small(r.sized())?;
-        let whole = part.len() == METADATA_PART || r.at_end() && part.len() <= METADATA_PART;
-        if !r.ok() || !whole || part.is_empty() || part.len() > size as usize - out.len() {
-            return None;
-        }
-        out.extend_from_slice(&part);
+    let size = r.number_up_to(most_in_parts(packed.len()) as u64) as usize;
+    let parts: Vec<&[u8]> = heap::gather((0..size.div_ceil(METADATA_PART)).map(|_| r.sized()));
+    if !r.ok() || !r.at_end() {
+        return Err(Fault::Damaged);
     }
-    (r.ok() && out.len() as u64 == size).then_some(out)
+    let mut out: Vec<u8> = heap::zeros(size);
+    let mut places = heap::gather(out.chunks_mut(METADATA_PART).zip(parts));
+    let unpack = |_: usize, (place, part): &mut (&mut [u8], &[u8])| {
+        let part = unpack_small(part).filter(|x| x.len() == place.len()).ok_or(Fault::Damaged)?;
+        place.copy_from_slice(&part);
+        Ok(())
+    };
+    match for_many(size) {
+        Some(pool) => pool.each_of(&mut places, Priority::Urgent, unpack)?,
+        None => places.iter_mut().try_for_each(|x| unpack(0, x))?,
+    }
+    drop(places);
+    Ok(out)
 }
 /// The opposite of `pack_small()`.
 pub fn unpack_small(packed: &[u8]) -> Option<Vec<u8>> {
@@ -1549,7 +1556,7 @@ mod tests {
                 let mut broken = packed.clone();
                 broken[i] ^= 0x55;
                 let _ = unpack_parts(&broken);
-                assert!(n <= METADATA_PART || unpack_parts(&packed[..packed.len() - 1 - i]).is_none());
+                assert!(n <= METADATA_PART || unpack_parts(&packed[..packed.len() - 1 - i]).is_err());
             }
         }
         // what shrinks more than anything sensible goes out as it is, and nobody may claim that
@@ -1560,7 +1567,7 @@ mod tests {
         w.byte(IN_PARTS.into());
         w.number(40 << 20);
         (0..40).for_each(|_| w.sized(&pack_small(&zeros[..METADATA_PART])));
-        assert!(unpack_parts(w.data()).is_none());
+        assert!(unpack_parts(w.data()).is_err());
     }
 
     #[test]

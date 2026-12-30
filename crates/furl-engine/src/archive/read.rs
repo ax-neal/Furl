@@ -1,6 +1,5 @@
 //! Furl's own archives: listing and decoding.
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -16,9 +15,9 @@ use super::same::Content;
 use crate::base::agenda::Agenda;
 use crate::base::aside::Aside;
 use crate::base::hash::{HASH_LEAF, hash_combine, hash_leaf};
-use crate::base::heap::{self, Roomy, RoomyTable};
+use crate::base::heap::{self, Roomy};
 use crate::base::memory;
-use crate::base::pool::{Pool, Priority, attempt, lock};
+use crate::base::pool::{Pool, Priority, attempt, for_many, list_of, lock};
 use crate::base::{Apart, Buffer, Fault, Handed, Res, Sent, trace};
 use crate::card::Help;
 use crate::*;
@@ -61,13 +60,6 @@ pub fn open(
         info.format = Format::SelfExtracting;
         info.format_name = "Furl, self-extracting".into();
     }
-    let mut starts = HashSet::new();
-    let mut is_new = |start: u64| {
-        starts.make_room();
-        starts.insert(start)
-    };
-    let twice = items.iter().filter(|f| f.size != 0 && !is_new(f.start)).map(|f| f.size).sum::<u64>();
-    info.bytes_deduplicated = twice;
     let names: [&str; LANES] = ["Stored", "Text", "Tables", "Programs", "Pictures and sound"];
     let mut shares = names.map(|name| MethodShare { name: name.into(), bytes_in: 0, bytes_packed: 0 });
     for g in &c.index.groups {
@@ -83,13 +75,14 @@ pub fn open(
         }
     }
     info.methods = shares.into_iter().filter(|s| s.bytes_in != 0).collect();
-    let mut list = Listing::new(path.to_path_buf(), items, info);
-    share_out(&mut list, &c.index.groups);
+    let pool = for_many(items.len());
+    let mut list = Listing::with(pool.as_ref(), path.to_path_buf(), items, info)?;
+    share_out(&mut list, &c.index.groups, pool.as_ref())?;
     Ok(Contents { list, kind: Own { c, whole: version.is_none() } })
 }
 
 /// The share of every file in the packed size: by the compression of the data it lies in.
-fn share_out(list: &mut Listing, groups: &[Group]) {
+fn share_out(list: &mut Listing, groups: &[Group], pool: Option<&Pool>) -> Res {
     struct Span {
         begin: u64,
         end: u64,
@@ -143,12 +136,12 @@ fn share_out(list: &mut Listing, groups: &[Group]) {
         0 => 0.0,
         i => before[i - 1] + spans[i - 1].ratio * (at.min(spans[i - 1].end) - spans[i - 1].begin) as f64,
     };
-    for (e, &i) in list.entries.iter_mut().zip(&list.order) {
-        let f = &list.items[i as usize];
-        if f.size != 0 {
-            e.packed = (packed_until(f.start + f.size) - packed_until(f.start) + 0.5) as u64;
-        }
-    }
+    let packed = list_of(pool, list.order.len(), |i| {
+        let f = &list.items[list.order[i] as usize];
+        if f.size == 0 { 0 } else { (packed_until(f.start + f.size) - packed_until(f.start) + 0.5) as u64 }
+    })?;
+    list.entries.iter_mut().zip(packed).for_each(|(e, packed)| e.packed = packed);
+    Ok(())
 }
 
 /// The part of an item that lies in one group.

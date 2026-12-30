@@ -217,7 +217,7 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
             a.links_among[i] = true;
         }
     }
-    let list = Listing::new(path.to_path_buf(), core::mem::take(&mut a.catalog.items), info);
+    let list = Listing::new(path.to_path_buf(), core::mem::take(&mut a.catalog.items), info)?;
     Ok(Ok((list, a)))
 }
 

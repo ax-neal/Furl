@@ -75,7 +75,7 @@ pub fn open(
         }
     }
     let is_zip = opened.format_name == "ZIP";
-    let mut list = Listing::new(path.to_path_buf(), core::mem::take(&mut catalog.items), info);
+    let mut list = Listing::new(path.to_path_buf(), core::mem::take(&mut catalog.items), info)?;
     share_out(&mut list)?;
     let kind = BorrowedArchive {
         catalog,

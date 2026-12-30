@@ -30,7 +30,7 @@ use super::selftest::{Report, photograph};
 use crate::base::format;
 use crate::base::geom::*;
 use crate::core::app::App;
-use crate::core::archive_model::{ArchiveModel, Column, Node, Sort};
+use crate::core::archive_model::{ArchiveModel, Column, Node, NodeId, ROOT, Sort};
 use crate::core::job::wait_for_all;
 use crate::core::names::{Query, compare_names};
 use crate::core::settings::ThemeChoice;
@@ -1322,10 +1322,26 @@ impl<'a> Test<'a> {
             let start = Instant::now();
             let model = ArchiveModel::build(archive, "", Sort::default(), &stop).unwrap();
             let entries = format::count(model.len() as u64);
-            r.note(format!("tree, totals and name order of {entries} entries take {:.2} s", since(start)));
+            r.note(format!("tree and totals of {entries} entries take {:.2} s", since(start)));
             let start = Instant::now();
             _ = model.detached();
             r.note(format!("a copy without the archive takes {:.2} s", since(start)));
+            // a small folder is sorted without the order of all names, which a search for much makes
+            let small = (0..model.len() as NodeId).find(|&id| (100..5000).contains(&model.children(id).len()));
+            let small = small.unwrap_or(ROOT);
+            let all = |model: &ArchiveModel| {
+                let ways =
+                    Column::ALL.iter().flat_map(|&column| [false, true].map(|descending| Sort { column, descending }));
+                ways.map(|sort| model.list(small, sort, &stop)).collect::<Vec<_>>()
+            };
+            let before = all(&model);
+            let start = Instant::now();
+            let found = model.search(&Query::new("e"), Sort::default(), &stop).len();
+            r.note(format!("the first search takes {:.2} s, {} found", since(start), format::count(found as u64)));
+            r.check(
+                before.len() == 12 && before[0].len() >= 100 && before == all(&model),
+                format!("a folder with {} files has the same order before and after that", before[0].len()),
+            );
         }
         self.longest.set((0.0, 0));
         let start = Instant::now();
