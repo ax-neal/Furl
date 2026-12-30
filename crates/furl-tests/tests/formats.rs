@@ -2051,6 +2051,88 @@ fn archives_that_are_cut_off() {
     }
 }
 
+/// What is packed as a whole has one checksum behind all of it. If that is wrong or missing, nobody can tell which file is damaged. So whoever extracts a single one hears of it as well, and what was there
+/// before stays.
+#[test]
+fn damaged_archives_replace_nothing() {
+    let (s, mut c) = (Scratch::new("replace"), Content::new("replace"));
+    let want = files([("notes.txt", c.make(Kind::Random, 40_000)), ("report.txt", b"The price is 1333.".to_vec())]);
+    let folder = s.join("in");
+    want.iter().for_each(|(name, data)| save(folder.join(name), data));
+    let all = tar(&[entry("report.txt", &want["report.txt"]), entry("notes.txt", &want["notes.txt"])]);
+    let price = |b: &[u8]| b.windows(4).position(|x| x == b"1333").expect("it is stored");
+    // the name, the sound one, and the byte that is wrong in the other one
+    let mut archives: Vec<(&str, Vec<u8>, usize)> = Vec::new();
+    for (name, b) in [("a.tar.gz", gzip(&all)), ("a.tar.lz4", lz4(&all, Lz4 { flags: 0x24, blocks: 4 }))] {
+        let at = price(&b);
+        archives.push((name, b, at));
+    }
+    for k in kinds().filter(|k| k.name.starts_with("a.tar.")) {
+        good(pack(s.join(k.name), &folder, &at_level(Level::Balanced)), k.name);
+        let b = load(s.join(k.name));
+        let middle = b.len() / 2;
+        archives.push((k.name, b, middle));
+    }
+    let extract = |a: &dyn Archive, which: &[u32], to: &Path| {
+        a.extract(which, to, &ExtractOptions::default(), NO_PROGRESS, &never())
+    };
+    for (name, sound, at) in archives {
+        let (path, mut bad) = (s.join("archives").join(name), sound.clone());
+        bad[at] ^= 8;
+        for (b, is_damaged) in [(&sound, false), (&bad, true)] {
+            save(&path, b);
+            let what = format!("{name}, damaged: {is_damaged}");
+            let a = match open_with(&path, "") {
+                Ok(a) => a,
+                // if the block with everything in it is damaged, nothing is there that could replace anything
+                Err(e) => {
+                    assert!(is_damaged && e.code == Errc::Corrupt, "{what}: {e:?}");
+                    continue;
+                }
+            };
+            let report = a.entries().iter().position(|e| e.path == "report.txt").map(|i| i as u32);
+            let Some(report) = report else {
+                assert!(is_damaged, "{what}: it is not listed");
+                continue;
+            };
+            for which in [vec![], vec![report]] {
+                let (old, new) = (s.fresh(), s.fresh());
+                save(old.join("report.txt"), "older");
+                let (over, beside) = (extract(&*a, &which, &old), extract(&*a, &which, &new));
+                let there = load(old.join("report.txt"));
+                if !is_damaged {
+                    good(over, &what);
+                    good(beside, &what);
+                    assert!(there == want["report.txt"], "{what}, {which:?}: it was not replaced");
+                    continue;
+                }
+                fails(over, Errc::Corrupt, &format!("{what}, {which:?}: over an older one"));
+                assert_eq!(&there[..], b"older", "{what}, {which:?}: it was replaced");
+                fails(beside, Errc::Corrupt, &format!("{what}, {which:?}: where nothing was"));
+            }
+            if is_damaged {
+                fails(a.whole(report as usize), Errc::Corrupt, &format!("{what}: somebody reads it"));
+            }
+        }
+    }
+    // Two of them are certain to show what is in front of the damage, and what people hear about it.
+    for (name, b) in [("b.tar.gz", gzip(&all)), ("b.tar.lz4", lz4(&all, Lz4 { flags: 0x24, blocks: 4 }))] {
+        let mut b = b;
+        let at = price(&b);
+        b[at] ^= 8;
+        save(s.join(name), &b);
+        let a = good(open_with(s.join(name), ""), name);
+        let report = a.entries().iter().position(|e| e.path == "report.txt").expect("it is listed") as u32;
+        let (old, new) = (s.fresh(), s.fresh());
+        save(old.join("report.txt"), "older");
+        let why = fails(extract(&*a, &[report], &old), Errc::Corrupt, name);
+        assert_eq!(why.detail, OLDER_ONES_STAY, "{name}: people hear that the older one has stayed");
+        let why = fails(extract(&*a, &[report], &new), Errc::Corrupt, name);
+        assert_ne!(why.detail, OLDER_ONES_STAY, "{name}: nothing was there");
+        assert_eq!(load(new.join("report.txt")), b"The price is 9333.".map(|b| b), "{name}: whoever wants it gets it");
+    }
+}
+
 /// What is unpacked can come in pieces of any size, and the name of the first file in a TAR archive can look like the beginning of a program.
 #[test]
 fn tar_archives_in_small_pieces() {

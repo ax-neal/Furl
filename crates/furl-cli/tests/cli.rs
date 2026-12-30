@@ -4,6 +4,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
+use furl_engine::OLDER_ONES_STAY;
 use furl_engine::archive::other::crc32;
 use furl_tests::handmade::{Member, Zip, entry, gzip, member, tar, zip};
 use furl_tests::{
@@ -236,6 +237,20 @@ fn what_damage_leaves_out() {
         let told = "\"cut.tar.gz\" is damaged.\nfurl: the files that could be recovered are in 5. Some may be missing or damaged\n";
         assert!(code == 1 && complaint.replace('\r', "").ends_with(told), "{complaint}");
         assert_eq!(files_in(&s.join("5")).len(), 2);
+        // One wrong bit in there: whoever names a file hears of it as well, and what is there already stays.
+        let mut bad = gzip(tar(&[entry("report.txt", "The price is 1333."), entry("notes.txt", [7; 900])]));
+        let at = bad.windows(4).position(|x| x == b"1333").unwrap();
+        bad[at] ^= 8;
+        save(s.join("bad.tar.gz"), bad);
+        for names in [&[][..], &["report.txt"], &["rep*"]] {
+            save(s.join("6/report.txt"), "older");
+            let (code, _, complaint) = run(&[&["x", "bad.tar.gz", "-o", "6", "-y"][..], names].concat());
+            assert!(code == 1 && complaint.contains(OLDER_ONES_STAY), "{names:?}: {complaint}");
+            assert_eq!(load(s.join("6/report.txt")), b"older", "{names:?}");
+        }
+        let (code, _, complaint) = run(&["x", "bad.tar.gz", "report.txt", "-o", "7"]);
+        assert!(code == 1 && complaint.contains("recovered are in 7. Some may be missing or damaged"), "{complaint}");
+        assert_eq!(load(s.join("7/report.txt")), b"The price is 9333.");
     }
     // the newest version is damaged, those before it are not
     save(s.join("in/a.txt"), "one");

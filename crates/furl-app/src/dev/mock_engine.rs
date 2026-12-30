@@ -12,6 +12,7 @@
 //! locked.*      needs the password "furl"
 //! broken.*      fails with Errc::Corrupt
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
+//! *kept*        what the end of a torn one leaves in doubt does not replace files that are there
 //! *damaged*     one of its files is damaged
 //! *foreign*     nobody here knows how its files are packed, but for the empty ones
 //! *failing*     the disk that it lies on does not read all of it
@@ -878,7 +879,8 @@ impl Archive for MockArchive {
             return failed(Errc::DiskFull, "", destination, 112);
         }
         if says(&self.path, "torn") && total >= self.info.files {
-            return failed(Errc::Corrupt, "", &self.path, 0);
+            let stay = if says(&self.path, "kept") { OLDER_ONES_STAY } else { "" };
+            return failed(Errc::Corrupt, stay, &self.path, 0);
         }
         if !clean && total > 100 {
             let target = destination.join("bin").join("harbour.exe");

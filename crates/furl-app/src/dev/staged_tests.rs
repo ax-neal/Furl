@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use furl_engine::{CREATABLE_FORMATS, DISK_FAILS, Format, Level, MEMORY_FAILS, OFFERS_ULTRA};
+use furl_engine::{CREATABLE_FORMATS, DISK_FAILS, Format, Level, MEMORY_FAILS, OFFERS_ULTRA, OLDER_ONES_STAY};
 
 use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
@@ -2041,6 +2041,13 @@ fn other_archives(r: &Report) {
             && s.find("show").is_some()
             && s.find("done").is_some(),
         "what came out of a damaged archive can be looked at, with a warning",
+    );
+    s.click("done");
+    s.advance(0.3);
+    let kept = unfurl("D:\\Backups\\quick clean torn kept.zip");
+    r.check(
+        kept.headline() == "Not everything was extracted" && kept.label().ends_with(OLDER_ONES_STAY),
+        "nobody takes older files for what has come out of it",
     );
     s.click("done");
     s.advance(0.3);

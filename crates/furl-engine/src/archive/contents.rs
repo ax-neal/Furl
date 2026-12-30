@@ -424,7 +424,8 @@ impl<K: Kind> Contents<K> {
             status.files_done.fetch_add(1, Ordering::Relaxed);
             Ok(())
         })?;
-        self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None })?;
+        let done = self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None });
+        done.map_err(|fault| target.about_older_ones(fault))?;
         // Some have only looked the same, or somebody has changed them meanwhile. Now they come like all others.
         let mut others = core::mem::take(&mut *lock(&target.others));
         if !others.is_empty() {
@@ -438,7 +439,8 @@ impl<K: Kind> Contents<K> {
                     todo.add(i);
                 }
             }
-            self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None })?;
+            let done = self.kind.decode(list, Request { items: todo, target: &target, job, status, limit: None });
+            done.map_err(|fault| target.about_older_ones(fault))?;
         }
         target.place_late_ones()?;
         target.make_links()?;
@@ -807,6 +809,16 @@ impl FileTarget<'_> {
     fn count(&self, size: u64) {
         self.files.fetch_add(1, Ordering::Relaxed);
         self.bytes.fetch_add(size, Ordering::Relaxed);
+    }
+    /// Older files stay if the archive turns out to be damaged and nobody can tell which files are right. People have to hear of that, or they take the old ones for what has come out.
+    fn about_older_ones(&self, fault: Fault) -> Fault {
+        let some_stay = || self.late.as_ref().is_some_and(|late| !lock(late).is_empty());
+        match fault {
+            Fault::Error(e) if e.code == Errc::Corrupt && some_stay() => {
+                Fault::Error(Box::new(Error { detail: OLDER_ONES_STAY.into(), ..*e }))
+            }
+            fault => fault,
+        }
     }
     fn place_late_ones(&self) -> Res {
         let Some(late) = &self.late else { return Ok(()) };

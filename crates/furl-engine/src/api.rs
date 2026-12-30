@@ -99,6 +99,8 @@ pub const PART_SKIPPED: &str = "Furl encountered an internal error and skipped p
 pub const NOT_READ_BACK: &str = "Furl couldn't read back the data it wrote. The archive hasn't changed.";
 pub const NOT_VERIFIED: &str =
     "Furl couldn't verify the new archive and discarded it. Try a different compression level.";
+/// For files that were there already when a damaged archive was extracted, if it can't tell which of its files are right.
+pub const OLDER_ONES_STAY: &str = "Furl didn't replace existing files, because recovered files may be damaged. To get them all, extract to an empty folder.";
 impl Error {
     /// Whether it is one of these.
     pub fn is_internal(&self) -> bool {

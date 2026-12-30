@@ -240,14 +240,14 @@ A new archive only replaces a file when somebody has said so. If another one wit
 new archive gets a number; the result says which.
 
 From a damaged archive everything is extracted that can be read. The result is **Not everything was extracted**, with a warning, and a list of the files that are lost, each with the reason. If Furl cannot tell which files these are, as with some other
-kinds of archives, it says "Furl saved the files it could recover in Harbour. Some files may be missing or damaged." Both have `Show in folder`. If the disk is full, it is "Files already extracted are in Harbour. Free up space and try again." If the disk can't read parts of the archive, the last line says "The disk this archive is on is failing. Copy important files to another disk first.", also after a test. If a file only unpacked correctly on the second try, the job still counts as successful, and the last line says that the PC's memory may be faulty and how to test it. Files dragged out come as far as they
+kinds of archives, it says "Furl saved the files it could recover in Harbour. Some files may be missing or damaged." If files with the same names were there already, they stay, and it says "Furl didn't replace existing files, because recovered files may be damaged. To get them all, extract to an empty folder." Both have `Show in folder`. If the disk is full, it is "Files already extracted are in Harbour. Free up space and try again." If the disk can't read parts of the archive, the last line says "The disk this archive is on is failing. Copy important files to another disk first.", also after a test. If a file only unpacked correctly on the second try, the job still counts as successful, and the last line says that the PC's memory may be faulty and how to test it. Files dragged out come as far as they
 could be read, with a short message about the rest. A single damaged file is not opened; a message says why. If the newest version of an archive is
 damaged, or the page with the newest state cannot be read, the state before comes out: the headline is **Unfurled an earlier version**, with a warning, the summary says why, and the small window stays. The page
 of the archive and the end of a test say "Couldn't read the latest changes", and the list of versions says why.
 
 A test ends with **No problems found**. TAR, ISO and a few others have no checksums; for them it is **Furl could read all the files**,
 and "This archive has no checksums. Furl can't verify file contents." A test that fails says **This archive
-is damaged** only when it is, "Successfully checked: 2,614 files", and lists the damaged ones. Anything else that keeps Furl from reading it is **This archive could not be tested**, with
+is damaged** only when it is, "Successfully checked: 2,614 files", and lists the damaged ones. If only some files couldn't be tested, for example because they have another password, it is **Some files could not be tested**. Anything else that keeps Furl from reading it is **This archive could not be tested**, with
 the reason.
 
 ### The small window

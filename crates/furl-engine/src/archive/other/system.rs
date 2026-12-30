@@ -19,6 +19,8 @@ pub struct LibraryArchive {
     pub catalog: Catalog,
     /// Of the archive itself. What is listed can still be had.
     damage: Option<Error>,
+    /// Packed as a whole: only a checksum behind everything tells whether the contents are right.
+    is_packed: bool,
     path: PathBuf,
     password: String,
     known: Arc<Known>,
@@ -87,6 +89,7 @@ fn read_list(
     let mut a = LibraryArchive {
         catalog: Catalog::default(),
         damage: None,
+        is_packed: false,
         path: path.to_path_buf(),
         password: password.into(),
         known: known.clone(),
@@ -175,6 +178,7 @@ fn read_list(
         a.catalog.add(&name, !is_tar(r.format()), item, 0)?;
     }
     a.begins.add(r.begin());
+    a.is_packed = r.is_packed();
     let corrupt = || Some(Error::new(Errc::Corrupt, "", path));
     // Some leave out the zeros at the end of a TAR archive. But if this is the first of several parts, and it ends with a whole file, the others are missing.
     if is_tar(r.format()) && !r.is_packed() && a.damage.is_none() {
@@ -541,7 +545,8 @@ impl Kind for LibraryArchive {
             let unpack = |others: &Handover| self.unpack_all(list, &request, wanted, &outcome, others);
             Handover::run(request.job.pool, unpack, &write)?;
         }
-        let all = request.items.len() >= list.info.files as usize;
+        // If the checksum behind everything is wrong or missing, any file can be the one that is damaged, and also the only one that somebody wants.
+        let all = self.is_packed || request.items.len() >= list.info.files as usize;
         outcome.verdict(&self.damage, all, request.limit.is_none())
     }
 }

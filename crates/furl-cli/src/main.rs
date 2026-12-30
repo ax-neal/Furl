@@ -722,9 +722,11 @@ fn extract(o: &Options) -> Code {
     let r = match o.watch(|progress| a.extract(&which, to, &options, progress, stop())) {
         Ok(r) => r,
         Err(e) => {
-            let is_damage = e.code == Errc::Corrupt;
+            let (is_damage, older_stay) = (e.code == Errc::Corrupt, e.detail == OLDER_ONES_STAY);
             let code = fail(e);
-            if is_damage {
+            if older_stay {
+                complain!("furl: {OLDER_ONES_STAY}");
+            } else if is_damage {
                 let folder = if o.folder.as_os_str().is_empty() { "the current folder".into() } else { path_of(to) };
                 complain!("furl: the files that could be recovered are in {folder}. Some may be missing or damaged");
             }

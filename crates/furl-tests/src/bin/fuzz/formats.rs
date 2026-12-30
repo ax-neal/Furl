@@ -12,7 +12,7 @@ use furl_engine::archive::other::crc32;
 use furl_engine::archive::other::pack::{Method, pack_part};
 use furl_engine::{Archive, CreateOptions, Level, StopToken, UpdateRequest};
 use furl_tests::handmade::{self, Lz4, join};
-use furl_tests::{BAD_SECTOR, Quietly, Rng, change, input, open_with};
+use furl_tests::{BAD_SECTOR, Files, Quietly, Rng, change, files_in, input, open_with};
 
 use crate::desk::files_below;
 use crate::leftovers::refused;
@@ -597,9 +597,8 @@ type Known = Option<(Vec<(String, u64)>, BTreeMap<String, Option<Bytes>>)>;
 fn list_of(a: &dyn Archive) -> Vec<(String, u64)> {
     a.entries().iter().map(|e| (e.path.clone(), e.size)).collect()
 }
-/// `right`: what is in there according to a disk that reads everything. `cut`: what is in there if the file ends where the disk refuses to go on. If a name is in there twice, the later file
-/// counts, and without it the earlier one.
-fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known, cut: &Known) {
+/// `right`: what is in there according to a disk that reads everything. `cut`: what comes out if the file ends where the disk refuses to go on, for what is packed as a whole.
+fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known, cut: &Option<Files>) {
     note("open");
     let a = match open_with(file, "") {
         Ok(a) => a,
@@ -632,6 +631,15 @@ fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known, cut: &Known) {
     let told = r.as_ref().is_ok_and(|r| there + r.skipped.len() >= files);
     check(told || r.is_err(), "files are missing, and nobody says so");
     check(!sound || r.is_ok(), "test() finds nothing, but extract() fails");
+    if let Some(cut) = cut {
+        // it comes to an end there: what is in front of the place is right, and nobody can say anything about the rest
+        let there = files_in(&to);
+        for (name, data) in &there {
+            check(cut.get(name) == Some(data), format!("{name:?} is not what comes out of a file that ends there"));
+        }
+        check(there.len() == cut.len(), format!("{} files instead of {}", there.len(), cut.len()));
+        tally("compared with one that is cut off");
+    }
     clear(&outer);
     _ = fs::remove_dir(&outer);
 
@@ -640,9 +648,8 @@ fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known, cut: &Known) {
     if let Some((list, right)) = right
         && list_of(&*a) == *list
     {
-        for (name, data) in &before {
-            let is_earlier = || cut.as_ref().is_some_and(|(_, files)| files.get(name) == Some(data));
-            let is_right = data.is_none() || right.get(name).is_none_or(|x| x.is_none() || x == data) || is_earlier();
+        for (name, data) in before.iter().filter_map(|(name, data)| Some((name, data.as_ref()?))) {
+            let is_right = right.get(name).is_none_or(|x| x.as_ref().is_none_or(|x| x == data));
             check(is_right, format!("{name:?} is wrong, because the disk has not read all of it, and nobody says so"));
         }
         tally("compared with a good disk");
@@ -713,11 +720,20 @@ pub fn run(seconds: f64) {
                 a.map(|a| (list_of(&*a), contents_of(&*a)))
             };
             let places = refused(bytes.len(), 512, rng);
-            // what is packed as a whole comes to an end there
-            if name.starts_with("a.tar.") {
-                cut = known(&bytes[..places.iter().map(|x| x.start as usize).min().unwrap()]);
-            }
             right = known(&bytes);
+            // what is packed as a whole comes to an end there; the engine asks for 4 KB at a time
+            if name.starts_with("a.tar.") && right.is_some() {
+                let end = places.iter().map(|x| x.start as usize / 4096 * 4096).min().unwrap();
+                save_file(&file, &bytes[..end]);
+                let to = base.join("cut");
+                cut = open_with(&file, "").ok().map(|a| {
+                    _ = a.extract_all(&to);
+                    files_in(&to)
+                });
+                clear(&to);
+                _ = fs::remove_dir(&to);
+                save_file(&file, &bytes);
+            }
             pretend_bad(BadDisk { file: file.clone(), places, code: BAD_SECTOR, ..Default::default() });
         }
         begin_case();
