@@ -51,9 +51,9 @@ as witnesses), `codecs` (each by itself), `formats` (archives of other kinds: ma
 other contents, `FURL_WITHOUT_7ZIP=1` leaves everything to the library of Windows, and with `FURL_OLD_LIBRARY=1` that one can do no more than the one of Windows 10. `windows10` runs all of `formats` like that, every time. The test in `crates/furl-cli/tests/cli.rs` that starts a self-extracting archive needs `Furl.sfx` beside `target\sizes\furl.exe` and says so when it is
 not there.
 
-### What a test has to show
+### Test requirements
 
-**What has been packed is unpacked, to files as well, and compared byte by byte.** Neither "it was packed" nor the size of an archive says that anybody can open it. Furl 1.5.0 went out with a mistake that made archives nobody
+**Round-trip tests must extract files to disk and compare them byte for byte with the originals.** Neither "it was packed" nor the size of an archive proves that anyone can open it. Furl 1.5.0 shipped with a bug that made archives nobody
 could open, although hundreds of tests packed and unpacked: none of them had the same pictures in several places. So:
 
 - **New kinds of data also lie in several places, with other neighbours each time.** `a_folder()` and `with_relatives()` (`crates/furl-tests/src/relatives.rs`) make such folders: copies of which some files are gone, another head, no
@@ -71,7 +71,7 @@ could open, although hundreds of tests packed and unpacked: none of them had the
 - **What works by itself has to work together.** A declined link, a drive that is away and `--keep` were each tested, and together they lost the last copy of a file. Whatever has to do with which files get into an archive
   that keeps versions belongs into `links_and_all_else_together` in `tests/versions.rs`: it makes folders, links, hard links, copies, drives that come and go (also between the listing and the reading), two inputs of one name, ordinary archives that begin to keep versions, names that are left out, open files, listings that break off and cancelled jobs at random, and compares every version with
   what a simple walk through the folders finds. After changes there: `python tools/suite.py --only together --seeds 2-60`.
-  It cancels jobs after a time, so the same number can go another way when the PC is busy: what "went well alone" is repeated with many copies at once, and what has failed stands in the story that the test tells.
+  It cancels jobs after a time, so the same number can go another way when the PC is busy: what "went well alone" is repeated with many copies at once, and the test log lists the operations that led to the failure.
 - **Many contents, not only the usual ones.** Contents are made up by chance, but always the same by default, so tests that pass every day say nothing about a folder in thirty. Furl 1.5.0 to 1.5.2 could not take some versions
   out of an archive: 7 of 200 contents showed it, and nobody had tried them. Before a release, and after changes to versions, copies or what is packed in files: `python tools/suite.py --only versions --seeds 2-41` (six minutes), and the other
   groups with a few numbers. What fails says with which one, and `FURL_SEED=number` shows it again. That takes the same test program: machine code in the contents comes from the program itself, so another build has other contents. A test
@@ -94,7 +94,7 @@ cargo check -p furl-engine -p furl-cli -p furl-tests --features furl-tests/fuzz 
 tells within seconds whether it still compiles. The kernels are written in the instructions of x86-64. On ARM64 the same names stand for code of our own (`base/simd`), and the feature `portable` takes that on x86-64, too:
 `python tools/suite.py --features furl-engine/portable` runs all tests with it, which takes a quarter of an hour. Whoever changes `base/simd` does that. WSL shares the processors with Windows, so `tools/benchlock.py` is for `wsl.exe` as well.
 
-### Looking for a crash
+### Crash investigation
 
 What crashes only under `cdb` is no mistake of Furl: it mixes up AVX registers of new threads (docs/RESEARCH.md, "Looking for mistakes"). Look for it without a debugger, with `--guard`.
 

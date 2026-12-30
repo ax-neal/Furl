@@ -251,7 +251,7 @@ impl Drop for Undo {
 }
 /// What to say if the new state is not as it should be.
 pub fn mistake(path: &Path) -> Fault {
-    let what = "Furl or the disk has made a mistake: what was written cannot be read. It does not count, and does no harm to the archive.";
+    let what = crate::NOT_READ_BACK;
     Error::new(Errc::Io, what, path).into()
 }
 /// What nobody has read so far in a state that is going to count.
@@ -423,13 +423,14 @@ impl Lost {
     /// For people. `newest`: the number of the last version that is there, 0 if there is none.
     pub fn text(self, newest: u32) -> String {
         match self {
-            Lost::Damaged => format!("There is a newer version than number {newest}, but it is damaged."),
+            Lost::Damaged => format!("A newer version is damaged. The latest readable version is {newest}."),
             Lost::Unreadable => {
-                let before =
-                    if newest == 0 { String::new() } else { format!(", with version {newest} as the last one") };
+                let left = match newest {
+                    0 => "Furl is using the last readable data.".into(),
+                    n => format!("The latest readable version is {n}."),
+                };
                 format!(
-                    "The newest state of this archive cannot be read: either the power went off while it was written, or the file is damaged. \
-                     This is the state before it{before}."
+                    "Furl couldn't read the latest changes. The last save may have been interrupted, or the archive may be damaged. {left}"
                 )
             }
         }

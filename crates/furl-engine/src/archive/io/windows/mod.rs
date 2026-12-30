@@ -43,7 +43,7 @@ pub const IN_USE: [u32; 2] = [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION];
 pub const NAME_TOO_LONG: u32 = ERROR_FILENAME_EXCED_RANGE;
 pub const NO_SUCH_NAME: u32 = ERROR_INVALID_NAME;
 pub const NO_SUCH_FOLDER: u32 = ERROR_PATH_NOT_FOUND;
-pub const NOT_A_NAME: &str = "Windows does not take this name for a file.";
+pub const NOT_A_NAME: &str = "Windows doesn't allow this file name.";
 /// Whether links can be made of what archives say about them. Here only administrators may do that.
 pub const HAS_LINKS: bool = false;
 /// Folders have sizes and dates of their own for the files in them. They only follow when a file is closed, and only under the name by which it was open: not under its other names (hard links).

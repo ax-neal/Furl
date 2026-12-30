@@ -123,7 +123,7 @@ struct SettingsBody {
 impl SettingsBody {
     fn new(app: &Rc<App>) -> Rc<Self> {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as i32;
-        let note = t!("Adds Furl to their menus. The program that opens them stays the same.");
+        let note = t!("This won't change your default apps.");
         let body = Rc::new_cyclic(|me: &Weak<Self>| Self {
             base: Base::new(me),
             app: Rc::downgrade(app),
@@ -131,19 +131,19 @@ impl SettingsBody {
             theme: Segmented::new(words::of(THEME), &[t!("System"), t!("Light"), t!("Dark")]),
             compact: Switch::new(words::of(COMPACT), ""),
             language: Button::new("", Icon::Language, Look::Ghost),
-            level: Segmented::new(t!("Level for new archives"), &[t!("Fast"), t!("Balanced"), t!("Maximum")]),
+            level: Segmented::new(t!("Default compression level"), &[t!("Fast"), t!("Balanced"), t!("Maximum")]),
             ultra: Switch::new(words::of(ULTRA), ""),
             prove: Switch::new(words::of(PROVE), ""),
-            place: Segmented::new(t!("New archives go"), &[t!("Next to the files"), t!("In a folder")]),
+            place: Segmented::new(t!("Save new archives"), &[t!("Next to the files"), t!("In a folder")]),
             folder: TextField::new(t!("Folder for new archives"), t!("Choose a folder")),
             browse: Button::plain(t!("Browse")),
-            threads: Slider::new(t!("Processor cores to use"), 1, cores),
+            threads: Slider::new(t!("Number of CPU threads to use"), 1, cores),
             open: Switch::new(t!("Open .furl files with Furl"), ""),
             menu: Switch::new(t!("Show Furl in the right-click menu"), ""),
-            others: Switch::new(t!("Also for ZIP, 7z, RAR, TAR and others"), note),
+            others: Switch::new(t!("Include ZIP, 7z, RAR, TAR and other formats"), note),
             defaults: Button::new(t!("Default apps..."), Icon::None, Look::Ghost),
             close_after: Segmented::new(
-                t!("How long the small window of a job stays when it is done"),
+                t!("Close the progress window after a successful task"),
                 &["0 s", "1 s", "3 s", "5 s", t!("Never")],
             ),
             state: SmallPrint::new("", 0.0),
@@ -188,7 +188,7 @@ impl SettingsBody {
 
         self.add(self.compact.clone()).set_tag("compact");
         self.compact.set_on(s.compact);
-        self.compact.set_tooltip(t!("Everything is a little smaller in all windows, so that more fits into them"));
+        self.compact.set_tooltip(t!("Reduce spacing to fit more on screen"));
         self.compact.on_change.set_with(when_told(&self.app, |app: &App, &on: &bool| {
             let theme = app.settings.borrow().theme;
             app.choose_look(theme, on);
@@ -208,7 +208,7 @@ impl SettingsBody {
         }));
 
         self.add(self.ultra.clone()).set_tag("offer-ultra");
-        self.ultra.set_tooltip(t!("Makes text smaller still. Slow, also for whoever unpacks it."));
+        self.ultra.set_tooltip(t!("Makes archives smaller still, but they take longer to create and extract"));
         self.ultra.show(OFFERS_ULTRA);
         self.ultra.set_on(s.ultra);
         self.ultra.on_change.set_with(when_told(&self.app, |app: &App, &on: &bool| app.offer_ultra(on)));
@@ -262,18 +262,18 @@ impl SettingsBody {
             switch.on_change.set_with(when_told(me, |body: &Self, _: &bool| body.explorer_changed()));
         }
         if app.host().explorer_is_shared() {
-            self.open.set_tooltip(t!("For everybody who uses this PC. Windows asks for permission."));
-            self.menu.set_tooltip(t!("For everybody who uses this PC. Windows asks for permission."));
+            self.open.set_tooltip(t!("This affects everyone who uses this PC. Windows will ask for permission."));
+            self.menu.set_tooltip(t!("This affects everyone who uses this PC. Windows will ask for permission."));
         }
         self.show_explorer(app, false);
         self.add(self.defaults.clone()).set_tag("default-apps");
-        self.defaults.set_tooltip(t!("Windows only lets you say yourself what opens ZIP, 7z, RAR and others"));
+        self.defaults.set_tooltip(t!("Choose which app opens ZIP, 7z, RAR and other archives in Windows Settings"));
         self.defaults.on_click(when(&self.app, |app: &App| {
             app.host().open_page(default_apps_page(app.host().explorer_is_shared()))
         }));
         self.defaults.show(app.host().explorer_is_shared());
         self.add(self.close_after.clone()).set_tag("close-after");
-        self.close_after.set_tooltip(t!("The window for jobs from the right-click menu, when everything went well"));
+        self.close_after.set_tooltip(t!("Applies to successful tasks started from the right-click menu"));
         let after = |s: &Option<u32>| s.map_or(u32::MAX, |s| s);
         let i = CLOSE_AFTER.iter().rposition(|c| after(c) <= after(&s.close_after)).unwrap_or(0);
         self.close_after.select(i);
@@ -338,7 +338,11 @@ impl SettingsBody {
             }
         }
         self.others.enable(now.open || now.menu);
-        self.others.set_tooltip(if self.others.enabled() { "" } else { t!("Turn on one of the two above first") });
+        self.others.set_tooltip(if self.others.enabled() {
+            ""
+        } else {
+            t!("Turn on “Open .furl files with Furl” or “Show Furl in the right-click menu” first")
+        });
     }
 }
 impl Widget for SettingsBody {
@@ -472,7 +476,7 @@ impl Widget for SettingsBody {
         r.cut_top(self.folder_height(), 0.0);
         rule(p.packing, r.y);
         let (used, cores) = (self.threads.get(), self.cores);
-        let w = name(r, t!("Processor use"));
+        let w = name(r, t!("CPU threads"));
         let threads = if used >= cores { t!("all {} threads", cores) } else { t!("{} of {} threads", used, cores) };
         c.text(rect(r.x + PAD + w + 10.0, r.y, 160.0 * c.room(), r.h), &threads, Type::Row.tabular(), c[Tok::Text2]);
 
@@ -497,7 +501,7 @@ pub fn settings_sheet(app: &Rc<App>) -> Rc<Dialog> {
     scroll.set_bleed(16.0); // the bar lives in the sheet's margin
     scroll.set_content(SettingsBody::new(app));
     sheet.add_button(t!("Done"), Look::Accent, || {}).set_tag("ok");
-    let credit = t!("Opens RAR, 7z and others with the library of 7-Zip (GNU LGPL, 7-zip.org).");
+    let credit = t!("Furl uses 7-Zip to open RAR, 7z and other formats (GNU LGPL, 7-zip.org).");
     sheet.set_corner(SmallPrint::new(credit, 16.0));
     sheet
 }

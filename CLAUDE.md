@@ -96,13 +96,15 @@ The dev profile is too slow for the codecs. TEMP has to lie on an ordinary disk.
 | look, words or behaviour of the app | `docs/DESIGN.md` |
 | how things fit together, or a rule | the `CLAUDE.md` of that folder |
 
-**Write the way people talk.** This goes for everything that others read on GitHub: changelog, release notes, issues, pull requests, replies and commit messages.
+**Write the way people talk.** This goes for the app, its messages and everything that others read on GitHub: changelog, release notes, documents, issues, pull requests, replies and commit messages.
 
-- Short, common phrases: "Fixed a crash when ...", "You can now ...", "Added ...", "Opening large archives is 4x faster".
-- Say what it means for the reader and stop. No history, no inner workings, no names from the code, no explanation of why it was hard.
-- Use the usual word (settings, attachment, compression level), not a description of the thing. Avoid "whoever", "somebody", "what is there already", "it no longer does".
+- **Keep friendly wording when it's already clear.** "Give the archive a name" is better than "Enter an archive name". Change a sentence when it leaves a question open, uses an unfamiliar term or hides a consequence, not to make it shorter or more official.
+- **Say which file, folder, archive or version you mean.** Words like "it", "this" and "the rest" often make the reader stop.
+- **Before something is deleted or replaced, say what.** After a failure, say what worked, what didn't and what people can do next. Never invent a cause or a promise.
+- Use the words people know and search for, such as "self-extracting archive" and "settings". Always keep **furl** and **unfurl** as the app's verbs, and show their result the first time: files go into an archive when you furl them, and into a folder when you unfurl them.
+- In changelogs, issues and replies, say what it means for the reader and stop. No history, no inner workings, no names from the code.
 - Numbers the usual way: 7%, 4x faster, 1.5 GB.
-- Read it aloud. If nobody would say it like that, rewrite it.
+- Read it aloud. If nobody would say it like that, rewrite it. If the original reads better, keep it.
 
 | Not like this | Like this |
 |---|---|

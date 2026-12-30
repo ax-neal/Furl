@@ -626,7 +626,7 @@ impl Work<'_> {
     /// The archive, if it is there, and which file that is. From here on nobody else can add a version.
     fn open(&self) -> Res<(Option<Container>, Original)> {
         let target = self.target;
-        let only_own = "Only archives of Furl's own kind can keep versions.";
+        let only_own = "Only .furl archives support version history.";
         let file = match File::open_to_change(target, false) {
             Ok(file) => file,
             Err(e) if e.code == Errc::NotFound && !matches!(self.what, What::Changes(_)) => {
@@ -642,7 +642,7 @@ impl Work<'_> {
             e => e,
         })?;
         if c.start != 0 {
-            return Err(refused("An archive that unpacks itself cannot keep versions.", target));
+            return Err(refused("Self-extracting archives can't store multiple versions.", target));
         }
         let adds = !matches!(self.what, What::Changes(request) if request.add.is_empty());
         refuse_password(&c, self.options, adds)?;
@@ -848,8 +848,7 @@ impl Work<'_> {
         // an ordinary archive becomes the first version of one that keeps them
         let book = there.as_ref().and_then(|c| c.book.as_ref());
         if book.is_some_and(|b| b.lost.is_some()) {
-            let why =
-                "The newest state in there could not be read. The new version takes its place, and all others stay.";
+            let why = "Furl couldn't read the last changes to this archive. The new version replaces those changes. Earlier versions are unchanged.";
             stats.skipped.push(Skipped { path: target.into(), reason: Error::new(Errc::Unsupported, why, target) });
             stats.stale = Some(target.into());
         }

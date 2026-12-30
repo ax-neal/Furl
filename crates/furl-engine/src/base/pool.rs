@@ -36,7 +36,7 @@ fn fault_of(why: Box<dyn Any + Send>) -> Fault {
     }
     let what = why.downcast_ref::<&str>().map(|s| s.to_string());
     let what = what.or_else(|| why.downcast_ref::<String>().cloned()).unwrap_or_default();
-    Fault::from(Error { code: Errc::Io, detail: format!("Furl has made a mistake: {what}"), ..Default::default() })
+    Fault::from(Error { code: Errc::Io, detail: format!("{}: {what}", crate::INTERNAL_ERROR), ..Default::default() })
 }
 
 /// Calls f() and turns all that can go wrong in it into a `Fault`: no memory, a disk that fails while a file is

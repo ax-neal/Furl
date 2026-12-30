@@ -1,6 +1,6 @@
 # Benchmarks with data that everybody can fetch
 
-14 public collections, 3.7 GB in 17,179 files. Others have chosen what is in them, not we.
+14 public datasets, 3.7 GB in 17,179 files. Others have chosen what is in them, not we.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">

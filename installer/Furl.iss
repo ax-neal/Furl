@@ -81,8 +81,8 @@ VersionInfoProductVersion={#AppVersion}
 [Tasks]
 Name: "menu"; Description: "Add Furl to the right-click menu of files, folders and archives"; GroupDescription: "Explorer:"
 Name: "open"; Description: "Open .furl files with Furl"; GroupDescription: "Explorer:"
-Name: "others"; Description: "Offer Furl for ZIP, 7z, RAR and other archives, too"; GroupDescription: "Explorer:"
-Name: "path"; Description: "Make the furl command available in the command line (PATH)"; GroupDescription: "More:"
+Name: "others"; Description: "Offer Furl for ZIP, 7z, RAR and other archive formats"; GroupDescription: "Explorer:"
+Name: "path"; Description: "Add the furl command to PATH"; GroupDescription: "More:"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "More:"; Flags: unchecked
 
 [Files]
@@ -108,7 +108,7 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#ExeNa
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
-Filename: "ms-settings:defaultapps?registeredAppMachine={#AppName}"; Description: "Choose which archives always open with Furl (settings of Windows)"; Flags: shellexec nowait postinstall skipifsilent unchecked runasoriginaluser; Tasks: open
+Filename: "ms-settings:defaultapps?registeredAppMachine={#AppName}"; Description: "Choose which archive types open with Furl in Windows Settings"; Flags: shellexec nowait postinstall skipifsilent unchecked runasoriginaluser; Tasks: open
 #endif
 
 [UninstallRun]

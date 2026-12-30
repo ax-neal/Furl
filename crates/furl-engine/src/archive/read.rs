@@ -580,7 +580,7 @@ pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request,
         }
         // nobody writes to holes, so a file that lies over one never gets complete
         if s.left.load(Ordering::Relaxed) != 0 {
-            return Err(Error::new(Errc::Corrupt, "A part of the content is missing.", path).into());
+            return Err(Error::new(Errc::Corrupt, "Some file data is missing.", path).into());
         }
     }
     Ok(())

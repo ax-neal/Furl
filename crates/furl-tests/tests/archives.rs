@@ -274,7 +274,7 @@ fn a_password_for_an_archive_without_one() {
         let before = load(&archive);
         for r in [change(&archive, &add, &locked).map(|_| ()), take(&archive, &locked)] {
             let e = fails(r, Errc::InvalidArgument, &what);
-            assert!(e.to_string().contains("has no password"), "{what}: {e}");
+            assert!(e.to_string().contains("isn't encrypted"), "{what}: {e}");
             assert!(load(&archive) == before, "{what}: it was changed");
         }
         // where nothing is added a password that is not needed does no harm, as when somebody opens the archive
@@ -3898,7 +3898,8 @@ fn where_no_open_file_is_replaced() {
                     for i in 0..3 {
                         // Somebody else can come in just when Furl lets go of it, and then it hears of that in the end.
                         while let Err(e) = add(format!("{t} {i}.txt")) {
-                            let is_told = e.os_code == IN_USE[0] || e.to_string().contains("in the meantime");
+                            let is_told =
+                                e.os_code == IN_USE[0] || e.to_string().contains("changed while Furl was working");
                             assert!(is_told, "{name}: {e}");
                         }
                     }
@@ -3968,7 +3969,10 @@ fn several_make_the_same_archive() {
             done.filter_map(|(i, r)| match r {
                 Ok(_) => Some(i),
                 Err(e) => {
-                    assert!(e.to_string().contains("in the meantime") || e.code == Errc::AlreadyExists, "{e}");
+                    assert!(
+                        e.to_string().contains("changed while Furl was working") || e.code == Errc::AlreadyExists,
+                        "{e}"
+                    );
                     None
                 }
             })
@@ -4044,7 +4048,7 @@ fn an_archive_that_others_change_meanwhile() {
     let is_told = |archive: &Path, (r, done): (Result<Stats>, bool), what: &str| {
         assert!(done, "{what}: it was too quick");
         let e = fails(r, Errc::InvalidArgument, what);
-        assert!(e.to_string().contains("in the meantime"), "{what}: {e}");
+        assert!(e.to_string().contains("changed while Furl was working"), "{what}: {e}");
         assert!(load(archive) == load(s.join("theirs")), "{what}: what somebody else has made is gone");
         let left: Vec<_> = fs::read_dir(s.path()).unwrap().map(|x| x.unwrap().file_name()).collect();
         assert!(!left.iter().any(|x| x.to_string_lossy().ends_with(".tmp")), "{what}: {left:?}");

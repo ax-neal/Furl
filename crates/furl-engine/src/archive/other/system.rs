@@ -139,7 +139,7 @@ fn read_list(
                     item.size = a.sizes[content as usize];
                 }
                 None => {
-                    let detail = "This is another name of a file that is not in the archive.";
+                    let detail = "The file this hard link refers to is missing from the archive.";
                     let missing = Error::new(Errc::Unsupported, detail, "");
                     a.links.insert(entry, if first.is_some() { link_error() } else { missing });
                 }
@@ -277,7 +277,7 @@ impl LibraryArchive {
                     if data.iter().all(|&b| b == 0) {
                         return Ok(true);
                     }
-                    return Err(refuse("Something follows behind the end of this archive, so it cannot be changed."));
+                    return Err(refuse("Furl can't edit this archive because it contains extra data at the end."));
                 }
                 let up_to = |end: u64| (end - at).min(data.len() as u64) as usize;
                 let mut n = up_to(self.begins[e + 1]);
@@ -295,7 +295,7 @@ impl LibraryArchive {
                         let global = kind == b'g';
                         if global && after_global {
                             // not everybody takes two of them for the same entry
-                            return Err(refuse("This archive cannot be changed in this way."));
+                            return Err(refuse("Furl can't make this change to the archive."));
                         }
                         keep = global || stays[e];
                         if keep {

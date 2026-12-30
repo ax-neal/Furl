@@ -173,7 +173,7 @@ def graphs(n):
     ways = {**{f"{k} thread" + "s" * (k != "1"): x for k, x in n.threads.items()}, f"All {n.cores * 2}": n.public}
     with_threads = lambda what: [(c, c.startswith("Furl"), [mean(tool(x, s, name)[what][0] / x[s]["bytes"] for s in few) * 1e8 for x in ways.values()]) for name, c in ((BALANCED, "Furl Balanced"), (ZSTD, "zstd"), (REFERENCE, "7-Zip Ultra"))]
     memory = [(c, c.startswith("Furl"), [mean(tool(n.public, s, name)["memory"][i] for s in n.public) for i in (0, 1)]) for name, c in MAIN if n.has(n.public, name)]
-    fit = [(what, n.sizes(results, sets, of_own)) for what, results, sets in ((f"{len(MADE_WITH)} sets that it was made with", n.own, MADE_WITH), (f"{len(CONFIRMED + LATER)} other sets of ours", n.own, CONFIRMED + LATER), (f"{len(n.public)} public collections", n.public, n.public))]
+    fit = [(what, n.sizes(results, sets, of_own)) for what, results, sets in ((f"{len(MADE_WITH)} sets that it was made with", n.own, MADE_WITH), (f"{len(CONFIRMED + LATER)} other sets of ours", n.own, CONFIRMED + LATER), (f"{len(n.public)} public datasets", n.public, n.public))]
     three = [("Size", "MB"), ("Time to pack", "s"), ("Time to unpack", "s")]
     # what else it takes, for a gigabyte of each set
     more = [(c, c.startswith("Furl"), [mean(t["cpu"] / x["bytes"] for t, x in all_) * 1e9, *(mean(t["memory"][i] for t, _ in all_) for i in (0, 1))])
@@ -201,16 +201,16 @@ def graphs(n):
         "cores-pack": lambda t: chart.both_sides(t, "Packing on 8, 12 and 16 cores", "Time of Balanced against zstd", of_cores(0), ["8 cores", "12 cores", "16 cores"], heads=("Furl is quicker", "zstd is quicker")),
         "cores-unpack": lambda t: chart.both_sides(t, "Unpacking on 8, 12 and 16 cores", "Time of Balanced against zstd", of_cores(1), ["8 cores", "12 cores", "16 cores"], heads=("Furl is quicker", "zstd is quicker")),
         "formats": lambda t: chart.beside(t, "ZIP, 7z and TAR made by Furl", "The 212 MB of Silesia, version 1.5", [("Size", "MB"), ("Time to pack", "s"), ("Time to test", "s")], formats),
-        "programs-more": lambda t: chart.beside(t, "Processor time and memory", f"For 1 GB, average of {len(n.public)} public collections", [("Processor time to pack", "s"), ("Memory to pack", "MB"), ("Memory to unpack", "MB")], more),
-        "overview": lambda t: chart.beside(t, "What becomes of 1 GB", f"Average of {len(n.public)} public collections that Furl was not made with", three, n.programs(MAIN)),
+        "programs-more": lambda t: chart.beside(t, "Processor time and memory", f"For 1 GB, average of {len(n.public)} public datasets", [("Processor time to pack", "s"), ("Memory to pack", "MB"), ("Memory to unpack", "MB")], more),
+        "overview": lambda t: chart.beside(t, "Archive size and time per 1 GB", f"Average of {len(n.public)} public datasets that Furl was not made with", three, n.programs(MAIN)),
         "kinds": lambda t: chart.both_sides(t, title, f"Furl at Balanced, {count} kinds of files", n.groups([LEVELS[1]]), ["Balanced"]),
         "kinds-levels": lambda t: chart.both_sides(t, title, f"{count} kinds of files, in {len(n.kinds)} folders", n.groups(of_kinds), called(of_kinds)),
-        "public": lambda t: chart.both_sides(t, title, f"{len(n.public)} public collections", collections, called(after)),
-        "programs": lambda t: chart.beside(t, "All programs", f"What becomes of 1 GB, average of {len(n.public)} public collections, smallest archive first", three, sorted(n.programs(ALL_PROGRAMS), key=lambda row: row[2][0])),
-        "memory": lambda t: chart.beside(t, "How much memory it takes", f"Average of {len(n.public)} public collections", [("To pack", "MB"), ("To unpack", "MB")], memory),
-        "threads-pack": lambda t: chart.beside(t, "Packing with few threads", f"Seconds for 100 MB, average of {len(few)} public collections", [(w, "s") for w in ways], with_threads("pack")),
-        "threads-unpack": lambda t: chart.beside(t, "Unpacking with few threads", f"Seconds for 100 MB, average of {len(few)} public collections", [(w, "s") for w in ways], with_threads("unpack")),
-        "fit": lambda t: chart.both_sides(t, "Data that Furl was made with, and other data", "Size against 7-Zip Ultra", fit, called(of_own)),
+        "public": lambda t: chart.both_sides(t, title, f"{len(n.public)} public datasets", collections, called(after)),
+        "programs": lambda t: chart.beside(t, "All programs", f"Archive size and time per 1 GB, average of {len(n.public)} public datasets, smallest archive first", three, sorted(n.programs(ALL_PROGRAMS), key=lambda row: row[2][0])),
+        "memory": lambda t: chart.beside(t, "Memory usage", f"Average of {len(n.public)} public datasets", [("To pack", "MB"), ("To unpack", "MB")], memory),
+        "threads-pack": lambda t: chart.beside(t, "Compression with fewer threads", f"Seconds for 100 MB, average of {len(few)} public datasets", [(w, "s") for w in ways], with_threads("pack")),
+        "threads-unpack": lambda t: chart.beside(t, "Extraction with fewer threads", f"Seconds for 100 MB, average of {len(few)} public datasets", [(w, "s") for w in ways], with_threads("unpack")),
+        "fit": lambda t: chart.both_sides(t, "Data used during development, and other data", "Size against 7-Zip Ultra", fit, called(of_own)),
     }
 
 
@@ -228,11 +228,11 @@ def in_words(n):
     size = lambda name, other: n.against(n.public, n.public, name, other) - 1
     quick = lambda name, what: f"{1 / n.against(n.public, n.public, name, REFERENCE, what):.0f}"
     both = all(n.against(n.public, n.public, "Furl -1", ZSTD, what) < 1 for what in (pack, unpack))
-    lines = [f"- **Balanced** (default): {than(size(BALANCED, REFERENCE))} than 7-Zip Ultra. Packs {quick(BALANCED, pack)}x faster and unpacks {quick(BALANCED, unpack)}x faster.",
-             f"- **Maximum:** {than(size('Furl -3', REFERENCE))} than 7-Zip Ultra. Packs {quick('Furl -3', pack)}x faster.",
-             f"- **Fast:** {than(size('Furl -1', ZSTD))} than zstd" + (", and faster both ways." if both else ".")]
+    lines = [f"In our tests across {len(n.public)} public datasets, **Balanced**, the default setting, produced archives {than(size(BALANCED, REFERENCE))} than 7-Zip Ultra on average. Furl compressed the files {quick(BALANCED, pack)}x as fast and extracted them {quick(BALANCED, unpack)}x as fast.\n",
+             "- **Fast** " + ("compressed and extracted files faster than zstd and " if both else "") + f"produced archives {than(size('Furl -1', ZSTD))} than zstd.",
+             f"- **Maximum** produced archives {than(size('Furl -3', REFERENCE))} than 7-Zip Ultra and compressed files {quick('Furl -3', pack)}x as fast."]
     if n.has(n.public, "Furl -4"):
-        lines.append(f"- **Ultra** (optional): {than(size('Furl -4', REFERENCE))} than 7-Zip Ultra, but slower, also to unpack.")
+        lines.append(f"- **Ultra** produced the smallest archives, {than(size('Furl -4', REFERENCE))} than 7-Zip Ultra. Compression and extraction both took longer than with Maximum. Ultra is experimental and off by default.")
     return "\n".join(lines)
 
 
@@ -319,7 +319,7 @@ def public_page(n, pictures):
     data += [f"| {s} | {n.about[s]['what']} | {n.about[s]['files']:,} | {n.about[s]['bytes']:,} | [{n.about[s]['by']}]({n.about[s]['page']}) | {n.about[s]['terms']} |" for s in results]
     return f"""# Benchmarks with data that everybody can fetch
 
-{len(results)} public collections, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files. Others have chosen what is in them, not we.
+{len(results)} public datasets, {sum(x['bytes'] for x in results.values()) / 1e9:.1f} GB in {sum(x['files'] for x in results.values()):,} files. Others have chosen what is in them, not we.
 
 {pictures['public']}
 
@@ -396,7 +396,7 @@ Balanced makes {better('Furl -2', n.more)} of them smaller than 7-Zip Ultra, Max
 Balanced makes {better('Furl -2')} of them smaller than 7-Zip Ultra, Maximum {better('Furl -3')}. What we do about the others stands on the [dream sheet](DREAM-SHEET.md).
 
 **Nobody could have made Furl for these files.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files, after the methods of Furl 1.5 had been released. Most folders have a megabyte or two; in a large folder more repeats, and that is where Furl gains most.
-The files belong to others, so they cannot be published. For numbers that you can check there are the [public collections](BENCHMARKS-PUBLIC.md).
+The files belong to others, so they cannot be published. For numbers that you can check there are the [public datasets](BENCHMARKS-PUBLIC.md).
 
 ## Every kind
 

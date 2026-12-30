@@ -12,9 +12,9 @@ What's new in each version. The app shows these lines when it offers an update.
 
 ### Important
 
-- New compression level: **Ultra**, for the smallest archives. Compared to Maximum, source code gets another 10–12% smaller, large programs 5–9% and books 2–4%. The catch: extracting takes up to 8x as long. Turn it on in the settings, or use `-4` on the command line.
-- Archives made with 1.6 need Furl 1.6 or newer. Older archives still open as before.
-- If an archive holds versions of two folders with the same name, the next update reads all their files again. This repairs mix-ups that Furl 1.5.6 and earlier could cause.
+- New compression level: **Ultra**, for the smallest archives. Compared to Maximum, source code gets another 10–12% smaller, large programs 5–9% and books 2–4%. The catch: extracting takes up to 8x as long. Turn it on in the settings, or use `-4` on the command line. Ultra is new, so test important archives after you create them.
+- Archives made with 1.6 need Furl 1.6 or newer. Older archives still open. Adding a version to an older archive upgrades its format, so you'll need Furl 1.6 or newer to open it afterward.
+- If an archive from Furl 1.5.7 or earlier holds versions of two folders with the same name, Furl rereads both folders the next time you save a version. This repairs file mix-ups that Furl 1.5.6 and earlier could cause.
 
 ### Improved
 
@@ -23,8 +23,8 @@ What's new in each version. The app shows these lines when it offers an update.
 - GIFs are 25–33% smaller, and mailboxes full of attachments 20–33% (Balanced and above).
 - Programs with lots of icons pack much faster: Notepad++ in a tenth of the time.
 - Maximum is up to 15% faster on large folders and uses up to a third less memory.
-- Folders with thousands of small files extract up to 12% faster, and archives with very many files open a third faster.
-- Archives with versions can now survive damage to their first few bytes.
+- Folders with thousands of small files extract up to 12% faster, and archives with very many files open in a third less time.
+- Archives with versions can still be opened if their first 64 bytes are damaged.
 - Furl now notices if someone tampered with the header of a password-protected archive.
 - Furl can now open 7z archives that use Zstandard.
 - New Linux package for ARM64.

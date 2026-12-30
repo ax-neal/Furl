@@ -276,7 +276,7 @@ pub fn decode(c: &Container, items: &[Item], chained: bool, request: Request) ->
     let size = |i: u32| items[i as usize].size;
     let is_open = |i: &u32| !items[*i as usize].folder && size(*i) != 0 && !watch.is_closed(*i);
     let why = || {
-        let detail = "The archive is damaged in a place that this file needs.";
+        let detail = "Part of the archive needed to extract this file is damaged.";
         Error { path: c.file.path().to_path_buf(), ..Error::new(Errc::Corrupt, detail, "") }
     };
     let refuse = |i: u32| {

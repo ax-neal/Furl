@@ -48,12 +48,12 @@ both when packing and when unpacking.
 A new archive is written to a temporary file and renamed when it is complete, so there is never a half-written one. The same goes for an archive that
 is changed, unless it keeps versions.
 
-**Which Furl.** The three bytes behind the flags are for people, and for a later Furl that knows of a mistake of an earlier one. They are no reason to refuse an archive, whatever they are. In archives that keep versions the header says who has written it, and its copy on each page who has written that page.
+**Writer version.** The three bytes after the flags identify the Furl version that wrote the header. They are there for people, and for later versions that know of a bug in an earlier one. Readers must accept any value in these bytes. In archives that keep versions the header says who has written it, and its copy on each page who has written that page.
 
 **Versions.** Furl reads all versions and writes the latest one, 5, from 1.6 on; 1.5 writes version 4. Older versions of Furl say that such an archive was made by a newer one. Up to 1.4 an archive had the first version that could say all there was to say: version 2 (Furl 1.3) as soon as a
 group copied something from another one, which takes more than one group, so more than 256 MB of files; it lists copies in
 another order, allows larger groups, and packs long metadata in parts. Version 3 (Furl 1.4) as soon as something that
-was packed in a file had been opened, see "Streams that are made again". Everything else is the same in these three.
+was packed in a file had been opened, see "Reconstructing compressed streams". Everything else is the same in these three.
 
 Version 4 has all that version 3 has, and in front of the position of its payload every group has a byte that says for which *vintage* of the codecs
 its blocks were made: 0 for those of Furl up to 1.4, 1 for those of 1.5, 2 for the current ones (from version 5 on). Behind the size of its payload stands how many cuts that has: none but in
@@ -84,10 +84,10 @@ What something is and where it belongs is authenticated along with it, so nothin
 
 "The header" is its first 56 bytes without the checksum of the index, so six numbers. Nobody can change it without the password then, or say that the index lies elsewhere. An update keeps old groups as they are, so for
 blocks it is the vintage of their group that counts, 2 or an older one. A page of version 4 has zeros where later ones have the copy, and can still be the one that counts when the header says 5 already. The copy on an encrypted page has to be the
-header of the archive, but its version may be a lower one, or on a page with the count 0 a higher one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it, and the other one counts, see "Archives that keep versions".
+header of the archive, but its version may be a lower one, or on a page with the count 0 a higher one, and it says which Furl has written this page, not the header. If a page has the right checksum and cannot be opened, or has another copy, somebody has changed it, and the other one counts, see "Versioned archives".
 What none of this prevents: whoever has a copy of an earlier state of an archive can put that back as a whole, and the same goes for a copy that somebody else has gone on with. Nothing in the file tells.
 
-**Archives that unpack themselves** (`archive/program.rs`, usually called "name.furl.exe") are a program with an archive behind it:
+**Self-extracting archives** (`archive/program.rs`, usually called "name.furl.exe") contain a Windows program, optional settings and the archive data, in that order:
 
 | | |
 |---|---|
@@ -164,7 +164,7 @@ blocks of the same lane that copy from it, directly or by way of others; all pie
 of it stands in the index, but for what LZ blocks need of each other, which only decoding them tells. Stored bytes do not need each other, so in such a block the checksums of the files tell which of them are good, unless it is encrypted.
 Every file that has none of the lost bytes comes out whole, and its own checksum says so.
 
-## Archives that keep versions
+## Versioned archives
 
 `archive/ledger.rs`, `archive/older.rs`; from version 4 on
 
@@ -359,7 +359,7 @@ instructions it has. If a piece has both this and operands, the operands were ta
 codes displacements, immediates and jump targets with models that know the instruction. The tables linkers add (exception
 table, relocations, ...) get their own models.
 
-## Streams that are made again
+## Reconstructing compressed streams
 
 `archive/opened.rs`, `codec/replay`; from version 3 on
 

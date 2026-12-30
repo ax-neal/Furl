@@ -153,7 +153,7 @@ impl Work<'_> {
         // nobody may be reading: what is there is going to move
         let c = Container::to_change(File::open_to_change(target, true)?, &self.options.password, self.stop)?;
         let Some(book) = c.book.as_deref() else {
-            return Err(refused("This archive does not keep versions.", target));
+            return Err(refused("This archive has no version history.", target));
         };
         if let Some(n) = numbers.iter().find(|n| book.find(Some(**n)).is_none()) {
             return Err(refused(&format!("There is no version {n} in this archive."), target));
@@ -161,7 +161,7 @@ impl Work<'_> {
         let stay: Vec<usize> =
             heap::gather((0..book.versions.len()).filter(|&k| !numbers.contains(&book.versions[k].about.number)));
         let Some(&last) = stay.last() else {
-            let why = "One version has to stay. To get rid of all of them, delete the archive.";
+            let why = "Keep at least one version. To remove all versions, delete the archive.";
             return Err(refused(why, target));
         };
         self.status.phase(Phase::Compressing);

@@ -75,7 +75,7 @@ pub type Missed = (Skipped, String);
 /// The link is there, what it leads to may not be.
 pub fn of_a_link(e: Error) -> Error {
     match e.code {
-        Errc::NotFound => Error { detail: "What this link leads to was not found.".into(), ..e },
+        Errc::NotFound => Error { detail: "Couldn't find the file or folder this link points to.".into(), ..e },
         _ => e,
     }
 }
@@ -167,7 +167,9 @@ impl<'a> Links<'a> {
             std::fs::canonicalize(path).map_err(problem)
         };
         let to = self.judge(real(link)?, &real(folder)?, link.file_name());
-        to.ok_or_else(|| Error::new(Errc::Unsupported, "This leads to a whole drive, which was left out.", link))
+        to.ok_or_else(|| {
+            Error::new(Errc::Unsupported, "Furl skipped this link because it points to an entire drive.", link)
+        })
     }
     /// `to`, `here`: where the link leads, and where it lies, as these are really called. None if that is a drive.
     fn judge(&self, to: PathBuf, here: &Path, leaf: Option<&OsStr>) -> Option<Lead> {
@@ -535,7 +537,7 @@ pub fn scan(
     for Later { path, name, to } in back {
         // any number of links can lead there, and each can have been found in several ways: to tell it once for every place is enough
         if !lock(&scan.entered).knows(&to, scan.links()) && told.insert(to) {
-            let why = "This link leads back to a folder that it lies in, and was not followed.";
+            let why = "Furl skipped this link because it points back to a folder that contains it.";
             missed.add((Skipped { reason: Error::new(Errc::Unsupported, why, &path), path }, name));
         }
     }

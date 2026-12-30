@@ -664,7 +664,7 @@ fn has_checksum(path: &Path, item: &Item, job: &Job) -> Res<bool> {
         && (item.size == 0 || hash_combine(&leaves, item.size) == item.checksum))
 }
 fn leads_away(path: &Path) -> Error {
-    Error::new(Errc::Unsupported, "A link that is there already leads to another place.", path)
+    Error::new(Errc::Unsupported, "An existing link points to a different location.", path)
 }
 
 #[derive(Default)]
@@ -1084,7 +1084,7 @@ impl Target for FileTarget<'_> {
             // until now it is a file
             if item.size == 0 || item.size > LONGEST_LINK {
                 place.discard();
-                return self.fail(i, Error::new(Errc::Corrupt, "This link leads nowhere.", o.place()));
+                return self.fail(i, Error::new(Errc::Corrupt, "This link has no valid target.", o.place()));
             }
             let mut to = heap::filled(0, item.size as usize);
             let done = place.file().read_at(0, &mut to);
@@ -1141,7 +1141,7 @@ impl Target for FileTarget<'_> {
     }
 }
 pub fn not_good(path: &Path) -> Error {
-    Error::new(Errc::Corrupt, "A checksum does not agree.", path)
+    Error::new(Errc::Corrupt, "Checksum mismatch.", path)
 }
 /// What is open by now was not finished: an error or a cancellation came between. Nothing half-written stays behind.
 impl Drop for FileTarget<'_> {

@@ -59,7 +59,7 @@ fn what_cannot_be_made() {
     same_files(&files_in(&to), &files_in(&s.join("in")), "extract");
     drop(a);
     let u = UpdateRequest { add: vec![s.join("in/a.txt").into()], ..Default::default() };
-    refused(change(&archive, &u, &CreateOptions::default()), "can only be read", "an old one");
+    refused(change(&archive, &u, &CreateOptions::default()), "is read-only", "an old one");
     assert!(load(&archive) == bytes, "it is not the same any more");
     // one of which nothing can be made
     save(s.join("bad.tar.zst"), &bytes[..7]);

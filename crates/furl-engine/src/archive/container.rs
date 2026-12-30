@@ -244,7 +244,7 @@ impl Container {
             return Ok(c);
         }
         if let Some(n) = which {
-            let detail = format!("There is no version {n}: this archive does not keep any.");
+            let detail = format!("Can't open version {n}. This archive has no version history.");
             return Err(Error::new(Errc::InvalidArgument, detail, path).into());
         }
         let index = read_index(&file, start, &header, cipher.as_deref(), true, stop)?;

@@ -942,8 +942,8 @@ impl App {
             }
             let next = self.draft.borrow().as_ref().is_some_and(|d| d.borrow().next_of.is_some());
             let text = match kind.creates() {
-                true if next => t!("Cancelled. The archive is as it was."),
-                true => t!("Cancelled. No archive was left behind."),
+                true if next => t!("Cancelled. The archive is unchanged."),
+                true => t!("Cancelled. No archive was created."),
                 false => t!("Cancelled"),
             };
             return self.ui.toast(text, Icon::None);
@@ -1222,7 +1222,7 @@ impl App {
         } else {
             t!("Replace {}?", format::plural(replaced as u64, "item", "items"))
         };
-        let note = t!("The archive already has something with that name in this folder.");
+        let note = t!("This folder in the archive already contains an item with that name.");
         let go = when(&self.me, move |app: &Self| app.change_archive(work.clone(), toast.clone()));
         confirm(&self.ui, &title, note, (t!("Replace"), Look::Accent), t!("Cancel"), go);
     }
@@ -1264,7 +1264,7 @@ impl App {
         let n = model.node(id);
         let Some(entry) = n.entry else { return };
         let Some(destination) = self.temporary_folder() else {
-            return self.ui.toast(t!("There is no room for temporary files."), Icon::Warning);
+            return self.ui.toast(t!("Not enough disk space for temporary files."), Icon::Warning);
         };
         const FAILURE: &str = "The file could not be opened";
         let name = model.name(id).to_string();
@@ -1278,7 +1278,7 @@ impl App {
             // Files from an archive that came from the internet are treated as from the internet themselves.
             set_web_mark(&file, &web_mark(&from));
             if !app.host().open_file(&file) {
-                app.ui.toast(t!("Windows has nothing to open {} with.", name_of(&file)), Icon::Warning);
+                app.ui.toast(t!("No app is set up to open {}.", name_of(&file)), Icon::Warning);
             }
         };
         self.start(JobPlan {
@@ -1443,7 +1443,7 @@ impl App {
         let s = self.update_status();
         match s.stage {
             _ if !trouble.is_empty() => trouble,
-            Stage::Failed if s.message.is_empty() => t!("That did not work. Try again later.").into(),
+            Stage::Failed if s.message.is_empty() => t!("The update failed. Try again later.").into(),
             Stage::Failed | Stage::Ready => words::of_any(&s.message),
             _ => String::new(),
         }
@@ -1693,8 +1693,8 @@ impl App {
             };
             let note = match c.kind {
                 JobKind::Create => t!("The unfinished archive will be removed."),
-                JobKind::Extract => t!("Files that are already extracted stay where they are."),
-                _ => t!("The archive stays as it was."),
+                JobKind::Extract => t!("Files already extracted will stay in the destination folder."),
+                _ => t!("The archive will stay unchanged."),
             };
             (title, note)
         };

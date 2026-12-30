@@ -1,12 +1,15 @@
 # Roadmap
 
-What Furl is to become, what is being worked on, and what was decided. What is new in each version stands in [CHANGELOG.md](../CHANGELOG.md), ideas for smaller archives on the [dream sheet](DREAM-SHEET.md), and what trials have shown in [RESEARCH.md](RESEARCH.md).
+Where Furl is going, what's being worked on, and what has been decided. For what's new in each version, see the [changelog](../CHANGELOG.md). Ideas for smaller archives are on the [dream sheet](DREAM-SHEET.md), and results of past trials in [RESEARCH.md](RESEARCH.md).
 
-**The goal:** one level, Balanced (`-2`, the default), that makes smaller archives than 7-Zip at its strongest and is no slower than zstd at its default. It is a direction for every decision, not a condition for being done.
+| Level | Goal |
+|---|---|
+| **Balanced** `-2`, the default | Smaller archives than 7-Zip Ultra, and no slower than zstd at its default. This is the main goal, and every decision is measured against it. |
+| **Fast** `-1` | Smaller archives than zstd at its default, and faster in both directions. |
+| **Maximum** `-3` | Much smaller archives than 7-Zip Ultra, still many times as fast. |
+| **Ultra** `-4` | The smallest archives, even when compressing and extracting take longer. Ultra stays opt-in. |
 
-**The other levels:** Fast (`-1`) always beats zstd at its default, in size and in both times. Maximum (`-3`) is much smaller than 7-Zip and still many times as quick. Ultra (`-4`) is as small as people have patience for, and nobody gets it without having asked for it.
-
-**How we work:** every kind of data counts, not the sum. What is chosen with some data is confirmed with other data. What does not help is left out, and its numbers are written down. Every archive that a released version has made can be opened for ever.
+**How we work:** every kind of data counts, not the total. What we choose with some data, we confirm with other data. What doesn't help is left out, and its numbers are written down. Every archive made by a released version will open forever.
 
 ## Now
 
@@ -16,12 +19,14 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 
 **Clear wording everywhere,** for 1.7 (the owner on 29 December, after a readability audit of 1.6.1):
 
-- [ ] Warnings say what will be overwritten or deleted, before it happens: replacing an archive that has versions, deleting versions, silent self-extraction
-- [ ] The question about links names what would be added, and who asks for it
-- [ ] After a problem, Furl says what was saved, what wasn't and what to do next
-- [ ] Natural English in the whole app, the messages of the engine, the command line and the installer
-- [ ] New README and user guide, in the order of what people want to do
-- [ ] Headings and terms that people search for in all other documents, and in the graphs
+- [x] Warnings say what will be overwritten or deleted, before it happens
+- [x] The question about links names what would be added
+- [x] After a problem, Furl says what was saved, what wasn't and what to do next
+- [x] Clearer texts in the app, the engine's messages, the command line and the installer. What already read well stayed, and so did "furl" and "unfurl"
+- [x] New README and user guide, in the order of what people want to do
+- [x] Headings and terms that people search for in the other documents and graphs
+- [ ] A full editing pass of [How Furl works](HOW-IT-WORKS.md), [the format](FORMAT.md) and [the development guide](DEVELOPMENT.md)
+- [ ] Somebody who speaks Chinese checks the changed texts ([#13](https://github.com/rockenrooster/Furl/issues/13))
 
 ## Next
 
@@ -78,12 +83,12 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - [ ] Repeat the public benchmark on a PC that has nothing of ours
 - [ ] Results of others, good and bad ones
 
-## Known gaps
+## Known limitations
 
 **Backups with several folders of the same name**
 
 - If one of them is away while files of the same name change again and again in the other one, at most twice as many old copies stay in the newest version as there are folders. The others are in earlier versions, which `--keep` leaves alone as long as that lasts.
-- A file that is replaced by one with the same name, size and date passes for unchanged. `--read-all` reads everything. The same goes for a new file in one folder that looks like that of another folder which is away. Version 6 of the format could note which folder each file came from.
+- If a file changes but its size and date stay the same, Furl can miss the change. Use `--read-all` to read every file again. The same goes for a new file in one folder that looks like that of another folder which is away. Version 6 of the format could note which folder each file came from.
 
 **Other programs that change something at just the wrong moment**
 
@@ -130,7 +135,7 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - A pull request that we solve in our own way stays open until its issue is fixed.
 - No code from projects without a licence that allows it, such as [CompressionAlgo](https://github.com/Dizzident/CompressionAlgo), whose ideas have led to Ultra.
 
-## For the owner
+## Open decisions
 
 - For how many cores is the goal meant? Balanced packs as quickly as zstd with 16 cores, but takes longer for most data with 12 or fewer ([numbers](BENCHMARKS.md)). More speed would cost size.
 - `furl.exe` alone, without the `7z.dll` that comes with it, takes the one of an installed 7-Zip. Version 22.01 crashes with some damaged ZIP files, and Furl with it. Is Furl to refuse old ones?

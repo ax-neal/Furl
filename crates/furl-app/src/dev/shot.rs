@@ -343,9 +343,9 @@ impl ControlsView {
             s.set_on(true);
             s
         });
-        row!(Checkbox::new("Do the same"));
+        row!(Checkbox::new("Do this for"));
         row!({
-            let c = Checkbox::new("Do the same");
+            let c = Checkbox::new("Do this for");
             c.set_on(true);
             c
         });

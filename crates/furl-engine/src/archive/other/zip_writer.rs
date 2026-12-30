@@ -334,7 +334,7 @@ impl<'a> ZipWriter<'a> {
             packer.finish(&mut |data| put(job, data))?;
         }
         if !job.large && (job.size >= FULL.into() || job.packed >= FULL.into()) {
-            let detail = "The file has become much larger while it was being packed.";
+            let detail = "The file grew too large during compression.";
             return leave_out(job, Error::new(Errc::Io, detail, &found.source));
         }
         Ok(())

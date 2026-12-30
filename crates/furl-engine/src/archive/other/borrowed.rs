@@ -44,7 +44,7 @@ pub fn open(
     let mut links = false;
     for x in &all {
         if x.size.is_none() && !x.folder && !x.link && !x.device {
-            let detail = "This archive does not say how large its files are.";
+            let detail = "This archive doesn't list file sizes.";
             return Err(Error::new(Errc::Unsupported, detail, path).into());
         }
         let size = if x.folder || x.link { 0 } else { x.size.unwrap_or(0) };

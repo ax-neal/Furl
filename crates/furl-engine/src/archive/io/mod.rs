@@ -65,12 +65,13 @@ pub fn about_the_name(e: Error) -> Error {
     };
     Error { code: Errc::InvalidArgument, detail: detail.into(), ..e }
 }
-const TOO_LONG: &str = "This name is too long for the disk.";
+const TOO_LONG: &str = "This file name is too long for the file system.";
 /// Of a file or folder, as every disk has it that people use.
 const LONGEST_NAME: usize = 255;
 
 /// Only on Linux, of what is in no disk. See `is_made_up` there.
-pub const MADE_UP: &str = "The system makes this up when somebody reads it and does not say how much it is, so nobody can tell whether all of it was read. It is not in the archive.";
+pub const MADE_UP: &str =
+    "Furl skipped this system file because its size is unknown, and Furl can't verify that it read the entire file.";
 
 /// Whether two paths lead to the same file or folder. False if one of them leads nowhere.
 pub fn same_file(a: &Path, b: &Path) -> bool {
@@ -300,7 +301,7 @@ thread_local!(static FLUSHED: core::cell::Cell<u32> = const { core::cell::Cell::
 
 /// It is another one than a moment ago.
 pub fn changed_meanwhile(path: &Path) -> Error {
-    let detail = "Somebody else has made or changed this archive in the meantime. It stays as it is now, without what was to go into it here. Try again.";
+    let detail = "The archive changed while Furl was working. Your changes weren't saved. Try again.";
     Error::new(Errc::InvalidArgument, detail, path)
 }
 /// What stands where an archive is going to be made or changed. Two jobs that change the same one at the same time both begin with what is there, and what one of them has added would be gone with the other.

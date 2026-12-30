@@ -692,7 +692,7 @@ fn apply_edits(path: &Path, entries: &mut Vec<Entry>) {
 // ---- the archive
 
 const DAMAGED_FILE: &str = "assets/audio/music/04 Fog signal.flac";
-const FOREIGN: &str = "This archive is packed with Brotli, which Furl does not support.";
+const FOREIGN: &str = "Furl doesn't support Brotli compression.";
 struct MockArchive {
     path: PathBuf,
     info: ArchiveInfo,
@@ -838,7 +838,7 @@ impl Archive for MockArchive {
                 let mut skip =
                     |code, why| skipped.push(Skipped { path: target.clone(), reason: error(code, why, &target, 0) });
                 if says(&self.path, "damaged") && e.path == DAMAGED_FILE {
-                    skip(Errc::Corrupt, "A checksum does not agree.");
+                    skip(Errc::Corrupt, "Checksum mismatch.");
                 }
                 if says(&self.path, "foreign") && e.size != 0 {
                     skip(Errc::Unsupported, FOREIGN);
@@ -918,7 +918,8 @@ impl Archive for MockArchive {
         }
         let mut skipped = Vec::new();
         if says(&self.path, "damaged") {
-            let reason = error(Errc::Corrupt, "The archive is damaged in a place that this file needs.", &self.path, 0);
+            let reason =
+                error(Errc::Corrupt, "Part of the archive needed to extract this file is damaged.", &self.path, 0);
             skipped.push(Skipped { path: DAMAGED_FILE.into(), reason });
         }
         if says(&self.path, "foreign") {
@@ -963,7 +964,7 @@ pub fn open(path: &Path, password: &str, version: Option<u32>, _: &StopToken) ->
             return failed(Errc::Corrupt, why, path, 0);
         }
         "strange" => {
-            return failed(Errc::Unsupported, "This archive uses a method that Furl does not support.", path, 0);
+            return failed(Errc::Unsupported, "Furl doesn't support this archive's compression method.", path, 0);
         }
         _ => {}
     }

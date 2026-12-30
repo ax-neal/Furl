@@ -1031,7 +1031,7 @@ fn torn_writes() {
                     of(bytes) != of(&before) && of(bytes) != of(&after)
                 });
                 assert_eq!(a.info().damaged, is_torn, "{what}: {}", a.info().flaw);
-                assert_eq!(a.info().flaw.contains("newest state"), is_torn, "{what}: {}", a.info().flaw);
+                assert_eq!(a.info().flaw.contains("latest changes"), is_torn, "{what}: {}", a.info().flaw);
                 assert_eq!(a.check().is_err(), is_torn, "{what}: test");
                 drop(a);
                 is_as_it_was(&s, &bad, *n, password, &trees[*n as usize - 1], what);
@@ -1278,7 +1278,7 @@ fn versions_on_a_disk_that_is_away_for_a_moment() {
                     is_as_it_was(&s, &archive, past.lists.len() as u32 + 1, "", &past.last, &what);
                 }
                 if let Err(e) = &r {
-                    assert!(!e.detail.contains("Furl has made a mistake"), "{what}: {e:?}");
+                    assert!(!e.is_internal(), "{what}: {e:?}");
                 }
                 if r.is_ok() { &worked } else { &failed }.fetch_add(1, Relaxed);
                 remove_all(archive.parent().unwrap()).unwrap();
@@ -1454,7 +1454,7 @@ fn a_list_that_is_wrong_about_a_packed_file() {
     for less in [size - 9, size / 2, 100] {
         with_size(less);
         let e = fails(drop_versions(&archive, &[1], &options), Errc::Corrupt, &format!("{less} of {size} bytes"));
-        assert!(!e.to_string().contains("mistake") && there() == 2, "{less} of {size} bytes: {e}");
+        assert!(!e.is_internal() && there() == 2, "{less} of {size} bytes: {e}");
     }
 }
 
@@ -1480,7 +1480,7 @@ fn a_new_version_of_what_is_damaged() {
     bad[place] ^= 1;
     save(&archive, &bad);
     let e = fails(keep(&archive, &folder, &options), Errc::Corrupt, "damaged before");
-    assert!(!e.to_string().contains("mistake"), "{e}");
+    assert!(!e.is_internal(), "{e}");
     assert!(load(&archive)[..] == bad[..], "the archive is not what it was");
 }
 
@@ -1688,7 +1688,7 @@ fn an_older_archive_whose_newest_page_is_not_right() {
         let (left, flaw) = versions();
         assert!(bytes[7] == 4 && left.len() <= all.len(), "{name}: {left:?}");
         // When versions have gone both pages tell the same in the end. If one of them is full of zeros then, nothing says that it was the newer one, and nobody misses anything.
-        let is_told = flaw.contains("newest state");
+        let is_told = flaw.contains("latest changes");
         assert!(is_told || zeros && left == all, "{name}: {left:?}, {flaw}");
         let options = CreateOptions { password: password.into(), level: Level::Fast, ..Default::default() };
         let request = UpdateRequest { add: vec![input("Cargo.toml", "one more")], ..Default::default() };

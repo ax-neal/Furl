@@ -100,7 +100,7 @@ impl<'a> LibraryWriter<'a> {
         }
         let password = password_strings(&options.password).swap_remove(0);
         if !w.set("zip:encryption=aes256") || unsafe { (lib.write_set_passphrase)(a, password.as_ptr().cast()) } != OK {
-            let detail = "The library of this system cannot encrypt ZIP archives.";
+            let detail = "The system library can't encrypt ZIP archives.";
             return Err(Error::new(Errc::Unsupported, detail, "").into());
         }
         w.open(1 << 20)?;
@@ -253,7 +253,7 @@ fn add_files(out: &mut dyn Writer, found: &[Found], task: &Task) -> Res {
                     check()?;
                     let want = (size - at).min(STEP as u64) as usize;
                     if file.read_at(at, &mut buffer[..want])? != want {
-                        let detail = "The file has changed while it was being packed.";
+                        let detail = "The file changed while Furl was compressing it.";
                         return Err(Error::new(Errc::Io, detail, &f.source).into());
                     }
                     out.put(&buffer[..want])?;

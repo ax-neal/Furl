@@ -10,7 +10,7 @@
 Balanced makes 216 of them smaller than 7-Zip Ultra, Maximum 269. What we do about the others stands on the [dream sheet](DREAM-SHEET.md).
 
 **Nobody could have made Furl for these files.** They were collected on 27 and 28 December 2026, from installed programs, development kits and public files, after the methods of Furl 1.5 had been released. Most folders have a megabyte or two; in a large folder more repeats, and that is where Furl gains most.
-The files belong to others, so they cannot be published. For numbers that you can check there are the [public collections](BENCHMARKS-PUBLIC.md).
+The files belong to others, so they cannot be published. For numbers that you can check there are the [public datasets](BENCHMARKS-PUBLIC.md).
 
 ## Every kind
 

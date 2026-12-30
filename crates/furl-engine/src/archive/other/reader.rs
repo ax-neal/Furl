@@ -642,7 +642,7 @@ impl Reader {
             if !about("ncrypt") {
                 return unsupported(&self.path).into();
             }
-            let detail = "This archive is encrypted in a way that Furl does not support.";
+            let detail = "Furl doesn't support this archive's encryption method.";
             return Error::new(Errc::Unsupported, detail, &self.path).into();
         }
         if about("allocate") || about("ut of memory") {

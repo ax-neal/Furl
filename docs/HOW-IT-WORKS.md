@@ -8,11 +8,11 @@ one question? [Is anything lost?](#is-anything-lost) [Where is the catch?](#wher
 
 ## In short
 
-Most files say the same things many times over. Furl finds what repeats, anywhere in the archive, and stores it once. For the rest it picks a method that
-suits the data: one for text, others for programs, sound and photographs. Files that are packed already, such as ZIP files, are opened, packed better, and
-later made again exactly as they were. All parts of the processor work at the same time, so it does not take long.
+Most files say the same things many times over. Furl finds what repeats, anywhere in the archive, and stores it once. For the rest it chooses a method that
+suits the data: one for text, others for programs, sound and photos. It opens files that are already compressed, such as ZIP files, compresses their contents
+better, and later rebuilds the original files exactly. All CPU cores work at the same time, so it doesn't take long.
 
-Nothing is left out to save room: what you unpack is what you packed, and Furl checks that every time. The price is mostly memory. Furl needs much more of it
+Nothing is left out to save space: what you extract is what you packed, and Furl checks that every time. The price is mostly memory. Furl needs much more of it
 than simpler programs.
 
 ## From a folder to an archive
@@ -74,7 +74,7 @@ In the source: [`writer.rs`](../crates/furl-engine/src/archive/writer.rs), [`ear
 
 </details>
 
-## The three levels
+## Compression levels
 
 You choose how much time Furl may take.
 
@@ -165,7 +165,7 @@ order can be worked out from the new one, exactly.
   letter, and how many of it. Both are foretold from what came just before.
 - **Sorting or searching?** Source code that repeats itself and files made by programs often get smaller with the search for repeats. Maximum, and Balanced on
   its thorough way, try both on a sample of every piece, and also count what it costs to change from one to the other.
-- **Foretelling.** At Ultra most source code and most files with a fixed structure, such as JSON and XML, go a third way. For every letter Furl looks at twelve
+- **Prediction.** At Ultra most source code and most files with a fixed structure, such as JSON and XML, go a third way. For every letter Furl looks at twelve
   things: the last two, three, four and five letters, the word so far, the word before, what stands in the line above, and so on. Each remembers what came after it the
   last time. What they agree on is right for three letters out of four, and then next to nothing has to be written down. That makes such files 10 to 25 % smaller
   than the other two ways. But whoever unpacks them has to do all of this once more, so it takes up to three times as long as without. It is only done if it
@@ -195,7 +195,7 @@ and that tears the repeats apart. Furl separates the two: the instructions go on
 - **Programs for ARM64** (phones, newer Macs, some PCs) need less: all instructions have the same length there, and two of them say how far away something is.
   Furl writes where it is instead, so that all calls of one function look alike. That saves 5 to 6 % of the code. Programs for other processors, .NET and Java
   are packed like other data.
-- **Foretelling.** At Ultra, programs and most other data that is no text do not go through the search for repeats, but are foretold bit by bit. Fifteen
+- **Prediction.** At Ultra, programs and most other data that is no text do not go through the search for repeats, but are foretold bit by bit. Fifteen
   opinions say which byte comes next: what came after the same two, three or four bytes before, what stands above in the record before, and so on. Half
   of all bytes are the expected ones, and one answer settles them. For the others, eight more tables help to decide on each bit. That saves 5 to 9 % of large
   programs, 10 to 20 % of Java classes and programs for phones, and a third of small databases. It takes many times as long as the other way, for
@@ -207,9 +207,9 @@ In the source: [`codec/exe`](../crates/furl-engine/src/codec/exe), [`codec/targe
 
 ### Sound and pictures without compression
 
-A recording is a long row of numbers, and each of them is close to the ones before it. So Furl foretells the next number and only writes down by how much it was
-wrong. After 1000, 1004 and 1008 it expects 1012. If 1013 comes, all there is to store is a 1. That works for WAV and AIFF files, for pictures without
-compression such as BMP files, and for many measurements.
+A recording is a long row of numbers, and each one is close to the ones before it. So Furl predicts the next number and only stores the difference.
+After 1000, 1004 and 1008, Furl predicts 1012. If the next number is 1013, it only needs to store a 1. That works for WAV and AIFF files, for uncompressed
+pictures such as BMP files, and for many measurements.
 
 <details>
 <summary><b>In more detail</b></summary>
@@ -269,10 +269,11 @@ In the source: [`photos.rs`](../crates/furl-engine/src/archive/photos.rs), [`cod
 
 </details>
 
-### Files that are packed already
+### Files that are already compressed
 
-In a ZIP file nothing repeats any more, because somebody has packed it before. So Furl unpacks it and packs the contents with its own methods. This goes for
-everything that is a ZIP file inside (DOCX, XLSX, JAR, APK), and for GZIP, PNG, GIF and PDF. If the contents also lie beside such a file, it takes next to no room.
+In a ZIP file nothing repeats any more, because it's already compressed. So Furl decompresses the data inside and compresses it with its own methods. When you
+extract the archive, Furl rebuilds the original file, byte for byte. This works for everything that is a ZIP file inside (DOCX, XLSX, JAR, APK), and for GZIP, PNG, GIF and
+PDF. If the same contents are also in the archive on their own, such a file takes almost no extra space.
 
 The same goes for files that stand in others as letters: what is attached to an e-mail, pictures within a web page or an SVG drawing, certificates. Such letters (base64) take a third more room
 than what they stand for, and nobody can see any more what that is. Furl turns them back, and opens what is packed in there, too.
@@ -334,7 +335,8 @@ In the source: [`read.rs`](../crates/furl-engine/src/archive/read.rs), [`decode.
 
 ## Is anything lost?
 
-No. Every file comes out byte for byte as it went in, sound and photographs included. Furl makes sure:
+No. Furl is lossless: every file comes out byte for byte as it went in, photos and audio included. Dates and basic attributes are kept too. Owners and access
+control lists are not, see [Limits](GUIDE.md#limits). Furl makes sure of the contents in two ways:
 
 - **Checksums.** Every block is checked before it is unpacked, and every file when it is complete. If a number does not fit, Furl says so and does not keep the
   file.
@@ -407,8 +409,8 @@ In the source: [`versions.rs`](../crates/furl-engine/src/archive/versions.rs), [
 
 ## Passwords
 
-With a password Furl encrypts everything: the contents, the names of the files and their sizes. It uses AES-256, a widely used standard. There is no second
-way in: whoever forgets the password cannot open the archive any more.
+In a password-protected `.furl` archive, Furl encrypts the contents of your files, their names and their sizes. It uses AES-256, a widely used standard. There's no
+second way in: if you forget the password, you can't open the archive any more. In ZIP archives, file names stay visible.
 
 An archive has one password for all that is in it, or none. So Furl refuses to add something with a password to a `.furl` archive that has none, instead of storing it openly.
 
@@ -443,10 +445,10 @@ What you pay:
 - **Memory.** To pack and unpack the folder of 5.9 GB Balanced took 1.5 and 2.1 GB, Maximum 2.0 and 2.3 GB. zstd needed about 0.1 GB.
   A part of what Maximum takes to pack large folders is only there to save time: up to half a gigabyte for the search for repeats that are far apart. On a PC with 8 GB, or if other programs need the memory, it makes do with less and goes
   through the data several times instead. The archive is the same.
-  Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "Processor use" in the settings) and 330 with one; at Fast 560, 340 and 280.
+  Fewer threads need less. To pack 190 MB of programs took at least 1,020 MB at Balanced with 16 threads, 480 with 4 (`-t 4`, or "CPU threads" in the settings) and 330 with one; at Fast 560, 340 and 280.
   If there is not enough, Furl says so and leaves nothing half done.
 - **A busy PC.** Furl keeps all cores busy; `-t 4` limits it to four threads. The fewer cores there are, the less there is of its lead in time: with 8 of
-  them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#few-cores)).
+  them zstd packs quicker nearly everywhere ([numbers](BENCHMARKS.md#performance-with-fewer-cpu-cores)).
 - **A young format.** Version 1.0 came out in December 2026; ZIP and 7z have been in use for decades. Do not expect other programs to open `.furl` files.
 
 Where others are better:
@@ -477,8 +479,8 @@ open, choose ZIP, 7z or TAR. Furl makes these as well.
 everything else gets the processor and the disk first. In a test with a picture to draw 60 times a second, 3 of 100 came too late beside Furl, and none beside Furl in the background. If the PC
 has nothing else to do, the job takes no longer that way, unless its files have to be read from an SSD: that can take half as long again.
 
-**Why should I believe the benchmarks?** You need not. They come from the project itself, from one PC and with data that it has chosen. That is why
-[BENCHMARKS.md](BENCHMARKS.md) names the conditions, and the cases that Furl loses. Sizes should come out the same on every PC. Times will not: they depend on
+**How were the benchmarks run?** By the project itself, on one PC, partly with public datasets and partly with our own. [BENCHMARKS.md](BENCHMARKS.md#how-we-measured) lists the
+hardware, the data and the steps, so you can repeat them, and it shows the cases where Furl loses. Sizes should be the same on every PC. Times depend on your
 processor, disk and virus scanner.
 
 ## Check it yourself
@@ -512,7 +514,7 @@ python bench\compare.py --furl path\to\furl.exe --zstd path\to\zstd.exe D:\Photo
 ```
 
 It packs and unpacks the folder with all three in turns, compares what comes out with the original, and prints sizes, times and memory. More about the
-[published numbers](BENCHMARKS.md#do-it-yourself) and about [measuring](DEVELOPMENT.md#measuring).
+[published numbers](BENCHMARKS.md#run-the-benchmarks-yourself) and about [measuring](DEVELOPMENT.md#measuring).
 
 ## Words
 

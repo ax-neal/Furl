@@ -222,7 +222,7 @@ impl Kind for ZipArchive {
             let is_good = outcome.is_good();
             outcome.result()?;
             if self.directory.behind && is_good {
-                let detail = "Something follows behind the end of the archive.";
+                let detail = "The archive contains extra data at the end.";
                 return Err(Error::new(Errc::Corrupt, detail, &self.path).into());
             }
             return Ok(());

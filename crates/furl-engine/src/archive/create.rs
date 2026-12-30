@@ -273,7 +273,7 @@ pub fn refuse_password(old: &Container, options: &CreateOptions, added: bool) ->
     if !added || options.password.is_empty() || old.header.encrypted {
         return Ok(());
     }
-    let detail = "This archive has no password, and what is added to it cannot have one either. Nothing was changed. Make a new archive with the password, or add it without one.";
+    let detail = "This archive isn't encrypted. Furl didn't add any files. Create a new archive with a password or add the files without encryption.";
     Err(Error::new(Errc::InvalidArgument, detail, old.file.path()).into())
 }
 
@@ -305,7 +305,7 @@ impl Work<'_> {
         let Self { target, options, status, stop, request } = *self;
         let kind = if request.is_some() { Format::Furl } else { kind_of_new(target, options) };
         if find_format(kind).is_none() {
-            let detail = "Archives of this kind can be opened, but not made.";
+            let detail = "Furl can open this format but can't create it.";
             return Err(Error::new(Errc::Unsupported, detail, target).into());
         }
         // whoever chooses a name is told that it does not work ...
@@ -439,7 +439,7 @@ impl Work<'_> {
             let old = other::open_to_change(target, &options.password, stop)?;
             let (list, info) = (&old.list, &old.list.info);
             if !info.can_change {
-                let detail = format!("{} archives like this one can only be read.", info.format_name);
+                let detail = format!("This type of {} archive is read-only.", info.format_name);
                 return Err(Error::new(Errc::Unsupported, detail, target).into());
             }
             format = info.format;

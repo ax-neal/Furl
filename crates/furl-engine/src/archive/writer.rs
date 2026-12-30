@@ -76,7 +76,7 @@ impl Source {
         if excused || self.read.load(Ordering::Relaxed) == until {
             return Ok(());
         }
-        let what = "Furl has made a mistake: a part of this file was left out.";
+        let what = crate::PART_SKIPPED;
         Err(Error::new(Errc::Io, what, &self.found.source).into())
     }
 }
@@ -824,7 +824,7 @@ fn can_be_opened(new: &NewFile, start: u64, cipher: Option<&Cipher>, stop: &Stop
     };
     match read() {
         Err(Fault::Error(e)) if matches!(e.code, Errc::Corrupt | Errc::NotAnArchive | Errc::WrongPassword) => {
-            let detail = "Furl has made a mistake: nobody could have opened this archive again, so it was not kept. Another level may work.";
+            let detail = crate::NOT_VERIFIED;
             Err(Error::new(Errc::Io, detail, new.target()).into())
         }
         r => r.map(|_| ()),
@@ -2013,7 +2013,7 @@ mod tests {
             let before = fs::read(&archive).unwrap();
             WRONG.set(true);
             for e in [make(&folder.join("b.furl")).unwrap_err(), add().unwrap_err()] {
-                assert!(e.code == Errc::Io && e.to_string().contains("Furl has made a mistake"), "{e}");
+                assert!(e.code == Errc::Io && e.is_internal(), "{e}");
             }
             WRONG.set(false);
             assert!(fs::read(&archive).unwrap() == before, "the old one is not what it was");

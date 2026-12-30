@@ -220,7 +220,7 @@ pub fn name_without_ending(path: &Path) -> String {
 
 /// Whoever takes a folder out of an archive that is damaged itself does not see what was in there. Who wants all of it gets the damage as an error.
 pub fn may_lack(damage: &Option<Error>) -> Option<Error> {
-    let detail = "The archive is damaged, so something may be missing.";
+    let detail = "This archive is damaged. Some files may be missing.";
     damage.as_ref().map(|e| Error::new(Errc::NotFound, detail, &e.path))
 }
 

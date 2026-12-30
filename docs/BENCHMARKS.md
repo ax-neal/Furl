@@ -1,22 +1,23 @@
 # Benchmarks
 
-How small, how fast, and how much memory: Furl beside 7-Zip and zstd. Everything was unpacked again and compared, byte for byte. Nothing was left out, so you also see where others are better.
+How Furl compares with 7-Zip and zstd in size, speed and memory. We extracted every archive again and compared it byte for byte. Nothing is left out, so you also see where other programs do better.
 
 <!-- evidence: graph-overview -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/overview-dark.svg">
-  <img alt="What becomes of 1 GB. Furl Fast: size 257 MB, time to pack 1.55 s, time to unpack 1.52 s; Furl Balanced: size 220 MB, time to pack 3.37 s, time to unpack 2.61 s; Furl Maximum: size 197 MB, time to pack 9.42 s, time to unpack 3.65 s; Furl Ultra: size 172 MB, time to pack 14.4 s, time to unpack 10.5 s; zstd: size 326 MB, time to pack 2.44 s, time to unpack 3.11 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="images/overview-light.svg">
+  <img alt="Archive size and time per 1 GB. Furl Fast: size 257 MB, time to pack 1.55 s, time to unpack 1.52 s; Furl Balanced: size 220 MB, time to pack 3.37 s, time to unpack 2.61 s; Furl Maximum: size 197 MB, time to pack 9.42 s, time to unpack 3.65 s; Furl Ultra: size 172 MB, time to pack 14.4 s, time to unpack 10.5 s; zstd: size 326 MB, time to pack 2.44 s, time to unpack 3.11 s; 7-Zip: size 244 MB, time to pack 103 s, time to unpack 10.6 s; 7-Zip Ultra: size 235 MB, time to pack 145 s, time to unpack 11.6 s" src="images/overview-light.svg">
 </picture>
 <!-- end -->
 
 <!-- evidence: levels -->
-- **Balanced** (default): 7 % smaller than 7-Zip Ultra. Packs 43x faster and unpacks 4x faster.
-- **Maximum:** 16 % smaller than 7-Zip Ultra. Packs 15x faster.
-- **Fast:** 21 % smaller than zstd, and faster both ways.
-- **Ultra** (optional): 27 % smaller than 7-Zip Ultra, but slower, also to unpack.
+In our tests across 14 public datasets, **Balanced**, the default setting, produced archives 7 % smaller than 7-Zip Ultra on average. Furl compressed the files 43x as fast and extracted them 4x as fast.
+
+- **Fast** compressed and extracted files faster than zstd and produced archives 21 % smaller than zstd.
+- **Maximum** produced archives 16 % smaller than 7-Zip Ultra and compressed files 15x as fast.
+- **Ultra** produced the smallest archives, 27 % smaller than 7-Zip Ultra. Compression and extraction both took longer than with Maximum. Ultra is experimental and off by default.
 <!-- end -->
 
-## By kind of file
+## By file type
 
 <!-- evidence: graph-kinds-levels -->
 <picture>
@@ -25,9 +26,9 @@ How small, how fast, and how much memory: Furl beside 7-Zip and zstd. Everything
 </picture>
 <!-- end -->
 
-Files that nobody could have made Furl for: they were collected after its methods had been released. [Every kind](BENCHMARKS-KINDS.md).
+We collected these files after releasing the compression methods tested here, so they show how Furl handles files we didn't use during development. [All file types](BENCHMARKS-KINDS.md)
 
-## Data that everybody can fetch
+## Public datasets
 
 <!-- evidence: graph-public -->
 <picture>
@@ -43,25 +44,25 @@ Collections that others have made and published. [What is in them, ten more prog
 <!-- evidence: graph-memory -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/memory-dark.svg">
-  <img alt="How much memory it takes. Furl Fast: to pack 241 MB, to unpack 179 MB; Furl Balanced: to pack 388 MB, to unpack 237 MB; Furl Maximum: to pack 602 MB, to unpack 320 MB; Furl Ultra: to pack 480 MB, to unpack 248 MB; zstd: to pack 75.8 MB, to unpack 13.5 MB; 7-Zip: to pack 599 MB, to unpack 159 MB; 7-Zip Ultra: to pack 1,151 MB, to unpack 158 MB" src="images/memory-light.svg">
+  <img alt="Memory usage. Furl Fast: to pack 241 MB, to unpack 179 MB; Furl Balanced: to pack 388 MB, to unpack 237 MB; Furl Maximum: to pack 602 MB, to unpack 320 MB; Furl Ultra: to pack 480 MB, to unpack 248 MB; zstd: to pack 75.8 MB, to unpack 13.5 MB; 7-Zip: to pack 599 MB, to unpack 159 MB; 7-Zip Ultra: to pack 1,151 MB, to unpack 158 MB" src="images/memory-light.svg">
 </picture>
 <!-- end -->
 
 Furl takes several times as much as zstd. For very large folders it is a few gigabytes; on a small PC it makes do with less.
 
-## Few cores
+## Performance with fewer CPU cores
 
 <!-- evidence: graph-threads-pack -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/threads-pack-dark.svg">
-  <img alt="Packing with few threads. Furl Balanced: 1 thread 2.13 s, 4 threads 0.61 s, all 24 0.25 s; zstd: 1 thread 0.37 s, 4 threads 0.16 s, all 24 0.17 s; 7-Zip Ultra: 1 thread 39.6 s, 4 threads 25.8 s, all 24 24.7 s" src="images/threads-pack-light.svg">
+  <img alt="Compression with fewer threads. Furl Balanced: 1 thread 2.13 s, 4 threads 0.61 s, all 24 0.25 s; zstd: 1 thread 0.37 s, 4 threads 0.16 s, all 24 0.17 s; 7-Zip Ultra: 1 thread 39.6 s, 4 threads 25.8 s, all 24 24.7 s" src="images/threads-pack-light.svg">
 </picture>
 <!-- end -->
 
 <!-- evidence: graph-threads-unpack -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/threads-unpack-dark.svg">
-  <img alt="Unpacking with few threads. Furl Balanced: 1 thread 1.08 s, 4 threads 0.31 s, all 24 0.12 s; zstd: 1 thread 0.17 s, 4 threads 0.16 s, all 24 0.16 s; 7-Zip Ultra: 1 thread 0.77 s, 4 threads 0.79 s, all 24 0.75 s" src="images/threads-unpack-light.svg">
+  <img alt="Extraction with fewer threads. Furl Balanced: 1 thread 1.08 s, 4 threads 0.31 s, all 24 0.12 s; zstd: 1 thread 0.17 s, 4 threads 0.16 s, all 24 0.16 s; 7-Zip Ultra: 1 thread 0.77 s, 4 threads 0.79 s, all 24 0.75 s" src="images/threads-unpack-light.svg">
 </picture>
 <!-- end -->
 
@@ -72,11 +73,11 @@ Furl does more with your files than zstd, and is quick because it uses all cores
 <!-- evidence: graph-fit -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/fit-dark.svg">
-  <img alt="Data that Furl was made with, and other data. 6 sets that it was made with: Balanced −9 %, Maximum −27 %, Ultra −32 %; 7 other sets of ours: Balanced −5 %, Maximum −17 %, Ultra −22 %; 14 public collections: Balanced −7 %, Maximum −16 %, Ultra −27 %" src="images/fit-light.svg">
+  <img alt="Data used during development, and other data. 6 sets that it was made with: Balanced −9 %, Maximum −27 %, Ultra −32 %; 7 other sets of ours: Balanced −5 %, Maximum −17 %, Ultra −22 %; 14 public datasets: Balanced −7 %, Maximum −16 %, Ultra −27 %" src="images/fit-light.svg">
 </picture>
 <!-- end -->
 
-Its methods were chosen with six sets of our own, and it does best with those, as the first row shows. So the other two rows are the ones to look at.
+We chose its methods with six of our own datasets, and Furl does best with those, as the first row shows. The other two rows are the ones that count.
 
 Nothing out of these files is built into Furl, no dictionary and no list of words. It only has typical statistics of programs (106 KB), with which it begins when it packs code for Intel and AMD processors.
 
@@ -607,14 +608,14 @@ The 212 MB of Silesia, best of three runs with version 1.5.
 
 </details>
 
-## How it was measured
+## How we measured
 
 - **PC:** Ryzen 9 3900X (12 cores, 24 threads), 32 GB DDR4-2133, SATA SSD, Windows 11, virus scanner off, nobody at work on it.
 - **Times** are for the whole program, from start to end, with the files in the cache of the system. The programs took turns; quick ones ran five to nine times, slow ones once or twice.
 - **Settings:** 7-Zip Ultra is `-mx9`, everything else runs with its defaults. zstd only knows single files and gets folders through the `tar.exe` of Windows, which is how people use it.
-- **Averages:** every set counts the same, however large it is.
+- **Averages:** we use the geometric mean of the ratios, so each dataset has the same weight, however large it is.
 
-## Do it yourself
+## Run the benchmarks yourself
 
 The [public collections](BENCHMARKS-PUBLIC.md#do-it-yourself) take two commands. For files of your own:
 

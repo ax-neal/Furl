@@ -80,18 +80,34 @@ impl Error {
     /// That a file is packed with a method that Furl does not know. `method`: its name, if there is one.
     pub(crate) fn unknown_method(method: Option<&str>, path: impl Into<PathBuf>) -> Self {
         let detail = match method {
-            Some(method) => format!("{PACKED_WITH} {method}, which Furl does not support."),
+            Some(method) => format!("{UNSUPPORTED}{method} compression."),
             None => UNKNOWN_METHOD.into(),
         };
         Self::new(Errc::Unsupported, detail, path)
     }
     /// Whether it is that. Then nothing is damaged, and nobody can say whether anything is in order.
     pub fn is_unknown_method(&self) -> bool {
-        self.code == Errc::Unsupported && (self.detail == UNKNOWN_METHOD || self.detail.starts_with(PACKED_WITH))
+        self.code == Errc::Unsupported && {
+            let is_named = self.detail.starts_with(UNSUPPORTED) && self.detail.ends_with(" compression.");
+            self.detail == UNKNOWN_METHOD || is_named
+        }
     }
 }
-const UNKNOWN_METHOD: &str = "This archive uses a method that Furl does not support.";
-const PACKED_WITH: &str = "This archive is packed with";
+/// How the errors begin that are Furl's own fault, or perhaps that of a disk that does not keep what is written. Tests look for these words, so nobody writes them anywhere else.
+pub const INTERNAL_ERROR: &str = "Internal Furl error";
+pub const PART_SKIPPED: &str = "Furl encountered an internal error and skipped part of this file.";
+pub const NOT_READ_BACK: &str = "Furl couldn't read back the data it wrote. The archive hasn't changed.";
+pub const NOT_VERIFIED: &str =
+    "Furl couldn't verify the new archive and discarded it. Try a different compression level.";
+impl Error {
+    /// Whether it is one of these.
+    pub fn is_internal(&self) -> bool {
+        let text = self.to_string();
+        [INTERNAL_ERROR, PART_SKIPPED, NOT_READ_BACK, NOT_VERIFIED].iter().any(|words| text.contains(words))
+    }
+}
+const UNKNOWN_METHOD: &str = "Furl doesn't support this archive's compression method.";
+const UNSUPPORTED: &str = "Furl doesn't support ";
 impl std::error::Error for Error {}
 /// One readable sentence for a message box or the console.
 impl fmt::Display for Error {
@@ -111,7 +127,7 @@ impl fmt::Display for Error {
             }
             Errc::AlreadyExists => write!(f, "{name} already exists."),
             Errc::DiskFull => f.write_str("There is not enough space on the disk."),
-            Errc::NotAnArchive => write!(f, "{name} is not an archive that Furl can open."),
+            Errc::NotAnArchive => write!(f, "Furl can't open {name} as an archive."),
             Errc::UnsupportedVersion => write!(f, "{name} was made by a newer version of Furl."),
             Errc::Corrupt => write!(f, "{name} is damaged."),
             Errc::PasswordRequired => write!(f, "{name} is protected with a password."),
@@ -119,7 +135,7 @@ impl fmt::Display for Error {
             Errc::OutOfMemory => f.write_str("There is not enough memory."),
             Errc::InvalidArgument if self.detail.is_empty() => f.write_str("The request is not valid."),
             Errc::Unsupported if self.detail.is_empty() => {
-                write!(f, "{name} needs something that Furl does not support.")
+                write!(f, "{name} requires a feature Furl doesn't support.")
             }
             Errc::InvalidArgument | Errc::Unsupported => f.write_str(&self.detail),
             Errc::Io => {
@@ -301,21 +317,15 @@ const fn format(
 }
 /// What `create()` can make, Furl's own format first.
 pub static CREATABLE_FORMATS: [FormatInfo; 9] = [
-    format(Format::Furl, "Furl", ".furl", "Small and quick, hides names behind the password", [true; 3]),
-    format(
-        Format::SelfExtracting,
-        "Self-extracting",
-        SELF_EXTRACTING,
-        "Unpacks itself, for people without Furl",
-        [true; 3],
-    ),
-    format(Format::Zip, "ZIP", ".zip", "Opens everywhere without any program", [true, false, true]),
+    format(Format::Furl, "Furl", ".furl", "A password also protects file names", [true; 3]),
+    format(Format::SelfExtracting, "Self-extracting", SELF_EXTRACTING, "Runs on Windows without Furl", [true; 3]),
+    format(Format::Zip, "ZIP", ".zip", "Works with most operating systems", [true, false, true]),
     format(Format::SevenZip, "7z", ".7z", "For people who use 7-Zip", [true, true, false]),
-    format(Format::TarGz, "TAR.GZ", ".tar.gz", "Usual on Linux and macOS", [false; 3]),
+    format(Format::TarGz, "TAR.GZ", ".tar.gz", "Common on Linux and macOS", [false; 3]),
     format(Format::TarXz, "TAR.XZ", ".tar.xz", "For Linux, smaller but slower", [false; 3]),
     format(Format::TarZst, "TAR.ZST", ".tar.zst", "For Linux, small and quick", [false; 3]),
     format(Format::TarBz2, "TAR.BZ2", ".tar.bz2", "For older Linux systems", [false; 3]),
-    format(Format::Tar, "TAR", ".tar", "Only puts files together", [false; 3]),
+    format(Format::Tar, "TAR", ".tar", "Groups files without compression", [false; 3]),
 ];
 /// None for `Format::Other`.
 pub fn find_format(format: Format) -> Option<&'static FormatInfo> {

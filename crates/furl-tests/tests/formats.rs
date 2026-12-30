@@ -1959,7 +1959,7 @@ fn archives_with_additional_codecs() {
     let [x] = &r.skipped[..] else { panic!("{:?}", r.skipped) };
     assert!(x.reason.is_unknown_method(), "{:?}", x.reason);
     if with_7zip() {
-        assert_eq!(x.reason.detail, "This archive is packed with ZPAQ, which Furl does not support.");
+        assert_eq!(x.reason.detail, "Furl doesn't support ZPAQ compression.");
     }
     // all that have a name, and one that has none
     let with_method = |number: &[u8]| {
@@ -1982,12 +1982,12 @@ fn archives_with_additional_codecs() {
             .concat()
     };
     for (number, name) in [
-        (&[4, 0xf7, 0x11, 2][..], "is packed with Brotli, which"),
-        (&[4, 0xf7, 0x11, 4], "is packed with LZ4, which"),
-        (&[4, 0xf7, 0x11, 5], "is packed with LZ5, which"),
-        (&[4, 0xf7, 0x11, 6], "is packed with Lizard, which"),
-        (&[0x3f, 0x3c, 0xef, 0xae, 4, 0x60], "is packed with Density, which"),
-        (&[0x3f, 0x11, 0x22, 0x33], "uses a method that"),
+        (&[4, 0xf7, 0x11, 2][..], "Brotli compression"),
+        (&[4, 0xf7, 0x11, 4], "LZ4 compression"),
+        (&[4, 0xf7, 0x11, 5], "LZ5 compression"),
+        (&[4, 0xf7, 0x11, 6], "Lizard compression"),
+        (&[0x3f, 0x3c, 0xef, 0xae, 4, 0x60], "Density compression"),
+        (&[0x3f, 0x11, 0x22, 0x33], "this archive's compression method"),
     ] {
         save(s.join("a.7z"), with_method(number));
         let r = good(open_with(s.join("a.7z"), ""), name);
@@ -1995,7 +1995,7 @@ fn archives_with_additional_codecs() {
         let [x] = &r.skipped[..] else { panic!("{name}: {:?}", r.skipped) };
         assert!(x.reason.is_unknown_method(), "{:?}", x.reason);
         if with_7zip() {
-            assert_eq!(x.reason.detail, format!("This archive {name} Furl does not support."));
+            assert_eq!(x.reason.detail, format!("Furl doesn't support {name}."));
         }
     }
 }
