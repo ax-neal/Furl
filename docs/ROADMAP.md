@@ -14,6 +14,15 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 
 **1.7 is being made.** Smaller archives for as many kinds of data as possible, on more old PCs, and safer on faulty disks and memory. The format stays version 5.
 
+**Clear wording everywhere,** for 1.7 (the owner on 29 December, after a readability audit of 1.6.1):
+
+- [ ] Warnings say what will be overwritten or deleted, before it happens: replacing an archive that has versions, deleting versions, silent self-extraction
+- [ ] The question about links names what would be added, and who asks for it
+- [ ] After a problem, Furl says what was saved, what wasn't and what to do next
+- [ ] Natural English in the whole app, the messages of the engine, the command line and the installer
+- [ ] New README and user guide, in the order of what people want to do
+- [ ] Headings and terms that people search for in all other documents, and in the graphs
+
 ## Next
 
 **Smaller archives, for all kinds of files.** First where 7-Zip or zstd is better today; the [dream sheet](DREAM-SHEET.md#what-comes-next) has the list.
