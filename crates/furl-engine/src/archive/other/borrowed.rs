@@ -29,7 +29,8 @@ pub struct BorrowedArchive {
     entry_of: Vec<u32>,
     /// Links and devices.
     links: Vec<bool>,
-    encrypted: Vec<bool>,
+    /// Files that can have a password of their own.
+    may_have_another: Vec<bool>,
     /// They are said to be empty but have the checksum of something, in ZIP files. The library passes over them without a word.
     not_empty: Vec<bool>,
 }
@@ -76,7 +77,7 @@ pub fn open(
             return Err(error(Errc::Corrupt));
         }
     }
-    let is_zip = opened.format_name == "ZIP";
+    let (is_zip, has_one_password) = (opened.format_name == "ZIP", opened.proves_password);
     let mut list = Listing::new(path.to_path_buf(), core::mem::take(&mut catalog.items), info)?;
     share_out(&mut list)?;
     let kind = BorrowedArchive {
@@ -93,7 +94,7 @@ pub fn open(
             is_zip && !x.folder && !x.link && x.size == Some(0) && x.checksum != 0
         })),
         links: heap::gather(entry_of.iter().map(|&k| all[k as usize].link || all[k as usize].device)),
-        encrypted: heap::gather(entry_of.iter().map(|&k| all[k as usize].encrypted)),
+        may_have_another: heap::gather(entry_of.iter().map(|&k| !has_one_password && all[k as usize].encrypted)),
         entry_of,
     };
     Ok(Contents { list, kind })
@@ -291,7 +292,7 @@ impl Receiver for Unpacking<'_> {
             return self.outcome.refuse(i, why.clone());
         }
         let good = why.is_none() && self.got == self.size(i);
-        if !good && self.a.encrypted[i as usize] {
+        if !good && self.a.may_have_another[i as usize] {
             return self.outcome.refuse(i, Error::new(Errc::Corrupt, DAMAGED_OR_LOCKED, ""));
         }
         if self.size(i) > SMALL || !good {

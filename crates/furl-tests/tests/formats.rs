@@ -984,6 +984,8 @@ fn damaged_7z_files_with_a_password() {
             let there = files_in(&to);
             assert!(there.iter().all(|(name, data)| want[name] == *data), "{what}: other contents");
             assert_eq!(there.len() + r.skipped.len(), 12, "{what}: {:?}", r.skipped);
+            // the names have the same password, so no file can have another one
+            assert!(r.skipped.iter().all(|x| x.reason.detail != DAMAGED_OR_LOCKED), "{what}: {:?}", r.skipped);
             counts.push(there.len());
             remove_all(&to).unwrap();
         }
