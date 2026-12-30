@@ -14,6 +14,7 @@ import behind, chart
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
+MORE = "benchmarks-kinds2.json"  # the kinds that were collected later, once they have been measured
 # what the methods were chosen with, and what only came afterwards or was only used to confirm what had been chosen
 MADE_WITH = ["py", "silesia.tar", "packages", "x64", "media", "bigfolder"]
 CONFIRMED = ["go", "packages2", "photos2", "everyday-wav", "bigfolder2"]
@@ -62,6 +63,15 @@ GROUPS = {group: dict(kind.split("=") for kind in kinds.split("; ")) for group, 
     "Databases, science, maps": "sqlite=SQLite, of programs; sqlite-made=SQLite, large tables; parquet=Parquet; hdf5=HDF5; numpy=NumPy; float-fields=Fields of numbers (.fits, .mat); dat-of-any-kind=Files called .dat; bin-of-any-kind=Files called .bin; genomes=Genomes; sequencing=Sequencing; elevation=Elevation; maps-osm=OpenStreetMap; maps-shapes=Maps (shapefiles); neural-onnx=Neural networks (ONNX); neural-others=Neural networks, others; network-captures=Recorded network traffic",
     "Fonts and translations": "ttf=TrueType (.ttf); otf=OpenType (.otf); ttc=Collections (.ttc); woff=For the web (.woff); bitmap-fonts=Bitmap fonts; font-metrics=Font metrics (.afm); dictionaries=Dictionaries for spelling; language-models=Language models of Windows; locale-tables=Language tables (ICU, NLS); translations-mo=Translations (.mo); translations-mui=Translations of Windows (.mui); translations-qm=Translations of Qt (.qm); time-zones=Time zones",
 }.items()}
+# The same for `wide2` and `blind2`, which were collected later. They have their own part of the page, so that the numbers above stay comparable.
+MORE_GROUPS = {group: dict(kind.split("=") for kind in kinds.split("; ")) for group, kinds in {
+    "3D models and CAD": "cad-dxf=AutoCAD drawings (DXF); cad-step=CAD models (STEP); gcode=G-code for 3D printers; gerber=Circuit boards (Gerber); models-3mf=3D printing (3MF); models-glb=glTF, binary (GLB); models-off-ply=PLY, OFF, OBJ; models-stl=STL",
+    "More science and maps": "arrow=Apache Arrow; avro=Apache Avro; fits=Astronomy (FITS); geojson=GeoJSON; gpx-kml=GPS tracks (GPX, KML); grib=Weather (GRIB); matlab=MATLAB; molecules=Molecules (PDB, SDF); netcdf=NetCDF; neural-tflite=TensorFlow Lite; nifti=Brain scans (NIfTI); orc=Apache ORC; point-clouds=Laser scans (LAS); point-clouds-packed=Laser scans, packed (LAZ); r-data=R; sas=SAS; spss=SPSS; stata=Stata",
+    "Databases and system files": "access=Access; crash-dumps=Crash dumps (.dmp); event-logs=Windows event logs; firmware-hex=Firmware (Intel HEX); git-packs=Git packs; minecraft=Minecraft worlds; outlook-pst=Outlook mailboxes (.pst); registry-hives=Windows registry; windows-databases=Windows databases (ESE)",
+    "More programs": "programs-linux-arm64=Whole Linux programs, ARM64; programs-linux-x64=Whole Linux programs, 64 bits; spir-v=Shaders for Vulkan (SPIR-V); swf=Flash (SWF); verilog-vhdl=Verilog, VHDL",
+    "More office files, music, notes": "calendars-contacts=Calendars and contacts; excel-old=Excel up to 2003; music-scores=Music scores (MXL); music-xml-krn=Music as text; notebooks=Jupyter notebooks; opendocument=OpenDocument; outlook-letters=Outlook messages (.msg); powerpoint-old=PowerPoint up to 2003; subtitles=Subtitles; visio-publisher=Visio, Publisher",
+    "More pictures": "avif=AVIF; dicom=Medical pictures (DICOM); heic=HEIC; jpeg-xl=JPEG XL; ktx2=Textures (KTX2); psd=Photoshop",
+}.items()}
 
 
 def mean(proportions):
@@ -93,6 +103,7 @@ class Numbers:
 
     def __init__(self, load):
         self.own, self.kinds, self.threads = load("benchmarks.json")["inputs"], load("benchmarks-kinds.json"), load("benchmarks-threads.json")
+        self.more = load(MORE) if os.path.exists(os.path.join(DOCS, MORE)) else {}
         with open(os.path.join(ROOT, "bench", "public.json"), encoding="utf-8") as f:
             self.about = json.load(f)
         public = load("benchmarks-public.json")["inputs"]
@@ -119,15 +130,16 @@ class Numbers:
     def sizes(self, results, sets, levels):
         return [self.against(results, sets, name, REFERENCE) - 1 for name, _ in levels]
 
-    def groups(self, levels):
-        """How much smaller or larger than with 7-Zip Ultra each group of kinds gets, in the mean of its folders, the best one first."""
-        if strange := {name.split("/")[1] for name in self.kinds} ^ {kind for kinds in GROUPS.values() for kind in kinds}:
-            sys.exit(f"evidence.py: GROUPS and the measured kinds do not agree: {sorted(strange)}")
-        return sorted(((group, self.of_folders(kinds, levels)) for group, kinds in GROUPS.items()), key=lambda row: row[1][0])
+    def groups(self, levels, more=False):
+        """How much smaller or larger than with 7-Zip Ultra each group of kinds gets, in the mean of its folders, the best one first. `more`: of the kinds that were collected later."""
+        groups = MORE_GROUPS if more else GROUPS
+        if strange := {name.split("/")[1] for name in (self.more if more else self.kinds)} ^ {kind for kinds in groups.values() for kind in kinds}:
+            sys.exit(f"evidence.py: the groups and the measured kinds do not agree: {sorted(strange)}")
+        return sorted(((group, self.of_folders(kinds, levels)) for group, kinds in groups.items()), key=lambda row: row[1][0])
 
     def of_folders(self, kinds, levels):
         """The same for some kinds. There are two folders of most, collected on different days."""
-        return [mean(k[name.split(" (")[0]] / k[REFERENCE] for at, k in self.kinds.items() if at.split("/")[1] in kinds) - 1 for name, _ in levels]
+        return [mean(k[name.split(" (")[0]] / k[REFERENCE] for at, k in {**self.kinds, **self.more}.items() if at.split("/")[1] in kinds) - 1 for name, _ in levels]
 
     def results(self, results, s, programs):
         """A row for each program that a set was measured with, the smallest archive first."""
@@ -180,7 +192,7 @@ def graphs(n):
     single = {f"own/{slug(s)}": partial(chart.beside, title=OWN[s][0], below=f"{large(n.own[s]['bytes'])}, smallest archive first", heads=three, rows=n.results(n.own, s, OWN_PROGRAMS)) for s in OWN if s in n.own}
     single |= {f"public/{slug(s)}": partial(chart.beside, title=PUBLIC_NAMES[s], below=f"{large(x['bytes'])}, smallest archive first", heads=three, rows=n.results(n.public, s, ALL_PROGRAMS)) for s, x in n.public.items()}
     single |= {f"kinds/{slug(group)}": partial(chart.both_sides, title=group, below=f"Size against 7-Zip Ultra, {len(kinds)} kinds of files", series=called(of_kinds), left=212,
-                                               rows=sorted(((what, n.of_folders([kind], of_kinds)) for kind, what in kinds.items()), key=lambda row: row[1][0])) for group, kinds in GROUPS.items()}
+                                               rows=sorted(((what, n.of_folders([kind], of_kinds)) for kind, what in kinds.items()), key=lambda row: row[1][0])) for group, kinds in {**GROUPS, **(MORE_GROUPS if n.more else {})}.items()}
     return {
         **single,
         "own": lambda t: chart.both_sides(t, title, f"Our own {len(own)} sets", own, called(of_own), left=236),
@@ -349,7 +361,7 @@ ZPAQ, by far the slowest, was only measured with the sets below 110 MB. zstd, LZ
 
 
 def kinds_page(n, pictures):
-    raw, files = sum(k["bytes"] for k in n.kinds.values()), sum(k["files"] for k in n.kinds.values())
+    total = lambda what, of=n.kinds: sum(k[what] for k in of.values())
     levels = [x for x in LEVELS if all(x[0].split(" (")[0] in k for k in n.kinds.values())]
     head = ["| Kind | Folder | Files | Bytes | 7-Zip Ultra | zstd | " + " | ".join(called for _, called in levels) + " |", "|---|---|" + "---:|" * (4 + len(levels))]
     share = lambda v: signed(v - 1)
@@ -358,13 +370,23 @@ def kinds_page(n, pictures):
         cells = [share(k[t.split(" (")[0]] / k[REFERENCE]) for t in ("zstd", *(x for x, _ in levels))]
         return f"| {what} | {at.split('/')[1]}{' (2)' if at.startswith('blind') else ''} | {k['files']:,} | {k['bytes']:,} | {k[REFERENCE]:,} | " + " | ".join(cells) + " |"
 
-    each = []
-    for group, (size,) in n.groups([LEVELS[1]]):
-        kinds = sorted(GROUPS[group], key=lambda kind: n.of_folders([kind], [LEVELS[1]]))
-        lines = [folder(GROUPS[group][kind], at, k) for kind in kinds for at, k in n.kinds.items() if at.split("/")[1] == kind]
-        each.append(folded(f"<b>{group}</b>, {len(kinds)} kinds: {than(size)} than 7-Zip Ultra at Balanced", pictures[f"kinds/{slug(group)}"] + "\n", *head, *lines, shown=not each))
-    each = "\n\n".join(each)
-    better = lambda name: sum(k[name] < k[REFERENCE] * .9995 for k in n.kinds.values())
+    def of_all(measured, names, more):
+        each = []
+        for group, (size,) in n.groups([LEVELS[1]], more):
+            kinds = sorted(names[group], key=lambda kind: n.of_folders([kind], [LEVELS[1]]))
+            lines = [folder(names[group][kind], at, k) for kind in kinds for at, k in measured.items() if at.split("/")[1] == kind]
+            each.append(folded(f"<b>{group}</b>, {len(kinds)} kinds: {than(size)} than 7-Zip Ultra at Balanced", pictures[f"kinds/{slug(group)}"] + "\n", *head, *lines, shown=not each and not more))
+        return "\n\n".join(each)
+    better = lambda name, of=n.kinds: sum(k[name] < k[REFERENCE] * .9995 for k in of.values())
+    more = "" if not n.more else f"""
+## {len({at.split('/')[1] for at in n.more})} more kinds
+
+{len(n.more)} folders with {total('bytes', n.more) / 1e6:,.0f} MB in {total('files', n.more):,} files, collected on 29 December 2026 from the test data of other open-source projects. They are kept apart from the ones above, so that those stay comparable from version to version.
+
+Balanced makes {better('Furl -2', n.more)} of them smaller than 7-Zip Ultra, Maximum {better('Furl -3', n.more)}.
+
+{of_all(n.more, MORE_GROUPS, True)}
+"""
     return f"""# Benchmarks with single kinds of files
 
 {len(n.kinds)} folders, each with one kind of files and nothing else.
@@ -378,10 +400,10 @@ The files belong to others, so they cannot be published. For numbers that you ca
 
 ## Every kind
 
-{raw / 1e6:,.0f} MB in {files:,} files. Sizes against 7-Zip Ultra, below zero is smaller. There are two folders of most kinds, collected on different days; a graph shows their mean, and the table below it each of them.
+{total('bytes') / 1e6:,.0f} MB in {total('files'):,} files. Sizes against 7-Zip Ultra, below zero is smaller. There are two folders of most kinds, collected on different days; a graph shows their mean, and the table below it each of them.
 
-{each}
-"""
+{of_all(n.kinds, GROUPS, False)}
+{more}"""
 
 
 def everything():
