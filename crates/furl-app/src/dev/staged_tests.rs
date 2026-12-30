@@ -2020,6 +2020,13 @@ fn other_archives(r: &Report) {
         foreign.starts_with("This archive could not be tested. ") && foreign.ends_with(" files could not be tested."),
         "one that is packed in a way that Furl does not know is neither damaged nor in order",
     );
+    r.check(
+        verdict("D:\\Backups\\quick mixed.zip")
+            == "Some files could not be tested. Successfully checked: 2,614 files. 1 file could not be tested."
+            && verdict("D:\\Backups\\quick damaged mixed.zip")
+                == "This archive is damaged. Successfully checked: 2,613 files. 1 file is damaged.",
+        "a file with another password is not called damaged, and does not count as such",
+    );
     let failing = verdict("D:\\Backups\\quick damaged failing.zip");
     r.check(failing.contains(DISK_FAILS), "and that the disk is to blame");
 

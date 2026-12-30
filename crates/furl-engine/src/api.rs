@@ -92,6 +92,10 @@ impl Error {
             self.detail == UNKNOWN_METHOD || is_named
         }
     }
+    /// Whether a file was left out although nothing is known to be wrong with it: Furl doesn't know how it is packed, or it has a password of its own.
+    pub fn leaves_it_open(&self) -> bool {
+        self.is_unknown_method() || matches!(self.code, Errc::PasswordRequired | Errc::WrongPassword)
+    }
 }
 /// How the errors begin that are Furl's own fault, or perhaps that of a disk that does not keep what is written. Tests look for these words, so nobody writes them anywhere else.
 pub const INTERNAL_ERROR: &str = "Internal Furl error";
@@ -133,6 +137,7 @@ impl fmt::Display for Error {
             Errc::UnsupportedVersion => write!(f, "{name} was made by a newer version of Furl."),
             Errc::Corrupt => write!(f, "{name} is damaged."),
             Errc::PasswordRequired => write!(f, "{name} is protected with a password."),
+            Errc::WrongPassword if !self.detail.is_empty() => f.write_str(&self.detail),
             Errc::WrongPassword => f.write_str("The password is not correct."),
             Errc::OutOfMemory => f.write_str("There is not enough memory."),
             Errc::InvalidArgument if self.detail.is_empty() => f.write_str("The request is not valid."),

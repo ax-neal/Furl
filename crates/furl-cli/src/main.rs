@@ -801,20 +801,25 @@ fn test(o: &Options) -> Code {
         Err(e) => return fail(e),
     };
     if !r.skipped.is_empty() {
-        let mut damaged = false;
+        let mut not_tested = 0;
         for x in &r.skipped {
-            let is_damage = !x.reason.is_unknown_method();
-            damaged |= is_damage;
-            let what = if is_damage { "damaged" } else { "not tested" };
+            let is_open = x.reason.leaves_it_open();
+            not_tested += usize::from(is_open);
+            let what = if is_open { "not tested" } else { "damaged" };
             complain!("{what}: {}: {}", path_of(&x.path), plain(&x.reason.detail));
         }
-        if damaged {
-            complain!("furl: this archive is damaged. {} files are fine, the ones listed here are not", r.files);
-        } else {
-            complain!(
+        match r.skipped.len() - not_tested {
+            0 => complain!(
                 "furl: this archive couldn't be fully tested. {} files are fine, and Furl can't check the others",
                 r.files
-            );
+            ),
+            _ if not_tested == 0 => {
+                complain!("furl: this archive is damaged. {} files are fine, the ones listed here are not", r.files);
+            }
+            damaged => complain!(
+                "furl: this archive is damaged. {} files are fine, {damaged} are damaged, {not_tested} couldn't be tested",
+                r.files
+            ),
         }
         tell_of_this_pc(&r);
         return 1;

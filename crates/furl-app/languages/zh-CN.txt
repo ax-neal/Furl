@@ -829,6 +829,9 @@ Successfully checked: {}
 Couldn't read the latest changes
 无法读取最新状态
 
+Some files could not be tested
+部分文件无法测试
+
 This archive could not be tested
 无法测试此压缩包
 
@@ -1428,6 +1431,9 @@ Furl can't open {} as an archive.
 
 {} is protected with a password.
 {} 受密码保护。
+
+The password is not correct for this file.
+此文件的密码不正确。
 
 The password is not correct.
 密码不正确。

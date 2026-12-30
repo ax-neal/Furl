@@ -203,6 +203,8 @@ pub struct JobView {
     /// What has been extracted is not the newest state of the archive.
     warns: Cell<bool>,
     lacks: Cell<bool>,
+    /// Of an archive that is damaged: how many files are not, as far as anybody knows.
+    not_tested: Cell<u64>,
     texts: RefCell<Texts>,
 
     /// How long it has been going on.
@@ -241,7 +243,7 @@ pub struct JobView {
     details: RefCell<Option<Rc<Details>>>,
     places: Cell<Places>,
 }
-/// `lacks`: Furl does not know how they are packed, which is no damage.
+/// `lacks`: Furl does not know how they are packed, or they have a password of their own, which is no damage.
 fn skipped_text(kind: JobKind, n: u64, lacks: bool) -> String {
     match kind {
         JobKind::Test if lacks => format::plural(n, "file could not be tested", "files could not be tested"),
@@ -291,6 +293,7 @@ impl JobView {
             state: Cell::new(State::Running),
             warns: Cell::default(),
             lacks: Cell::default(),
+            not_tested: Cell::default(),
             texts: RefCell::new(Texts {
                 headline: "0%".into(),
                 spoken: spoken.into(),
@@ -655,14 +658,21 @@ impl JobView {
         let older = s.skipped.iter().any(|x| is_flaw(&x));
         // a list of these says which files they are
         let damaged = s.skipped.iter().any(|x| !is_flaw(&x) && x.reason.code == Errc::Corrupt);
-        let lacks = !damaged && s.skipped.iter().any(|x| x.reason.is_unknown_method());
+        let open = s.skipped.iter().filter(|x| x.reason.leaves_it_open()).count() as u64;
+        let lacks = !damaged && open != 0;
         self.lacks.set(lacks);
+        // only the others are damaged, and the list says why for each of them
+        self.not_tested.set(if damaged && self.kind == JobKind::Test { open } else { 0 });
         let of_this_pc = s.disk_fails || s.memory_fails;
         self.warns.set(older || damaged || lacks || of_this_pc);
         match self.kind {
             JobKind::Test if damaged || lacks => {
-                headline = if damaged { t!("This archive is damaged") } else { t!("This archive could not be tested") }
-                    .to_string();
+                headline = match () {
+                    () if damaged => t!("This archive is damaged"),
+                    () if u64::from(s.files) > open => t!("Some files could not be tested"),
+                    () => t!("This archive could not be tested"),
+                }
+                .to_string();
                 spoken = headline.clone();
                 summary = t!("Successfully checked: {}", files);
                 self.add_result_button(t!("Back"), "done", Self::leave);
@@ -1122,13 +1132,14 @@ impl JobView {
         format!("{}. {}", self.texts.borrow().spoken, self.whole_summary())
     }
     fn whole_summary(&self) -> String {
-        match self.skipped.count() as u64 {
+        match self.skipped.count() {
             0 => self.summary(),
-            n => {
-                let summary = self.summary();
-                format!("{}. {}.", summary.trim_end_matches('.'), skipped_text(self.kind, n, self.lacks.get()))
-            }
+            _ => format!("{}. {}.", self.summary().trim_end_matches('.'), self.about_skipped()),
         }
+    }
+    /// How many files the list has, and what that means.
+    fn about_skipped(&self) -> String {
+        skipped_text(self.kind, self.skipped.count() as u64 - self.not_tested.get(), self.lacks.get())
     }
     fn paint_large(&self, c: &Canvas) {
         let progress = self.progress(c);
@@ -1160,7 +1171,7 @@ impl JobView {
             c.stroke(card, c[Tok::Line], 10.0);
             let mut line = p.skipped_title;
             c.icon(line.cut_left(16.0, 10.0), Icon::Warning, c[Tok::Warn]);
-            c.text(line, &skipped_text(self.kind, skipped, self.lacks.get()), Type::RowStrong, c[Tok::Text1]);
+            c.text(line, &self.about_skipped(), Type::RowStrong, c[Tok::Text1]);
             c.hline(card.x + 1.0, card.right() - 1.0, card.y + 39.0, c[Tok::Line]);
         }
         let closing = c.follow(&self.closing);

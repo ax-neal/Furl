@@ -9,6 +9,7 @@ use furl_engine::archive::other::crc32;
 use furl_tests::handmade::{Member, Zip, entry, gzip, member, tar, zip};
 use furl_tests::{
     Content, Kind, Scratch, a_folder, files_in, in_old_letters, load, make, remove_all, same_files, save,
+    zip_with_two_passwords,
 };
 
 /// Exit code, output, complaints.
@@ -420,6 +421,16 @@ fn passwords() {
     // whoever only opens one takes nothing for safe
     for password in ["", "superfluous"] {
         assert_eq!(run(&["t", "plain.furl", "-p", password]).0, 0, "{password:?}");
+    }
+    // files can have passwords of their own, and nothing is known to be wrong with them
+    if furl_tests::with_library() {
+        save(s.join("two.zip"), zip_with_two_passwords(&s));
+        for (password, other) in [("first", "b.txt"), ("second", "a.txt")] {
+            let (code, _, complaint) = run(&["t", "two.zip", "-p", password]);
+            assert!(code == 1 && !complaint.contains("damaged"), "{password}: {complaint}");
+            let told = format!("not tested: {other}: The password is not correct for this file.");
+            assert!(complaint.contains(&told) && complaint.contains("1 files are fine"), "{password}: {complaint}");
+        }
     }
 }
 

@@ -14,6 +14,7 @@
 //! *torn*        opens, but the end is missing: extracting or testing everything says so in the end
 //! *kept*        what the end of a torn one leaves in doubt does not replace files that are there
 //! *damaged*     one of its files is damaged
+//! *mixed*       one of its files has another password
 //! *foreign*     nobody here knows how its files are packed, but for the empty ones
 //! *failing*     the disk that it lies on does not read all of it
 //! *forgetful*   the memory of the PC is faulty
@@ -694,6 +695,8 @@ fn apply_edits(path: &Path, entries: &mut Vec<Entry>) {
 
 const DAMAGED_FILE: &str = "assets/audio/music/04 Fog signal.flac";
 const FOREIGN: &str = "Furl doesn't support Brotli compression.";
+const LOCKED_FILE: &str = "assets/audio/music/07 Lanterns.flac";
+const OTHER_PASSWORD: &str = "The password is not correct for this file.";
 struct MockArchive {
     path: PathBuf,
     info: ArchiveInfo,
@@ -841,6 +844,9 @@ impl Archive for MockArchive {
                 if says(&self.path, "damaged") && e.path == DAMAGED_FILE {
                     skip(Errc::Corrupt, "Checksum mismatch.");
                 }
+                if says(&self.path, "mixed") && e.path == LOCKED_FILE {
+                    skip(Errc::WrongPassword, OTHER_PASSWORD);
+                }
                 if says(&self.path, "foreign") && e.size != 0 {
                     skip(Errc::Unsupported, FOREIGN);
                 }
@@ -923,6 +929,10 @@ impl Archive for MockArchive {
             let reason =
                 error(Errc::Corrupt, "Part of the archive needed to extract this file is damaged.", &self.path, 0);
             skipped.push(Skipped { path: DAMAGED_FILE.into(), reason });
+        }
+        if says(&self.path, "mixed") {
+            let reason = error(Errc::WrongPassword, OTHER_PASSWORD, &self.path, 0);
+            skipped.push(Skipped { path: LOCKED_FILE.into(), reason });
         }
         if says(&self.path, "foreign") {
             let reason = error(Errc::Unsupported, FOREIGN, &self.path, 0);
