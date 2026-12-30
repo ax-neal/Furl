@@ -737,7 +737,8 @@ impl<'a> Direct<'a> {
             let _span = trace::span("columns");
             let mut best =
                 table_payload(bytes, &table.0, &mut columns::Workspace::default()).map(|x| (x, Codec::Columns));
-            if w.is_open || best.is_none() {
+            let is_kept = |x: &(Buffer<u8>, Codec)| !is_no_promise_kept(x.0.len(), w.piece.size, w.percent);
+            if w.is_open || !best.as_ref().is_some_and(is_kept) {
                 let other = self.match_alone(bytes);
                 // LZ is much quicker to unpack
                 best = best.filter(|x| x.0.len() * 100 < other.0.len() * 97).or(Some(other));
@@ -761,8 +762,20 @@ impl<'a> Direct<'a> {
         if capture::wanted() {
             record_samples(bytes, &[shape], payload.as_ref().map_or(0, |p| p.len()));
         }
+        let mut best = (payload?, Codec::Samples);
+        // sounds are not tried beforehand at these levels
+        let is_kept = match w.is_sound {
+            true => best.0.len() * 100 <= bytes.len() * 97,
+            false => !is_no_promise_kept(best.0.len(), w.piece.size, w.percent),
+        };
+        if !is_kept {
+            let other = self.match_alone(bytes);
+            if other.0.len() < best.0.len() {
+                best = other;
+            }
+        }
         w.owner = None;
-        Ok((payload?, Codec::Samples))
+        Ok(best)
     }
 
     fn store_as_it_is(&self, t: &Task, own: Own) -> Payload {

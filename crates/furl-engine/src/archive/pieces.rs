@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use super::classify::{
     CELL, CLOSE_TRIAL, Look, Neighbours, Numbers, Recurring, SHAPE_TRIAL, Survey, TRIAL, Trial, TrialSpace,
     count_words, is_table_in_more, needs_strong_coding, stand_a_trial, try_matches, try_middle, try_numbers,
-    try_sorting,
+    try_sorting, try_sound,
 };
 use super::group::{BlockSink, FilePart, Job, Owner, RawBytes, pack_small};
 use super::index::{Block, CODE, Codec, Lane, LiveMap, Piece, Repeat, TARGETS};
@@ -735,7 +735,13 @@ impl<'a> Pieces<'a> {
                 let alone = self.are_of_one_file(own);
                 *t = answer(&self.job, arenas, middle(k), &sample, TRIAL, |w, (bytes, at), space| {
                     let most = if w.shape.is_some() { SHAPE_TRIAL } else { TRIAL };
-                    try_middle(bytes, most, w.numbers(at), effort, alone, space)
+                    let t = try_middle(bytes, most, w.numbers(at), effort, alone, space);
+                    match w.shape {
+                        Some(shape) if w.is_sound && t.predicted > t.sorted.min(t.matched) => {
+                            try_sound(bytes, &shape, effort, space)
+                        }
+                        _ => t,
+                    }
                 })?;
                 Ok(())
             };
@@ -886,8 +892,8 @@ impl<'a> Pieces<'a> {
                 parties[i.saturating_sub(1)..parties.len().min(i + 2)].iter().any(|p| p.code && in_reach(p));
             let p = &mut parties[i];
             let own = &works[p.first..p.last];
-            // a short sample says little about a sound, unless that is so simple that LZ hardly leaves anything of it
-            let lane = if p.is_table || (own[0].is_sound && t.predicted <= t.sorted.min(t.matched) * 4) {
+            // LZ gains nothing from seeing other sounds, so it gets no bonus here
+            let lane = if p.is_table || (own[0].is_sound && t.predicted <= t.sorted.min(t.matched)) {
                 Lane::Samples
             } else {
                 t.verdict(next_to_code, effort != lz::Effort::Quick)
@@ -1048,6 +1054,10 @@ pub fn samples_payload(
 /// The payload of a table, if it gets any smaller as one.
 pub fn table_payload(bytes: &[u8], layout: &columns::Layout, space: &mut columns::Workspace) -> Option<Buffer<u8>> {
     Some(joined(&[&unsafe { columns::encode(bytes, layout, space) }?]))
+}
+/// Whether a piece packed as numbers came out much larger than its sample promised, in percent. The sample was not typical then, and LZ may do much better.
+pub fn is_no_promise_kept(packed: usize, size: u32, promised: u8) -> bool {
+    packed as u64 * 400 > u64::from(size) * (5 * u64::from(promised) + 20)
 }
 /// For a table that does not: single bytes, of which every fourth has something in common.
 pub fn no_table() -> samples::Shape {

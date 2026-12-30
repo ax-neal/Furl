@@ -1069,6 +1069,10 @@ turned into other formats, and the sets with most sound in them:
 - **Heads instead of guesses.** What a WAV or AIFF file says about its samples is right, and where they end nobody could guess. That made `wav` 11 % (-2) and 7 % (-3) smaller, `media.tar` 4.9 % at -3, where several sounds
   had shared a piece. At `-2` known sounds are packed as such without a trial: to ask for every piece took time and gave 0.8 % more. At `-3` LZ has to
   need less than a quarter of what the numbers do in the sample, which a pure sine wave in `py` does; before, `wav` was 0.8 % larger at `-3` than at `-2`.
+- **WAV headers inside programs (29 December).** Programs that record sound contain a WAV header with an unlimited length. `-3` and `-4` look for sound everywhere, so since 1.5.0 they packed the rest of such a program as
+  sound. The samples were clear (LZ 10 KB, sound 37, out of 41), but LZ only won if it was 4x better. A 16.3 MB Linux program came out at 9.85 MB, compared to 3.35 at `-2`. None of our test sets showed it, only one of our own
+  test programs. Now a header with an unlimited length only counts at the start of a file, and if LZ does better on the sample, the whole piece is tried both ways: 3.07 MB. There is also a safety net for all numbers:
+  if a block comes out 25% larger than its sample promised, LZ gets a try as well. It costs nothing when the sample was right, and made Unreal assets 3 to 5% smaller.
 - **Guesses are dangerous.** `bigfolder2`, a toolchain with its object files, became 0.33 % larger at `-2` and 0.24 % at `-3`: tables and debug information look like samples of three bytes, 40 KB from the middle of a megabyte even prove it, and
   the rest of the megabyte is something else. A guess at larger samples now has to beat LZ on a sample made of eight stretches of 8 KB from all over the piece. It loses none of 52 sounds without heads
   (60.1 MB before all of this, 37.5 now), and hardly anything is left of the growth. Three stretches of 16 KB were not enough, neither for the one nor for the other.

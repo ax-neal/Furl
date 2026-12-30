@@ -904,6 +904,62 @@ fn photos_behind_an_endless_sound() {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
 }
+/// Programs that record sound contain a WAV header, often with an unlimited length. Up to 1.6.1 Maximum and Ultra packed everything after it as sound, at 3x the size.
+#[test]
+fn wav_headers_in_programs() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("headers"), Content::new("headers"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let program = c.make(Kind::Arm, 3 << 20);
+    let (before, behind) = program.split_at(400_000);
+    let mut sizes: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    for (name, size) in [("no length", 0), ("unlimited", u32::MAX), ("1 MB", 1 << 20)] {
+        let size = size.to_le_bytes();
+        let format = b"WAVEfmt \x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data";
+        let head = [&b"RIFF"[..], &size, format, &size].concat();
+        save(folder.join("program"), [before, &head, behind].concat());
+        for way in WAYS.into_iter().filter(|way| *way != Store) {
+            let what = format!("{name}, {way:?}");
+            round_trip(&s, &folder, &way.options(), &what);
+            let packed = good(pack(&archive, &folder, &way.options()), &what).bytes_packed;
+            sizes.entry(format!("{way:?}")).or_default().push(packed);
+        }
+    }
+    for (way, sizes) in &sizes {
+        assert!(sizes.iter().all(|x| *x < sizes[0] + sizes[0] / 50), "{way}: {sizes:?}");
+    }
+}
+/// A file with sound in the middle and other data around it: the sample from the middle promises too much. Up to 1.6.1 such a file could be 2x as large at Maximum as at Balanced.
+#[test]
+fn sound_in_the_middle() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("middle"), Content::new("middle"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let sound: Vec<u8> = (0..1 << 17)
+        .flat_map(|i| {
+            let wave = |pitch: i32| (i * pitch % 32_768 - 16_384).abs() / 2 - 4096;
+            let noise = c.rng.below(32) as i32;
+            [wave(97) + noise, wave(131) - noise].map(|x| (x as i16).to_le_bytes())
+        })
+        .flatten()
+        .collect();
+    for size in [320 << 10, 420 << 10] {
+        let rest = ((640 << 10) - size) / 2;
+        save(
+            folder.join("program"),
+            [c.make(Kind::Arm, rest), sound[..size].to_vec(), c.make(Kind::Arm, rest)].concat(),
+        );
+        let mut sizes = BTreeMap::new();
+        for way in [Fast, Balanced, Little, Maximum, Ultra] {
+            let what = format!("{size} bytes, {way:?}");
+            round_trip(&s, &folder, &way.options(), &what);
+            sizes.insert(format!("{way:?}"), good(pack(&archive, &folder, &way.options()), &what).bytes_packed);
+        }
+        eprintln!("{size}: {sizes:?}");
+        let most = sizes["Little"] * 11 / 10;
+        assert!(sizes["Maximum"] < most && sizes["Ultra"] < most, "{size}: {sizes:?}");
+    }
+}
 /// Two previews in every file, each behind the same words, which all files have. The second one repeats the words of another file and the preview of its own,
 /// and what is copied has to come from the right one.
 #[test]

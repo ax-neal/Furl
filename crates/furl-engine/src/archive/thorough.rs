@@ -1095,6 +1095,30 @@ impl<'a> Coder<'a> {
 
     // ---- pictures and sound
 
+    /// Stores a block of numbers. If it came out much larger than expected, LZ gets a try as well, and the smaller result wins.
+    fn put_numbers(&self, i: usize, w: &mut Work, payload: Buffer<u8>, codec: Codec) -> Res {
+        let (mut payload, mut codec, mut lane) = (payload, codec, Lane::Samples);
+        if is_no_promise_kept(payload.len(), w.piece.size, w.percent) {
+            let _span = trace::span("lz");
+            let (mut space, mut coded) = (self.lz_space.take(), self.buffers.take());
+            // the encoder reads a few bytes past the end, where another thread may be writing
+            let mut bytes = Buffer::copy_of(w.data());
+            bytes.clear_slack();
+            coded.resize(lz::bound(bytes.len()) + SLACK);
+            let (from, to, of) = (bytes.ptr(), coded.mut_ptr(), lz::Contents::Other);
+            let size = unsafe { lz::encode(from, 0, bytes.len(), of, &[], self.t.search, to, &mut space) };
+            let other = matched_payload(&bytes, &coded[..size], &ByteWriter::new());
+            if other.len() < payload.len() {
+                (payload, codec, lane) = (other, Codec::Lz, Lane::Code);
+            }
+        }
+        w.piece.coded = w.piece.size;
+        let block = Pieces::finish(codec, lane, vec![w.piece], &payload);
+        self.job.done(w.piece.size.into());
+        w.release();
+        self.sequence.put(Slot::Samples, i, block, Payload::Own(payload))
+    }
+
     fn samples_lane(&self, mut works: Vec<Work>) -> Res {
         let (job, sequence, n) = (self.job, self.sequence, works.len());
         sequence.expect(Slot::Samples, n)?;
@@ -1107,11 +1131,7 @@ impl<'a> Coder<'a> {
             let table = w.table.take();
             let table = table.and_then(|t| table_payload(w.data(), &t.0, &mut columns::Workspace::default()));
             if let Some(payload) = table {
-                w.piece.coded = w.piece.size;
-                let block = Pieces::finish(Codec::Columns, Lane::Samples, vec![w.piece], &payload);
-                job.done(w.piece.size.into());
-                w.release();
-                return sequence.put(Slot::Samples, i, block, Payload::Own(payload));
+                return self.put_numbers(i, w, payload, Codec::Columns);
             }
             let (mut space, mut coded) = (self.samples_space.take(), self.buffers.take());
             let mut shape = w.shape.unwrap_or_else(no_table);
@@ -1130,11 +1150,7 @@ impl<'a> Coder<'a> {
                 let tried = [first, shape];
                 record_samples(w.data(), if shape == first { &tried[..1] } else { &tried }, payload.len());
             }
-            w.piece.coded = w.piece.size;
-            let block = Pieces::finish(Codec::Samples, Lane::Samples, vec![w.piece], &payload);
-            job.done(w.piece.size.into());
-            w.release();
-            sequence.put(Slot::Samples, i, block, Payload::Own(payload))
+            self.put_numbers(i, w, payload, Codec::Samples)
         })
     }
 

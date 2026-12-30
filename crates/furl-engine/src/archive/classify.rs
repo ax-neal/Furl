@@ -872,6 +872,16 @@ pub fn try_middle(
     t
 }
 
+/// Tries the whole piece, for sound that seems to compress better another way: the middle says little about the rest.
+pub fn try_sound(data: &[u8], shape: &samples::Shape, effort: lz::Effort, ws: &mut TrialSpace) -> Trial {
+    let n = data.len();
+    ws.take_sample(data);
+    let coded = or(ws.find_matches(n, lz::Contents::Other, lz::Effort::Fast) as usize, n) as u64;
+    let (raw, matched, predicted) = (n as u64, numbers_as_with(effort, coded, n as u64), code_numbers(data, shape));
+    let hopeless = coded.min(predicted) * 100 > raw * 98;
+    Trial { raw, sorted: raw, matched, predicted, hopeless, needs_strong: false }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::index::Repeat;
