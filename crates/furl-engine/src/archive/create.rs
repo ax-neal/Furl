@@ -263,8 +263,9 @@ pub fn leave_out_itself(found: &mut Vec<Found>, target: &Path, stays: bool) {
 fn is_own(path: &Path) -> Res<bool> {
     let mut head = [0; SIGNATURE.len()];
     let file = File::open(path)?;
-    let n = file.read_at(0, &mut head)?;
-    Ok(head[..n] == SIGNATURE || program::archive_behind(&file)?.is_some_and(|b| b.own))
+    let n = file.read_at(0, &mut head).map_err(io::nothing_was_changed)?;
+    let behind = || program::archive_behind(&file).map_err(io::nothing_was_changed);
+    Ok(head[..n] == SIGNATURE || behind()?.is_some_and(|b| b.own))
 }
 
 /// An archive has one password for all that is in it, or none. Nobody must believe that something is locked which is not, so whoever wants that for what is `added` to one without is told.
@@ -434,7 +435,7 @@ impl Work<'_> {
         let (mut names, mut used) = (HashSet::new(), HashSet::new());
         let mut asked: Vec<Item> = Vec::new();
         if let Some(request) = request {
-            let old = other::open(target, &options.password, stop)?;
+            let old = other::open_to_change(target, &options.password, stop)?;
             let (list, info) = (&old.list, &old.list.info);
             if !info.can_change {
                 let detail = format!("{} archives like this one can only be read.", info.format_name);

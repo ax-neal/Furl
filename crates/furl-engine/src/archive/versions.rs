@@ -39,7 +39,7 @@ enum What<'a> {
 
 /// Reads the beginning of a file: whether it is an archive that keeps versions. None: it is none of Furl's own kind at all.
 pub fn keeps_versions(path: &Path) -> Option<bool> {
-    Some(Header::read(&File::open(path).ok()?, 0, &Refused::default()).ok()?.keeps_versions)
+    Some(Header::read(&File::open(path).ok()?, 0, &Refused::together()).ok()?.keeps_versions)
 }
 /// Whether a file that is not found any more has been deleted since its folder was listed. If nobody finds the folder either, or what a link leads to, that may be because of a drive: then nobody knows.
 fn is_deleted(path: &Path) -> bool {

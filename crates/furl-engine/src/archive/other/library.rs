@@ -79,6 +79,7 @@ libarchive! {
     format(A) -> c_int;
     filter_count(A) -> c_int;
     filter_code(A, c_int) -> c_int;
+    filter_bytes(A, c_int) -> i64;
     error_string(A) -> *const c_char;
     entry_pathname(E) -> *const c_char;
     entry_pathname_w(E) -> *const Wide;

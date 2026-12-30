@@ -7,7 +7,7 @@
 //! and if a disk has refused everything for a minute, some megabytes are passed over.
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -46,12 +46,20 @@ pub struct Refused {
     good: AtomicU64,
     /// Nothing is made of it: whoever reads hears what the disk says.
     strict: bool,
+    /// Whether many threads read the file at the same time, see `File::read()`.
+    together: bool,
 }
 const NOTHING_WAS_CHANGED: &str =
     "The disk can't read part of this archive, so nothing was changed. Copy important files to another disk first.";
 /// What whoever wants to change an archive hears instead of what the disk says.
-fn nothing_was_changed(e: Error) -> Error {
-    if is_refusal(e.os_code) { Error::new(Errc::Unsupported, NOTHING_WAS_CHANGED, e.path) } else { e }
+pub fn cannot_be_changed(archive: &Path) -> Error {
+    Error::new(Errc::Unsupported, NOTHING_WAS_CHANGED, archive)
+}
+pub fn nothing_was_changed(why: impl Into<Fault>) -> Fault {
+    match why.into() {
+        Fault::Error(e) if is_refusal(e.os_code) => cannot_be_changed(&e.path).into(),
+        fault => fault,
+    }
 }
 /// Whether an error comes from a place that the disk cannot read, in whatever words.
 pub fn is_about_refused(e: &Error) -> bool {
@@ -64,14 +72,18 @@ enum Got {
     Enough(u64),
 }
 impl Refused {
-    /// For whoever changes an archive. Then the first refusal is the end.
+    /// For Furl's own archives, which many threads read at the same time.
+    pub fn together() -> Self {
+        Self { together: true, ..Self::default() }
+    }
+    /// The same for whoever changes one. Then the first refusal is the end.
     pub fn strict() -> Self {
-        Self { strict: true, ..Self::default() }
+        Self { strict: true, ..Self::together() }
     }
     /// Somebody has asked by himself, and `e` is what the disk has said. If this is strict, that is the end.
     pub fn note(&self, part: Range<u64>, e: Error) -> Res {
         if self.strict {
-            return Err(nothing_was_changed(e).into());
+            return Err(nothing_was_changed(e));
         }
         self.add(part);
         Ok(())
@@ -85,10 +97,16 @@ impl Refused {
         self.any.load(Ordering::Relaxed)
     }
     fn touches(&self, part: &Range<u64>) -> bool {
-        self.any() && {
-            let all = lock(&self.places);
-            all.get(all.partition_point(|x| x.end <= part.start)).is_some_and(|x| x.start < part.end)
+        self.first_in(part).is_some()
+    }
+    /// The first byte of a stretch that has been refused.
+    pub fn first_in(&self, part: &Range<u64>) -> Option<u64> {
+        if !self.any() {
+            return None;
         }
+        let all = lock(&self.places);
+        let next = all.get(all.partition_point(|x| x.end <= part.start))?;
+        (next.start < part.end).then_some(next.start.max(part.start))
     }
     fn add(&self, part: Range<u64>) {
         let mut all = lock(&self.places);
@@ -106,7 +124,7 @@ impl Refused {
     /// Reads like `File::read()`, but what the disk refuses becomes `NOTHING`. An error if it has gone, or if that is something else. `whole`: a part of it is of no use to anybody, so nobody looks for one.
     pub fn read(&self, file: &File, at: u64, to: &mut [u8], whole: bool, stop: &StopToken) -> Res<usize> {
         if self.strict {
-            return Ok(file.read(at, to, true).map_err(nothing_was_changed)?);
+            return file.read(at, to, self.together).map_err(nothing_was_changed);
         }
         let all = at..at + to.len() as u64;
         if !self.touches(&all) {
@@ -185,7 +203,7 @@ impl Refused {
         if let Some(e) = self.gone.get() {
             return Err(e.clone().into());
         }
-        match file.read(at, to, true) {
+        match file.read(at, to, self.together) {
             Ok(n) => {
                 self.has_read(at);
                 if self.waits.swap(false, Ordering::Relaxed) {
@@ -270,13 +288,13 @@ pub fn pretend_bad(disk: BadDisk) {
     HAS_BAD_DISKS.store(true, Ordering::Relaxed);
 }
 /// The disk is good again. Returns what it was.
-pub fn repair(file: &std::path::Path) -> Option<BadDisk> {
+pub fn repair(file: &Path) -> Option<BadDisk> {
     let mut all = lock(&BAD_DISKS);
     let i = all.iter().position(|x| x.file == file)?;
     Some(all.swap_remove(i))
 }
 /// What a pretended disk says to somebody who wants to read there. Nothing if it can.
-pub(super) fn refuses(file: &std::path::Path, at: u64, n: usize) -> Option<u32> {
+pub(super) fn refuses(file: &Path, at: u64, n: usize) -> Option<u32> {
     if !HAS_BAD_DISKS.load(Ordering::Relaxed) {
         return None;
     }

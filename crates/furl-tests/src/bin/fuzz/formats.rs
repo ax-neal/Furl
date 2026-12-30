@@ -1,19 +1,21 @@
 //! Hostile archives of other kinds: ZIP, TAR, GZIP and 7z files put together from random parts. Their checksums are right,
 //! but sizes, offsets, names, kinds and flags often are not. The engine may refuse them. It must not crash or hang, list
 //! names that lead elsewhere or come twice, write outside the chosen folder, keep quiet about files that are missing, or
-//! change or lose anything in an update that only adds a file.
+//! change or lose anything in an update that only adds a file. All of that goes for a disk that does not read some places as well, and there
+//! nothing may come out that is wrong.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use furl_engine::archive::io::key_of;
+use furl_engine::archive::io::{BadDisk, key_of, pretend_bad, repair};
 use furl_engine::archive::other::crc32;
 use furl_engine::archive::other::pack::{Method, pack_part};
 use furl_engine::{Archive, CreateOptions, Level, StopToken, UpdateRequest};
 use furl_tests::handmade::{self, Lz4, join};
-use furl_tests::{Quietly, Rng, change, input, open_with};
+use furl_tests::{BAD_SECTOR, Quietly, Rng, change, input, open_with};
 
 use crate::desk::files_below;
+use crate::leftovers::refused;
 use crate::watch::{
     allow_more_memory, begin_case, check, clear, count as tally, end_case, literal, note, options, print_tally,
     run_cases, save_file,
@@ -556,7 +558,13 @@ fn contents_of(a: &dyn Archive) -> BTreeMap<String, Option<Bytes>> {
         })
         .collect()
 }
-fn examine(base: &Path, file: &Path, bytes: &[u8]) {
+/// Names and sizes, and the contents. None if it cannot be opened.
+type Known = Option<(Vec<(String, u64)>, BTreeMap<String, Option<Bytes>>)>;
+fn list_of(a: &dyn Archive) -> Vec<(String, u64)> {
+    a.entries().iter().map(|e| (e.path.clone(), e.size)).collect()
+}
+/// `right`: what is in there according to a disk that reads everything.
+fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known) {
     note("open");
     let a = match open_with(file, "") {
         Ok(a) => a,
@@ -591,6 +599,15 @@ fn examine(base: &Path, file: &Path, bytes: &[u8]) {
 
     note("read");
     let before = contents_of(&*a);
+    if let Some((list, right)) = right
+        && list_of(&*a) == *list
+    {
+        for (name, data) in &before {
+            let is_right = data.is_none() || right.get(name).is_none_or(|x| x.is_none() || x == data);
+            check(is_right, format!("{name:?} is wrong, because the disk has not read all of it, and nobody says so"));
+        }
+        tally("compared with a good disk");
+    }
     let can_change = a.info().can_change;
     drop(a);
     if !can_change {
@@ -598,7 +615,10 @@ fn examine(base: &Path, file: &Path, bytes: &[u8]) {
     }
     note("update");
     let u = UpdateRequest { add: vec![input(base.join("more.txt"), "zz more.txt")], ..Default::default() };
-    if change(file, &u, &CreateOptions::default()).is_err() {
+    let done = change(file, &u, &CreateOptions::default());
+    // a new file lies somewhere else on the disk
+    repair(file);
+    if done.is_err() {
         check(fs::read(file).unwrap() == bytes, "was changed although the update failed");
         return;
     }
@@ -643,9 +663,20 @@ pub fn run(seconds: f64) {
         if options().keep {
             save_file(&base.join("as it was"), &bytes);
         }
+        let by_disk = rng.one_in(3) && !bytes.is_empty();
+        let mut right = None;
+        if by_disk {
+            tally("on a bad disk");
+            let size = |a: &dyn Archive| a.entries().iter().fold(0u64, |n, e| n.saturating_add(e.size));
+            let a = open_with(&file, "").ok().filter(|a| size(&**a) < 50_000_000);
+            right = a.map(|a| (list_of(&*a), contents_of(&*a)));
+            let places = refused(bytes.len(), rng);
+            pretend_bad(BadDisk { file: file.clone(), places, code: BAD_SECTOR, ..Default::default() });
+        }
         begin_case();
-        examine(&base, &file, &bytes);
+        examine(&base, &file, &bytes, &right);
         end_case();
+        repair(&file);
     });
     allow_more_memory(0);
     print_tally();

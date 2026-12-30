@@ -2,10 +2,11 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::catalog::{Catalog, Outcome};
 use super::reader::{Manner, Reader};
-use super::volumes::Volumes;
+use super::volumes::{Known, Until, Volumes};
 use super::zip::{ZipDirectory, ZipFacts, headers_agree, unpack};
 use crate::archive::contents::{Contents, Kind, Listing, Request};
 use crate::archive::index::Item;
@@ -18,6 +19,7 @@ pub struct ZipArchive {
     pub catalog: Catalog,
     path: PathBuf,
     password: String,
+    known: Arc<Known>,
     file: Volumes,
     directory: ZipDirectory,
     /// By entry.
@@ -27,7 +29,7 @@ pub struct ZipArchive {
 }
 
 pub fn open(
-    path: &Path, file: Volumes, directory: ZipDirectory, password: &str, stop: &StopToken,
+    path: &Path, file: Volumes, directory: ZipDirectory, password: &str, known: &Arc<Known>, stop: &StopToken,
 ) -> Res<Contents<ZipArchive>> {
     let error = |code| Fault::from(Error::new(code, "", path));
     let mut info = ArchiveInfo {
@@ -66,7 +68,7 @@ pub fn open(
         }
         // The library knows all methods and ciphers. It lists the entries in the order in which they lie in the file, as we
         // do.
-        let mut r = Reader::open(path, password, stop, Manner::default())?;
+        let mut r = Reader::open(path, password, known, stop, Manner::default())?;
         for f in &facts {
             if !r.next()? {
                 break;
@@ -83,8 +85,8 @@ pub fn open(
     for (e, &i) in list.entries.iter_mut().zip(&list.order) {
         e.packed = catalog.packed[i as usize];
     }
-    let (path, password) = (path.to_path_buf(), password.into());
-    Ok(Contents { list, kind: ZipArchive { catalog, path, password, file, directory, facts, entry_of } })
+    let (path, password, known) = (path.to_path_buf(), password.into(), known.clone());
+    Ok(Contents { list, kind: ZipArchive { catalog, path, password, known, file, directory, facts, entry_of } })
 }
 
 impl ZipArchive {
@@ -102,7 +104,7 @@ impl ZipArchive {
         // each one has to read all headers on its way
         let readers = (bytes >> 23).clamp(1, job.pool.size().min(8) as u64) as usize;
         job.pool.each(readers, Priority::Normal, |_| {
-            let mut r = Reader::open(&self.path, &self.password, job.stop, Manner::default())?;
+            let mut r = Reader::open(&self.path, &self.password, &self.known, job.stop, Manner::default())?;
             for (entry, taken) in taken.iter().enumerate() {
                 if !r.next()? {
                     return Err(Fault::Damaged);
@@ -164,6 +166,9 @@ impl Kind for ZipArchive {
         let f = &self.facts[self.entry_of[item as usize] as usize];
         list.item(item).size != 0 || f.link || f.crc != 0
     }
+    fn disk_fails(&self) -> bool {
+        self.known.any()
+    }
     fn decode(&self, list: &Listing, mut request: Request) -> Res {
         request.items.sort_unstable();
         let Request { target, job, status, limit, .. } = request;
@@ -180,6 +185,7 @@ impl Kind for ZipArchive {
                 if f.plain { &mut easy } else { &mut others }.add(i);
             }
         }
+        let file = &Until(&self.file, job.stop);
         let entry_of = |i: u32| {
             let e = &self.directory.entries[self.entry_of[i as usize] as usize];
             (e, self.directory.record(e))
@@ -192,7 +198,7 @@ impl Kind for ZipArchive {
                 status.current(&list.item(i).path);
             }
             let (e, record) = entry_of(i);
-            let done = unpack(&self.file, e, record, limit, job.stop, |at, data| {
+            let done = unpack(file, e, record, limit, job.stop, |at, data| {
                 // the target copies it, as nobody is sure of sizes here
                 unsafe { target.write(i, at, data) }?;
                 job.done(data.len() as u64);
@@ -211,7 +217,7 @@ impl Kind for ZipArchive {
         if target.is_a_test() {
             job.pool.each(list.items.len(), Priority::Normal, |i| {
                 let (e, record) = entry_of(i as u32);
-                if headers_agree(&self.file, e, record)? { Ok(()) } else { outcome.close(i as u32, false) }
+                if headers_agree(file, e, record)? { Ok(()) } else { outcome.close(i as u32, false) }
             })?;
             let is_good = outcome.is_good();
             outcome.result()?;

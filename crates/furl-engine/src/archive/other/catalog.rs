@@ -10,7 +10,7 @@ use std::sync::{Condvar, Mutex};
 
 use super::Originals;
 use super::reader::{plain_path, tidy_name};
-use super::volumes::Volumes;
+use super::volumes::{Known, Volumes};
 use crate::archive::attributes::known_here;
 use crate::archive::contents::{Listing, Target, not_good};
 use crate::archive::index::{Item, MOST_RAW};
@@ -201,7 +201,7 @@ impl Catalog {
 
 /// What nobody can know: shares in the size of the archive, as if everything was packed equally well.
 pub fn share_out(list: &mut Listing) -> Res {
-    let packed = Volumes::open(&list.path)?.size();
+    let packed = Volumes::open(&list.path, &Known::default())?.size();
     let info = &mut list.info;
     info.bytes_packed = packed;
     let share = if info.bytes_unpacked != 0 { packed as f64 / info.bytes_unpacked as f64 } else { 0.0 };

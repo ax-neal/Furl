@@ -311,15 +311,15 @@ pub fn turn_page(file: &Arc<File>, ledger: &Ledger, cipher: &Option<Arc<Cipher>>
 /// Whether what counts so far cannot be read either: what is new may be made of that. Takes long, so only when something is wrong.
 fn is_damaged(file: &Arc<File>, cipher: &Option<Arc<Cipher>>, fresh: &Fresh) -> bool {
     // a new archive has nothing that could have been damaged before
-    let Ok(header) = Header::read(file, 0, &Refused::default()) else { return false };
+    let Ok(header) = Header::read(file, 0, &Refused::together()) else { return false };
     let Ok(file_size) = file.size() else { return false };
-    if Ledger::read(file, 0, file_size, &header, cipher.as_deref(), &Refused::default()).is_err() {
+    if Ledger::read(file, 0, file_size, &header, cipher.as_deref(), &Refused::together()).is_err() {
         return false;
     }
     let look = || {
         let index = Index::default();
         let (file, cipher) = (file.clone(), cipher.clone());
-        let (versions, refused) = (Some(&VERSIONS), Refused::default());
+        let (versions, refused) = (Some(&VERSIONS), Refused::together());
         let mut c = Container { file, start: 0, header, file_size, cipher, index, book: None, versions, refused };
         c.open_book(None)?;
         // that a still newer state is lost is known, and no reason why this one could not be read

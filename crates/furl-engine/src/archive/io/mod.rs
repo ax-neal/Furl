@@ -19,7 +19,10 @@ use linux as system;
 use windows as system;
 
 pub use names::{lower, lower_wide, numbered, wildcard_match};
-pub use refused::{BadDisk, NOTHING, Refused, is_about_refused, pretend_bad, repair, set_patience};
+pub use refused::{
+    BadDisk, NOTHING, Refused, cannot_be_changed, is_about_refused, nothing_was_changed, pretend_bad, repair,
+    set_patience,
+};
 pub use scan::{
     Agreed, Entered, Found, Lead, Links, Missed, Outward, Places, Scanned, is_excluded, name_of, of_a_link, refresh,
     scan, source_of,

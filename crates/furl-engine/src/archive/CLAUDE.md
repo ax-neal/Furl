@@ -141,6 +141,10 @@ its version and that of the format (`program::MARK`), because no other one is ce
 libarchive has functions for filters that it was built without. These start a program of that name, from the current folder as well, and Furl up to 1.5.6 let that happen. `Library` tries each filter once and leaves out all that do not work by themselves
 (`leave_out_what_it_cannot`): whoever needs another filter adds it there. `no_other_program_is_started` in `crates/furl-cli/tests/cli.rs` watches over it.
 
+**Bad sectors.** All readers go through `Volumes`, and everything that opens the same archive shares the list of bad places (`Known`), so the disk isn't asked twice. Readers get filler bytes instead, and the checksums show what is lost. TAR, ISO and others have no checksums for file contents: there
+`Reader::is_refused` and `Meaning::Loss` check which files touch a bad place. Solid streams end there (`ends_at_refused`, `Meaning::End`). Before Furl replaces a changed archive, `all_was_read` makes sure that nothing was missing. Add new formats to
+`archives_on_a_disk_with_bad_sectors`, which tries every sector.
+
 **Which archive is it?** ZIP files are found from their end, and an archive can have others in it as they are. So an end record only counts if its positions fit the file, or if what stands in front is a program or nothing that is an
 archive itself (`ZipDirectory::look_for`, `Without::Another`). All parts of a file (`Volumes`) are joined before anybody looks. libarchive looks for the end as well and does not mind: if there is a foreign one it gets the ZIP file from
 front to back (`Manner::no_directory`). `archives_with_archives_in_them` cuts archives at every place.

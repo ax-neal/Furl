@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 use super::Receiver;
 use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, may_lack, name_without_ending, share_out};
 use super::seven_zip::{Opened, SevenZip};
-use super::volumes::Volumes;
+use super::volumes::{Known, Volumes};
 use crate::archive::contents::{Contents, Kind, Listing, Request};
 use crate::archive::index::Item;
 use crate::base::heap::{self, Roomy};
@@ -21,6 +21,7 @@ pub struct BorrowedArchive {
     library: &'static SevenZip,
     path: PathBuf,
     password: String,
+    known: Arc<Known>,
     /// Does one thing at a time.
     opened: Mutex<Opened>,
     position: Arc<AtomicU64>,
@@ -33,9 +34,9 @@ pub struct BorrowedArchive {
 }
 
 pub fn open(
-    library: &'static SevenZip, path: &Path, password: &str, stop: &StopToken,
+    library: &'static SevenZip, path: &Path, password: &str, known: &Arc<Known>, stop: &StopToken,
 ) -> Res<Contents<BorrowedArchive>> {
-    let mut opened = library.open(path, password, stop)?;
+    let mut opened = library.open(path, password, known, stop)?;
     let error = |code| Fault::from(Error::new(code, "", path));
     let all = core::mem::take(&mut opened.items);
     let mut info = ArchiveInfo::default();
@@ -83,6 +84,7 @@ pub fn open(
         library,
         path: path.to_path_buf(),
         password: password.into(),
+        known: known.clone(),
         position: opened.position.clone(),
         opened: Mutex::new(opened),
         not_empty: heap::gather(entry_of.iter().map(|&k| {
@@ -145,7 +147,8 @@ impl BorrowedArchive {
             Ok(mut opened) => opened.extract(entries, receiver, stop),
             Err(TryLockError::Poisoned(e)) => e.into_inner().extract(entries, receiver, stop),
             Err(TryLockError::WouldBlock) => {
-                self.library.open(&self.path, &self.password, stop)?.extract(entries, receiver, stop)
+                let mut opened = self.library.open(&self.path, &self.password, &self.known, stop)?;
+                opened.extract(entries, receiver, stop)
             }
         }
     }
@@ -277,6 +280,9 @@ impl Kind for BorrowedArchive {
     }
     fn more_files(&self) -> Vec<PathBuf> {
         lock(&self.opened).volumes()
+    }
+    fn disk_fails(&self) -> bool {
+        self.known.any()
     }
     fn decode(&self, list: &Listing, request: Request) -> Res {
         let outcome = Outcome::new(request.target, &list.items, request.status);

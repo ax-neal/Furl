@@ -7,7 +7,7 @@ use super::pack::{Method, ParallelPacker, pack_part};
 use super::zip::*;
 use crate::archive::attributes::{self, mode_of};
 use crate::archive::classify::{Look, look_at};
-use crate::archive::io::{File, Found, name_for_others};
+use crate::archive::io::{self, File, Found, name_for_others};
 use crate::archive::progress::Status;
 use crate::base::heap::{self, Roomy};
 use crate::base::pool::{Pool, Priority, lock, wait};
@@ -178,7 +178,7 @@ impl<'a> ZipWriter<'a> {
                 return Err(Fault::Cancelled);
             }
             let n = (entry.end - at).min(buffer.len() as u64) as usize;
-            if from.read_at(at, &mut buffer[..n])? != n {
+            if from.read_at(at, &mut buffer[..n]).map_err(io::nothing_was_changed)? != n {
                 return Err(Fault::Damaged);
             }
             self.file.write_at(p.at, &buffer[..n])?;

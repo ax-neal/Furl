@@ -386,6 +386,73 @@ pub fn rar(files: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+/// An image of a CD with some files and no folders, in the oldest manner.
+pub fn iso(files: &[(&str, &[u8])]) -> Vec<u8> {
+    const SECTOR: usize = 2048;
+    let both = |v: usize| [(v as u32).to_le_bytes(), (v as u32).to_be_bytes()].concat();
+    let both_short = |v: u16| [v.to_le_bytes(), v.to_be_bytes()].concat();
+    let full = |mut x: Vec<u8>| {
+        x.resize(x.len().next_multiple_of(SECTOR), 0);
+        x
+    };
+    let record = |name: &[u8], at: usize, size: usize, kind: u8| {
+        let mut r = [&[0, 0][..], &both(at), &both(size), &[126, 1, 1, 0, 0, 0, 0, kind, 0, 0]].concat();
+        r.extend([&both_short(1)[..], &[name.len() as u8], name].concat());
+        r.resize(r.len().next_multiple_of(2), 0);
+        r[0] = r.len() as u8;
+        r
+    };
+    const ROOT: usize = 20;
+    let (mut root, mut contents) =
+        ([record(&[0], ROOT, SECTOR, 2), record(&[1], ROOT, SECTOR, 2)].concat(), Vec::new());
+    for (name, data) in files {
+        let at = ROOT + 1 + contents.len() / SECTOR;
+        root.extend(record(format!("{name};1").as_bytes(), at, data.len(), 0));
+        contents.extend(full(data.to_vec()));
+    }
+    assert!(root.len() <= SECTOR);
+    let paths = |at: [u8; 4], above: [u8; 2]| full([&[1, 0][..], &at, &above, &[0, 0]].concat());
+    let all = ROOT + 1 + contents.len() / SECTOR;
+    let mut head = [&b"\x01CD001\x01\0"[..], &[b' '; 64], &[0; 8], &both(all), &[0; 32]].concat();
+    head.extend([both_short(1), both_short(1), both_short(SECTOR as u16), both(10)].concat());
+    head.extend([18u32.to_le_bytes(), [0; 4], 19u32.to_be_bytes(), [0; 4]].concat());
+    head.extend(record(&[0], ROOT, SECTOR, 2));
+    head.extend([b' '; 128 * 4 + 37 * 3]);
+    head.extend([&[b'0'; 16][..], &[0]].concat().repeat(4));
+    head.push(1);
+    let end = full(b"\xffCD001\x01".to_vec());
+    let lists = [paths(20u32.to_le_bytes(), 1u16.to_le_bytes()), paths(20u32.to_be_bytes(), 1u16.to_be_bytes())];
+    [vec![0; 16 * SECTOR], full(head), end, lists.concat(), full(root), contents].concat()
+}
+/// CPIO, as Linux begins with.
+pub fn cpio(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for (i, (name, data)) in files.iter().chain([&("TRAILER!!!", &b""[..])]).enumerate() {
+        let mode = if data.is_empty() { 0 } else { 0o100644 };
+        let numbers = [i + 1, mode, 0, 0, 1, 1_700_000_000, data.len(), 0, 0, 0, 0, name.len() + 1, 0];
+        out.extend(b"070701");
+        numbers.iter().for_each(|n| out.extend(format!("{n:08x}").bytes()));
+        out.extend(name.bytes());
+        out.push(0);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend(*data);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    out
+}
+/// The image of a disk for virtual PCs that has its whole size.
+pub fn vhd(data: &[u8]) -> Vec<u8> {
+    assert!(data.len().is_multiple_of(512));
+    let size = (data.len() as u64).to_be_bytes();
+    let mut end =
+        [&b"conectix\0\0\0\x02\0\x01\0\0"[..], &[0xff; 8], &[0; 4], b"win \0\x06\0\x01Wi2k", &size, &size].concat();
+    end.extend([0, 1, 4, 17, 0, 0, 0, 2]);
+    let sum = !end.iter().map(|&b| u32::from(b)).sum::<u32>();
+    end.extend(sum.to_be_bytes());
+    end.resize(512, 0);
+    [data, &end].concat()
+}
+
 /// Something that looks like a program for Windows of this size, with some text in it. Nobody could start it.
 pub fn program(size: usize, text: &str) -> Vec<u8> {
     let mut p = vec![0x90u8; size];

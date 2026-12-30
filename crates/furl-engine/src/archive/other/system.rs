@@ -1,12 +1,13 @@
 //! Anything that libarchive can read, the library of the system.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::Receiver;
 use super::catalog::{Belongs, Catalog, Handover, Outcome, Parcel, SMALL, may_lack, name_without_ending, share_out};
 use super::pack::can_make;
 use super::reader::{Manner, Reader, tidy_name};
-use super::volumes::Volumes;
+use super::volumes::{Known, Volumes};
 use crate::archive::contents::{Contents, Kind, Listing, Request};
 use crate::archive::index::Item;
 use crate::archive::io::File;
@@ -20,6 +21,7 @@ pub struct LibraryArchive {
     damage: Option<Error>,
     path: PathBuf,
     password: String,
+    known: Arc<Known>,
     /// It is read again for its contents: nobody may put another one in its place meanwhile.
     _held: Option<File>,
     manner: Manner,
@@ -48,12 +50,12 @@ fn link_error() -> Error {
 
 /// `no_directory`: it may be a ZIP file whose directory cannot be used. `another`: the one that is there belongs to something inside of it.
 pub fn open(
-    path: &Path, password: &str, stop: &StopToken, no_directory: bool, another: bool,
+    path: &Path, password: &str, known: &Arc<Known>, stop: &StopToken, no_directory: bool, another: bool,
 ) -> Res<Contents<LibraryArchive>> {
     let mut manner = Manner { no_directory: another, ..Default::default() };
     let held = File::open(path).ok();
     loop {
-        match read_list(path, password, stop, no_directory, manner)? {
+        match read_list(path, password, known, stop, no_directory, manner)? {
             Ok((mut list, mut kind)) => {
                 share_out(&mut list)?;
                 kind._held = held;
@@ -77,14 +79,17 @@ fn next_of_damaged(r: &mut Reader, any: bool, damage: &mut Option<Error>) -> Res
 
 type Read = Result<(Listing, LibraryArchive), Manner>;
 /// Another manner if it has to be read once more in that.
-fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, manner: Manner) -> Res<Read> {
-    let mut r = Reader::open(path, password, stop, manner)?;
+fn read_list(
+    path: &Path, password: &str, known: &Arc<Known>, stop: &StopToken, no_directory: bool, manner: Manner,
+) -> Res<Read> {
+    let mut r = Reader::open(path, password, known, stop, manner)?;
     let mut info = ArchiveInfo::default();
     let mut a = LibraryArchive {
         catalog: Catalog::default(),
         damage: None,
         path: path.to_path_buf(),
         password: password.into(),
+        known: known.clone(),
         _held: None,
         manner,
         sizes: Vec::new(),
@@ -173,7 +178,7 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
     let corrupt = || Some(Error::new(Errc::Corrupt, "", path));
     // Some leave out the zeros at the end of a TAR archive. But if this is the first of several parts, and it ends with a whole file, the others are missing.
     if is_tar(r.format()) && !r.is_packed() && a.damage.is_none() {
-        let file = Volumes::open(path)?;
+        let file = Volumes::open(path, known)?;
         if file.is_alone(path) && r.begin() >= file.size() {
             a.damage = corrupt();
         }
@@ -207,7 +212,7 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
     }
     info.damaged = a.damage.is_some();
     // or what else there is would get lost
-    if info.damaged || Volumes::is_in_parts(path) || Volumes::single(path)?.without_program()?.has_program() {
+    if info.damaged || Volumes::is_in_parts(path) || Volumes::single(path, known)?.without_program()?.has_program() {
         info.can_change = false;
     }
     a.catalog.finish();
@@ -224,7 +229,7 @@ fn read_list(path: &Path, password: &str, stop: &StopToken, no_directory: bool, 
 const TAR_BLOCK: usize = 512;
 impl LibraryArchive {
     fn reader(&self, stop: &StopToken) -> Res<Reader> {
-        Reader::open(&self.path, &self.password, stop, self.manner)
+        Reader::open(&self.path, &self.password, &self.known, stop, self.manner)
     }
 
     /// Goes through the items that are `wanted` (one flag for each) of a TAR archive, byte by byte: nothing gets lost, not
@@ -256,7 +261,7 @@ impl LibraryArchive {
             }
             stays[first as usize] = true;
         }
-        let mut r = Reader::open(&self.path, "", stop, Manner { one_file: true, ..Default::default() })?;
+        let mut r = Reader::open(&self.path, "", &self.known, stop, Manner { one_file: true, ..Default::default() })?;
         if !r.next()? {
             return Err(Fault::Damaged);
         }
@@ -489,6 +494,9 @@ impl Kind for LibraryArchive {
     }
     fn tells_in_the_end(&self) -> bool {
         true
+    }
+    fn disk_fails(&self) -> bool {
+        self.known.any()
     }
     fn decode(&self, list: &Listing, request: Request) -> Res {
         let mut wanted = heap::filled(false, list.items.len());

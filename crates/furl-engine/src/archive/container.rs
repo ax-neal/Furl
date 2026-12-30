@@ -193,7 +193,7 @@ impl Container {
     pub fn of(
         file: File, password: &str, which: Option<u32>, versions: Option<&'static Versions>, stop: &StopToken,
     ) -> Res<Self> {
-        Self::with(file, password, which, versions, Refused::default(), stop)
+        Self::with(file, password, which, versions, Refused::together(), stop)
     }
     /// For whoever is going to change it where it lies. There the first thing that the disk refuses is the end. It may read it tomorrow, perhaps the newest version, and nobody must have written over that by
     /// then because he took it for lost.
@@ -257,7 +257,7 @@ impl Container {
     pub fn for_tests(groups: Vec<Group>) -> Self {
         let file = Arc::new(File::open(&std::env::current_exe().unwrap()).unwrap());
         let index = Index { groups, ..Default::default() };
-        let (header, versions, refused) = (Header::default(), None, Refused::default());
+        let (header, versions, refused) = (Header::default(), None, Refused::together());
         Self { file, start: 0, header, file_size: 0, cipher: None, index, book: None, versions, refused }
     }
     /// Reads and, if needed, decrypts the payload of a block.

@@ -2,9 +2,10 @@
 //! broken about them.
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
-use furl_engine::archive::io::{CASE_MATTERS, HAS_LINKS};
+use furl_engine::archive::io::{BadDisk, CASE_MATTERS, HAS_LINKS, pretend_bad, repair};
 use furl_engine::archive::other::pack::{Method, pack_part};
 use furl_engine::*;
 use furl_tests::handmade::*;
@@ -1604,6 +1605,181 @@ fn damage() {
             println!("{:<10} {level:?}: {noticed} of {rounds} noticed", k.name);
         }
     }
+}
+
+/// A disk that does not read a place of an archive any more: that costs the files that need it, and no others, just as if somebody had overwritten the place. Many kinds have no checksums for contents. There the
+/// disk is the only one who tells, and what comes out must be right as well. Whoever changes such an archive gets it done as a whole or not at all.
+#[test]
+fn archives_on_a_disk_with_bad_sectors() {
+    const SECTOR: usize = 4096;
+    let (s, mut c) = (Scratch::new("bad-sectors"), Content::new("bad-sectors"));
+    let folder = s.join("in");
+    for i in 0..12 {
+        // some are smaller than a sector, some lie in several
+        let size = if i % 3 == 0 { 300 + c.rng.below(2000) } else { 5000 + c.rng.below(20_000) };
+        let kind = if i % 2 == 0 { Kind::Random } else { Kind::Text };
+        save(folder.join(format!("FILE{i:02}.DAT")), c.make(kind, size));
+    }
+    let want = files_in(&folder);
+    let list: Vec<(&str, &[u8])> = want.iter().map(|(name, data)| (&name[..], &data[..])).collect();
+    let members: Vec<TarMember> = list.iter().map(|(name, data)| entry(name, data)).collect();
+    // what it is called, its password, its bytes, and what is in it
+    let mut all: Vec<(String, &str, Vec<u8>, Files)> = Vec::new();
+    for k in kinds() {
+        for level in [Level::Balanced, Level::Store] {
+            good(pack(s.join(k.name), &folder, &at_level(level)), k.name);
+            all.push((k.name.into(), "", load(s.join(k.name)), want.clone()));
+        }
+        // the library of Linux cannot read 7z archives with a password
+        if k.format == Format::Zip || k.format == Format::SevenZip && (cfg!(windows) || with_7zip()) {
+            let o = CreateOptions { password: "secret".into(), ..CreateOptions::default() };
+            good(pack(s.join(k.name), &folder, &o), k.name);
+            all.push((k.name.into(), "secret", load(s.join(k.name)), want.clone()));
+        }
+    }
+    let one = |name: &str, data: &[u8]| files([(name, data)]);
+    let disk = [&list[1].1[..5 * 512], &c.make(Kind::Random, 90 * 512)].concat();
+    let text = c.make(Kind::Code, 300_000);
+    all.push(("a.tar.lz4".into(), "", lz4(&tar(&members), Lz4 { flags: 0x3c, blocks: 4 }), want.clone()));
+    all.push(("a.rar".into(), "", rar(&list), want.clone()));
+    all.push(("a.txt.gz".into(), "", gzip(&text), one("a.txt", &text)));
+    if with_library() {
+        all.push(("a.iso".into(), "", iso(&list), want.clone()));
+        all.push(("a.cpio".into(), "", cpio(&list), want.clone()));
+    }
+    if with_7zip() {
+        all.push(("a.vhd".into(), "", vhd(&disk), one("a.vhd", &disk)));
+    }
+    save(s.join("more.txt"), "more");
+    let request = UpdateRequest { add: vec![s.join("more.txt").into()], ..Default::default() };
+    // what is wrong, all of it at once
+    let faults = Mutex::new(Vec::new());
+    for (name, password, sound, want) in &all {
+        let open = |path: &Path| open_with(path, password);
+        let name = &if password.is_empty() { name.clone() } else { format!("secret/{name}") };
+        let path = s.join("sound").join(name);
+        save(&path, sound);
+        let (there, complaint) = salvage(&s, &*good(open(&path), name));
+        assert!(there == *want && !complaint, "{name}: {:?} came out, not {:?}", there.keys(), want.keys());
+        let sectors = sound.len().div_ceil(SECTOR);
+        let (costs, asked, more) = (AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0));
+        let look = |n: usize| {
+            let what = format!("{name}, sector {n} of {sectors}");
+            let fault = |of: String| faults.lock().unwrap().push(format!("{what}: {of}"));
+            let (bad, overwritten) = (s.fresh().join(name), s.fresh().join(name));
+            let place = n * SECTOR..((n + 1) * SECTOR).min(sound.len());
+            let refused = place.start as u64..place.end as u64;
+            let disk = BadDisk { file: bad.clone(), places: vec![refused], code: BAD_SECTOR, ..Default::default() };
+            // what is packed as a whole ends there, as nobody can say what of the rest is right
+            let is_packed = name.contains(".tar.") || name.ends_with(".gz");
+            let mut b = sound.clone();
+            if is_packed {
+                b.truncate(place.start);
+            } else {
+                b[place.clone()].iter_mut().for_each(|x| *x ^= 0x5a);
+            }
+            save(&overwritten, &b);
+            save(&bad, sound);
+            pretend_bad(disk.clone());
+            // what comes out, the first complaint of extracting and testing, and whether it can be changed
+            let left = |path: &Path| -> (Files, [Option<Error>; 2], bool) {
+                let a = match open(path) {
+                    Ok(a) => a,
+                    Err(e) => return (Files::new(), [Some(e.clone()), Some(e)], false),
+                };
+                let to = s.fresh();
+                let why = match a.extract_all(&to) {
+                    Ok(r) => r.skipped.into_iter().next().map(|x| x.reason),
+                    Err(e) => Some(e),
+                };
+                (files_in(&to), [why, a.check().err()], a.info().can_change)
+            };
+            let ((there, why, can_change), (mut others, others_why, _)) = (left(&bad), left(&overwritten));
+            asked.fetch_max(repair(&bad).unwrap().refused.len() as u32, Ordering::Relaxed);
+            for (name, data) in &there {
+                if want.get(name) != Some(data) {
+                    let right = want.get(name).map_or(&[][..], |x| x);
+                    let first = data.iter().zip(right).position(|(a, b)| a != b).unwrap_or(right.len().min(data.len()));
+                    let there = &data[first..(first + 8).min(data.len())];
+                    let of = right.len();
+                    fault(format!(
+                        "{name} has come out, and is wrong from {first} of {of} on, {} bytes: {there:?}",
+                        data.len()
+                    ));
+                }
+            }
+            others.retain(|name, data| want.get(name) == Some(data));
+            more.fetch_add(u32::from(there.len() > others.len()), Ordering::Relaxed);
+            let is_enough = match is_packed {
+                // of one that is cut the last bit of its content is not handed on
+                true => others.keys().all(|name| there.contains_key(name)),
+                // behind a damaged header the library may find the next one or not
+                false => there.keys().eq(others.keys()) || name == "a.cpio" && contains(&sound[place], b"070701"),
+            };
+            // that of Linux does not say exactly where the bytes of a file lie in a RAR archive, and may not find the next one behind a damaged header
+            let is_vague = !cfg!(windows) && !with_7zip() && name == "a.rar";
+            let is_enough = is_enough || is_vague && there.keys().all(|name| others.contains_key(name));
+            if !is_enough {
+                let (there, others) = (there.keys(), others.keys());
+                fault(format!("{there:?} came out, and {others:?} of the other one; {why:?}; {others_why:?}"));
+            }
+            let is_all = there.len() == want.len();
+            if !is_all && why.iter().any(Option::is_none) {
+                fault("something is lost, and nobody hears of it".into());
+            }
+            costs.fetch_add(u32::from(!is_all), Ordering::Relaxed);
+
+            // whoever changes it
+            save(&bad, sound);
+            pretend_bad(disk);
+            let r = change(&bad, &request, &CreateOptions { password: password.to_string(), ..Default::default() });
+            repair(&bad);
+            match r {
+                Ok(_) => {
+                    let (mut there, complaint) = salvage(&s, &*good(open(&bad), &what));
+                    if there.remove("more.txt").as_deref() != Some(b"more") {
+                        fault("nothing was added".into());
+                    }
+                    if there != *want || complaint {
+                        fault("something was lost when it was changed, and nobody has said so".into());
+                    }
+                }
+                Err(e) if load(&bad) != *sound => fault(format!("it is another one, in spite of {e}")),
+                // whoever could open it hears what is in the way
+                Err(e) if can_change && !e.detail.contains("so nothing was changed") => fault(format!("{e:?}")),
+                Err(_) => {}
+            }
+            for p in [&bad, &overwritten] {
+                remove_all(p.parent().unwrap()).unwrap();
+            }
+        };
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            (0..8).for_each(|_| {
+                scope.spawn(|| {
+                    while let n = next.fetch_add(1, Ordering::Relaxed)
+                        && n < sectors
+                    {
+                        look(n);
+                    }
+                });
+            });
+        });
+        let (costs, asked, more) = (costs.into_inner(), asked.into_inner(), more.into_inner());
+        println!("{name}: {costs} of {sectors} sectors cost something, and the disk was asked {asked} times at most");
+        if costs as usize * 2 < sectors {
+            faults.lock().unwrap().push(format!("{name}: only {costs} of {sectors} sectors are needed"));
+        }
+        // the last bit in front of the place comes out as well
+        if name == "a.tar.gz" && more == 0 {
+            faults.lock().unwrap().push(format!("{name}: never more than of one that is cut there"));
+        }
+        if asked > 20 {
+            faults.lock().unwrap().push(format!("{name}: the disk was asked {asked} times for the same place"));
+        }
+    }
+    let faults = faults.into_inner().unwrap();
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
 }
 
 /// A file that claims to be empty but has a checksum is damaged, however it is packed, and somebody has to say so.

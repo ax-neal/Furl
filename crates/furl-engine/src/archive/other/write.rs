@@ -13,9 +13,9 @@ use super::seven_zip_writer::SevenZipWriter;
 use super::tar_writer::TarWriter;
 use super::zip::ZipDirectory;
 use super::zip_writer::ZipWriter;
-use super::{Receiver, open};
+use super::{Other, Receiver, open_to_change};
 use crate::archive::attributes::{self, ARCHIVE, HAS_MODE, HIDDEN, READ_ONLY, SYSTEM, is_link, mode_of};
-use crate::archive::contents::Listing;
+use crate::archive::contents::{Contents, Kind, Listing};
 use crate::archive::create::Going;
 use crate::archive::io::{self, File, Found, NewFile, There};
 use crate::archive::progress::Status;
@@ -378,6 +378,16 @@ impl Receiver for Copying<'_> {
     }
 }
 
+/// What has been copied from an old archive only counts if the disk has read all of that. It is still there.
+fn all_was_read(old: &Contents<Other>, done: Res) -> Res {
+    let is_damage = match &done {
+        Ok(()) | Err(Fault::Damaged) => true,
+        Err(Fault::Error(e)) => e.code == Errc::Corrupt,
+        _ => false,
+    };
+    if is_damage && old.kind.disk_fails() { Err(io::cannot_be_changed(&old.list.path).into()) } else { done }
+}
+
 /// Writes a new archive with these files. With `update`, what is already in the archive at `target` comes first, without
 /// what goes. Replaces the target when everything is there.
 pub fn write(mut task: Task) -> Res<Written> {
@@ -391,7 +401,7 @@ pub fn write(mut task: Task) -> Res<Written> {
     let mark = if task.update.is_some() { io::web_mark(task.target) } else { Vec::new() };
     let known = lock(&task.skipped).len();
     let listed = match &task.update {
-        Some(going) => Some((open(task.target, &task.options.password, task.stop)?, going)),
+        Some(going) => Some((open_to_change(task.target, &task.options.password, task.stop)?, going)),
         None => None,
     };
     if task.format == Format::Zip {
@@ -419,6 +429,7 @@ pub fn write(mut task: Task) -> Res<Written> {
                     zip.copy(&old, e, directory.record(e), true)?;
                 }
             }
+            all_was_read(listed, Ok(()))?;
         }
         if task.options.password.is_empty() {
             zip.add(&task.found, task.pool, &task.skipped)?;
@@ -438,7 +449,8 @@ pub fn write(mut task: Task) -> Res<Written> {
         if let Some((listed, going)) = &listed {
             let (list, originals) = (&listed.list, listed.kind.originals());
             let wanted = w.wanted_of(list, &originals.names, going);
-            listed.kind.walk(list, &wanted, &mut Copying { list, originals, to: &mut out }, task.stop)?;
+            let copying = &mut Copying { list, originals, to: &mut out };
+            all_was_read(listed, listed.kind.walk(list, &wanted, copying, task.stop))?;
         }
         add_files(&mut out, &task.found, &task)?;
         w.size = out.finish()?;
@@ -447,7 +459,8 @@ pub fn write(mut task: Task) -> Res<Written> {
         let mut out = TarWriter::new(new.file(), task.format, level, task.pool, status, task.stop)?;
         if let Some((listed, going)) = &listed {
             let wanted = w.wanted_of(&listed.list, &listed.kind.originals().names, going);
-            listed.kind.copy_tar(&listed.list, &wanted, task.stop, &mut |data| out.copy(data))?;
+            let done = listed.kind.copy_tar(&listed.list, &wanted, task.stop, &mut |data| out.copy(data));
+            all_was_read(listed, done)?;
         }
         add_files(&mut out, &task.found, &task)?;
         w.size = out.finish()?;

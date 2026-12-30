@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::base::heap;
 use crate::base::pool::attempt;
 use crate::base::{Fault, Res, trace};
-use crate::{Archive, CreateOptions, Errc, Error, Phase, Result, StopToken};
+use crate::{Archive, CreateOptions, Errc, Error, Format, Phase, Result, StopToken, format_of};
 use io::NewFile;
 use ledger::VERSIONS;
 use progress::Status;
@@ -66,6 +66,15 @@ fn not_proven(path: &Path) -> Fault {
 pub fn open(path: &Path, password: &str, stop: &StopToken) -> Result<Box<dyn Archive>> {
     open_with(path, stop, || match read::open(path, password, None, Some(&VERSIONS), stop) {
         Err(Fault::Error(e)) if e.code == Errc::NotAnArchive => Ok(Box::new(other::open(path, password, stop)?)),
+        // The disk cannot read how it begins, and many other kinds do not need that. But one of Furl's own must not pass for what happens to lie at its end.
+        Err(Fault::Error(e)) if io::is_about_refused(&e) && format_of(path) != Some(Format::Furl) => {
+            match other::open(path, password, stop) {
+                Err(Fault::Error(x)) if !matches!(x.code, Errc::PasswordRequired | Errc::WrongPassword) => {
+                    Err(Fault::Error(e))
+                }
+                other => Ok(Box::new(other?)),
+            }
+        }
         own => Ok(Box::new(own?)),
     })
 }

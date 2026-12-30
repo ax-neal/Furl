@@ -30,7 +30,7 @@ fn spoil(file: &mut [u8], rng: &mut Rng) {
 }
 
 /// Places that a disk refuses. Their sectors have 512 bytes or more, and bad ones like company.
-fn refused(size: usize, rng: &mut Rng) -> Vec<Range<u64>> {
+pub fn refused(size: usize, rng: &mut Rng) -> Vec<Range<u64>> {
     let count = *rng.pick(&[1, 1, 1, 2, 4, 12]);
     let mut one = |_| {
         let (at, n) = (rng.below(size) as u64 / 512 * 512, 512 << rng.below(9));
