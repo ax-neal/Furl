@@ -6,7 +6,7 @@
 //! Every refusal can take seconds, as a disk tries again and again. So nobody asks for the same place twice, nor looks closer than is of use to anybody,
 //! and if a disk has refused everything for a minute, some megabytes are passed over. Between two bad places there can be other files, so what lies there is read as well, until refusals there have taken a minute in total.
 use core::ops::Range;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -24,6 +24,8 @@ const FINE: usize = 4 << 10;
 pub const NOTHING: u8 = 0xff;
 /// So much is passed over at first when it has taken too long, and twice as much every time that this did not help.
 const LEAP: u64 = 16 << 20;
+/// So many refusals in a row, and somebody looks whether the drive is still there.
+const MANY: u32 = 8;
 /// Of milliseconds without anything that could be read.
 static PATIENCE: AtomicU64 = AtomicU64::new(60_000);
 /// For tests: a minute is long.
@@ -42,6 +44,8 @@ pub struct Refused {
     waits: AtomicBool,
     /// How long it has taken to refuse places between two others, in microseconds.
     between: AtomicU64,
+    /// How often it has refused since it has read something.
+    in_a_row: AtomicU32,
     /// It does not read anything any more, and what it has said.
     gone: OnceLock<Error>,
     /// The place that it has read last, and one more. 0: none so far.
@@ -93,6 +97,7 @@ impl Refused {
     /// Somebody has read there by himself.
     pub fn has_read(&self, at: u64) {
         self.good.store(at + 1, Ordering::Relaxed);
+        self.in_a_row.store(0, Ordering::Relaxed);
     }
     /// Whether the disk has refused anything so far.
     pub fn any(&self) -> bool {
@@ -181,24 +186,33 @@ impl Refused {
                 None => break,
             }
         }
+        // where the file ends, if somebody has made it shorter meanwhile
+        let mut there = to.len();
+        let mut end_at = |part: &Range<u64>, got: Option<usize>| {
+            if let Some(got) = got.filter(|got| (*got as u64) < part.end - part.start) {
+                there = there.min((part.start - at) as usize + got);
+            }
+            got.is_some()
+        };
         let mut back = end;
         while back > front {
             let part = borders(back - 1);
             back = part.start.max(front);
-            if one(&(back..part.end), to, between)?.is_none() {
+            let part = back..part.end;
+            if !end_at(&part, one(&part, to, between)?) {
                 break;
             }
         }
         while front < back && self.between.load(Ordering::Relaxed) < 1000 * PATIENCE.load(Ordering::Relaxed) {
             let part = front..borders(front).end.min(back);
             front = part.end;
-            one(&part, to, true)?;
+            end_at(&part, one(&part, to, true)?);
         }
         if front < back {
             self.add(front..back);
             to[(front - at) as usize..(back - at) as usize].fill(NOTHING);
         }
-        Ok(to.len())
+        Ok(there)
     }
 
     /// One request. `between`: see `pick`.
@@ -217,6 +231,14 @@ impl Refused {
                     *lock(&self.now) = None;
                 }
                 Ok(Got::Read(n))
+            }
+            Err(e)
+                if is_refusal(e.os_code)
+                    && self.in_a_row.fetch_add(1, Ordering::Relaxed) % MANY == MANY - 1
+                    && !self.answers(file, at..at + to.len() as u64) =>
+            {
+                // It has gone, and refuses everything at once. In a minute all of the archive would pass for damaged.
+                Err(self.gone.get_or_init(|| e).clone().into())
             }
             Err(e) if is_refusal(e.os_code) && between => {
                 // The ends of such a place are known, so nothing is passed over. Nor does the time that it takes say anything about what lies behind it.
@@ -379,6 +401,47 @@ mod tests {
                     assert!(whole || at != 80_000 || good >= there - FINE, "{bad:?}: only {good} bytes were read");
                 }
             }
+        }
+        repair(&path);
+        std::fs::remove_file(&path).unwrap();
+    }
+    /// A drive that goes away while somebody looks between two bad places has gone, and what it had is no damage.
+    #[test]
+    fn gone_between_bad_places() {
+        let path = std::env::temp_dir().join(format!("furl-gone-between-{}", std::process::id()));
+        std::fs::write(&path, vec![1; 1_000_000]).unwrap();
+        let (code, stop) = (if cfg!(windows) { 23 } else { 5 }, StopToken::new());
+        let sector = |n: u64| n * FINE as u64..(n + 1) * FINE as u64;
+        // the first two are the whole file and its first step, and then come both ends
+        let places = Vec::from([sector(3), sector(8), sector(15)]);
+        for lasts in [4, 5] {
+            pretend_bad(BadDisk {
+                file: path.clone(),
+                places: places.clone(),
+                code,
+                lasts: Some(lasts),
+                ..Default::default()
+            });
+            let (file, r, mut all) = (File::open(&path).unwrap(), Refused::default(), vec![0; 1_000_000]);
+            let done = r.read(&file, 0, &mut all, false, &stop);
+            assert!(matches!(&done, Err(Fault::Error(e)) if e.os_code == code), "after {lasts}: {done:?}");
+            assert!(r.gone.get().is_some());
+        }
+        repair(&path);
+        std::fs::remove_file(&path).unwrap();
+    }
+    /// The file gets shorter after somebody has asked how long it is.
+    #[test]
+    fn a_file_that_gets_shorter() {
+        let path = std::env::temp_dir().join(format!("furl-shorter-{}", std::process::id()));
+        std::fs::write(&path, vec![1; 300_000]).unwrap();
+        let (code, stop) = (if cfg!(windows) { 23 } else { 5 }, StopToken::new());
+        for ends in [8192, 200_704] {
+            let places = Vec::from([8192..12_288, ends..ends + 4096]);
+            pretend_bad(BadDisk { file: path.clone(), places, code, ..Default::default() });
+            let (file, r, mut all) = (File::open(&path).unwrap(), Refused::default(), vec![7; 600_000]);
+            assert_eq!(r.pick(&file, 0, &mut all, STEP, false, &stop).ok(), Some(300_000));
+            assert!(all[..300_000].iter().all(|x| [1, NOTHING].contains(x)));
         }
         repair(&path);
         std::fs::remove_file(&path).unwrap();
