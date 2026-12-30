@@ -233,8 +233,13 @@ fn archives(seconds: f64) {
             note("an unlikely archive");
             memory::trim();
             content.rng = Rng::from(rng.number());
-            let file = behind_a_program(write(&mut unlikely::make(&mut content, rng), &mut honestly), rng);
-            let expected = Expected { all_steps: rng.one_in(2), ..all };
+            let mut model = unlikely::make(&mut content, rng);
+            let is_too_much = unlikely::needs_too_many_lines(&model);
+            if is_too_much {
+                note("its pictures need more lines than the format allows");
+            }
+            let file = behind_a_program(write(&mut model, &mut honestly), rng);
+            let expected = Expected { good: !is_too_much, refused: is_too_much, all_steps: rng.one_in(2) };
             return desk.try_everything(&file, "", rng, expected);
         }
         let most = if rng.one_in(25) { bases.len() } else { small };

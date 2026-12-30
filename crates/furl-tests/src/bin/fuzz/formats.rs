@@ -538,6 +538,40 @@ fn seven_zip(rng: &mut Rng) -> Bytes {
     file.0
 }
 
+/// Whether something in there is packed in less than nothing: the content is stored, and the header says that this takes fewer bytes than it has. The library of the system never comes back
+/// if it has to pass over a file in there, and nobody can end that. There is no such archive, unless somebody makes one up: a checksum looks after the header.
+fn is_endless(file: &[u8]) -> bool {
+    let number = |at: &mut usize| -> Option<u64> {
+        let (first, mut value) = (*file.get(*at)?, 0);
+        *at += 1;
+        for k in 0..8 {
+            let bit = 0x80 >> k;
+            if first & bit == 0 {
+                return Some(value | u64::from(first & (bit - 1)) << (8 * k));
+            }
+            value |= u64::from(*file.get(*at)?) << (8 * k);
+            *at += 1;
+        }
+        Some(value)
+    };
+    let look = || {
+        let place = u64::from_le_bytes(file.starts_with(b"7z\xbc\xaf").then_some(file.get(12..20)?)?.try_into().ok()?);
+        let header = usize::try_from(place).ok()?.checked_add(32)?;
+        let mut at = header + file.get(header..)?.starts_with(b"\x01\x04\x06").then_some(3)?;
+        number(&mut at)?;
+        number(&mut at)?;
+        at += file.get(at..)?.starts_with(b"\x09").then_some(1)?;
+        let packed = number(&mut at)?;
+        at += file.get(at..)?.starts_with(b"\0\x07\x0b").then_some(3)?;
+        number(&mut at)?;
+        at += 1;
+        number(&mut at)?;
+        at += file.get(at..)?.starts_with(b"\x01\0\x0c").then_some(3)?;
+        Some(packed < number(&mut at)?)
+    };
+    look() == Some(true)
+}
+
 // ---- what the engine makes of them
 
 /// Whether a path stays below the folder it is put into, and means nothing special to Windows.
@@ -581,6 +615,9 @@ fn examine(base: &Path, file: &Path, bytes: &[u8], right: &Known) {
     check(files == a.info().files as usize, "wrong number of files");
     if size > 200_000_000 {
         return; // only the time it takes would be of interest
+    }
+    if is_endless(bytes) {
+        return tally("the system's library would never end");
     }
     note("test");
     let sound = a.check().is_ok();
@@ -668,9 +705,9 @@ pub fn run(seconds: f64) {
         if by_disk {
             tally("on a bad disk");
             let size = |a: &dyn Archive| a.entries().iter().fold(0u64, |n, e| n.saturating_add(e.size));
-            let a = open_with(&file, "").ok().filter(|a| size(&**a) < 50_000_000);
+            let a = open_with(&file, "").ok().filter(|a| size(&**a) < 50_000_000 && !is_endless(&bytes));
             right = a.map(|a| (list_of(&*a), contents_of(&*a)));
-            let places = refused(bytes.len(), rng);
+            let places = refused(bytes.len(), 512, rng);
             pretend_bad(BadDisk { file: file.clone(), places, code: BAD_SECTOR, ..Default::default() });
         }
         begin_case();
