@@ -4,7 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/public-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra? 9,000 tiny files (JSON): Balanced −39 %, Maximum −40 %, Ultra −53 %; Recorded sounds (WAV): Balanced −35 %, Maximum −35 %, Ultra −36 %; Photographs (PNG): Balanced −11 %, Maximum −20 %, Ultra −22 %; A large table of numbers: Balanced −10 %, Maximum −17 %, Ultra −37 %; A neural network: Balanced −7 %, Maximum −7 %, Ultra −7 %; Log files of servers: Balanced −6 %, Maximum −15 %, Ultra −52 %; PDF and Office files: Balanced −4 %, Maximum −21 %, Ultra −28 %; Photographs (JPEG): Balanced −0.7 %, Maximum −24 %, Ultra −24 %; A system, Ubuntu: Balanced +1 %, Maximum −17 %, Ultra −22 %; A game: Balanced +3 %, Maximum −4 %, Ultra −16 %; A 3D scan: Balanced +4 %, Maximum +2 %, Ultra −27 %; Wikipedia as text: Balanced +5 %, Maximum −7 %, Ultra −1 %; Source code of Linux: Balanced +13 %, Maximum −2 %, Ultra −19 %; A program with its libraries: Balanced +15 %, Maximum −7 %, Ultra −10 %" src="images/public-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? 9,000 tiny files (JSON): Balanced −39%, Maximum −40%, Ultra −53%; Recorded sounds (WAV): Balanced −35%, Maximum −35%, Ultra −36%; Photographs (PNG): Balanced −11%, Maximum −20%, Ultra −22%; A large table of numbers: Balanced −10%, Maximum −17%, Ultra −37%; A neural network: Balanced −7%, Maximum −7%, Ultra −7%; Log files of servers: Balanced −6%, Maximum −15%, Ultra −52%; PDF and Office files: Balanced −4%, Maximum −21%, Ultra −28%; Photographs (JPEG): Balanced −0.7%, Maximum −24%, Ultra −24%; A system, Ubuntu: Balanced +1%, Maximum −17%, Ultra −22%; A game: Balanced +3%, Maximum −4%, Ultra −16%; A 3D scan: Balanced +4%, Maximum +2%, Ultra −27%; Wikipedia as text: Balanced +5%, Maximum −7%, Ultra −1%; Source code of Linux: Balanced +13%, Maximum −2%, Ultra −19%; A program with its libraries: Balanced +15%, Maximum −7%, Ultra −10%" src="images/public-light.svg">
 </picture>
 
 <picture>
@@ -187,21 +187,21 @@ All cores together: four cores for a second count as four. That is closer to wha
 
 | | Furl Fast | Furl Balanced | Furl Maximum | Furl Ultra | zstd | zstd -19 | LZ4 | 7-Zip | 7-Zip Ultra | xz | Brotli | BZip2 | PPMd | ZPAQ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| enwik8 | +27.6 % | +5.1 % | −6.5 % | −1.4 % | +42.9 % | +8.6 % | +129.8 % | +2.4 % | same | +7.5 % | +3.8 % | +17.0 % | −6.6 % | −20.9 % |
-| linux-6.12.tar | +38.1 % | +13.1 % | −2.0 % | −19.2 % | +56.3 % | +8.2 % | +184.3 % | +6.4 % | same | +7.1 % | +2.2 % | +27.7 % | +1.7 % |  |
-| govdocs1-001 | +7.2 % | −3.7 % | −21.5 % | −27.6 % | +13.9 % | +1.6 % | +41.0 % | +1.0 % | same | +0.4 % | −0.2 % | +7.9 % | +6.3 % |  |
-| kodak | −0.2 % | −11.5 % | −20.5 % | −21.9 % | +0.4 % | +0.2 % | +0.4 % | same | same | +0.1 % | +0.4 % | +0.3 % | +0.8 % | −1.3 % |
-| loghub | +14.2 % | −5.8 % | −14.7 % | −52.2 % | +47.2 % | −6.1 % | +159.2 % | +12.5 % | same | −0.9 % | −12.4 % | +8.1 % | −8.7 % |  |
-| covertype | +20.2 % | −10.3 % | −17.0 % | −37.2 % | +44.5 % | −0.4 % | +128.4 % | +3.4 % | same | −0.6 % | −11.9 % | −7.8 % | −12.3 % | −24.8 % |
-| minilm.safetensors | +0.4 % | −6.7 % | −6.9 % | −7.0 % | +2.2 % | +2.0 % | +11.5 % | +0.4 % | same | +1.1 % | +0.7 % | +4.2 % | +0.7 % | −8.8 % |
-| vlc-3.0.21 | +30.4 % | +14.7 % | −6.8 % | −9.6 % | +85.1 % | +35.1 % | +194.7 % | +14.5 % | same | +28.4 % | +22.2 % | +81.4 % | +43.1 % |  |
-| ubuntu-24.04.3.tar | +17.6 % | +1.0 % | −16.5 % | −22.3 % | +39.4 % | +12.3 % | +112.8 % | +2.5 % | same | +5.6 % | +4.3 % | +34.3 % | +17.3 % | −13.4 % |
-| freedoom-0.13.0 | +27.4 % | +3.1 % | −3.9 % | −16.3 % | +83.0 % | +54.7 % | +192.5 % | +1.0 % | same | +36.2 % | +42.6 % | +88.8 % | +65.2 % | −10.6 % |
-| nsynth-test | −36.3 % | −35.3 % | −35.5 % | −35.7 % | +48.9 % | +40.0 % | +78.3 % | +0.7 % | same | +24.8 % | +24.6 % | +8.4 % | +4.5 % |  |
-| stanford-dragon | +30.9 % | +3.8 % | +2.5 % | −26.9 % | +68.9 % | +14.4 % | +169.2 % | +0.3 % | same | same | +8.5 % | +28.8 % | +48.0 % | −29.2 % |
-| github-users | −19.9 % | −39.4 % | −40.1 % | −52.8 % | +47.9 % | +3.8 % | +146.4 % | +9.2 % | same | +18.1 % | −14.4 % | −3.4 % | −21.5 % | −10.1 % |
-| flowers17 | −1.2 % | −0.7 % | −24.2 % | −24.2 % | +0.1 % | −0.3 % | +1.7 % | same | same | +0.3 % | −0.7 % | +0.6 % | −1.1 % | −3.4 % |
-| **Mean** | **+9.0 %** | **−6.6 %** | **−16.2 %** | **−26.9 %** | **+38.7 %** | **+11.2 %** | **+97.2 %** | **+3.8 %** | **same** | **+8.5 %** | **+4.0 %** | **+18.3 %** | **+7.4 %** |  |
+| enwik8 | +27.6% | +5.1% | −6.5% | −1.4% | +42.9% | +8.6% | +129.8% | +2.4% | same | +7.5% | +3.8% | +17.0% | −6.6% | −20.9% |
+| linux-6.12.tar | +38.1% | +13.1% | −2.0% | −19.2% | +56.3% | +8.2% | +184.3% | +6.4% | same | +7.1% | +2.2% | +27.7% | +1.7% |  |
+| govdocs1-001 | +7.2% | −3.7% | −21.5% | −27.6% | +13.9% | +1.6% | +41.0% | +1.0% | same | +0.4% | −0.2% | +7.9% | +6.3% |  |
+| kodak | −0.2% | −11.5% | −20.5% | −21.9% | +0.4% | +0.2% | +0.4% | same | same | +0.1% | +0.4% | +0.3% | +0.8% | −1.3% |
+| loghub | +14.2% | −5.8% | −14.7% | −52.2% | +47.2% | −6.1% | +159.2% | +12.5% | same | −0.9% | −12.4% | +8.1% | −8.7% |  |
+| covertype | +20.2% | −10.3% | −17.0% | −37.2% | +44.5% | −0.4% | +128.4% | +3.4% | same | −0.6% | −11.9% | −7.8% | −12.3% | −24.8% |
+| minilm.safetensors | +0.4% | −6.7% | −6.9% | −7.0% | +2.2% | +2.0% | +11.5% | +0.4% | same | +1.1% | +0.7% | +4.2% | +0.7% | −8.8% |
+| vlc-3.0.21 | +30.4% | +14.7% | −6.8% | −9.6% | +85.1% | +35.1% | +194.7% | +14.5% | same | +28.4% | +22.2% | +81.4% | +43.1% |  |
+| ubuntu-24.04.3.tar | +17.6% | +1.0% | −16.5% | −22.3% | +39.4% | +12.3% | +112.8% | +2.5% | same | +5.6% | +4.3% | +34.3% | +17.3% | −13.4% |
+| freedoom-0.13.0 | +27.4% | +3.1% | −3.9% | −16.3% | +83.0% | +54.7% | +192.5% | +1.0% | same | +36.2% | +42.6% | +88.8% | +65.2% | −10.6% |
+| nsynth-test | −36.3% | −35.3% | −35.5% | −35.7% | +48.9% | +40.0% | +78.3% | +0.7% | same | +24.8% | +24.6% | +8.4% | +4.5% |  |
+| stanford-dragon | +30.9% | +3.8% | +2.5% | −26.9% | +68.9% | +14.4% | +169.2% | +0.3% | same | same | +8.5% | +28.8% | +48.0% | −29.2% |
+| github-users | −19.9% | −39.4% | −40.1% | −52.8% | +47.9% | +3.8% | +146.4% | +9.2% | same | +18.1% | −14.4% | −3.4% | −21.5% | −10.1% |
+| flowers17 | −1.2% | −0.7% | −24.2% | −24.2% | +0.1% | −0.3% | +1.7% | same | same | +0.3% | −0.7% | +0.6% | −1.1% | −3.4% |
+| **Mean** | **+9.0%** | **−6.6%** | **−16.2%** | **−26.9%** | **+38.7%** | **+11.2%** | **+97.2%** | **+3.8%** | **same** | **+8.5%** | **+4.0%** | **+18.3%** | **+7.4%** |  |
 
 **Time to pack in seconds, the best run**
 

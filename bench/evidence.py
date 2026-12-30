@@ -87,11 +87,11 @@ def tool(results, name, of):
 
 
 def signed(v):
-    return "same" if abs(v) < .0005 else f"{v:+.1%}".replace("%", " %").replace("-", "\u2212")
+    return "same" if abs(v) < .0005 else f"{v:+.1%}".replace("-", "\u2212")
 
 
 def than(v):
-    return f"{abs(v):.0%} {'smaller' if v < 0 else 'larger'}".replace("%", " %")
+    return f"{abs(v):.0%} {'smaller' if v < 0 else 'larger'}"
 
 
 def seconds(v):
@@ -241,7 +241,7 @@ def in_the_explanation(n):
     own, mb = n.own, lambda b: f"{b / 1e6:,.0f} MB" if b >= 1e8 else f"{b / 1e6:.1f} MB"
     took = lambda s: f"{s:.{2 if s < 9.995 else 1 if s < 99.95 else 0}f} s"
     result = lambda name, of: f"{mb(tool(own, name, of)['size'])} in {took(tool(own, name, of)['pack'][0])}"
-    than = lambda v, more, less: f"{abs(v):.0%}".replace("%", " %") + " " + (more if v > 0 else less)
+    than = lambda v, more, less: f"{abs(v):.0%}" + " " + (more if v > 0 else less)
     levels = [x for x in LEVELS if tool(own, "py", x[0]) and tool(own, "bigfolder", x[0])]
     rows = ["| | " + " | ".join(f"{called} (`{of[5:7]}`)" for of, called in levels) + " | zstd | 7-Zip Ultra |", "|---|" + "---:|" * (len(levels) + 2)]
     for name, called in (("py", "101 MB of source code"), ("bigfolder", "A folder of 5.9 GB")):
@@ -265,7 +265,7 @@ def table(r):
     for name, t in r["tools"].items():
         name = "**Furl -2** (default)" if name.startswith("Furl -2") else name
         p, u, m = t["pack"], t["unpack"], t["memory"]
-        lines.append(f"| {name} | {t['size']:,} | {100 * t['size'] / raw:.2f} % | {p[0]:.3f} / {p[1]:.3f} s | {raw / p[0] / 1e6:,.0f} | {u[0]:.3f} / {u[1]:.3f} s | {raw / u[0] / 1e6:,.0f} | {m[0]:,} / {m[1]:,} MB |")
+        lines.append(f"| {name} | {t['size']:,} | {100 * t['size'] / raw:.2f}% | {p[0]:.3f} / {p[1]:.3f} s | {raw / p[0] / 1e6:,.0f} | {u[0]:.3f} / {u[1]:.3f} s | {raw / u[0] / 1e6:,.0f} | {m[0]:,} / {m[1]:,} MB |")
     return "\n".join(lines)
 
 

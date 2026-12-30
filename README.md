@@ -19,11 +19,11 @@ Furl is a file archiver for Windows and Linux. In the Windows app, **Furl** pack
 <!-- end -->
 
 <!-- evidence: levels -->
-In our tests across 14 public datasets, **Balanced**, the default setting, produced archives 7 % smaller than 7-Zip Ultra on average. Furl compressed the files 43x as fast and extracted them 4x as fast.
+In our tests across 14 public datasets, **Balanced**, the default setting, produced archives 7% smaller than 7-Zip Ultra on average. Furl compressed the files 43x as fast and extracted them 4x as fast.
 
-- **Fast** compressed and extracted files faster than zstd and produced archives 21 % smaller than zstd.
-- **Maximum** produced archives 16 % smaller than 7-Zip Ultra and compressed files 15x as fast.
-- **Ultra** produced the smallest archives, 27 % smaller than 7-Zip Ultra. Compression and extraction both took longer than with Maximum. Ultra is experimental and off by default.
+- **Fast** compressed and extracted files faster than zstd and produced archives 21% smaller than zstd.
+- **Maximum** produced archives 16% smaller than 7-Zip Ultra and compressed files 15x as fast.
+- **Ultra** produced the smallest archives, 27% smaller than 7-Zip Ultra. Compression and extraction both took longer than with Maximum. Ultra is experimental and off by default.
 <!-- end -->
 
 The results depend on the files and the CPU. We ran these tests on a 12-core PC.
@@ -31,7 +31,7 @@ The results depend on the files and the CPU. We ran these tests on a 12-core PC.
 <!-- evidence: graph-kinds -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kinds-dark.svg">
-  <img alt="Smaller or larger than 7-Zip Ultra? Packages, packed files: Balanced −18 %; Office files, PDF, mail: Balanced −11 %; Sound: Balanced −10 %; Photographs and pictures: Balanced −7 %; Other text (JSON, XML, logs): Balanced −6 %; Databases, science, maps: Balanced −6 %; Games and 3D: Balanced −6 %; Source code: Balanced −4 %; Windows and Linux programs: Balanced +1 %; Fonts and translations: Balanced +4 %; Video: Balanced +6 %; Programs for ARM, Java, web: Balanced +7 %" src="docs/images/kinds-light.svg">
+  <img alt="Smaller or larger than 7-Zip Ultra? Packages, packed files: Balanced −18%; Office files, PDF, mail: Balanced −11%; Sound: Balanced −10%; Photographs and pictures: Balanced −7%; Other text (JSON, XML, logs): Balanced −6%; Databases, science, maps: Balanced −6%; Games and 3D: Balanced −6%; Source code: Balanced −4%; Windows and Linux programs: Balanced +1%; Fonts and translations: Balanced +4%; Video: Balanced +6%; Programs for ARM, Java, web: Balanced +7%" src="docs/images/kinds-light.svg">
 </picture>
 <!-- end -->
 

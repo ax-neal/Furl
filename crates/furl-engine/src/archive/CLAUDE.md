@@ -24,13 +24,13 @@ Scan folders, order files by type and name, cut the stream of contents into grou
 - **Thorough** (`thorough.rs`, `-3` and `-4`): lanes run side by side; each is a chain of `Pool::each` loops driven by a thread that only waits.
 
 `Level::Ultra` does what `Level::Maximum` does (ask for `level >= Level::Maximum`), but text may go a third way, piece by piece (`Coder::judge`): sorted, LZ, or foretold by many contexts (`codec/mix`), if that saves
-3 to 5 %, the more text there is the more (`against_mix`). It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
+3 to 5%, the more text there is the more (`against_mix`). It takes many times as long, also to unpack. A small sample decides, and a larger one where that leaves it open (`is_open`). Mixed text is cut into at most 32 blocks
 that take equally long (`cut_evenly`), whatever the number of threads; they know nothing of each other, so repeats between them are taken out as copies (`copy_between`).
 
 Up to 2 MB of text (`LITTLE`) are not judged by samples, from `-2` on: they go all ways at the same time, and the shortest counts (`Coder::all_ways`). Each way has a `Coder` of its own there, with its own `Job`, `Sequence` and list of late copies: whatever a lane
 leaves behind outside of its blocks has to go into one of these, or the ways that have lost leave it in the group as well.
 
-Blocks of the stream for LZ are also foretold bit by bit at that level (`codec/foretell`), both in full, and the smaller one stays if it saves 1 % (`lz_stream`). Such a block copies from nobody, but those with LZ may copy from it, as from any other: `Codec::is_in_stream`.
+Blocks of the stream for LZ are also foretold bit by bit at that level (`codec/foretell`), both in full, and the smaller one stays if it saves 1% (`lz_stream`). Such a block copies from nobody, but those with LZ may copy from it, as from any other: `Codec::is_in_stream`.
 What is sorted goes through both coders behind the sort (`sort_and_code`), and the block gets the one that makes less. Samples do the same, so that `judge` compares what really comes out.
 
 `-2` goes the thorough way, too, with smaller settings (`STANDARD`), where that hardly shows in the time. Tests change these limits to see all ways at work (`group::PATIENCE`):
@@ -193,7 +193,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Nobody copies from bytes that are made again, not even other groups (`Batch::sort_out`, `Index::parse`), as they come into being last. Nor from the notes about packers, which lie behind `notes_begin()`: they
   have to be able to move when a group is packed again.
 - Whoever cuts copies around something leaves crumbs, as little as a single byte. Whatever makes copies shorter counts with that (`keep_in_step`): Furl 1.5.0 to 1.5.2 made some of size -1.
-- Pictures that repeat themselves go to LZ, not to the lane for photos (`photos::leave_to_search`). The quick codec tells what LZ will make of them, first from a sample; what it leaves less than 75 % of is also coded with models, in samples again, because everybody waits for this. Pictures of one file are judged together as well. Small ones stay photos: their bytes would change how their neighbours are judged.
+- Pictures that repeat themselves go to LZ, not to the lane for photos (`photos::leave_to_search`). The quick codec tells what LZ will make of them, first from a sample; what it leaves less than 75% of is also coded with models, in samples again, because everybody waits for this. Pictures of one file are judged together as well. Small ones stay photos: their bytes would change how their neighbours are judged.
 - No lane sees a photo, and photos see nothing outside of them. Whatever one of them has in common with other data has to be a copy (`photos::leave_to_copies`), or it is
   stored twice.
 - What goes to a lane of its own from the middle of other data leaves a gap of a multiple of 16 bytes (`Part::more`), so that the numbers behind it stay in step with those

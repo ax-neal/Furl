@@ -34,11 +34,11 @@ Where Furl is going, what's being worked on, and what has been decided. For what
 
 For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds of data a little comes before what helps one of them a lot, unless that is cheap. What counts is the mean over all kinds, and how many of them 7-Zip still makes smaller.
 
-- [ ] **A better search for a few megabytes of anything at Balanced** (the owner on 29 December). Some forty kinds are larger than with 7-Zip only because of that. It could bring the mean over all kinds from 4 to 9 % smaller than 7-Zip Ultra, for a few hundredths of a second
-- [ ] **Maximum is never larger than Balanced.** 20 of 339 kinds are, by up to 14 %, as one answer counts for up to 4 MB. And a program that has the head of a sound file in it, without an end, is taken for a sound from there on: three times as large, since 1.5.0. Whatever leaves clearly more than its sample has promised is to be packed the other way as well
+- [ ] **A better search for a few megabytes of anything at Balanced** (the owner on 29 December). Some forty kinds are larger than with 7-Zip only because of that. It could bring the mean over all kinds from 4 to 9% smaller than 7-Zip Ultra, for a few hundredths of a second
+- [ ] **Maximum is never larger than Balanced.** 20 of 339 kinds are, by up to 14%, as one answer counts for up to 4 MB. And a program that has the head of a sound file in it, without an end, is taken for a sound from there on: three times as large, since 1.5.0. Whatever leaves clearly more than its sample has promised is to be packed the other way as well
 - [ ] More kinds of test data, small ones, from what people really keep: e-books, CAD, medical pictures, weather, save games, databases and others
 - [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
-- [ ] Text of Wikipedia at Balanced: enwik8 is 5 % larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
+- [ ] Text of Wikipedia at Balanced: enwik8 is 5% larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
 - [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
 
 **After that, version 6 of the format**
@@ -61,7 +61,7 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 
 **Everywhere**
 
-- [ ] [#18](https://github.com/rockenrooster/Furl/issues/18): processors without AVX2, with the same download. That goes back to 2009, and many cheap laptops of today have none either. Furl looks at the processor and loads a second build of itself; archives are the same, and most things take 10 to 20 % longer there. Being built, for the next version. The author of [#16](https://github.com/rockenrooster/Furl/pull/16) tries it on such a PC before it is released
+- [ ] [#18](https://github.com/rockenrooster/Furl/issues/18): processors without AVX2, with the same download. That goes back to 2009, and many cheap laptops of today have none either. Furl looks at the processor and loads a second build of itself; archives are the same, and most things take 10 to 20% longer there. Being built, for the next version. The author of [#16](https://github.com/rockenrooster/Furl/pull/16) tries it on such a PC before it is released
 - [x] 7z archives that were made with additional codecs for 7-Zip (the owner on 29 December): with Zstandard they open since 1.6, and a method that Furl does not know is no longer called damage. Brotli, LZ4, LZ5, Lizard, Density and ZPAQ are not known yet
 - [ ] Tell faulty memory from a damaged archive: a file whose checksum does not agree is unpacked once more, and if it is right then, Furl says that the memory of the PC may be faulty. While 1.6 was measured, exactly that cost an afternoon
 - [ ] Archives on a disk with bad sectors: everything that can still be read comes out

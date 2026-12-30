@@ -36,8 +36,8 @@ Tokens. Never use a raw colour in a widget.
 | `surface1` panels | `#161B21` | `#FFFFFF` |
 | `surface2` cards, hover | `#1F2730` | `#EFEBE6` |
 | `surface3` pressed, selected | `#2B3541` | `#E2DCD4` |
-| `line` | white 9 % | black 10 % |
-| `lineStrong` | white 20 % | black 24 % |
+| `line` | white 9% | black 10% |
+| `lineStrong` | white 20% | black 24% |
 | `text1` | `#F2F4F7` | `#1A1D21` |
 | `text2` | `#A9B4C0` | `#515963` |
 | `text3` (captions, disabled) | `#7E8A97` | `#747D88` |
@@ -213,7 +213,7 @@ Files that were there already with the same contents are not written again, and 
 Between that line and the buttons there is everything else that is known, as a row of numbers with small names under them. It never repeats what the lines above say: files, folders, "202 MB"
 `unpacked`, "43 MB" `archive`, speed, `CPU on average`, `CPU at most`, `RAM at most`. What says nothing is left out: no folders, the speed of a further version, for which most files are not even
 read, and the processors of a job that was over before they could be measured. The average is about the time that the headline names, so without pauses. Jobs that did not work have no numbers.
-Whoever has new archives tested sees one job, not two: packing goes up to 75 %, the test from there to the end ("Testing the archive..." in place of the file), and the result says "Tested, everything is in order".
+Whoever has new archives tested sees one job, not two: packing goes up to 75%, the test from there to the end ("Testing the archive..." in place of the file), and the result says "Tested, everything is in order".
 If something is wrong it is a job that did not work: the old archive is still there, and the message names memory and disk, as nothing else can be the reason.
 Skipped files and errors list below when there are any. Taskbar shows progress; the window flashes if it finished in the background after more
 than 5 s, and its title carries the percentage. Cancel says "Cancelling..." and is done a moment later: it brings back the view

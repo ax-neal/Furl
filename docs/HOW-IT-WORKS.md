@@ -62,7 +62,7 @@ flowchart TD
 - **Look.** Every 64 KB get a first look: how often does each of the 256 possible bytes occur? Text uses few of them; in what is packed already all are about
   equally frequent. Programs are recognised by their headers and their instructions. If there is much data, Fast and Balanced only look at an eighth of it.
 - **Choose.** A sample has 64 to 128 KB, for text at Maximum from 16 places. It is packed in two or three ways, and the smallest result wins. Where two ways are
-  close to each other, Maximum tries once more with 512 KB. What gets less than 2 % smaller in all of them is stored as it is or goes the quickest way.
+  close to each other, Maximum tries once more with 512 KB. What gets less than 2% smaller in all of them is stored as it is or goes the quickest way.
   Up to 2 MB of text need no sample: from Balanced on Furl packs all of it in every way, at the same time, and keeps the smallest.
 - **Blocks.** They hold about 1 MB at Fast, 1 to 8 MB at Balanced, and up to 16 MB at Maximum. Large ones make a smaller archive, small ones give more cores
   something to do.
@@ -95,7 +95,7 @@ Measured with Furl 1.6.0 on a PC with 12 cores. zstd is made for speed and runs 
 <!-- end -->
 
 A fourth level, **Ultra** (`-4`), is new with version 1.6. It does what Maximum does and also foretells text letter by letter and programs bit by bit. That makes
-source code another tenth smaller, and programs 5 to 9 %. But packing takes longer, and so does unpacking, up to eight times as long. The app only offers it
+source code another tenth smaller, and programs 5 to 9%. But packing takes longer, and so does unpacking, up to eight times as long. The app only offers it
 after you have switched it on in the settings. One exception so far: large texts in a natural language, such as a copy of Wikipedia, get smaller with Maximum.
 
 With thousands of small files, most of the time goes into opening them. Balanced uses that time to pack them nearly as thoroughly as Maximum. It does the same
@@ -107,7 +107,7 @@ with up to 8 MB of files, because nobody notices the extra 0.05 seconds or so.
 - **Fast** replaces frequent words, separates the numbers in programs and foretells sound like the other levels (see below). Everything else goes through one
   quick search in blocks of about 1 MB that know nothing of each other.
 - **Balanced** usually makes each block in one go, from reading to the finished result, so that everything stays in the fast memory of a core. Text is sorted
-  in blocks of 2 MB, and in blocks of 8 MB where most of it is written for people to read: for that it takes several cores, and the archive gets 6 to 8 % smaller. It goes a more thorough way, with text blocks of 8 MB and longer searches, for up to 8 MB of files in all, for folders of small files (48 KB or less on average), for
+  in blocks of 2 MB, and in blocks of 8 MB where most of it is written for people to read: for that it takes several cores, and the archive gets 6 to 8% smaller. It goes a more thorough way, with text blocks of 8 MB and longer searches, for up to 8 MB of files in all, for folders of small files (48 KB or less on average), for
   folders of more than about 300 MB whose files have 2 MB or less on average, and usually for text if there is no more than 64 MB of it.
 - **Maximum** tries both ways for every piece of text: sorting in blocks of up to 16 MB, and searching for repeats. It searches the whole group for them, and
   has a method for photographs.
@@ -168,12 +168,12 @@ order can be worked out from the new one, exactly.
   its thorough way, try both on a sample of every piece, and also count what it costs to change from one to the other.
 - **Prediction.** At Ultra most source code and most files with a fixed structure, such as JSON and XML, go a third way. For every letter Furl looks at twelve
   things: the last two, three, four and five letters, the word so far, the word before, what stands in the line above, and so on. Each remembers what came after it the
-  last time. What they agree on is right for three letters out of four, and then next to nothing has to be written down. That makes such files 10 to 25 % smaller
+  last time. What they agree on is right for three letters out of four, and then next to nothing has to be written down. That makes such files 10 to 25% smaller
   than the other two ways. But whoever unpacks them has to do all of this once more, so it takes up to three times as long as without. It is only done if it
-  saves at least 3 to 5 %.
+  saves at least 3 to 5%.
 - **Tables.** Data that is no text but full of short patterns is sorted as well, turned back to front, because what stands before a number says more about it
   than what follows.
-- **More care behind the sort.** At Ultra eight opinions are weighed for every bit of a letter in what comes out of the sort. That saves another 2 to 6 % for
+- **More care behind the sort.** At Ultra eight opinions are weighed for every bit of a letter in what comes out of the sort. That saves another 2 to 6% for
   about six times the work.
 
 In the source: [`codec/text`](../crates/furl-engine/src/codec/text), [`codec/bwt`](../crates/furl-engine/src/codec/bwt),
@@ -194,13 +194,13 @@ and that tears the repeats apart. Furl separates the two: the instructions go on
   instruction by instruction. The instructions themselves stay where they are. The targets of jumps, addresses and constants go through small models that
   know which instruction they belong to. The tables that programs for Windows have about themselves get models of their own.
 - **Programs for ARM64** (phones, newer Macs, some PCs) need less: all instructions have the same length there, and two of them say how far away something is.
-  Furl writes where it is instead, so that all calls of one function look alike. That saves 5 to 6 % of the code. Programs for other processors, .NET and Java
+  Furl writes where it is instead, so that all calls of one function look alike. That saves 5 to 6% of the code. Programs for other processors, .NET and Java
   are packed like other data.
 - **Prediction.** At Ultra, programs and most other data that is no text do not go through the search for repeats, but are foretold bit by bit. Fifteen
   opinions say which byte comes next: what came after the same two, three or four bytes before, what stands above in the record before, and so on. Half
-  of all bytes are the expected ones, and one answer settles them. For the others, eight more tables help to decide on each bit. That saves 5 to 9 % of large
-  programs, 10 to 20 % of Java classes and programs for phones, and a third of small databases. It takes many times as long as the other way, for
-  whoever unpacks as well, so every block that gets less than 1 % smaller goes the other way.
+  of all bytes are the expected ones, and one answer settles them. For the others, eight more tables help to decide on each bit. That saves 5 to 9% of large
+  programs, 10 to 20% of Java classes and programs for phones, and a third of small databases. It takes many times as long as the other way, for
+  whoever unpacks as well, so every block that gets less than 1% smaller goes the other way.
 
 In the source: [`codec/exe`](../crates/furl-engine/src/codec/exe), [`codec/targets.rs`](../crates/furl-engine/src/codec/targets.rs), [`codec/foretell`](../crates/furl-engine/src/codec/foretell).
 
@@ -241,7 +241,7 @@ noise. Furl finds out that all numbers of a column are multiples of 0.0001, and 
 - **The unit** of a column shows in the smallest distances between its values: they are its smallest multiples. Often it is one divided by 10, 100 or 1,000. If
   somebody has converted the numbers since, say from degrees to radians, it is an odd one, but there is one all the same.
 - What does not fit, such as a value for "nothing measured", is stored as it is. Every number comes out with the very same bits, whatever its unit.
-- A track of a GPS receiver gets about 60 % smaller in this way than with the search for repeats, prices with two decimals about 50 %. All levels do it, but only if a sample shows
+- A track of a GPS receiver gets about 60% smaller in this way than with the search for repeats, prices with two decimals about 50%. All levels do it, but only if a sample shows
   that it pays.
 
 In the source: [`codec/columns`](../crates/furl-engine/src/codec/columns).
@@ -430,7 +430,7 @@ In the source: [`crypto.rs`](../crates/furl-engine/src/archive/crypto.rs).
 ## Where is the catch?
 
 <!-- evidence: how-catch -->
-In the [benchmarks](BENCHMARKS.md) Balanced makes archives that are 5 % smaller than those of 7-Zip at its strongest, on average for data that its methods were not chosen with. Packing takes from 42 % less to 67 % more time than with zstd at its default. Four things make that possible:
+In the [benchmarks](BENCHMARKS.md) Balanced makes archives that are 5% smaller than those of 7-Zip at its strongest, on average for data that its methods were not chosen with. Packing takes from 42% less to 67% more time than with zstd at its default. Four things make that possible:
 <!-- end -->
 
 - **All cores work.** The PC in the benchmarks has 12, and Furl uses them all. zstd at its default uses up to four threads. (A **thread** is one line of work;
@@ -455,7 +455,7 @@ What you pay:
 Where others are better:
 
 <!-- evidence: how-tar -->
-- **Source code in one `tar` file:** Balanced makes it 10 % larger than 7-Zip at its strongest, and takes 35 % longer than zstd.
+- **Source code in one `tar` file:** Balanced makes it 10% larger than 7-Zip at its strongest, and takes 35% longer than zstd.
 <!-- end -->
 - **Folders with only one kind of text,** above all XML, C headers and HTML: 7-Zip has a method for text, PPMd, that can beat Furl there, though not at Ultra.
 - **Speed above all:** zstd packs single files sooner with `-1`, and some also with all threads (`-T0`), into larger archives. Maximum always takes longer to

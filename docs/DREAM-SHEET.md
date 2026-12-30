@@ -18,7 +18,7 @@ Measured with Furl 1.6.0 on a PC with 12 cores.
 |---|---:|---:|---:|---:|
 | Larger than with 7-Zip Ultra: public sets |  | 6 of 14 | 1 of 14 | 0 of 14 |
 | ... folders with a single kind of files |  | 115 of 339 | 60 of 339 | 11 of 339 |
-| ... by more than 5 % |  | 57 of 339 | 6 of 339 | 2 of 339 |
+| ... by more than 5% |  | 57 of 339 | 6 of 339 | 2 of 339 |
 | Larger than with zstd: folders with a single kind of files | 41 of 339 | 11 of 339 |  |  |
 | Longer than zstd to pack: public sets | 2 of 14 | 11 of 14 |  |  |
 | ... to unpack | 0 of 14 | 4 of 14 |  |  |
@@ -31,21 +31,21 @@ In the order in which it is worked on. A *folder* has a megabyte or two of a sin
 <!-- evidence: larger -->
 | What | Balanced | Maximum | Ultra | Plan |
 |---|---|---|---|---|
-| **Many programs in one folder or file** | vlc-3.0.21 +14.7 %<br>another compiled project +1.6 %<br>ubuntu-24.04.3.tar +1.0 % |  |  | Libraries have code in common, but a block at Balanced only knows itself. Let blocks copy from each other: 4 to 10 % in a first trial |
-| **A few megabytes of programs, databases, fonts and the like** | 47 folders, up to +27.0 % (sqlite-made (2)) | 24 folders, up to +6.6 % (coff-objects) | 2 folders, up to +0.2 % (elf-objects (2)) | After 1.6, Balanced takes the better search for up to 8 MB ([how](RESEARCH.md#a-few-megabytes-at-balanced-29-december)). Measure again, then see what is left |
-| **Programs for ARM, RISC-V and WebAssembly** | 9 folders, up to +38.2 % (so-riscv) | 5 folders, up to +7.0 % (webassembly) | 1 folder, +0.5 % (so-riscv) | ARM64 gets 5 to 7 % smaller [with 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december). Then the calls of RISC-V and WebAssembly, and the row above goes for these as well |
-| **Old Office files** | 2 folders, up to +9.8 % (word-old) | 2 folders, up to +23.4 % (word-old) | 1 folder, +21.8 % (word-old) | After 1.6, pictures of a screen in them go the way that is shorter, and Maximum gets a fifth smaller ([why](RESEARCH.md#photographs)). Then look at their parts of 512 bytes |
-| **Source code in one TAR file** | linux-6.12.tar +13.1 %<br>Python as one TAR file +9.7 % |  |  | What its files have in common lies megabytes apart. Something has to find that and spend less than 40 ns on a byte for everything ([tried so far](RESEARCH.md#what-was-still-missing-with-14)) |
-| **Large single texts** | enwik8 +5.1 % |  |  | After 1.6, Balanced sorts prose 8 MB at a time instead of 2, which makes it 6 to 8 % smaller ([how](RESEARCH.md#larger-sorted-blocks-for-large-texts-at-balanced-29-december)). Larger blocks than 16 MB need a new version of the format |
-| **Games** | freedoom-0.13.0 +3.1 %<br>11 folders, up to +12.1 % (dds (2)) | 3 folders, up to +1.0 % (game-levels) | 1 folder, +0.2 % (bik) | Textures: 13 to 25 % smaller at Maximum, 8 to 17 % at Ultra. That works and comes after 1.6. Then pictures and levels in formats of their own |
-| **Packed already** | 14 folders, up to +7.3 % (msi (2)) | 5 folders, up to +1.6 % (jpeg-2000) | 5 folders, up to +1.6 % (jpeg-2000) | GIF files get 23 to 38 % smaller [with 1.6](RESEARCH.md#pictures-in-gif-files-28-december), as they are opened, and so is base64. Installers and CAB files: open what is DEFLATE in there. The rest is a tie, as nobody gets anything out of it |
-| **Video without compression** | 3 folders, up to +66.0 % (raw-video) | 1 folder, +12.7 % (raw-video) | 1 folder, +12.2 % (raw-video) | Most of a picture stands in the one before it, which is often farther away than a block at Balanced sees. Then its three planes, brightness and two colours, each as a picture of its own |
-| **Numbers written as text** | stanford-dragon +3.8 %<br>3 folders, up to +5.4 % (csv) | stanford-dragon +2.5 %<br>2 folders, up to +4.9 % (csv) |  | Points, prices and measurements in letters: column by column, as [tables of binary numbers](RESEARCH.md#tables-of-numbers) go already |
-| **Compiled translations and dictionaries** | 5 folders, up to +39.3 % (translations-qm) | 3 folders, up to +3.5 % (translations-mo (2)) |  | `.qm` files are full of text in UTF-16 whose high byte comes first, which Furl does not take for text |
-| **Small folders of text** | 14 folders, up to +7.3 % (logs (2)) | 12 folders, up to +5.0 % (logs (2)) |  | 1.6 packs little text in every way at the same time and takes the shortest, [up to 6 % smaller](RESEARCH.md#little-text-goes-all-ways-28-december). Measure again, then see what is left |
-| **Bits that do not begin at a byte** | 2 folders, up to +42.4 % (llvm-bitcode (2)) |  |  | What compilers pass on to each other. Rare, but the libraries that come with Rust have it inside |
-| **Science and maps** | 2 folders, up to +8.4 % (parquet) | 1 folder, +0.6 % (genomes) |  | [Parquet](RESEARCH.md#eleven-more-kinds-of-files-28-december): find out what Maximum does better. Genomes: contexts of twelve letters and more |
-| **Sound and pictures** | 3 folders, up to +1.8 % (ppm) | 2 folders, up to +0.8 % (bmp) |  | Tiny differences in small files |
+| **Many programs in one folder or file** | vlc-3.0.21 +14.7%<br>another compiled project +1.6%<br>ubuntu-24.04.3.tar +1.0% |  |  | Libraries have code in common, but a block at Balanced only knows itself. Let blocks copy from each other: 4 to 10% in a first trial |
+| **A few megabytes of programs, databases, fonts and the like** | 47 folders, up to +27.0% (sqlite-made (2)) | 24 folders, up to +6.6% (coff-objects) | 2 folders, up to +0.2% (elf-objects (2)) | After 1.6, Balanced takes the better search for up to 8 MB ([how](RESEARCH.md#a-few-megabytes-at-balanced-29-december)). Measure again, then see what is left |
+| **Programs for ARM, RISC-V and WebAssembly** | 9 folders, up to +38.2% (so-riscv) | 5 folders, up to +7.0% (webassembly) | 1 folder, +0.5% (so-riscv) | ARM64 gets 5 to 7% smaller [with 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december). Then the calls of RISC-V and WebAssembly, and the row above goes for these as well |
+| **Old Office files** | 2 folders, up to +9.8% (word-old) | 2 folders, up to +23.4% (word-old) | 1 folder, +21.8% (word-old) | After 1.6, pictures of a screen in them go the way that is shorter, and Maximum gets a fifth smaller ([why](RESEARCH.md#photographs)). Then look at their parts of 512 bytes |
+| **Source code in one TAR file** | linux-6.12.tar +13.1%<br>Python as one TAR file +9.7% |  |  | What its files have in common lies megabytes apart. Something has to find that and spend less than 40 ns on a byte for everything ([tried so far](RESEARCH.md#what-was-still-missing-with-14)) |
+| **Large single texts** | enwik8 +5.1% |  |  | After 1.6, Balanced sorts prose 8 MB at a time instead of 2, which makes it 6 to 8% smaller ([how](RESEARCH.md#larger-sorted-blocks-for-large-texts-at-balanced-29-december)). Larger blocks than 16 MB need a new version of the format |
+| **Games** | freedoom-0.13.0 +3.1%<br>11 folders, up to +12.1% (dds (2)) | 3 folders, up to +1.0% (game-levels) | 1 folder, +0.2% (bik) | Textures: 13 to 25% smaller at Maximum, 8 to 17% at Ultra. That works and comes after 1.6. Then pictures and levels in formats of their own |
+| **Packed already** | 14 folders, up to +7.3% (msi (2)) | 5 folders, up to +1.6% (jpeg-2000) | 5 folders, up to +1.6% (jpeg-2000) | GIF files get 23 to 38% smaller [with 1.6](RESEARCH.md#pictures-in-gif-files-28-december), as they are opened, and so is base64. Installers and CAB files: open what is DEFLATE in there. The rest is a tie, as nobody gets anything out of it |
+| **Video without compression** | 3 folders, up to +66.0% (raw-video) | 1 folder, +12.7% (raw-video) | 1 folder, +12.2% (raw-video) | Most of a picture stands in the one before it, which is often farther away than a block at Balanced sees. Then its three planes, brightness and two colours, each as a picture of its own |
+| **Numbers written as text** | stanford-dragon +3.8%<br>3 folders, up to +5.4% (csv) | stanford-dragon +2.5%<br>2 folders, up to +4.9% (csv) |  | Points, prices and measurements in letters: column by column, as [tables of binary numbers](RESEARCH.md#tables-of-numbers) go already |
+| **Compiled translations and dictionaries** | 5 folders, up to +39.3% (translations-qm) | 3 folders, up to +3.5% (translations-mo (2)) |  | `.qm` files are full of text in UTF-16 whose high byte comes first, which Furl does not take for text |
+| **Small folders of text** | 14 folders, up to +7.3% (logs (2)) | 12 folders, up to +5.0% (logs (2)) |  | 1.6 packs little text in every way at the same time and takes the shortest, [up to 6% smaller](RESEARCH.md#little-text-goes-all-ways-28-december). Measure again, then see what is left |
+| **Bits that do not begin at a byte** | 2 folders, up to +42.4% (llvm-bitcode (2)) |  |  | What compilers pass on to each other. Rare, but the libraries that come with Rust have it inside |
+| **Science and maps** | 2 folders, up to +8.4% (parquet) | 1 folder, +0.6% (genomes) |  | [Parquet](RESEARCH.md#eleven-more-kinds-of-files-28-december): find out what Maximum does better. Genomes: contexts of twelve letters and more |
+| **Sound and pictures** | 3 folders, up to +1.8% (ppm) | 2 folders, up to +0.8% (bmp) |  | Tiny differences in small files |
 <!-- end -->
 
 <details>
@@ -102,10 +102,10 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 <!-- evidence: standing -->
 | | Size against 7-Zip Ultra | Size against zstd | Time, zstd = 1:<br>to pack, to unpack | Times as quick as 7-Zip Ultra:<br>to pack, to unpack | Memory in MB:<br>to pack, to unpack |
 |---|---:|---:|---:|---:|---:|
-| **Fast** `-1` | +9.0 % · +6.4 % | −21.4 % · −15.2 % | 0.64 · 0.50<br>0.49 · 0.44 | 94 · 74<br>8 · 6 | 241 · 402<br>179 · 285 |
-| **Balanced** `-2` | −6.6 % · −5.5 % | −32.6 % · −24.7 % | 1.38 · 1.03<br>0.84 · 0.47 | 43 · 36<br>4 · 6 | 388 · 566<br>237 · 404 |
-| **Maximum** `-3` | −16.2 % · −17.1 % | −39.6 % · −34.0 % | 3.86 · 3.65<br>1.17 · 0.83 | 15 · 10<br>3 · 3 | 602 · 703<br>320 · 518 |
-| **Ultra** `-4` | −26.9 % · −22.0 % | −47.3 % · −37.8 % | 5.89 · 6.23<br>3.38 · 2.07 | 10 · 6<br>1 · 1 | 480 · 704<br>248 · 422 |
+| **Fast** `-1` | +9.0% · +6.4% | −21.4% · −15.2% | 0.64 · 0.50<br>0.49 · 0.44 | 94 · 74<br>8 · 6 | 241 · 402<br>179 · 285 |
+| **Balanced** `-2` | −6.6% · −5.5% | −32.6% · −24.7% | 1.38 · 1.03<br>0.84 · 0.47 | 43 · 36<br>4 · 6 | 388 · 566<br>237 · 404 |
+| **Maximum** `-3` | −16.2% · −17.1% | −39.6% · −34.0% | 3.86 · 3.65<br>1.17 · 0.83 | 15 · 10<br>3 · 3 | 602 · 703<br>320 · 518 |
+| **Ultra** `-4` | −26.9% · −22.0% | −47.3% · −37.8% | 5.89 · 6.23<br>3.38 · 2.07 | 10 · 6<br>1 · 1 | 480 · 704<br>248 · 422 |
 <!-- end -->
 
 **Next.** The last aims are from 26 December 2026.
@@ -113,10 +113,10 @@ How many times as long as zstd, to pack / to unpack. Bold is where Furl is slowe
 <!-- evidence: aims -->
 | Level | What has become of the last aims | Next aim | What to protect |
 |---|---|---|---|
-| **Fast** `-1` | It has kept its lead, and 1.6 makes mixed data another 6 % smaller | Quicker than zstd both ways on all 14 public sets (now 12), smaller for all 339 kinds of files (now 298) | Beat default zstd on size and both times. Keep expensive probes out |
-| **Balanced** `-2` | 3 to 5 % smaller archives: only for mixed data (6 %), 1 to 2 % for source code and programs. 25 to 40 % less memory: a tenth to a quarter | Smaller than 7-Zip Ultra on 11 of 14 public sets (now 8) and for 270 of 339 kinds (now 224). At most 1.2 times the time of zstd to pack, in the mean with 12 cores (now 1.38) | Beat 7-Zip `-mx9` on size and match or beat default zstd on both times, for as many kinds of files as possible |
-| **Maximum** `-3` | 8 to 12 % smaller archives: 8 % for mixed data, 1 to 3 % for the rest. 30 to 50 % less memory: reached | 20 % smaller than 7-Zip Ultra in the mean (now 16.2 %), larger on none of the public sets (now 1). Unpacks as quickly as zstd in the mean (now 1.17 times its time) | Extend the size lead over 7-Zip and keep packing many times as fast. Unpacking stays quick: whoever gets the archive has not chosen the level |
-| **Ultra** `-4` | New with 1.6: source code 10 to 12 % smaller than at Maximum, programs 5 to 9 % | Silesia in 34.4 MB, a quarter more than PAQ8px (now 36.1, 31 % more), and smaller than ZPAQ at its strongest on every public set (now 6 of 9). Whatever is not made of small files unpacks at 100 MB/s (now 98 at least) | The same bytes on every processor. Unpacking in a time that people accept, and nobody gets it without having asked for it |
+| **Fast** `-1` | It has kept its lead, and 1.6 makes mixed data another 6% smaller | Quicker than zstd both ways on all 14 public sets (now 12), smaller for all 339 kinds of files (now 298) | Beat default zstd on size and both times. Keep expensive probes out |
+| **Balanced** `-2` | 3 to 5% smaller archives: only for mixed data (6%), 1 to 2% for source code and programs. 25 to 40% less memory: a tenth to a quarter | Smaller than 7-Zip Ultra on 11 of 14 public sets (now 8) and for 270 of 339 kinds (now 224). At most 1.2 times the time of zstd to pack, in the mean with 12 cores (now 1.38) | Beat 7-Zip `-mx9` on size and match or beat default zstd on both times, for as many kinds of files as possible |
+| **Maximum** `-3` | 8 to 12% smaller archives: 8% for mixed data, 1 to 3% for the rest. 30 to 50% less memory: reached | 20% smaller than 7-Zip Ultra in the mean (now 16.2%), larger on none of the public sets (now 1). Unpacks as quickly as zstd in the mean (now 1.17 times its time) | Extend the size lead over 7-Zip and keep packing many times as fast. Unpacking stays quick: whoever gets the archive has not chosen the level |
+| **Ultra** `-4` | New with 1.6: source code 10 to 12% smaller than at Maximum, programs 5 to 9% | Silesia in 34.4 MB, a quarter more than PAQ8px (now 36.1, 31 % more), and smaller than ZPAQ at its strongest on every public set (now 6 of 9). Whatever is not made of small files unpacks at 100 MB/s (now 98 at least) | The same bytes on every processor. Unpacking in a time that people accept, and nobody gets it without having asked for it |
 <!-- end -->
 
 ## Ultra
@@ -138,7 +138,7 @@ takes [more care behind the sort](RESEARCH.md#a-coder-that-weighs-27-december). 
 | Windows programs, 72 MB | 16.6 | 17.4 | 20.5 | 0.9 / 0.7 | 0.4 / 0.1 | 16 / 0.7 |
 | Packages, 260 MB | 98.2 | 108.5 | 228.3 | 9.8 / 5.5 | 5.9 / 2.0 | 23 / 3.1 |
 
-The 339 folders with a single kind of files, in the mean: −19.9 % against 7-Zip Ultra, −12.3 % against Maximum.
+The 339 folders with a single kind of files, in the mean: −19.9% against 7-Zip Ultra, −12.3% against Maximum.
 <!-- end -->
 
 With fewer cores it takes longer: on one thread, source code takes four to six times as long to unpack as at Maximum. Photographs, sound and what cannot be opened are as large as at Maximum.
@@ -164,14 +164,14 @@ Some programs get further with Silesia (25.5 MB and less), because they know som
 | Since | What | What it brings |
 |---|---|---|
 | 1.6 | [Tables of numbers](RESEARCH.md#tables-of-numbers), column by column | GPS tracks, prices, star catalogues: half and less. All levels |
-| | [Letters that stand for bytes](RESEARCH.md#bytes-that-stand-as-letters-28-december) (base64) become bytes again | A mailbox with attachments 19 to 37 % smaller, SVG drawings 12 to 18 %. From Balanced on |
-| | [Pictures in GIF files](RESEARCH.md#pictures-in-gif-files-28-december) are opened | 23, 31 and 38 % smaller at Balanced, Maximum and Ultra |
-| | [Calls in programs for ARM64](RESEARCH.md#calls-in-programs-for-arm64-27-december) say whom they call | 5 to 6.6 % smaller. All levels |
-| | [Models that count](RESEARCH.md#models-that-count-27-december-version-5-of-the-format) what they have seen | Up to 2.7 % for folders of small files, 0.4 to 0.9 % for most others |
-| | [Pictures in PNG files](RESEARCH.md#line-filters-of-png-pictures) without the filters of their lines | 6 to 8 % smaller at Maximum |
-| | [Little text goes all ways](RESEARCH.md#little-text-goes-all-ways-28-december) at the same time | Up to 6 % smaller, up to 20 % quicker, never larger |
+| | [Letters that stand for bytes](RESEARCH.md#bytes-that-stand-as-letters-28-december) (base64) become bytes again | A mailbox with attachments 19 to 37% smaller, SVG drawings 12 to 18%. From Balanced on |
+| | [Pictures in GIF files](RESEARCH.md#pictures-in-gif-files-28-december) are opened | 23, 31 and 38% smaller at Balanced, Maximum and Ultra |
+| | [Calls in programs for ARM64](RESEARCH.md#calls-in-programs-for-arm64-27-december) say whom they call | 5 to 6.6% smaller. All levels |
+| | [Models that count](RESEARCH.md#models-that-count-27-december-version-5-of-the-format) what they have seen | Up to 2.7% for folders of small files, 0.4 to 0.9% for most others |
+| | [Pictures in PNG files](RESEARCH.md#line-filters-of-png-pictures) without the filters of their lines | 6 to 8% smaller at Maximum |
+| | [Little text goes all ways](RESEARCH.md#little-text-goes-all-ways-28-december) at the same time | Up to 6% smaller, up to 20% quicker, never larger |
 | | [Less memory](RESEARCH.md#less-memory-27-december) | A quarter to a half less to pack at Maximum, up to a third less at Balanced |
-| | [Threads have something to do](RESEARCH.md#where-balanced-lost-its-time-28-december), and [no large pages](RESEARCH.md#what-the-system-takes-27-december) | 4 to 11 % less time to pack at Balanced; up to a third less where Windows has hardly any memory free |
+| | [Threads have something to do](RESEARCH.md#where-balanced-lost-its-time-28-december), and [no large pages](RESEARCH.md#what-the-system-takes-27-december) | 4 to 11% less time to pack at Balanced; up to a third less where Windows has hardly any memory free |
 | | Ultra | See above |
 | 1.5.7 | Damaged archives | Everything that the damage has not reached can be extracted |
 
@@ -181,15 +181,15 @@ So that nobody tries it again without a new idea. The links lead to the numbers.
 
 | What | Why not |
 |---|---|
-| [LZ and the text mixer in one block](RESEARCH.md#mixing-contexts-for-text) | 2.8 to 3.6 % of the mixed text at most, before positions and lengths are paid for |
-| [A lighter mixer](RESEARCH.md#mixing-contexts-for-text) for few cores, or one that asks less | It still takes twice as long as without; asking less brings 0.1 to 0.3 % |
-| [Typical text in front of every block](RESEARCH.md#mixing-contexts-for-text) | 4 to 6 % for 200 KB, below 1 % from a megabyte on, and every program gets 16 KB larger |
-| [The coder that weighs](RESEARCH.md#mixing-contexts-for-text) at Maximum | 1.3 to 4.4 % smaller, but two to four times as long to unpack |
-| [Text with filled lines](RESEARCH.md#a-coder-that-weighs-27-december) | 2.5 to 3 % for books, 0.5 to 1 % for documentation |
-| [Better choices](RESEARCH.md#tables-of-numbers) between the methods | Perfect ones would save 0.04 % at Balanced and 0.27 % at Maximum, nearly all of it in tables, which are recognised now |
-| [Another order](RESEARCH.md#tables-of-numbers) of the files in a TAR | Less than 1 % |
-| [Streams of DEFLATE that come twice](RESEARCH.md#tables-of-numbers) | 5 % of one set of packages, 0.4 % of the other |
-| [Calls in programs for 32-bit ARM](RESEARCH.md#calls-in-programs-for-arm64-27-december) | 0.2 % larger, and 1 % smaller for the short instructions |
+| [LZ and the text mixer in one block](RESEARCH.md#mixing-contexts-for-text) | 2.8 to 3.6% of the mixed text at most, before positions and lengths are paid for |
+| [A lighter mixer](RESEARCH.md#mixing-contexts-for-text) for few cores, or one that asks less | It still takes twice as long as without; asking less brings 0.1 to 0.3% |
+| [Typical text in front of every block](RESEARCH.md#mixing-contexts-for-text) | 4 to 6% for 200 KB, below 1% from a megabyte on, and every program gets 16 KB larger |
+| [The coder that weighs](RESEARCH.md#mixing-contexts-for-text) at Maximum | 1.3 to 4.4% smaller, but two to four times as long to unpack |
+| [Text with filled lines](RESEARCH.md#a-coder-that-weighs-27-december) | 2.5 to 3% for books, 0.5 to 1% for documentation |
+| [Better choices](RESEARCH.md#tables-of-numbers) between the methods | Perfect ones would save 0.04% at Balanced and 0.27% at Maximum, nearly all of it in tables, which are recognised now |
+| [Another order](RESEARCH.md#tables-of-numbers) of the files in a TAR | Less than 1% |
+| [Streams of DEFLATE that come twice](RESEARCH.md#tables-of-numbers) | 5% of one set of packages, 0.4% of the other |
+| [Calls in programs for 32-bit ARM](RESEARCH.md#calls-in-programs-for-arm64-27-december) | 0.2% larger, and 1% smaller for the short instructions |
 | [Letting earlier bytes go sooner](RESEARCH.md#less-memory-27-december) while unpacking | 62 of 1,517 MB |
 | [The graphics card](RESEARCH.md#the-graphics-card) for anything but undoing the sort | The other models learn after every symbol, so nothing can go side by side |
 
@@ -197,15 +197,15 @@ So that nobody tries it again without a new idea. The links lead to the numbers.
 
 In this order: first where others are ahead today, then by how much people have of it, what it saves and what it costs. [Why, and where the numbers come from](RESEARCH.md#what-comes-next-and-why-29-december).
 
-1. **Programs at Balanced.** Libraries that have code in common see each other, and a few megabytes get a better search. First trials: 4 to 10 % smaller, single kinds up to 26 %.
+1. **Programs at Balanced.** Libraries that have code in common see each other, and a few megabytes get a better search. First trials: 4 to 10% smaller, single kinds up to 26%.
 2. **Source code in one TAR file at Balanced.** The same cheap search for repeats far away. An earlier trial of it beat sorting for Go, but not for Python.
-3. **Photographs at Balanced,** about 15 % smaller, if a simple coder turns out to be quick enough. 7-Zip and zstd get 2 to 3 % out of them.
-4. **Textures of games, and prices.** 13 to 25 % smaller. It works; times and tests are missing.
+3. **Photographs at Balanced,** about 15% smaller, if a simple coder turns out to be quick enough. 7-Zip and zstd get 2 to 3% out of them.
+4. **Textures of games, and prices.** 13 to 25% smaller. It works; times and tests are missing.
 5. **Files that are packed already, at Balanced.** Open more of them in the same time.
 6. **Pictures without losses:** PNG, BMP, TIFF, camera RAW, and video that nobody has packed.
-7. **Numbers written as text:** tables, SQL, 3D models, column by column. First trials go from 24 % smaller to 59 % larger, so every file has to be asked.
+7. **Numbers written as text:** tables, SQL, 3D models, column by column. First trials go from 24% smaller to 59% larger, so every file has to be asked.
 8. **More packed files that nobody opens:** CAB and MSI, fax pictures in PDF, layers in PSD, Snappy in Parquet. And Java classes.
-9. **MP3 at Maximum and Ultra.** Another program makes them 16 % smaller.
+9. **MP3 at Maximum and Ultra.** Another program makes them 16% smaller.
 
 1 and 2 need no new format. 3 and 4 are the first ones for version 6, and [recipes](#recipes) may do 4, 6 and 7 all at once.
 
@@ -222,7 +222,7 @@ itself how a block was taken apart, as a short list of simple steps:
 | Keep the difference to the row above, or to the picture before | pictures, maps, medical pictures, raw video |
 
 - **The trial:** some twenty kinds that Furl knows nothing special about today, two folders of each, one to choose with and one to confirm. Outside of the format, against what Furl makes of them now.
-- **It is worth it** if at least half of the kinds get 5 % smaller and none gets larger, if looking for the recipe takes at most a tenth of the time to pack, and if unpacking is no slower than zstd at its default.
+- **It is worth it** if at least half of the kinds get 5% smaller and none gets larger, if looking for the recipe takes at most a tenth of the time to pack, and if unpacking is no slower than zstd at its default.
 - **It has to be safe:** a recipe is a list and no program. It has no loops, at most eight steps, and every step says beforehand how much memory it needs, so a hostile archive cannot make it run for long or ask for much.
 - **It brings nothing** for text and for what is packed already.
 
@@ -230,13 +230,13 @@ itself how a block was taken apart, as a short list of simple steps:
 
 | Idea | First comparison | Reason to stop |
 |---|---|---|
-| **The programs' predictor for text** at Ultra | JavaScript and CSS 3.1 % smaller, XML 1.6, HTML 1.3. In general the text mixer is 2 to 4 % ahead, and only a trial of both tells | The trial takes longer than 1 % is worth |
+| **The programs' predictor for text** at Ultra | JavaScript and CSS 3.1% smaller, XML 1.6, HTML 1.3. In general the text mixer is 2 to 4% ahead, and only a trial of both tells | The trial takes longer than 1% is worth |
 | **Single texts of 5 to 50 MB** at Balanced | 1.3 to 3 times the time of zstd, for archives that are a third to a half smaller | A fifth of a second at most, and there is nothing to be had without giving up size |
 | **Letters inside of something packed** | Base64 in a ZIP file or an Office document stays as it is. Needs a second list of notes in the index | Fewer than one set in a hundred has any |
 | **Large mailboxes** at Balanced | Letters are only opened up to 16 MB and an eighth of the files. A mailbox of a gigabyte is all letters | Time to pack, against zstd |
-| **Parquet and genomes** | [What Maximum does better](RESEARCH.md#eleven-more-kinds-of-files-28-december), and whether Balanced can afford it. Contexts of twelve letters and more | The gain at Balanced stays below 5 % |
-| **Matches in what is nearly noise** | Floating point numbers get 0.3 to 0.6 % smaller without any match. Prices from what literals really cost would say so | It costs time for everything else |
-| **Small files about the same thing** in other formats | [Genomes and maps](RESEARCH.md#eleven-more-kinds-of-files-28-december): 7-Zip makes more of what four files have in common | Below 3 % for folders of small files, or other sets get larger |
+| **Parquet and genomes** | [What Maximum does better](RESEARCH.md#eleven-more-kinds-of-files-28-december), and whether Balanced can afford it. Contexts of twelve letters and more | The gain at Balanced stays below 5% |
+| **Matches in what is nearly noise** | Floating point numbers get 0.3 to 0.6% smaller without any match. Prices from what literals really cost would say so | It costs time for everything else |
+| **Small files about the same thing** in other formats | [Genomes and maps](RESEARCH.md#eleven-more-kinds-of-files-28-december): 7-Zip makes more of what four files have in common | Below 3% for folders of small files, or other sets get larger |
 
 ## How to judge a trial
 
