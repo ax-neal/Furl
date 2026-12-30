@@ -251,3 +251,14 @@ fn any_mail_comes_back() {
         }
     }
 }
+
+/// The end of a line as programs write it within a string, but between the lines that follow there is only its last letter. In front of the first one there is no other line then.
+#[test]
+fn half_an_end_of_a_line() {
+    let bytes = Content::new("half an end").make(Kind::Random, 2000);
+    let typist = Typist { letters: Typist::SMALL, fills: false, width: 64, first: 64, between: b"n".to_vec() };
+    let file = [&b"\\n"[..], &typist.set(&bytes)].concat();
+    let runs = runs_of_letters(&file);
+    assert_eq!(runs.iter().map(|r| (r.at, r.bytes)).collect::<Vec<_>>(), [(2, bytes.len())]);
+    assert!(check(&file, &runs[0], "half an end") == bytes);
+}

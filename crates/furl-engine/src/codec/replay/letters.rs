@@ -288,7 +288,8 @@ fn run_in(file: &[u8], from: usize, at: usize, most: usize, alphabet: Alphabet) 
             while setting.first == width && file[from..begin].ends_with(between) {
                 let before = begin - between.len();
                 let start = start_of(before, width + 2);
-                let line = before - start;
+                // nothing if that is the end of a line as programs write it: no letter in there counts
+                let line = before.saturating_sub(start);
                 if line < LEAST_FIRST || line > width {
                     break;
                 }
