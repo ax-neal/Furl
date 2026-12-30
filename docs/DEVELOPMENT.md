@@ -37,6 +37,8 @@ cargo fuzz [--quick] [--seconds N] [--seed N] [--only attacks|codecs|archives|le
 .\tools\boot-test.ps1            the same for a whole disk with a small Windows on it (EFI and BIOS): virtual PCs start from every version that comes out; administrator rights, Hyper-V
 .\installer\test.ps1 [-Only NAME]     installs, updates and removes "Furl Test", with a part of the registry and a package of its own, also over a copy of 1.1.1 (old.iss);
                                  administrator rights and what build.ps1 has made. Only needed if the installer, the updater or the entries in Explorer have changed
+.\tools\windows-test.ps1 -Iso FILE [-Before FILE]     Furl on another Windows: installs it in a virtual PC over an earlier version, works with it, updates it while it is open and removes it, ten minutes in
+                                 which nobody has to do anything. Before every release with the oldest Windows that Furl is for, see "Releases"; administrator rights, Hyper-V, what build.ps1 has made
 python tools/sanitize.py         codecs, archives and damaged files under AddressSanitizer, four minutes; after changes to code that is `unsafe`, and before a release
 cargo test -p furl-app -- --ignored --nocapture online       the updater asks the real GitHub instead of a pretended one
 ```
@@ -147,6 +149,8 @@ Only the owner of the project makes them, because only they have the key.
 The version stands in `Cargo.toml` alone; what is new in it stands in `CHANGELOG.md`, which the app shows, written as [CLAUDE.md](../CLAUDE.md#rules-for-every-change) says. `release.ps1` builds the commit that is checked out in a folder of its own on the system drive, tests it, and signs a manifest of the installer
 (version, size, SHA-256) with `keys/update-signing-private.pem`. With `-Publish` it pushes and makes the release on GitHub, with `-Quick` it only runs the tests of the app, for a small fix there that touches nothing else.
 
+- **Before a release Furl has to run on the oldest Windows that it is for,** Windows 10 1809, which is LTSC 2019: `tools/windows-test.ps1` tries that with a trial version of Microsoft. Whatever Furl asks Windows for, an old one may not know it, and its answer looks like any other. From 1.2.0 to 1.6.1 no
+  Furl started there, whatever processor the PC had, and nobody had noticed.
 - Programs for others come from `build.ps1`. It builds `-p furl-app -p furl-cli` and nothing else: cargo joins the features of all it builds at a time, and the engine's `testing`, with which memory can be refused, is for the fuzzer alone. It also takes
   the paths of this PC, with the name of its user, out of them.
 - The installer works for everybody who uses the PC. All it wants to have done in Explorer or to an old copy it leaves to the app, see `docs/DESIGN.md`.
