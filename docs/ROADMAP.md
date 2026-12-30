@@ -38,6 +38,12 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - [ ] Go back to an earlier version of a folder by writing only the files that are different
 - [ ] See what has changed between two versions
 - [ ] Test a new archive right after packing, for those who want to be sure
+- [ ] From the audit of 30 December:
+  - "Changes": click a count (new, changed, moved, deleted) to filter the list, return to the same versions afterwards, cancel a long comparison, show full paths
+  - "Recent": shorten long names in the middle, so that names ending in a date stay different
+  - Say "Unfurl all" or "Unfurl 3" on the button, depending on the selection
+  - Extract over identical files while reading them only once, not twice
+  - Start tests and "Unfurl here" of very large archives without preparing a list that nobody sees
 
 **Everywhere**
 

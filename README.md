@@ -45,7 +45,7 @@ See [all results](docs/BENCHMARKS.md), good and bad, and how to run them yoursel
 - **Recompression:** packages, documents and pictures get smaller even though they're already compressed. You get the exact same files back.
 - **Self-extracting archives** for people who don't have Furl.
 - **Password protection** with AES-256, including file names.
-- **Recovery:** if an archive is damaged, Furl saves everything that's still intact.
+- **Recovery:** if an archive is damaged, Furl extracts as many files as possible and lists the rest.
 
 | | | |
 |---|---|---|
@@ -67,7 +67,7 @@ furl s work.furl D:\Work             save a new version of a folder
 
 ## Requirements
 
-Windows 10 or 11, or Linux, and a CPU with AVX2 (Intel since 2013, AMD since 2015). On Linux, ARM64 works too.
+Windows 10 or 11, or Linux, and a CPU with AVX2 and BMI2 (Intel since 2013, AMD since 2015). On Linux, ARM64 works too.
 
 ## Learn more
 
