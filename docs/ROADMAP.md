@@ -38,6 +38,7 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - [ ] **Maximum is never larger than Balanced.** 3 of 229 kinds still are by more than 0.5%, the worst by 1.8%. The 217 others haven't been counted. Programs that contain the head of a sound file are fixed
 - [x] 56 more kinds of test data. Their numbers for the benchmarks page still have to be measured
 - [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
+- [ ] Find contents that are already in the archive when files are added later, also inside a ZIP. Within one go that works well: a ZIP of 1.2 MB of XML files next to the files themselves costs 7 KB. Saved as the next version it costs 35 KB, and added to an archive without versions 81 KB
 - [x] Large texts at Balanced (the owner on 29 December): enwik8 was 5% larger than with 7-Zip Ultra, now it's 1.5% smaller
 - [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
 
