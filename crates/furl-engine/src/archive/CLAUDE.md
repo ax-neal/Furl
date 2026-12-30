@@ -156,6 +156,9 @@ libarchive has functions for filters that it was built without. These start a pr
 archive itself (`ZipDirectory::look_for`, `Without::Another`). All parts of a file (`Volumes`) are joined before anybody looks. libarchive looks for the end as well and does not mind: if there is a foreign one it gets the ZIP file from
 front to back (`Manner::no_directory`). `archives_with_archives_in_them` cuts archives at every place.
 
+**Passwords and damage.** Encrypted ZIP entries go through libarchive, which stops for good at some damaged ones. Whatever it didn't get to is read entry by entry, each as a ZIP file of its own (`ZipArchive::reader_of`), so one bad
+file never costs the ones behind it. A damaged file also makes the right password look wrong. If the first test fails, ZIP (`check_password`) and 7z (`try_password`) try other files, and those have to be right to the last byte.
+
 `write.rs` creates and changes them. `ParallelPacker` (`pack.rs`) lets the library's single-threaded coders work on parts side by side and joins the results. What the library of the system does not
 have (`can_make`), as on Windows 10, the coders of 7z.dll pack in the same parts (`pack_with_7zip`); only ZSTD has nobody else.
 

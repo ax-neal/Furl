@@ -178,6 +178,7 @@ const ENCRYPTED: u32 = 15;
 const CHECKSUM: u32 = 19;
 const REMOVES: u32 = 21;
 const METHOD: u32 = 22;
+const BLOCK: u32 = 27;
 const COMMENT: u32 = 28;
 const UNIX_MODE: u32 = 53;
 const LINK_TO: u32 = 54;
@@ -924,6 +925,8 @@ pub struct Item {
     pub packed: u64,
     /// Zero as well if it has none.
     pub checksum: u32,
+    /// Those with the same number are packed together, one behind the other.
+    pub block: Option<u64>,
     pub modified: u64,
     /// See `Originals`.
     pub attributes: u32,
@@ -932,6 +935,8 @@ pub struct Item {
 /// An archive that the library has opened.
 pub struct Opened {
     pub items: Vec<Item>,
+    /// The names are encrypted as well, so nobody could have opened it with a wrong password.
+    pub proves_password: bool,
     pub format_name: &'static str,
     pub comment: String,
     /// For the contents of items.
@@ -1163,6 +1168,7 @@ impl SevenZip {
         };
         let mut opened = Opened {
             items: Vec::new(),
+            proves_password: asked.load(Ordering::Relaxed),
             format_name: kind.name,
             comment: String::new(),
             has_checksums: kind.checksums,
@@ -1208,6 +1214,7 @@ impl SevenZip {
                 size,
                 packed: property(i, PACKED).number().unwrap_or(0),
                 checksum: property(i, CHECKSUM).number().unwrap_or(0) as u32,
+                block: property(i, BLOCK).number(),
                 modified: property(i, MODIFIED).number().unwrap_or(0),
                 // some only tell the mode
                 attributes: if HAS_MODES && mode != 0 {

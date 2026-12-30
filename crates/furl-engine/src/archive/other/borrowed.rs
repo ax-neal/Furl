@@ -97,14 +97,46 @@ pub fn open(
     Ok(Contents { list, kind })
 }
 
-/// Some kinds only notice a wrong password when what comes out makes no sense.
+/// Some kinds only notice a wrong password when what comes out makes no sense. So does a file that is damaged: then the password is right if another one can be read with it, all of it.
 fn try_password(opened: &mut Opened, all: &[super::seven_zip::Item], path: &Path, stop: &StopToken) -> Res {
+    /// Nobody knows how much comes before the end of a file that is not right.
+    const ENOUGH: u64 = 4 << 20;
+    const LARGE: u64 = 64 << 20;
+    /// Nobody goes further than that if the archive does not say where its blocks begin: all that lies in front may have to be unpacked.
+    const NEAR: usize = 64;
     let secret = |x: &super::seven_zip::Item| x.encrypted && !x.folder && x.size.unwrap_or(0) != 0;
-    let some = all.iter().enumerate().filter(|(_, x)| secret(x)).take(64);
-    let Some((smallest, _)) = some.min_by_key(|(_, x)| x.size) else { return Ok(()) };
-    #[derive(Default)]
+    let some = all.iter().enumerate().filter(|(_, x)| secret(x)).take(NEAR);
+    let Some((smallest, itself)) = some.min_by_key(|(_, x)| x.size) else { return Ok(()) };
+    match read_one(opened, smallest, ENOUGH, stop)? {
+        None => return Ok(()),
+        Some(why) if why.code == Errc::Unsupported => return Err(why.into()),
+        Some(_) if opened.proves_password => return Ok(()),
+        Some(_) => {}
+    }
+    // Of each block the first one, as all that lies in front of a file has to be unpacked as well, and that may be the damaged one.
+    let mut firsts: Vec<(bool, u64, usize)> = Vec::new();
+    let mut last = None;
+    for (n, (k, x)) in all.iter().enumerate().filter(|(_, x)| secret(x)).enumerate() {
+        if if x.block.is_none() { n < NEAR } else { x.block != last } {
+            firsts.add((x.block != itself.block, x.size.unwrap_or(0), k));
+        }
+        last = x.block;
+    }
+    firsts.retain(|x| x.2 != smallest && x.1 <= LARGE);
+    firsts.sort_unstable();
+    let tries = if itself.block.is_some() { 8 } else { 2 };
+    for (_, _, k) in firsts.into_iter().take(tries) {
+        if read_one(opened, k, u64::MAX, stop)?.is_none() {
+            return Ok(());
+        }
+    }
+    Err(Error::new(Errc::WrongPassword, "", path).into())
+}
+/// Whether an item can be read, or why not. More than `most` bytes are enough.
+fn read_one(opened: &mut Opened, item: usize, most: u64, stop: &StopToken) -> Res<Option<Error>> {
     struct Try {
         why: Option<Error>,
+        most: u64,
         enough: bool,
     }
     impl Receiver for Try {
@@ -112,7 +144,7 @@ fn try_password(opened: &mut Opened, all: &[super::seven_zip::Item], path: &Path
             Ok(())
         }
         fn data(&mut self, _: u32, offset: u64, _: &[u8]) -> Res {
-            self.enough = offset > 4 << 20;
+            self.enough = offset > self.most;
             if self.enough { Err(Fault::Cancelled) } else { Ok(()) }
         }
         fn end(&mut self, _: u32, why: Option<&Error>) -> Res {
@@ -120,18 +152,14 @@ fn try_password(opened: &mut Opened, all: &[super::seven_zip::Item], path: &Path
             Ok(())
         }
     }
-    let mut receiver = Try::default();
-    match opened.extract(&[smallest as u32], &mut receiver, stop) {
+    let mut receiver = Try { why: None, most, enough: false };
+    match opened.extract(&[item as u32], &mut receiver, stop) {
         Ok(()) => {}
         Err(_) if receiver.enough => {}
         Err(Fault::Damaged) => receiver.why = Some(Errc::Corrupt.into()),
         Err(fault) => return Err(fault),
     }
-    match receiver.why {
-        None => Ok(()),
-        Some(why) if why.code == Errc::Unsupported => Err(why.into()),
-        Some(_) => Err(Error::new(Errc::WrongPassword, "", path).into()),
-    }
+    Ok(receiver.why)
 }
 
 impl BorrowedArchive {

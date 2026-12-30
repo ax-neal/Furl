@@ -945,6 +945,80 @@ fn damaged_zip_files_with_a_password() {
         remove_all(&to).unwrap();
     }
 }
+/// The same for 7z archives. There the smallest file tells whether the password is right, and if that is damaged, or lies behind the damage in the same block, others do.
+#[test]
+fn damaged_7z_files_with_a_password() {
+    if !with_7zip() {
+        return println!("the library of the system cannot open these");
+    }
+    let (s, mut c) = (Scratch::new("damaged 7z"), Content::new("damaged 7z"));
+    let folder = s.join("in");
+    for i in 0..12 {
+        save(folder.join(format!("{i:02}")), c.make(Kind::Text, 40_000 - 3000 * i));
+    }
+    let want = files_in(&folder);
+    let path = s.join("a.7z");
+    for level in [Level::Store, Level::Balanced] {
+        good(pack(&path, &folder, &CreateOptions { password: "secret".into(), level, ..Default::default() }), "create");
+        let sound = load(&path);
+        // the header lies behind the contents, and its place stands in front of them
+        let size = u64::from_le_bytes(sound[12..20].try_into().unwrap()) as usize;
+        let mut counts = Vec::new();
+        for k in 0..24 {
+            let at = 32 + size * k / 24 + 5;
+            let mut bad = sound.clone();
+            bad[at] ^= 0x10;
+            save(&path, &bad);
+            let what = format!("{level:?}, byte {at} of {size}");
+            fails(open_with(&path, "wrong"), Errc::WrongPassword, &format!("{what}: with a wrong password"));
+            let a = match open_with(&path, "secret") {
+                // nothing in there can be read
+                Err(e) if level != Level::Store && e.code == Errc::WrongPassword => {
+                    counts.push(0);
+                    continue;
+                }
+                a => good(a, &what),
+            };
+            let to = s.fresh();
+            let r = good(a.extract_all(&to), &what);
+            let there = files_in(&to);
+            assert!(there.iter().all(|(name, data)| want[name] == *data), "{what}: other contents");
+            assert_eq!(there.len() + r.skipped.len(), 12, "{what}: {:?}", r.skipped);
+            counts.push(there.len());
+            remove_all(&to).unwrap();
+        }
+        match level {
+            // every file is packed by itself
+            Level::Store => assert!(counts.iter().all(|n| *n >= 11), "{counts:?}"),
+            // all together: what lies in front of the damage comes out
+            _ => assert!(counts.is_sorted() && counts[0] == 0 && counts[6] != 0 && counts[23] >= 10, "{counts:?}"),
+        }
+    }
+
+    // Those of Furl also hide the names, so opening them says enough about the password. This one, of 7-Zip 26.06, does not: `7z a -ms=2f -mx5 -psecret`, four files in two blocks. The second one is
+    // the smallest.
+    let sound = load(Path::new("tests/others/names-visible-secret.7z"));
+    let files_of = |a: &dyn Archive| -> Vec<bool> { (0..4).map(|i| a.whole(i).is_ok()).collect() };
+    save(&path, &sound);
+    let a = good(open_with(&path, "secret"), "as it is");
+    assert_eq!((a.entries().len(), files_of(&*a)), (4, vec![true; 4]));
+    drop(a);
+    // the first block has 176 bytes, the second one 208
+    for (at, left) in [
+        (32 + 3, [false, false, true, true]),
+        (32 + 100, [false, false, true, true]),
+        (32 + 170, [true, false, true, true]),
+        (32 + 176 + 3, [true, true, false, false]),
+        (32 + 176 + 150, [true, true, true, false]),
+    ] {
+        let mut bad = sound.clone();
+        bad[at] ^= 0x10;
+        save(&path, &bad);
+        fails(open_with(&path, "wrong"), Errc::WrongPassword, &format!("byte {at}: with a wrong password"));
+        let there = files_of(&*good(open_with(&path, "secret"), &format!("byte {at}")));
+        assert_eq!(there, left, "byte {at}");
+    }
+}
 /// Files that are in the way get another name, which must not be that of a file yet to come.
 #[test]
 fn names_that_are_taken() {
