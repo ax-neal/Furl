@@ -4,7 +4,7 @@
 //! that costs, as with any other damage. But a drive that has gone refuses everything, and then it makes no sense to go on.
 //!
 //! Every refusal can take seconds, as a disk tries again and again. So nobody asks for the same place twice, nor looks closer than is of use to anybody,
-//! and if a disk has refused everything for a minute, some megabytes are passed over.
+//! and if a disk has refused everything for a minute, some megabytes are passed over. Between two bad places there can be other files, so what lies there is read as well, until refusals there have taken a minute in total.
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::path::{Path, PathBuf};
@@ -40,6 +40,8 @@ pub struct Refused {
     /// Since when it has refused everything, and how much is passed over next.
     now: Mutex<Option<(Instant, u64)>>,
     waits: AtomicBool,
+    /// How long it has taken to refuse places between two others, in microseconds.
+    between: AtomicU64,
     /// It does not read anything any more, and what it has said.
     gone: OnceLock<Error>,
     /// The place that it has read last, and one more. 0: none so far.
@@ -128,7 +130,7 @@ impl Refused {
         }
         let all = at..at + to.len() as u64;
         if !self.touches(&all) {
-            match self.ask(file, at, to, stop)? {
+            match self.ask(file, at, to, false, stop)? {
                 Got::Read(n) => return Ok(n),
                 Got::Enough(leap) => {
                     self.add(at..all.end.max(at + leap));
@@ -143,17 +145,17 @@ impl Refused {
             to.fill(NOTHING);
             return Ok(to.len());
         }
-        self.pick(file, at, to, STEP, stop)
+        self.pick(file, at, to, STEP, false, stop)
     }
-    /// Reads from the front and then from the back, up to the first step that is refused. Between these nobody asks: that is part of one large file in most cases.
-    fn pick(&self, file: &File, at: u64, to: &mut [u8], step: usize, stop: &StopToken) -> Res<usize> {
+    /// Reads from the front and then from the back, up to the first step that is refused, and then what lies between these. `between`: this is such a place itself.
+    fn pick(&self, file: &File, at: u64, to: &mut [u8], step: usize, between: bool, stop: &StopToken) -> Res<usize> {
         let end = at + to.len() as u64;
         // they begin at multiples, as sectors do
         let borders = |x: u64| (x / step as u64 * step as u64).max(at)..((x / step as u64 + 1) * step as u64).min(end);
-        let one = |part: &Range<u64>, to: &mut [u8]| -> Res<Option<usize>> {
+        let one = |part: &Range<u64>, to: &mut [u8], between: bool| -> Res<Option<usize>> {
             let to = &mut to[(part.start - at) as usize..(part.end - at) as usize];
             if !self.touches(part) {
-                match self.ask(file, part.start, to, stop)? {
+                match self.ask(file, part.start, to, between, stop)? {
                     Got::Read(n) => return Ok(Some(n)),
                     Got::Enough(leap) => self.add(part.start..part.end.max(part.start + leap)),
                     Got::Refused => {}
@@ -164,7 +166,7 @@ impl Refused {
                 self.add(part.clone());
                 to.fill(NOTHING);
             } else {
-                self.pick(file, part.start, to, FINE, stop)?;
+                self.pick(file, part.start, to, FINE, between, stop)?;
             }
             Ok(None)
         };
@@ -173,7 +175,7 @@ impl Refused {
             let part = borders(front);
             let n = (part.end - part.start) as usize;
             front = part.end;
-            match one(&part, to)? {
+            match one(&part, to, between)? {
                 // the file ends here
                 Some(got) if got < n => return Ok((part.start - at) as usize + got),
                 Some(_) => {}
@@ -184,9 +186,14 @@ impl Refused {
         while back > front {
             let part = borders(back - 1);
             back = part.start.max(front);
-            if one(&(back..part.end), to)?.is_none() {
+            if one(&(back..part.end), to, between)?.is_none() {
                 break;
             }
+        }
+        while front < back && self.between.load(Ordering::Relaxed) < 1000 * PATIENCE.load(Ordering::Relaxed) {
+            let part = front..borders(front).end.min(back);
+            front = part.end;
+            one(&part, to, true)?;
         }
         if front < back {
             self.add(front..back);
@@ -195,14 +202,15 @@ impl Refused {
         Ok(to.len())
     }
 
-    /// One request.
-    fn ask(&self, file: &File, at: u64, to: &mut [u8], stop: &StopToken) -> Res<Got> {
+    /// One request. `between`: see `pick`.
+    fn ask(&self, file: &File, at: u64, to: &mut [u8], between: bool, stop: &StopToken) -> Res<Got> {
         if stop.stopped() {
             return Err(Fault::Cancelled);
         }
         if let Some(e) = self.gone.get() {
             return Err(e.clone().into());
         }
+        let began = Instant::now();
         match file.read(at, to, self.together) {
             Ok(n) => {
                 self.has_read(at);
@@ -211,7 +219,12 @@ impl Refused {
                 }
                 Ok(Got::Read(n))
             }
-            Err(e) if is_refusal(e.os_code) => self.refusal(file, at..at + to.len() as u64, e),
+            Err(e) if is_refusal(e.os_code) => {
+                if between {
+                    self.between.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
+                }
+                self.refusal(file, at..at + to.len() as u64, e)
+            }
             Err(e) => Err(e.into()),
         }
     }
@@ -342,6 +355,42 @@ mod tests {
         drop(file);
         std::fs::remove_file(&path).unwrap();
         assert!(lock(&r.places).iter().eq([&sector]));
+    }
+    /// Whatever lies between two bad places is read, as long as the disk has not taken a minute for what it refuses there. Nobody asks for a sector again that has been refused.
+    #[test]
+    fn between_bad_places() {
+        let path = std::env::temp_dir().join(format!("furl-between-{}", std::process::id()));
+        std::fs::write(&path, vec![1; 1_000_000]).unwrap();
+        let code = if cfg!(windows) { 23 } else { 5 };
+        let sectors = |from: u64, to: u64| from * FINE as u64..to * FINE as u64;
+        let places = Vec::from([sectors(3, 4), sectors(5, 6), sectors(20, 21), sectors(60, 90), sectors(200, 201)]);
+        let disk = BadDisk { file: path.clone(), places: places.clone(), code, ..Default::default() };
+        let (file, stop) = (File::open(&path).unwrap(), StopToken::new());
+        for is_slow in [false, true] {
+            pretend_bad(disk.clone());
+            let r = Refused::default();
+            r.between.store(if is_slow { 60_000_000 } else { 0 }, Ordering::Relaxed);
+            for _ in 0..2 {
+                let mut all = vec![0; 1_000_000];
+                assert_eq!(r.read(&file, 0, &mut all, false, &stop).ok(), Some(all.len()));
+                for (at, x) in (0..).zip(&all) {
+                    let is_known = r.touches(&(at..at + 1));
+                    assert_eq!(*x, if is_known { NOTHING } else { 1 }, "{at}");
+                }
+            }
+            // the first and the last step are read from both sides in any case
+            let given_up = [sectors(3, 6), sectors(16, 192), sectors(200, 201)];
+            let known = if is_slow { Vec::from(given_up) } else { places.clone() };
+            assert_eq!(*lock(&r.places), known, "slow: {is_slow}");
+            let mut asked = repair(&path).unwrap().refused;
+            asked.retain(|x| x.end - x.start == FINE as u64);
+            let count = asked.len();
+            asked.sort_unstable_by_key(|x| x.start);
+            asked.dedup();
+            assert_eq!(count, asked.len(), "somebody has asked for a sector again");
+        }
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
     }
     /// One place is enough to know that the disk is still there, if everything else is refused. But if that does not answer any more, the drive has gone.
     #[test]

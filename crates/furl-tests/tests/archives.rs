@@ -2327,8 +2327,7 @@ fn a_disk_with_bad_sectors() {
         assert!(sectors > 20, "{way:?}, {kind:?}: only {index_at} bytes");
         for round in 0..or_long(6, 60) {
             let what = format!("{way:?}, {kind:?}, round {round}");
-            // What lies between two of them in a stored block is not looked for.
-            let count = if matches!(kind, Kind::Random | Kind::Mixed) { 1 } else { 1 + round % 3 };
+            let count = 1 + round % 3;
             let places: Vec<_> = (0..count).map(|_| 1 + c.rng.below(sectors as usize - 1) as u64).collect();
             let places: Vec<_> = places.into_iter().map(|n| n * sector..(n + 1) * sector).collect();
             let mut bad = sound.clone();
@@ -2366,7 +2365,7 @@ fn a_disk_with_bad_sectors() {
     }
 }
 
-/// Files that are stored side by side: one bad sector in the middle costs those that lie on it, and nobody else.
+/// Files that are stored side by side: bad sectors in the middle cost those that lie on them, and nobody else. That goes for what lies between two of them as well.
 #[test]
 fn a_bad_sector_among_stored_files() {
     let _alone = alone();
@@ -2384,20 +2383,22 @@ fn a_bad_sector_among_stored_files() {
         at..at + data.len() as u64
     };
     let places: BTreeMap<&String, _> = all.iter().map(|(name, data)| (name, place_of(data))).collect();
+    // how far apart others are from the first one, in sectors
+    let apart: [&[u64]; 5] = [&[], &[2], &[50], &[9, 14, 400], &[3, 6, 9, 12, 15, 18, 700]];
     for round in 0..or_long(5, 40) {
-        let at = sound.len() as u64 / SECTOR * (2 + round as u64 % 5) / 8 * SECTOR;
-        let sector = at..at + SECTOR;
-        let disk =
-            BadDisk { file: archive.clone(), places: vec![sector.clone()], code: BAD_SECTOR, ..Default::default() };
+        let first = sound.len() as u64 / SECTOR * (2 + round as u64 % 5) / 8;
+        let begin = [0].iter().chain(apart[(round + 2) % 5]).map(|n| (first + n) * SECTOR);
+        let sectors: Vec<_> = begin.map(|at| at..at + SECTOR).collect();
+        let disk = BadDisk { file: archive.clone(), places: sectors.clone(), code: BAD_SECTOR, ..Default::default() };
         pretend_bad(disk);
         let to = s.fresh();
         good(good(open_with(&archive, ""), "open").extract_all(&to), "extract");
         repair(&archive);
         let there = files_in(&to);
         for (name, place) in &places {
-            let lies_on_it = place.start < sector.end && sector.start < place.end;
+            let lies_on_one = sectors.iter().any(|x| place.start < x.end && x.start < place.end);
             let is = there.get(*name);
-            assert_eq!(is.is_none(), lies_on_it, "round {round}: {name} at {place:?}, the sector is {sector:?}");
+            assert_eq!(is.is_none(), lies_on_one, "round {round}: {name} at {place:?}, the sectors are {sectors:?}");
             assert!(is.is_none_or(|is| *is == all[*name]), "round {round}: {name} has other contents");
         }
         remove_all(&to).unwrap();
