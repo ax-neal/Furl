@@ -94,6 +94,21 @@ impl Zip {
         join(&[&self.front, &out, &self.behind])
     }
 }
+/// The files of a ZIP archive without its directory, each as some programs write it: how large it is stands in front of it, and not behind.
+pub fn with_sizes_in_front(zip: &[u8]) -> Vec<Vec<u8>> {
+    let read = |at: usize, bytes: usize| (0..bytes).fold(0, |n, i| n | usize::from(zip[at + i]) << (8 * i));
+    let end = zip.len() - 22;
+    let mut record = read(end + 16, 4);
+    let one = |_| {
+        let (sizes, packed, at) = (&zip[record + 16..record + 28], read(record + 20, 4), read(record + 42, 4));
+        record += 46 + read(record + 28, 2) + read(record + 30, 2) + read(record + 32, 2);
+        let data = at + 30 + read(at + 26, 2) + read(at + 28, 2);
+        let flags = number(read(at + 6, 2) as u64 & !8, 2);
+        [&zip[at..at + 6], &flags, &zip[at + 8..at + 14], sizes, &zip[at + 26..data], &zip[data..data + packed]]
+            .concat()
+    };
+    (0..read(end + 10, 2)).map(one).collect()
+}
 pub fn zip(members: &[Member]) -> Vec<u8> {
     Zip::default().make(members)
 }

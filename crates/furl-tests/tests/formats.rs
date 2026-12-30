@@ -1751,8 +1751,7 @@ fn zip_files_with_two_passwords() {
         return;
     }
     let all = load(&p);
-    let find = |b: &[u8], what: &[u8]| b.windows(4).position(|x| x == what).unwrap();
-    let directory = find(&all, b"PK\x01\x02");
+    let directory = all.windows(4).position(|x| x == b"PK\x01\x02").unwrap();
     let cut = s.join("cut.zip");
     // Furl only says behind a file how large it is, and nobody can find that without its password. So the second one ends the archive.
     save(&cut, &all[..directory]);
@@ -1763,28 +1762,53 @@ fn zip_files_with_two_passwords() {
     assert_eq!(files_in(&to), files([("a.txt", "a.txt")]));
     fails(open_with(&cut, "third"), Errc::WrongPassword, "right for none");
     // Others say it in front of the file.
-    let second = 4 + find(&all[4..], b"PK\x03\x04");
-    let mut parts = Vec::new();
-    for (at, record) in [(0, directory), (second, directory + 4 + find(&all[directory + 4..], b"PK\x01\x02"))] {
-        let sizes = &all[record + 16..record + 28];
-        let packed = u32::from_le_bytes(sizes[4..8].try_into().unwrap()) as usize;
-        let names = usize::from(all[at + 26]) + usize::from(all[at + 28]);
-        let header = [&all[at..at + 6], &number(1, 2), &all[at + 8..at + 14], sizes, &all[at + 26..at + 30 + names]];
-        parts.push([&header.concat()[..], &all[at + 30 + names..][..packed]].concat());
-    }
-    let last = zip(&[member("c.txt", "c.txt")]);
-    parts.push(last[..find(&last, b"PK\x01\x02")].to_vec());
+    let parts = [with_sizes_in_front(&all), with_sizes_in_front(&zip(&[member("c.txt", "c.txt")]))].concat();
     save(&cut, parts.concat());
+    for (password, mine) in [("second", "b.txt"), ("first", "a.txt")] {
+        let x = good(open_with(&cut, password), password);
+        let to = s.fresh();
+        let why = fails(x.extract_all(&to), Errc::Corrupt, "the directory is missing");
+        assert!(why.detail != NOTHING_RECOVERED, "{why:?}");
+        assert_eq!(files_in(&to), files([(mine, mine), ("c.txt", "c.txt")]), "{password}");
+    }
+    fails(open_with(&cut, "third"), Errc::WrongPassword, "right for none of them");
     let x = good(open_with(&cut, "first"), "open what is left");
-    let to = s.fresh();
-    let why = fails(x.extract_all(&to), Errc::Corrupt, "the directory is missing");
-    assert!(why.detail != NOTHING_RECOVERED, "{why:?}");
-    assert_eq!(files_in(&to), files([("a.txt", "a.txt"), ("c.txt", "c.txt")]));
     let named = |name: &str| x.entries().iter().position(|e| e.path == name).unwrap() as u32;
     let r = x.extract(&[named("a.txt"), named("b.txt")], &s.fresh(), &ExtractOptions::default(), NO_PROGRESS, &never());
     let r = good(r, "two of them");
     assert_eq!((r.files, r.skipped.len()), (1, 1), "{:?}", r.skipped);
     assert_eq!(r.skipped[0].reason.to_string(), "The password is not correct for this file.");
+}
+
+/// A ZIP file that has lost its end, and whose first file is damaged on top of that. The password is right for the others all the same.
+#[test]
+fn cut_zip_files_with_a_password() {
+    if !with_library() {
+        return;
+    }
+    let (s, mut c) = (Scratch::new("cut-with-password"), Content::new("cut-with-password"));
+    let folder = s.join("in");
+    (0..4).for_each(|i| save(folder.join(format!("{i}.txt")), c.make(Kind::Text, 3000 + i)));
+    let (p, want) = (s.join("a.zip"), files_in(&folder));
+    good(pack(&p, &folder, &CreateOptions { password: "secret".into(), ..Default::default() }), "create");
+    let sound = with_sizes_in_front(&load(&p));
+    // behind the header, the name and 11 bytes about the method: the salt, what tells whether the password is right, and the data
+    let begin = 30 + usize::from(sound[0][26]) + usize::from(sound[0][28]);
+    for at in [begin + 3, begin + 17, begin + 40, sound[0].len() - 3] {
+        let mut parts = sound.clone();
+        parts[0][at] ^= 4;
+        save(&p, parts.concat());
+        let to = s.fresh();
+        let a = good(open_with(&p, "secret"), &format!("byte {at}"));
+        fails(a.extract_all(&to), Errc::Corrupt, "the directory is missing");
+        let there = files_in(&to);
+        assert!(
+            there.len() == 3 && there.iter().all(|(name, data)| want[name] == *data),
+            "byte {at}: {:?}",
+            there.keys()
+        );
+        fails(open_with(&p, "wrong"), Errc::WrongPassword, &format!("byte {at}: with a wrong password"));
+    }
 }
 
 /// In 7z archives, too, each file can have a password of its own, but a wrong one looks like damage there. So Furl names both, for the files that it cannot read and for no others.

@@ -79,6 +79,55 @@ fn next_of_damaged(r: &mut Reader, any: bool, damage: &mut Option<Error>) -> Res
     }
 }
 
+/// Whether a password is right, as far as the files say that come by. The first one that has a password only has to begin well. If it does not, it can be damaged, or have a password of its own. Then another one has to be right to the
+/// last byte: with a wrong password the first ones can look right by chance.
+#[derive(Default)]
+struct Trying {
+    fits: bool,
+    /// What the first one has said, if it did not begin well.
+    why: Option<Error>,
+    tries: u32,
+}
+impl Trying {
+    const MOST: u32 = 8;
+    /// No other one that is larger is tried.
+    const LARGE: u64 = 64 << 20;
+
+    /// The reader is at a file with a password.
+    fn look(&mut self, r: &mut Reader, size: u64) -> Res {
+        let is_first = self.why.is_none();
+        if self.fits || !is_first && (self.tries == Self::MOST || size > Self::LARGE) {
+            return Ok(());
+        }
+        self.tries += 1;
+        let mut got = 0;
+        let read = r.content(|at, data| {
+            got = at + data.len() as u64;
+            Ok(!is_first)
+        });
+        match read {
+            Err(Fault::Error(e)) if matches!(e.code, Errc::WrongPassword | Errc::Corrupt) && !r.is_lost() => {
+                // that says more than damage
+                if is_first || e.code == Errc::WrongPassword {
+                    self.why = Some(*e);
+                }
+            }
+            read => {
+                read?;
+                self.fits = is_first || got == size;
+            }
+        }
+        Ok(())
+    }
+    /// An error if it is right for nothing.
+    fn verdict(self) -> Res {
+        match self.why.filter(|why| !self.fits && why.code == Errc::WrongPassword) {
+            Some(why) => Err(why.into()),
+            None => Ok(()),
+        }
+    }
+}
+
 type Read = Result<(Listing, LibraryArchive), Manner>;
 /// Another manner if it has to be read once more in that.
 fn read_list(
@@ -105,8 +154,7 @@ fn read_list(
     };
     // For further names of the same file: the entry, and the one that its content comes with; links have none.
     let mut by_name: HashMap<String, (u32, Option<u32>)> = HashMap::new();
-    // whether the password has been right for a file
-    let mut fits = false;
+    let mut trying = Trying::default();
     while next_of_damaged(&mut r, !a.sizes.is_empty(), &mut a.damage)? {
         let encrypted = r.is_encrypted();
         info.encrypted |= encrypted;
@@ -162,8 +210,7 @@ fn read_list(
             let read = match r.size() {
                 Some(size) => {
                     item.size = size;
-                    // a wrong password shows with the first file that has one
-                    if encrypted && size != 0 && !fits { r.content(|_, _| Ok(false)) } else { Ok(()) }
+                    if encrypted && size != 0 { trying.look(&mut r, size) } else { Ok(()) }
                 }
                 // nobody knows before everything has been unpacked
                 None => r.content(|at, data| {
@@ -173,19 +220,21 @@ fn read_list(
             };
             match read {
                 // Each file can have a password of its own. Nobody can tell where one ends that is not even told how large it is, so that is as if the archive ended here.
-                Err(Fault::Error(e)) if e.code == Errc::WrongPassword && fits => {
+                Err(Fault::Error(e)) if e.code == Errc::WrongPassword && trying.fits => {
                     a.damage = Some(Error::new(Errc::Corrupt, "", path));
                     break;
                 }
                 read => read?,
             }
-            fits |= encrypted && item.size != 0;
+            // whoever had to read all of it to know how large it is knows that as well
+            trying.fits |= encrypted && item.size != 0 && r.size().is_none();
         }
         a.sizes.add(item.size);
         a.begins.add(r.begin());
         // in TAR archives a backslash is a letter like any other
         a.catalog.add(&name, !is_tar(r.format()), item, 0)?;
     }
+    trying.verdict()?;
     a.begins.add(r.begin());
     a.is_packed = r.is_packed();
     let corrupt = || Some(Error::new(Errc::Corrupt, "", path));
