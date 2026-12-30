@@ -669,7 +669,7 @@ impl JobView {
             JobKind::Test if damaged || lacks => {
                 headline = match () {
                     () if damaged => t!("This archive is damaged"),
-                    () if u64::from(s.files) > open => t!("Some files could not be tested"),
+                    () if s.files != 0 => t!("Some files could not be tested"),
                     () => t!("This archive could not be tested"),
                 }
                 .to_string();

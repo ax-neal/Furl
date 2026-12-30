@@ -15,7 +15,7 @@
 //! *kept*        what the end of a torn one leaves in doubt does not replace files that are there
 //! *damaged*     one of its files is damaged
 //! *mixed*       one of its files has another password
-//! *foreign*     nobody here knows how its files are packed, but for the empty ones
+//! *foreign*     nobody here knows how its files are packed, but for the empty ones, and for the first one if it is *mixed* as well
 //! *failing*     the disk that it lies on does not read all of it
 //! *forgetful*   the memory of the PC is faulty
 //! strange.*     fails with Errc::Unsupported
@@ -930,13 +930,15 @@ impl Archive for MockArchive {
                 error(Errc::Corrupt, "Part of the archive needed to extract this file is damaged.", &self.path, 0);
             skipped.push(Skipped { path: DAMAGED_FILE.into(), reason });
         }
-        if says(&self.path, "mixed") {
+        let (is_mixed, is_foreign) = (says(&self.path, "mixed"), says(&self.path, "foreign"));
+        if is_mixed && !is_foreign {
             let reason = error(Errc::WrongPassword, OTHER_PASSWORD, &self.path, 0);
             skipped.push(Skipped { path: LOCKED_FILE.into(), reason });
         }
-        if says(&self.path, "foreign") {
+        if is_foreign {
             let reason = error(Errc::Unsupported, FOREIGN, &self.path, 0);
-            let all = self.entries.iter().filter(|e| !e.is_folder() && e.size != 0);
+            let all = self.entries.iter().filter(|e| !e.is_folder() && (e.size != 0 || is_mixed));
+            let all = all.skip(usize::from(is_mixed));
             skipped.extend(all.map(|e| Skipped { path: e.path.clone().into(), reason: reason.clone() }));
         }
         Ok(Stats {

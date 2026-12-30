@@ -2027,6 +2027,11 @@ fn other_archives(r: &Report) {
                 == "This archive is damaged. Successfully checked: 2,613 files. 1 file is damaged.",
         "a file with another password is not called damaged, and does not count as such",
     );
+    let one = verdict("D:\\Backups\\quick foreign mixed.zip");
+    r.check(
+        one.starts_with("Some files could not be tested. Successfully checked: 1 file. 2,614 files "),
+        format!("if a single file could be tested, that is some of them: {one}"),
+    );
     let failing = verdict("D:\\Backups\\quick damaged failing.zip");
     r.check(failing.contains(DISK_FAILS), "and that the disk is to blame");
 
