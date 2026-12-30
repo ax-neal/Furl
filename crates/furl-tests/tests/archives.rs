@@ -2471,6 +2471,39 @@ fn a_disk_that_takes_its_time() {
     assert!((3..=3 + threads).contains(&asked), "the disk was asked {asked} times, with {threads} threads");
 }
 
+/// A larger bad place can take a minute by itself, sector by sector. That says nothing about what lies behind it, so none of that is passed over.
+#[test]
+fn a_larger_bad_place_on_a_slow_disk() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("larger-place"), Content::new("larger-place"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    for i in 0..40 {
+        save(folder.join(format!("{i:02}")), c.make(Kind::Random, 1 << 20));
+    }
+    let all = files_in(&folder);
+    good(pack(&archive, &folder, &Store.options()), "create");
+    // 16 sectors, and ten of them take as long as a disk may refuse everything
+    let (takes, refused) = (Duration::from_millis(20), 8 << 20..(8 << 20) + (64 << 10));
+    set_patience(Duration::from_millis(200));
+    pretend_bad(BadDisk {
+        file: archive.clone(),
+        places: vec![refused],
+        code: BAD_SECTOR,
+        takes,
+        ..Default::default()
+    });
+    let (a, to) = (good(open_with(&archive, ""), "open"), s.fresh());
+    // one thread, as others that read somewhere else at the same time would show that the disk still works
+    let options = ExtractOptions { threads: 1, ..Default::default() };
+    good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), "extract");
+    let asked = repair(&archive).unwrap().refused.len();
+    set_patience(Duration::from_secs(60));
+    let there = files_in(&to);
+    assert!(there.iter().all(|(name, data)| all[name] == *data));
+    assert!(there.len() >= 38, "only {} of 40 files are there, and a place of 64 KB is bad", there.len());
+    assert!(asked < 20, "the disk was asked {asked} times for what it cannot read");
+}
+
 /// Sets it off after some time, up to that many microseconds.
 fn stop_later(c: &mut Content, most: usize) -> StopToken {
     let (stop, delay) = (StopToken::new(), Duration::from_micros(c.rng.below(most) as u64));

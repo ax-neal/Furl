@@ -128,20 +128,19 @@ impl Refused {
         if self.strict {
             return file.read(at, to, self.together).map_err(nothing_was_changed);
         }
-        let all = at..at + to.len() as u64;
-        if !self.touches(&all) {
+        let mut leap = None;
+        if !self.touches(&(at..at + to.len() as u64)) {
             match self.ask(file, at, to, false, stop)? {
                 Got::Read(n) => return Ok(n),
-                Got::Enough(leap) => {
-                    self.add(at..all.end.max(at + leap));
-                    to.fill(NOTHING);
-                    return Ok(to.len());
-                }
+                Got::Enough(n) => leap = Some(n),
                 Got::Refused => {}
             }
         }
-        if whole {
-            self.add(all);
+        // Whoever asks for more than there is has to hear where the file ends, also if something in front of that is refused.
+        let there = file.size().map_or(to.len() as u64, |size| size.saturating_sub(at).min(to.len() as u64));
+        let to = &mut to[..there as usize];
+        if whole || leap.is_some() {
+            self.add(at..at + there.max(leap.unwrap_or(0)));
             to.fill(NOTHING);
             return Ok(to.len());
         }
@@ -219,12 +218,16 @@ impl Refused {
                 }
                 Ok(Got::Read(n))
             }
-            Err(e) if is_refusal(e.os_code) => {
-                if between {
-                    self.between.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
+            Err(e) if is_refusal(e.os_code) && between => {
+                // The ends of such a place are known, so nothing is passed over. Nor does the time that it takes say anything about what lies behind it.
+                let took = began.elapsed();
+                self.between.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
+                if let Some((since, _)) = &mut *lock(&self.now) {
+                    *since += took;
                 }
-                self.refusal(file, at..at + to.len() as u64, e)
+                Ok(Got::Refused)
             }
+            Err(e) if is_refusal(e.os_code) => self.refusal(file, at..at + to.len() as u64, e),
             Err(e) => Err(e.into()),
         }
     }
@@ -355,6 +358,30 @@ mod tests {
         drop(file);
         std::fs::remove_file(&path).unwrap();
         assert!(lock(&r.places).iter().eq([&sector]));
+    }
+    /// Many ask for as much as they have room for, and go by the answer. So bytes behind the end of the file must not count as read, wherever the bad place lies.
+    #[test]
+    fn where_the_file_ends() {
+        let path = std::env::temp_dir().join(format!("furl-ends-{}", std::process::id()));
+        std::fs::write(&path, vec![1; 100_000]).unwrap();
+        let (code, stop) = (if cfg!(windows) { 23 } else { 5 }, StopToken::new());
+        for bad in [81_920..86_016, 90_112..94_208, 98_304..102_400] {
+            let disk = BadDisk { file: path.clone(), places: Vec::from([bad.clone()]), code, ..Default::default() };
+            pretend_bad(disk);
+            let file = File::open(&path).unwrap();
+            for whole in [false, true] {
+                let r = Refused::default();
+                for (at, there) in [(80_000, 20_000), (99_000, 1000), (100_000, 0), (200_000, 0)] {
+                    let mut all = vec![7; 200_000];
+                    assert_eq!(r.read(&file, at, &mut all, whole, &stop).ok(), Some(there), "{bad:?}, from {at}");
+                    assert!(all[..there].iter().all(|x| [1, NOTHING].contains(x)), "{bad:?}, from {at}");
+                    let good = all[..there].iter().filter(|x| **x == 1).count();
+                    assert!(whole || at != 80_000 || good >= there - FINE, "{bad:?}: only {good} bytes were read");
+                }
+            }
+        }
+        repair(&path);
+        std::fs::remove_file(&path).unwrap();
     }
     /// Whatever lies between two bad places is read, as long as the disk has not taken a minute for what it refuses there. Nobody asks for a sector again that has been refused.
     #[test]
