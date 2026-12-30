@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use furl_engine::{CREATABLE_FORMATS, DISK_FAILS, Format, Level, OFFERS_ULTRA};
+use furl_engine::{CREATABLE_FORMATS, DISK_FAILS, Format, Level, MEMORY_FAILS, OFFERS_ULTRA};
 
 use super::mock_engine;
 use super::pretend_updates::PretendUpdates;
@@ -256,12 +256,14 @@ fn small_window(r: &Report) {
             !s.host.closed.get() && job_view(&s).unwrap().headline() == "Not everything was extracted",
             "what went wrong stays until somebody has seen it",
         );
-        let s = with(Some(1), "D:\\Backups\\quick clean failing.furl");
-        s.advance(5.0);
-        r.check(
-            !s.host.closed.get() && job_view(&s).unwrap().label().contains(DISK_FAILS),
-            "and so does what there is to know about a disk that is failing, even if nothing is lost so far",
-        );
+        for (name, advice) in [("failing", DISK_FAILS), ("forgetful", MEMORY_FAILS)] {
+            let s = with(Some(1), &format!("D:\\Backups\\quick clean {name}.furl"));
+            s.advance(5.0);
+            r.check(
+                !s.host.closed.get() && job_view(&s).unwrap().label().contains(advice),
+                format!("and so does what there is to know about this PC, even if nothing is lost so far: {name}"),
+            );
+        }
         let s = with(Some(1), "D:\\Backups\\quick damaged clean.furl");
         s.advance(5.0);
         r.check(!s.host.closed.get(), "files that were left out as well");
@@ -2054,6 +2056,13 @@ fn other_archives(r: &Report) {
     r.check(
         failing.headline() == "Not everything was extracted" && failing.label().contains(DISK_FAILS),
         "if the disk is to blame, people hear what to do now",
+    );
+    s.click("done");
+    s.advance(0.3);
+    let forgetful = unfurl("D:\\Backups\\quick clean forgetful.furl");
+    r.check(
+        forgetful.headline().starts_with("Unfurled in ") && forgetful.label().contains(MEMORY_FAILS),
+        "if the memory seems to be faulty, all files are there, and people hear how to test it",
     );
     s.click("done");
     s.advance(0.3);

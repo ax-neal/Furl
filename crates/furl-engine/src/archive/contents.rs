@@ -42,6 +42,10 @@ pub trait Target: Sync {
     fn let_go(&self, _item: u32, _part: usize) {}
     /// The whole content has been written and its checksum agrees (or not).
     fn close(&self, item: u32, good: bool) -> Res;
+    /// The same if it is not good. `is`: what checksum it has instead of its own.
+    fn close_wrong(&self, item: u32, _is: u64) -> Res {
+        self.close(item, false)
+    }
     /// Nothing comes for this item, or nothing more, and why.
     fn refuse(&self, _item: u32, _why: Error) -> Res {
         Ok(())
@@ -455,7 +459,7 @@ impl<K: Kind> Contents<K> {
             stats.skipped.add(Skipped { path: list.path.clone(), reason });
         }
         stats.seconds = status.seconds();
-        self.blame_the_disk(&mut stats);
+        self.blame_this_pc(&mut stats, status);
         Ok(stats)
     }
 
@@ -520,12 +524,13 @@ impl<K: Kind> Contents<K> {
             seconds: status.seconds(),
             ..Default::default()
         };
-        self.blame_the_disk(&mut stats);
+        self.blame_this_pc(&mut stats, status);
         Ok(stats)
     }
-    /// If it does not read everything, that is why files are lost, and not that somebody has damaged them.
-    fn blame_the_disk(&self, stats: &mut Stats) {
+    /// If the disk does not read everything, that is why files are lost, and not that somebody has damaged them.
+    fn blame_this_pc(&self, stats: &mut Stats, status: &Status) {
         stats.disk_fails = self.kind.disk_fails();
+        stats.memory_fails = status.memory_fails.load(Ordering::Relaxed);
         if stats.disk_fails {
             for x in stats.skipped.iter_mut().filter(|x| x.reason.code == Errc::Corrupt) {
                 x.reason.detail = "The disk can't read part of this file.".into();

@@ -1,5 +1,5 @@
 //! Tells the caller how far the work is, at a steady pace and from a thread of its own.
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,8 @@ pub struct Status {
     pub bytes_read: AtomicU64,
     pub files_total: AtomicU32,
     pub files_done: AtomicU32,
+    /// See `Stats::memory_fails`.
+    pub memory_fails: AtomicBool,
     /// The most that has been reported: it never becomes less.
     seen: AtomicU64,
     phase: Mutex<Phase>,
@@ -35,6 +37,7 @@ impl Status {
             bytes_total: AtomicU64::new(0),
             bytes_done: AtomicU64::new(0),
             bytes_opened: AtomicU64::new(0),
+            memory_fails: AtomicBool::new(false),
             seen: AtomicU64::new(0),
             bytes_packed: AtomicU64::new(0),
             bytes_read: AtomicU64::new(0),

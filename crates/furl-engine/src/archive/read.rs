@@ -1,5 +1,5 @@
 //! Furl's own archives: listing and decoding.
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -341,6 +341,27 @@ impl<'a> Lending<'a> {
     fn copy(&self, at: u64, to: &mut [u8]) -> Res {
         let from = group_at(self.groups, at).ok_or(Fault::Damaged)?;
         self.kept.get(from).and_then(Option::as_ref).ok_or(Fault::Damaged)?.copy(at, to)
+    }
+}
+
+/// For tests: a PC whose memory is not good.
+pub struct Faulty {
+    /// So many stretches of groups are still finished before one bit in the next one is another one. Never if it is less than nothing.
+    pub after: AtomicI64,
+    /// Which byte that is: what is left of this number when it is divided by the size of the stretch.
+    pub at: AtomicU64,
+}
+pub static FAULTY: Faulty = Faulty { after: AtomicI64::new(-1), at: AtomicU64::new(0) };
+impl Faulty {
+    fn is_ahead(&self) -> bool {
+        self.after.load(Ordering::Relaxed) >= 0
+    }
+    /// # Safety
+    /// The stretch is there, has at least one byte, and nobody else has it.
+    unsafe fn meets(&self, stretch: *mut u8, size: u64) {
+        if self.after.fetch_sub(1, Ordering::Relaxed) == 0 {
+            *stretch.add((self.at.load(Ordering::Relaxed) % size) as usize) ^= 0x10;
+        }
     }
 }
 
@@ -712,16 +733,19 @@ impl OfGroup<'_> {
                 let _span = trace::span("finish file");
                 let f = &self.items[p.item as usize];
                 let leaves: Vec<u64> = heap::gather(s.leaves.iter().map(|x| x.load(Ordering::Relaxed)));
-                let good = !check || hash_combine(&leaves, f.size) == f.checksum;
+                let is = if check { hash_combine(&leaves, f.size) } else { f.checksum };
+                let good = is == f.checksum;
                 if one_file && let Some(early) = lock(&early).take() {
                     enough.store(true, Ordering::Relaxed);
                     let _ = early.join();
                 }
-                target.close(p.item, good)?;
-                if !good {
+                if good {
+                    target.close(p.item, true)?;
+                    status.files_done.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    target.close_wrong(p.item, is)?;
                     s.bad.store(true, Ordering::Relaxed);
                 }
-                status.files_done.fetch_add(1, Ordering::Relaxed);
                 Ok(())
             };
             let stays = one_file && self.keep.is_some();
@@ -791,6 +815,9 @@ impl OfGroup<'_> {
                 Ok(())
             };
             let ready = |offset: u64, size: u64| {
+                if FAULTY.is_ahead() && size != 0 {
+                    unsafe { FAULTY.meets(place()?.0.add(offset as usize), size) };
+                }
                 let first = parts.partition_point(|p| p.offset + p.size <= offset);
                 for (i, p) in parts.iter().enumerate().skip(first).take_while(|(_, p)| p.offset < offset + size) {
                     job.check()?; // there can be thousands of small files in it

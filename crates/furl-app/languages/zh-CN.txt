@@ -1489,6 +1489,12 @@ The disk can't read part of this file.
 The disk can't read part of this archive, so nothing was changed. Copy important files to another disk first.
 磁盘无法读取此压缩包所需的部分，因此未对其做任何更改。请先将重要文件复制到另一个磁盘。
 
+A file only unpacked correctly on the second try. This PC's memory may be faulty. To test it, search for "Windows Memory Diagnostic" in the Start menu.
+有文件第一次解压出错，第二次才正确。这台电脑的内存可能有故障：请在“开始”菜单中搜索“Windows 内存诊断”并进行检测。
+
+This file was already damaged when the archive was made.
+压缩包与制作时完全一致，但此文件在压缩时已经出错。
+
 The disk this archive is on is failing. Copy important files to another disk first.
 存放此压缩包的磁盘正在发生故障，请先将重要文件复制到另一个磁盘。
 

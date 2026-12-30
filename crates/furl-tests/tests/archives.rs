@@ -16,7 +16,7 @@ use furl_engine::archive::io::{
     set_part_size, set_patience,
 };
 use furl_engine::archive::program::{MARK, PLACE, Settings, settings_of};
-use furl_engine::archive::read::KEEP_AT_MOST;
+use furl_engine::archive::read::{FAULTY, KEEP_AT_MOST};
 use furl_engine::base::hash::hash_leaf;
 use furl_engine::card::{Program, has_failed};
 use furl_engine::codec::lz::MOST_SAMPLES;
@@ -2141,6 +2141,65 @@ fn stored_files_do_not_need_each_other() {
 }
 
 const SECTOR: u64 = 4096;
+
+/// A PC whose memory is not good: one bit of what has been unpacked is another one, wherever that happens. Every file comes out right in spite of it, and people hear what may be wrong with their PC. A test says the same.
+#[test]
+fn memory_that_is_not_good() {
+    let _alone = alone();
+    let _small = SmallGroups::of(1);
+    let (s, mut c) = (Scratch::new("memory"), Content::new("memory"));
+    for (way, kind, password) in [
+        (Store, Kind::Random, ""),
+        (Fast, Kind::Code, ""),
+        (Balanced, Kind::Mixed, "secret"),
+        (Maximum, Kind::Text, ""),
+    ] {
+        let (folder, archive) = (s.join(format!("{way:?}")), s.join(format!("{way:?}.furl")));
+        for i in 0..20 {
+            // one of them is a group of its own, and is made right in its file
+            let size = if i == 7 { 1_500_000 } else { 1000 + c.rng.below(200_000) };
+            save(folder.join(format!("{i:02}")), c.make(kind, size));
+        }
+        let all = files_in(&folder);
+        good(pack(&archive, &folder, &CreateOptions { password: password.into(), ..way.options() }), "create");
+        let a = good(open_with(&archive, password), "open");
+        // how many stretches there are
+        FAULTY.after.store(1 << 40, Relaxed);
+        good(a.check(), "test");
+        let count = (1 << 40) - FAULTY.after.swap(-1, Relaxed);
+        assert!(count > 2, "{way:?}: only {count}");
+        let mut noticed = 0;
+        for round in 0..or_long(25, 400) {
+            let after = c.rng.below(count as usize) as i64;
+            let what = format!("{way:?}, round {round}: after {after} of {count}");
+            let to = s.fresh();
+            FAULTY.at.store(c.rng.number(), Relaxed);
+            FAULTY.after.store(after, Relaxed);
+            let r = if round % 3 == 0 { a.test(NO_PROGRESS, &never()) } else { a.extract_all(&to) };
+            assert!(FAULTY.after.swap(-1, Relaxed) < 0, "{what}: nothing has happened");
+            let r = good(r, &what);
+            assert!(r.skipped.is_empty(), "{what}: {:?}", r.skipped);
+            if round % 3 != 0 {
+                same_files(&files_in(&to), &all, &what);
+                remove_all(&to).unwrap();
+            }
+            noticed += u32::from(r.memory_fails);
+        }
+        // a bit can lie where nothing of any file is
+        assert!(noticed > 15, "{way:?}: people have only heard of it {noticed} times");
+        assert!(!good(a.extract_all(&s.fresh()), "extract").memory_fails, "{way:?}: nothing was wrong");
+        // whoever tests a new archive before it counts hears of it as well, and the archive is in order
+        let options = CreateOptions { password: password.into(), prove: true, ..way.options() };
+        for fails in [false, true] {
+            FAULTY.at.store(c.rng.number(), Relaxed);
+            FAULTY.after.store(if fails { 0 } else { -1 }, Relaxed);
+            let r = good(pack(s.join("tested.furl"), &folder, &options), "pack and test");
+            FAULTY.after.store(-1, Relaxed);
+            assert_eq!(r.memory_fails, fails, "{way:?}");
+            good(open_with(s.join("tested.furl"), password).and_then(|a| a.check()), "the archive");
+        }
+    }
+}
 
 /// A disk that does not read some places still has everything else. That has to cost the same files as if just these places had been overwritten, it must not take more than a few tries, and Furl has to say that it is the disk.
 #[test]

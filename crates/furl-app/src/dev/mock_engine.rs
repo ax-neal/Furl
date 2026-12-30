@@ -15,6 +15,7 @@
 //! *damaged*     one of its files is damaged
 //! *foreign*     nobody here knows how its files are packed, but for the empty ones
 //! *failing*     the disk that it lies on does not read all of it
+//! *forgetful*   the memory of the PC is faulty
 //! strange.*     fails with Errc::Unsupported
 //! any.furl.exe  an archive that unpacks itself; "opens" in its name: and wants to have a program opened afterwards
 //! any.exe       the same, but for
@@ -892,6 +893,7 @@ impl Archive for MockArchive {
         }
         stats.skipped = skipped;
         stats.disk_fails = says(&self.path, "failing");
+        stats.memory_fails = says(&self.path, "forgetful");
         stats.seconds = start.elapsed().as_secs_f64();
         Ok(stats)
     }
@@ -930,6 +932,7 @@ impl Archive for MockArchive {
             files: info.files - skipped.len() as u32,
             skipped,
             disk_fails: says(&self.path, "failing"),
+            memory_fails: says(&self.path, "forgetful"),
             folders: info.folders,
             seconds: start.elapsed().as_secs_f64(),
             ..Default::default()

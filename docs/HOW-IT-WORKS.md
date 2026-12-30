@@ -362,6 +362,8 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
 - If the disk is failing and can't read parts of an archive, you only lose the files that need them. Each failed read can take seconds, so Furl never tries the
   same spot twice, and skips ahead if nothing could be read for a minute. If the drive is gone, it stops right away. This also works for ZIP, 7z, RAR, TAR and ISO files. Archives
   compressed as one stream, like `.tar.gz`, can be read up to the first bad spot. Furl won't change an archive if the disk can't read everything it needs for that.
+- If a file unpacks incorrectly although the archive is fine, Furl tries again. If it works this time, you get the file and a hint that your PC's memory may be
+  faulty. If it's wrong in the same way, the file was already damaged when it was packed, and Furl tells you.
 - Nothing is left half done. A new archive has another name until it is complete. If you unpack over an older file, that one stays until the new one is
   complete and has been checked. If you add to an archive or delete from it, the old one only goes when the new one is on the disk for sure, so a power failure costs neither.
 - Tests pack made-up files of every kind at all levels, unpack them and compare every byte. They change archives, cancel jobs at any moment, and break off

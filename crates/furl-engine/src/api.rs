@@ -580,6 +580,13 @@ pub struct Skipped {
 /// What people have to know who read an archive from a disk that does not read all of it.
 pub const DISK_FAILS: &str = "The disk this archive is on is failing. Copy important files to another disk first.";
 
+/// What people have to know if a file came out wrong once, and right the second time.
+pub const MEMORY_FAILS: &str = if cfg!(windows) {
+    "A file only unpacked correctly on the second try. This PC's memory may be faulty. To test it, search for \"Windows Memory Diagnostic\" in the Start menu."
+} else {
+    "A file only unpacked correctly on the second try. This PC's memory may be faulty. You can test it with Memtest86+."
+};
+
 #[derive(Clone, Default, Debug)]
 pub struct Stats {
     /// Uncompressed bytes.
@@ -594,6 +601,8 @@ pub struct Stats {
     pub skipped: Vec<Skipped>,
     /// The disk with the archive could not read all of it, and that is rarely the last place. Whoever shows this to people says `DISK_FAILS`.
     pub disk_fails: bool,
+    /// Something went wrong although all that the disk has read was right, and did not when it was done once more. Whoever shows this to people says `MEMORY_FAILS`.
+    pub memory_fails: bool,
     /// Links that lead out of everything that was packed. What becomes of them is up to `CreateOptions::links_outside`, and with `Ask` to the answers: either what they lead to is in the archive, or they are not.
     pub links_outside: Vec<LinkOutside>,
     /// What was made or changed.

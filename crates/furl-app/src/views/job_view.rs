@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
-use furl_engine::{DISK_FAILS, Errc, Phase, Progress, Result, Skipped, Stats};
+use furl_engine::{DISK_FAILS, Errc, MEMORY_FAILS, Phase, Progress, Result, Skipped, Stats};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::ID2D1PathGeometry1;
 use windows_numerics::Vector2;
@@ -652,7 +652,8 @@ impl JobView {
         let damaged = s.skipped.iter().any(|x| !is_flaw(&x) && x.reason.code == Errc::Corrupt);
         let lacks = !damaged && s.skipped.iter().any(|x| x.reason.is_unknown_method());
         self.lacks.set(lacks);
-        self.warns.set(older || damaged || lacks || s.disk_fails);
+        let of_this_pc = s.disk_fails || s.memory_fails;
+        self.warns.set(older || damaged || lacks || of_this_pc);
         match self.kind {
             JobKind::Test if damaged || lacks => {
                 headline = if damaged { t!("This archive is damaged") } else { t!("This archive could not be tested") }
@@ -732,7 +733,9 @@ impl JobView {
                 self.add_result_button(t!("Done"), "done", Self::leave);
             }
         }
-        let summary = if s.disk_fails { format!("{summary}.\n{}", words::of_any(DISK_FAILS)) } else { summary };
+        let advice = [(s.disk_fails, DISK_FAILS), (s.memory_fails, MEMORY_FAILS)];
+        let advice = advice.iter().filter(|x| x.0).map(|x| words::of_any(x.1));
+        let summary = advice.fold(summary, |all, more| format!("{}.\n{more}", all.trim_end_matches('.')));
         let mut t = self.texts.borrow_mut();
         (t.headline, t.spoken, t.summary) = (headline, spoken, summary);
         if self.meters().is_some() {
@@ -746,7 +749,7 @@ impl JobView {
         if !left.is_empty() {
             self.skipped.set(left);
             self.skipped.show(true);
-        } else if !older && !s.disk_fails {
+        } else if !older && !of_this_pc {
             self.close_soon();
         }
     }

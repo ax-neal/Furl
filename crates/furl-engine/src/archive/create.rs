@@ -422,6 +422,7 @@ impl Work<'_> {
         }
         (stats.bytes_packed, stats.archive) = w.finish(items, there, options)?;
         stats.seconds = status.seconds();
+        stats.memory_fails = status.memory_fails.load(Ordering::Relaxed);
         Ok(stats)
     }
 
@@ -489,6 +490,7 @@ impl Work<'_> {
             bytes_in: w.bytes_in,
             bytes_packed: w.size,
             seconds: status.seconds(),
+            memory_fails: status.memory_fails.load(Ordering::Relaxed),
             skipped: w.skipped,
             links_outside: stats.links_outside,
             archive: w.archive,

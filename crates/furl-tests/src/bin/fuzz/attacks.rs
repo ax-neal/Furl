@@ -754,6 +754,45 @@ fn small_groups(desk: &Desk, _: &mut Rng) {
     }
     only_test(desk, m);
 }
+/// Some files have had other checksums from the start, as if the memory of the PC that has packed them was not good. The archive is as it was made then, and that is what people hear, not that it is damaged or that their own PC may be
+/// faulty.
+fn wrong_from_the_start(desk: &Desk, rng: &mut Rng) {
+    let (mut m, mut start, mut wrong) = (Model::default(), 0, Vec::new());
+    for i in 0..20 {
+        let content = pattern(1000 + 100 * i);
+        let size = content.len() as u64;
+        let blocks = vec![block_of(Codec::Stored, Lane::Stored, vec![piece(0, size as u32, size as u32, 0)])];
+        m.index.groups.push(Group { start, held: start, raw_size: size, blocks, ..Default::default() });
+        let mut item = file_item(format!("{i:02}"), start, &content);
+        if rng.one_in(4) {
+            item.checksum ^= 1 << rng.below(64);
+            wrong.push(item.path.clone());
+        }
+        m.index.items.push(item);
+        m.payloads.push(vec![content]);
+        start += size;
+    }
+    save_file(&desk.archive, &write(&mut m, &mut honestly));
+    begin_case();
+    let to = desk.out.join("wrong");
+    let a = open_with(&desk.archive, "").unwrap_or_else(|e| panic!("{}", full(&e)));
+    let ways: [(&str, &dyn Fn() -> Result<Stats>); 2] =
+        [("test", &|| a.test(NO_PROGRESS, &StopToken::new())), ("extract", &|| a.extract_all(&to))];
+    for (way, look) in ways {
+        let Ok(r) = look() else {
+            check(false, format!("{way} fails"));
+            continue;
+        };
+        let mut names: Vec<String> =
+            r.skipped.iter().map(|x| x.path.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+        names.sort();
+        check(names == wrong, format!("{way}: {names:?} were named, not {wrong:?}"));
+        let is_said = r.skipped.iter().all(|x| x.reason.detail.contains("already damaged when the archive was made"));
+        check(is_said && !r.memory_fails, format!("{way}: {:?}, {}", r.skipped, r.memory_fails));
+    }
+    check(!wrong.is_empty(), "nothing was wrong");
+    end_case();
+}
 
 // ---- names and places
 
@@ -1951,7 +1990,7 @@ use How::{Archive as A, ByHand as H};
 /// The slow ones are not for the quick run.
 const SLOW: bool = true;
 #[rustfmt::skip]
-const ATTACKS: [(&str, How, bool); 105] = [
+const ATTACKS: [(&str, How, bool); 106] = [
     ("an index of no bytes", A(no_index), false),
     ("an index of two empty halves", A(empty_halves), false),
     ("a dictionary of no bytes", A(no_dictionary), false),
@@ -2057,6 +2096,7 @@ const ATTACKS: [(&str, How, bool); 105] = [
     ("failures over older files, with a TAR archive", H(|d, r| crate::older::failing(d, r, "made.tar.gz", "")), false),
     ("a system that does things by halves", H(crate::older::by_halves), false),
     ("one job after the other, many of which fail", H(crate::older::again_and_again), false),
+    ("wrong from the start", H(wrong_from_the_start), false),
 ];
 
 pub fn run() {

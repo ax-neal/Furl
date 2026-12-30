@@ -255,9 +255,12 @@ fn report_skipped(skipped: &[Skipped]) {
 }
 
 /// The last thing that somebody reads.
-fn tell_of_the_disk(r: &Stats) {
+fn tell_of_this_pc(r: &Stats) {
     if r.disk_fails {
         complain!("furl: {DISK_FAILS}");
+    }
+    if r.memory_fails {
+        complain!("furl: {MEMORY_FAILS}");
     }
 }
 
@@ -385,6 +388,7 @@ fn add(o: &Options) -> Code {
         let gain = gain(r.bytes_in, r.bytes_packed);
         say!("{name}: {} files, {before} -> {after} ({gain}), {}{}", r.files, speed(&r), o.tested());
     }
+    tell_of_this_pc(&r);
     Code::from(!r.skipped.is_empty())
 }
 
@@ -539,7 +543,7 @@ fn forget_some(o: &Options, archive: &Path, numbers: &[(u32, u32)]) -> Code {
                     bytes(before.saturating_sub(r.bytes_packed))
                 );
             }
-            tell_of_the_disk(&r);
+            tell_of_this_pc(&r);
             Code::from(!flaw.is_empty())
         }
         Err(e) => fail(e),
@@ -747,7 +751,7 @@ fn extract(o: &Options) -> Code {
         };
         say!("{} files, {}, {}{there}", r.files, bytes(r.bytes_in), speed(&r));
     }
-    tell_of_the_disk(&r);
+    tell_of_this_pc(&r);
     Code::from(!r.skipped.is_empty() || missing || is_older || lacks || left != 0)
 }
 
@@ -804,7 +808,7 @@ fn test(o: &Options) -> Code {
                 r.files
             );
         }
-        tell_of_the_disk(&r);
+        tell_of_this_pc(&r);
         return 1;
     }
     if !o.quiet {
@@ -815,6 +819,7 @@ fn test(o: &Options) -> Code {
         };
         say!("{verdict} {} files, {}, {}", r.files, bytes(r.bytes_in), speed(&r));
     }
+    tell_of_this_pc(&r);
     0
 }
 

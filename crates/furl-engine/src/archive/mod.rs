@@ -1,5 +1,6 @@
 //! Archives: how they are made, read and changed.
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use crate::base::heap;
 use crate::base::pool::attempt;
@@ -51,7 +52,11 @@ fn prove(new: &NewFile, options: &CreateOptions, status: &Status, stop: &StopTok
         .and_then(|a| a.test_with_threads(options.threads, Some(&|p| status.follow(p)), stop));
     status.phase(Phase::Finishing);
     match tested {
-        Ok(r) if r.skipped.is_empty() && !r.disk_fails => Ok(()),
+        Ok(r) if r.skipped.is_empty() && !r.disk_fails => {
+            // the archive is right, but something had to be unpacked once more to know that
+            status.memory_fails.fetch_or(r.memory_fails, Ordering::Relaxed);
+            Ok(())
+        }
         Err(e) if !matches!(e.code, Errc::Corrupt | Errc::NotAnArchive | Errc::WrongPassword) => Err(e.into()),
         _ => Err(not_proven(new.target())),
     }
