@@ -208,7 +208,24 @@ In this order: first where others are ahead today, then by how much people have 
 9. **More packed files that nobody opens:** CAB and MSI, fax pictures in PDF, layers in PSD, Snappy in Parquet. And Java classes.
 10. **MP3 at Maximum and Ultra.** Another program makes them 16 % smaller.
 
-1 to 3 need no new format. 4 and 5 are the first ones for version 6.
+1 to 3 need no new format. 4 and 5 are the first ones for version 6, and [recipes](#recipes) may do 5, 7 and 8 all at once.
+
+### Recipes
+
+Furl is far ahead where it knows how data is built: elevation maps are about half as large as with 7-Zip, sounds a quarter smaller. But each of these kinds needs its own code, and its own place in the format. With recipes the archive says
+itself how a block was taken apart, as a short list of simple steps:
+
+| Step | For |
+|---|---|
+| Take records apart into columns | tables, states of games, databases, 3D models |
+| Take numbers apart into bytes or bits | measurements, AI models, textures |
+| Keep the difference to the neighbour, or to the one before that | counters, times, coordinates, sounds |
+| Keep the difference to the row above, or to the picture before | pictures, maps, medical pictures, raw video |
+
+- **The trial:** some twenty kinds that Furl knows nothing special about today, two folders of each, one to choose with and one to confirm. Outside of the format, against what Furl makes of them now.
+- **It is worth it** if at least half of the kinds get 5 % smaller and none gets larger, if looking for the recipe takes at most a tenth of the time to pack, and if unpacking is no slower than zstd at its default.
+- **It has to be safe:** a recipe is a list and no program. It has no loops, at most eight steps, and every step says beforehand how much memory it needs, so a hostile archive cannot make it run for long or ask for much.
+- **It brings nothing** for text and for what is packed already.
 
 **Also open, for whenever it fits:**
 

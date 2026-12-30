@@ -20,13 +20,16 @@ What Furl is to become, what is being worked on, and what was decided. What is n
 
 For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds of data a little comes before what helps one of them a lot, unless that is cheap. What counts is the mean over all kinds, and how many of them 7-Zip still makes smaller.
 
-- [ ] A better search for a few megabytes of anything at Balanced: some forty kinds are larger than with 7-Zip only because of that
+- [ ] **A better search for a few megabytes of anything at Balanced** (the owner on 29 December). Some forty kinds are larger than with 7-Zip only because of that. It could bring the mean over all kinds from 4 to 9 % smaller than 7-Zip Ultra, for a few hundredths of a second
 - [ ] More kinds of test data, small ones, from what people really keep: e-books, CAD, medical pictures, weather, save games, databases and others
 - [ ] Programs at Balanced: blocks that copy from each other, if that takes no longer than now
 - [ ] Text of Wikipedia at Balanced: enwik8 is 5 % larger there than with 7-Zip Ultra (the owner on 29 December). Chosen with the rest of enwik9 and with other languages, so that enwik8 stays a test that Furl was not made for
 - [ ] Source code in one TAR file, and large texts at Ultra: larger blocks to sort, and what bsc-m03 does better behind the sort (the owner on 29 December)
-- [ ] Photographs at Balanced, textures of games, tables with prices: version 6 of the format
-- [ ] A trial first, then perhaps the heart of version 6: **recipes**. An archive says itself, for each block, with which of some fifteen simple steps its data has been taken apart (records into columns, numbers into bytes, differences to the neighbour, the row above or the picture before). Then later versions can learn new kinds of data, and every Furl from version 6 on can still open what they make
+
+**After that, version 6 of the format**
+
+- [ ] **Recipes** (the owner on 29 December). An archive says itself, for each block, with which simple steps its data has been taken apart: records into columns, numbers into bytes, differences to the neighbour, to the row above or to the picture before, some fifteen in all. Furl looks for the best recipe by itself. One mechanism for many kinds, and later versions can learn new ones without a new format. First a trial with some twenty kinds, [what it has to show](DREAM-SHEET.md#recipes)
+- [ ] Photographs at Balanced, textures of games, tables with prices
 
 **The app**
 
