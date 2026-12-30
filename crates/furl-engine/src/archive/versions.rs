@@ -697,7 +697,9 @@ impl Unread {
             new.first = lost.and_then(|(names, _)| known(names));
         }
         if new.items.len() > new.new {
-            note_not_seen(new.items, &new.there, |_, i| i >= new.new, |key| self.folders.has(key));
+            // if several inputs have a folder of this name, the files of the others in there have been seen
+            let is_closed = |key: &str| self.folders.has(key) && !self.shared.has(key);
+            note_not_seen(new.items, &new.there, |_, i| i >= new.new, is_closed);
         }
         new.first
     }
@@ -977,9 +979,10 @@ impl Work<'_> {
             };
             let editions = &c.book.as_ref().unwrap().versions[..=number];
             let edition = &editions[number];
-            let lacks = edition.about.left_out != 0;
             // the last time that somebody has looked at the disk, or when each file was read
             let looker = editions.iter().rposition(has_looked);
+            // whoever only adds or removes files does not say what was out of reach by then
+            let lacks = editions[looker.unwrap_or(number)..].iter().any(|x| x.about.left_out != 0);
             let looked = looker.map(|k| editions[k].about.created);
             if looked.is_none() && each.is_none() {
                 each = Some(when_read(c)?);

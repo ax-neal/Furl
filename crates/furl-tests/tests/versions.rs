@@ -2551,6 +2551,62 @@ fn a_closed_folder_beside_an_open_one_of_the_same_name() {
         assert_eq!(shot(&[&first, &second], is_closed), both, "closed: {is_closed}");
     }
 }
+/// Two folders of the same name, such as those on two drives, and one of them is away for a while. What is new in the other one is read once and not for every version, and what changes in the one that is away is
+/// noticed when it is back, also if somebody has added something to the archive since.
+#[test]
+fn one_of_two_folders_with_the_same_name_is_away() {
+    let _alone = alone();
+    for gone in ["first", "second"] {
+        for adds in [false, true] {
+            let what = format!("the {gone} one is away, added: {adds}");
+            let s = Scratch::new("one-of-two-away");
+            let write = |name: &str, text: &str| {
+                save(s.join(name), text);
+                io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
+            };
+            let other = if gone == "first" { "second" } else { "first" };
+            write("first/jobs/item", "alpha");
+            write("second/jobs/item", "alpha");
+            write(&format!("{gone}/jobs/only here"), "here");
+            write("extra", "extra");
+            let (archive, there, away) = (s.join("a.furl"), s.join(gone).join("jobs"), s.join(gone).join("away"));
+            let shot = || {
+                // both folders have the same date, as those that were unpacked together
+                for folder in [&there, &away, &s.join(other).join("jobs")].into_iter().filter(|x| x.is_dir()) {
+                    io::set_folder_times(folder, YEAR_2020).unwrap();
+                }
+                a_moment_later();
+                let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
+                let inputs = ["first", "second"].map(|x| Input::from(s.join(x).join("jobs")));
+                let v = good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), &what).version.unwrap();
+                a_moment_later();
+                v.read
+            };
+            assert_eq!(shot(), 14, "{what}");
+            fs::rename(&there, &away).unwrap();
+            write(&format!("{gone}/away/item"), "bravo");
+            write(&format!("{other}/jobs/new"), "something new");
+            // how the two that are called the same belong together is not certain while one is away, so these are read again
+            let again = 13 + 10;
+            assert!(shot() <= again, "{what}");
+            for _ in 0..3 {
+                assert!(shot() < 13, "{what}: it has been read already");
+            }
+            if adds {
+                let add = vec![Input::from(s.join("extra"))];
+                good(change(&archive, &UpdateRequest { add, ..Default::default() }, &at_level(Level::Fast)), &what);
+            }
+            fs::rename(&away, &there).unwrap();
+            shot();
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), &what);
+            let texts: Vec<_> = files_in(&to).into_values().collect();
+            for text in ["alpha", "bravo", "here", "something new"] {
+                assert!(texts.iter().any(|x| x == text.as_bytes()), "{what}: {text} is missing");
+            }
+        }
+    }
+}
 /// Two files of the same name that are equally large and have the same date: which name each of them has in the archive depends on what the other inputs have, so by size and date alone one could pass for the other.
 #[test]
 fn the_same_name_size_and_date() {
