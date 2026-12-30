@@ -1305,6 +1305,10 @@ fn packed_files(name: &str, ways: &[Way]) {
             let _small = (megabytes != 0).then(|| SmallGroups::of(megabytes));
             let what = format!("{way:?}, groups of {megabytes} MB");
             let options = CreateOptions { password: password.into(), ..way.options() };
+            if megabytes != 0 {
+                // Up to 8 MB never take several groups, and where groups are thorough there is less room in them for what comes out of the files.
+                PATIENCE.few.store(0, Relaxed);
+            }
             let least = good(pack(&archive, &plain, &options), &what).bytes_packed;
             let packed = good(pack(&archive, &folder, &options), &what).bytes_packed;
             // Balanced does not try everything to recognise a packer. One stream in some hundreds stays closed because of that, which are up to 50 KB here: there are 24 of them, and some
