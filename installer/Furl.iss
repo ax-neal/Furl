@@ -140,10 +140,29 @@ var
   Old: Integer;
   BoxesSet: Boolean;
 
+// Whether the Furl that is there does not run on this PC: up to 1.6.1 no Furl did on Windows 10 before version 2004, or on a processor without AVX2. Such a copy has added nothing to Windows, and whatever
+// it is asked for, it only shows a message. The tool says so without one, and ends with 2.
+function CouldNeverRun(const Folder: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := False;
+  try
+    if Exec(AddBackslash(Folder) + 'furl.exe', '--version', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Result := Code = 2;
+  except
+    Log('It cannot be asked whether it runs here: ' + GetExceptionMessage);
+  end;
+end;
+
 function InitializeSetup: Boolean;
 begin
   if not RegQueryStringValue(HKLM, Entry, 'InstallLocation', Before) then
     Before := '';
+  // then this is as if it was installed for the first time
+  if Before <> '' then
+    if CouldNeverRun(Before) then
+      Before := '';
   Result := True;
 end;
 
