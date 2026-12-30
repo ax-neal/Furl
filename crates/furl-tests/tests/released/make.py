@@ -5,7 +5,7 @@ in ../archives.rs. They only need to be made again if something is to be added.
                                          name of a file as it is here. Only these are made then, and all others stay. Photographs need Pillow.
 
 Two were made by hand: 1.5.0-2-linux.furl by the version for Linux, from a folder with links, rights and names that Windows does not take, and 1.5.0-2-image.furl
-by `furl m` from a volume in ../images. And one is an archive that 1.5.0 itself could not open: 1.5.0-3-overlap.furl, of five made-up pictures, two of them twice.
+by `furl m` from a volume in ../images. So was 1.6.1-2-added-to.furl, a folder with a version to which another file was added: `what_an_older_furl_has_missed` in ../versions.rs says how. And one is an archive that 1.5.0 itself could not open: 1.5.0-3-overlap.furl, of five made-up pictures, two of them twice.
 
 What is in there comes from this repository or is made up, so that nobody else has rights in it. It takes every codec and transform there
 was: prose, source code, UTF-16, tables, machine code, sounds and pictures of all shapes, dense and random data, streams of DEFLATE,

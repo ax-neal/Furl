@@ -1100,7 +1100,7 @@ fn released_archives() {
         assert_eq!(a.info().format_version == 5, what.starts_with("1.6"), "{what}: {}", a.info().format_version);
         good(a.check(), &what);
         let versions: Vec<u32> = a.info().versions.iter().map(|v| v.number).collect();
-        let how_many = [("versions", 4), ("notes", 2), ("mixed", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
+        let how_many = [("versions", 4), ("notes", 2), ("mixed", 2), ("added", 2), ("image", 1)].iter().find(|x| what.contains(x.0));
         assert_eq!(versions.len(), how_many.map_or(0, |x| x.1), "{what}");
         for n in &versions {
             good(good(open_version(&path, password, *n, &never()), &what).check(), &what);
@@ -1141,7 +1141,7 @@ fn released_archives() {
             good(a.check(), &what);
         }
     }
-    assert_eq!(count, 38);
+    assert_eq!(count, 39);
 }
 /// The examples of version 5 of the format have everything in them that it has brought.
 #[test]

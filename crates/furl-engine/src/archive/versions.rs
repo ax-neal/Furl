@@ -33,7 +33,7 @@ const SMALL: u64 = 1 << 20;
 /// Where so little is in doubt because one of several inputs is away, it is read, and nobody asks whether that is really necessary.
 const FEW_FILES: usize = 1000;
 const FEW_BYTES: u64 = 64 << 20;
-/// From this Furl on, 1.7.0, the time of a version says whether somebody has looked at the disk for it, see `seen_at`.
+/// From this Furl on, 1.7.0, the time of a version says whether somebody has looked at the disk for it, see `has_looked`.
 const SAYS_WHO_LOOKED: u32 = 0x1_07_00;
 /// The times of some disks are no more exact than that, in ticks of 100 ns.
 const TWO_SECONDS: u64 = 20_000_000;
@@ -312,12 +312,28 @@ impl Twins {
         !self.all.is_empty() && (is_one(key) || shorter_names(key).any(|name| is_one(&name)))
     }
 }
-/// When somebody has looked for the last time how the files of a version are on the disk. If files were only added to it or taken out of it, all others are as in the version before, and nobody has looked at them: then its time is an odd
-/// number of the smallest steps there are. If all others have gone, nobody knows. Before Furl 1.7 that number said nothing, and by mistake somebody may read a little too much.
-fn seen_at(versions: &[Edition]) -> u64 {
-    let looked = versions.iter().rev().find(|x| x.about.created % 2 == 0);
-    let oldest = || if versions[0].by < SAYS_WHO_LOOKED { versions[0].about.created } else { 0 };
-    looked.map_or_else(oldest, |x| x.about.created)
+/// Whether somebody has looked for this version how all of its files are on the disk. If files were only added to it or taken out of it, all others are as in the version before, and nobody has looked at them: then its time is an odd
+/// number of the smallest steps there are. Before Furl 1.7 that number said nothing, and a file that had changed was missed if it had kept its size and date.
+fn has_looked(version: &Edition) -> bool {
+    version.by >= SAYS_WHO_LOOKED && version.about.created % 2 == 0
+}
+/// When the contents of all files have come into the archive, by where they begin in the stream. As long as nobody has looked at everything since, that is all that is certain about them. Empty if nobody can tell.
+fn when_read(c: &Container) -> Res<HashMap<u64, u64>> {
+    let mut all: HashMap<u64, u64> = HashMap::new();
+    for (k, version) in c.book.as_ref().unwrap().versions.iter().enumerate() {
+        // if the versions before this one have gone, it has files that nobody has read for it
+        let is_left_over = k == 0 && version.by >= SAYS_WHO_LOOKED && !has_looked(version);
+        let when = if is_left_over { 0 } else { version.about.created };
+        let list = match c.new_in(k) {
+            Err(Fault::Damaged) => return Ok(HashMap::new()),
+            list => list?,
+        };
+        for x in list.iter().filter(|x| !x.folder && x.size != 0) {
+            all.make_room();
+            all.entry(x.start).or_insert(when);
+        }
+    }
+    Ok(all)
 }
 /// How large and how old the file on the disk can have been. If nobody could read it, it has a date that is later by the smallest step there is, see `Work::run`.
 fn looks_of(x: &Item) -> [(u64, u64); 2] {
@@ -896,6 +912,7 @@ impl Work<'_> {
         // An archive can have versions of different folders. But a file that the last few do not have is most likely a new one.
         let mut in_vain = 0;
         let mut twins = Twins::default();
+        let mut each: Option<HashMap<u64, u64>> = None;
         // the folders of the last version
         let mut last_folders: HashSet<String> = HashSet::new();
         let mut k = last;
@@ -905,9 +922,19 @@ impl Work<'_> {
             }
             self.check()?;
             let list = c.items_of(number)?;
-            let edition = &c.book.as_ref().unwrap().versions[number];
-            let (created, lacks) =
-                (seen_at(&c.book.as_ref().unwrap().versions[..=number]), edition.about.left_out != 0);
+            let editions = &c.book.as_ref().unwrap().versions[..=number];
+            let edition = &editions[number];
+            let lacks = edition.about.left_out != 0;
+            // the last time that somebody has looked at the disk, or when each file was read
+            let looked = editions.iter().rev().find(|x| has_looked(x)).map(|x| x.about.created);
+            if looked.is_none() && each.is_none() {
+                each = Some(when_read(c)?);
+            }
+            let created = looked.unwrap_or(edition.about.created);
+            let seen = |x: &Item| match (looked, &each) {
+                (None, Some(each)) if x.size != 0 => each.get(&x.start).copied().unwrap_or(0),
+                _ => created,
+            };
             let in_doubt = proven && !edition.proven;
             let mut by_path: HashMap<String, usize> = HashMap::new();
             for (i, x) in list.iter().enumerate().filter(|(_, x)| !x.folder) {
@@ -981,8 +1008,8 @@ impl Work<'_> {
                 hits += 1;
                 let looks_as_before = (x.size, x.modified) == (f.size, f.modified);
                 let is_certain = !f.unsure
-                    && x.modified.saturating_add(TWO_SECONDS) < created
-                    && f.since < created
+                    && x.modified.saturating_add(TWO_SECONDS) < seen(x)
+                    && f.since < seen(x)
                     && shared.is_certain(&key, x, &looks, lacks, in_doubt)
                     && !may_be_another(&key, x);
                 if looks_as_before && is_certain && !self.options.read_all {
@@ -1185,7 +1212,7 @@ impl Work<'_> {
         put_in_order(&mut items);
         let files = items.iter().filter(|x| !x.folder).count() as u32;
         let about = Version {
-            // see `seen_at`
+            // see `has_looked`
             created: if matches!(self.what, What::Changes(_)) { began | 1 } else { began + began % 2 },
             comment: match self.what {
                 What::Changes(request) => request.comment.clone().unwrap_or_default(),

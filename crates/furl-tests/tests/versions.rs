@@ -2947,6 +2947,33 @@ fn versions_that_nobody_compared_with_the_disk() {
     assert_eq!((shot(), shot()), (45 + 3, 5 + 3));
     is_there();
 }
+/// Furl up to 1.6 did not say whether it had looked at the disk for a version or only added something, and it missed files that had changed but kept their size and date. This archive is one of 1.6.1: a folder with "a.txt" and "b.txt",
+/// and then a version to which only "more.txt" was added. In between, "a.txt" has changed. So what counts is when each file was read, and not when the last version was made.
+#[test]
+fn what_an_older_furl_has_missed() {
+    let _alone = alone();
+    let s = Scratch::new("missed");
+    let archive = s.join("a.furl");
+    save(&archive, load(Path::new("tests/released/1.6.1-2-added-to.furl")));
+    let made: Vec<u64> = good(open_with(&archive, ""), "open").info().versions.iter().map(|v| v.created).collect();
+    assert!(made.len() == 2 && made[1] % 2 == 0, "that is how versions say today that somebody has looked");
+    let between = made[0] + (made[1] - made[0]) / 2;
+    for (name, text, since) in [("a.txt", "other", between), ("b.txt", "bravo", made[0] - 10_000_000)] {
+        save(s.join("in").join(name), text);
+        io::set_folder_times(&s.join("in").join(name), 132_223_104_000_000_000).unwrap(); // 1 January 2020, as in there
+        if !unchanged_since(&s.join("in").join(name), since) {
+            return; // only on Windows can files be made to look older
+        }
+    }
+    let shot = || {
+        let r = snapshot(&archive, &[s.join("in").into()], &at_level(Level::Fast), NO_PROGRESS, &never());
+        good(r, "a version").version.unwrap().read
+    };
+    assert_eq!((shot(), shot()), (5, 5), "the one that has changed, and after that because there have been two of it");
+    let to = s.fresh();
+    good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+    assert_eq!(files_in(&to.join("in")), files_in(&s.join("in")));
+}
 /// Thousands of files of another folder can look like those that the version has, every single one. If the folder may be another one, all of them are read, and only once. That goes for folders deep inside as well, whatever has a number in
 /// its name elsewhere. But if one of several inputs is just away for some time, nobody reads the others again.
 #[test]
