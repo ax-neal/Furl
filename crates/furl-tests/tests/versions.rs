@@ -2892,6 +2892,53 @@ fn what_changed_while_it_was_out_of_reach() {
         }
     }
 }
+/// A folder was away for many versions, and nobody can read the list of the one before them any more. That is no reason not to make a new version: what nobody can look up is read.
+#[test]
+fn away_since_a_version_that_nobody_can_read() {
+    let _alone = alone();
+    let s = Scratch::new("away-since");
+    let (archive, docs, gone) = (s.join("a.furl"), s.join("docs"), s.join("gone"));
+    let write = |name: &str, text: &str| {
+        save(s.join(name), text);
+        io::set_folder_times(&s.join(name), YEAR_2020).unwrap();
+    };
+    (0..40).for_each(|i| write(&format!("docs/{i}"), "same"));
+    write("docs/changes", "old");
+    write("notes/first", "first");
+    let shot = || {
+        let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
+        let inputs = [Input::from(docs.clone()), Input::from(s.join("notes"))];
+        good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), "a version").version.unwrap()
+    };
+    a_moment_later();
+    shot();
+    write("docs/changes", "new");
+    a_moment_later();
+    fs::rename(&docs, &gone).unwrap();
+    // How many lists come before the last one with everything in it, and where the one before that lies. Most are only told as the difference to another one.
+    let lists = || {
+        let c = Container::open(&archive, "", &never()).unwrap_or_else(|_| panic!("open"));
+        let all = &c.book.as_ref().unwrap().versions;
+        let last = (1..all.len()).rev().find(|&k| all[k].back == 0)?;
+        Some((last, all[last - 1].items.at + all[last - 1].items.size / 2))
+    };
+    let place = loop {
+        if let Some((_, place)) = lists() {
+            break place;
+        }
+        let i = shot().number;
+        assert!(i < 100, "all of them are differences");
+        write(&format!("notes/{i}"), &format!("{i}").repeat(i as usize));
+    };
+    let mut bytes = load(&archive);
+    bytes[place as usize] ^= 1;
+    save(&archive, bytes);
+    fs::rename(&gone, &docs).unwrap();
+    assert!(shot().read >= 163, "all in that folder");
+    let to = s.fresh();
+    good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+    assert!(files_in(&to.join("docs")) == files_in(&docs));
+}
 /// A file can have a date that is older than itself: copies and unpacked files keep that of the original, and many tools give the same one to everything. So an old date does not say that the file has been there for that long.
 #[test]
 fn files_that_are_newer_than_their_date() {

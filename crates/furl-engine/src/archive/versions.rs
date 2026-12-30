@@ -938,11 +938,15 @@ impl Work<'_> {
         let mut last_folders: HashSet<String> = HashSet::new();
         let mut k = last;
         while let (Some(number), Some(c)) = (k, c) {
-            if Some(number) != last && (open.is_empty() || in_vain == 2) {
+            if Some(number) != last && open.is_empty() {
                 break;
             }
             self.check()?;
-            let list = c.items_of(number)?;
+            let list = match c.items_of(number) {
+                // an old version that nobody can read any more is no reason not to add a new one: what is still open is read then
+                Err(fault) if fault.is_damage() && Some(number) != last => break,
+                list => list?,
+            };
             let editions = &c.book.as_ref().unwrap().versions[..=number];
             let edition = &editions[number];
             let lacks = edition.about.left_out != 0;
@@ -975,7 +979,11 @@ impl Work<'_> {
             let (is_last, mut away) = (Some(number) == last, not_seen(&list));
             if let Some(k) = looker.filter(|k| editions[k + 1..].iter().any(|x| x.by < SAYS_WHO_LOOKED)) {
                 // an older Furl has made a version since then, and does not say which of these it has only taken over
-                c.items_of(k)?.iter().filter(|x| x.attributes & NOT_SEEN != 0).for_each(|x| away.add(&x.path));
+                let before = match c.items_of(k) {
+                    Err(fault) if fault.is_damage() => break,
+                    before => before?,
+                };
+                before.iter().filter(|x| x.attributes & NOT_SEEN != 0).for_each(|x| away.add(&x.path));
             }
             for x in list.iter().filter(|x| x.folder && is_last) {
                 last_folders.make_room();
@@ -1024,16 +1032,15 @@ impl Work<'_> {
                 let in_turn = !is_latest && last_folders.contains(folder);
                 is_in_another || twins.has(key, x, is_same()) || in_turn && !is_same()
             };
-            let (mut rest, mut hits) = (Vec::new(), 0);
+            let (mut rest, mut noted, mut hits) = (Vec::new(), Vec::new(), 0);
             for (key, mut f) in open {
                 let Some(&i) = by_path.get(&key) else {
                     rest.add((key, f));
                     continue;
                 };
                 let x = &list[i];
-                if away.has(&key) {
+                if away.has(&key) && !self.options.read_all {
                     // this version only has it from the one before, so that has to tell
-                    hits += 1;
                     if is_last && x.size != 0 {
                         f.older = Some((x.start, x.size));
                         unseen.make_room();
@@ -1042,7 +1049,13 @@ impl Work<'_> {
                             older.reserve(x.start);
                         }
                     }
-                    rest.add((key, f));
+                    // if it looks different now, or has changed since then, none of those before can say that it is the same
+                    if (x.size, x.modified) == (f.size, f.modified) && f.since < edition.about.created {
+                        noted.add((key, f));
+                    } else {
+                        hits += 1;
+                        out.changed.add(f);
+                    }
                     continue;
                 }
                 let is_latest = is_last || unseen.get(&key) == Some(&x.start);
@@ -1072,12 +1085,30 @@ impl Work<'_> {
                 }
                 out.changed.add(f);
             }
-            open = rest;
             in_vain = if hits == 0 { in_vain + 1 } else { 0 };
-            if hits > most || Some(number) == last {
-                (most, out.base) = (hits, Some((number, list)));
+            if hits + noted.len() > most || is_last {
+                (most, out.base) = (hits + noted.len(), Some((number, list)));
+            }
+            if in_vain == 2 {
+                out.changed.add_each(core::mem::take(&mut rest).into_iter().map(|(_, f)| f));
             }
             k = number.checked_sub(1);
+            if rest.is_empty() && !noted.is_empty() {
+                // Only what has a note is still open. A file that is always in use has it in every version but the first, and that takes a while with hundreds of them. So on to the one in which it was written, and to the one before that.
+                let is_written_in = |at: usize| {
+                    let new = c.new_in(at).map(|new| not_seen(&new));
+                    new.is_ok_and(|new| noted.iter().any(|(key, _)| new.has(key)))
+                };
+                let mut at = number;
+                while let back @ 1.. = editions[at].back
+                    && !is_written_in(at)
+                {
+                    at -= back as usize; // it was there already in the version that the list of this one builds upon
+                }
+                (k, in_vain) = (at.checked_sub(1), 0);
+            }
+            open = rest;
+            open.add_each(noted);
         }
         out.changed.add_each(open.into_iter().map(|(_, f)| f));
         Ok(out)
