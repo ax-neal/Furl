@@ -732,6 +732,19 @@ impl Container {
         }
         Ok(items)
     }
+    /// What stands on the sheet of number k in the list of versions: the files that the list has not which it builds upon, or all of them if it builds upon none.
+    pub fn new_in(&self, k: usize) -> Res<Vec<Item>> {
+        let sheet = &self.book.as_ref().unwrap().versions[k].items;
+        let data = self.read_sheet(sheet)?;
+        let mut r = ByteReader::new(&data);
+        for _ in 0..r.number_up_to(data.len() as u64) {
+            r.number_up_to(u32::MAX.into());
+        }
+        if !r.ok() {
+            return Err(Fault::Damaged);
+        }
+        Index::read_items(&self.index.groups, r.rest(), sheet.size)
+    }
     /// Applies the differences on a sheet to a list.
     pub fn go_on(&self, mut items: Vec<Item>, sheet: &Sheet) -> Res<Vec<Item>> {
         let data = self.read_sheet(sheet)?;

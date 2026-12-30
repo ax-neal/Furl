@@ -207,7 +207,7 @@ they are.
 
 **Sheets** are packed like half an index in version 2 and never change. No two in an archive ever have the same number, not even when one is gone.
 
-- *Versions:* how many, then for each: its number, the time when its files were listed, a byte with the level, comment, numbers of files and folders, bytes in all files, in those that
+- *Versions:* how many, then for each: its number, the time when its files were listed (from Furl 1.7 on, an odd number says that files were only added to the version before or taken out of it, so nobody has looked at the others), a byte with the level, comment, numbers of files and folders, bytes in all files, in those that
   were new or had changed, and that came into the archive for it, how many files could not be read, how many versions before it the one lies that its list is told as a difference
   to (0: the list is complete), and the sheet with that list.
   From version 5 on, the byte with the level has 128 more, and the number of the Furl that has made this version follows it: 65536 for each 1 in the first part, 256 in the second, 1 in the third, so 67072 is Furl 1.6.0. 64 more say that this version vouches for the contents of its files. Up to
