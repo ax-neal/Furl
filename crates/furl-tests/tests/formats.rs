@@ -2038,6 +2038,16 @@ fn archives_that_are_cut_off() {
             assert!(there.len() >= complete, "{what}: {} files instead of {complete}", there.len());
         }
         assert!(most > 12, "{name}, {what}: never more than {most} files were expected");
+        // The last bytes are checksums, marks for the end and zeros behind the last file.
+        for back in 1..=12 {
+            save(&path, &whole[..whole.len() - back]);
+            let what = format!("{name}, {what}, without the last {back} bytes");
+            let a = good(open_with(&path, ""), &what);
+            fails(a.check(), Errc::Corrupt, &what);
+            let (there, complaint) = salvage(&s, &*a);
+            assert!(complaint, "{what}: something is missing, and nobody says so");
+            same_files(&there, &want, &what);
+        }
     }
 }
 

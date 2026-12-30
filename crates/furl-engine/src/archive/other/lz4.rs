@@ -67,7 +67,7 @@ pub struct Lz4<P> {
     check: Xxh32,
     /// A frame with something in it had no checksum.
     unchecked: bool,
-    /// The file ends in the middle of the last block, or the disk refuses the rest of it.
+    /// The file ends in the middle of the last block or of its checksum, or the disk refuses the rest.
     is_cut: bool,
 }
 impl<P: Portions> Lz4<P> {
@@ -90,7 +90,7 @@ impl<P: Portions> Lz4<P> {
         let mut done = 0;
         while done != to.len() {
             let there = match self.portion() {
-                Err(Fault::DiskFailed) if done != 0 => break,
+                Err(Fault::DiskFailed) => break,
                 there => there?,
             };
             let n = there.len().min(to.len() - done);
@@ -227,8 +227,12 @@ impl<P: Portions> Lz4<P> {
         self.block = block;
         // then all that is there can still be unpacked, and is right
         self.is_cut = there != n;
-        if !self.is_cut && f.checks_blocks && self.number()? != xxh32(&self.block) {
-            return Err(Fault::Damaged);
+        if !self.is_cut && f.checks_blocks {
+            let mut said = [0; 4];
+            self.is_cut = self.read(&mut said)? != 4;
+            if !self.is_cut && u32::from_le_bytes(said) != xxh32(&self.block) {
+                return Err(Fault::Damaged);
+            }
         }
         // small blocks move what came before them out of the way once in a while, and not every time
         const ROOM: usize = 1 << 20;
