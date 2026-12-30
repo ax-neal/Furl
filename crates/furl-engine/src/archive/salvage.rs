@@ -2,7 +2,8 @@
 //!
 //! `decode_items` takes it for granted that all is in order, and ends at the first mistake. If the target keeps a list of what has gone wrong, `decode` looks at the group in which that happened: which of its blocks
 //! are not what they were, and what cannot be restored without them. The index tells how that goes on, through copies, copies in later groups, and files that are made again from their contents. The files that it
-//! reaches are refused, and all that are still to come begin once more. Stored bytes do not need each other: there the checksums of the files decide which of them are good.
+//! reaches are refused, and all that are still to come begin once more. Stored bytes do not need each other: there the checksums of the files decide which of them are good, and so they do for
+//! what is made again from such bytes.
 //!
 //! An archive that is in order never gets here, and what comes out of a damaged one has gone the same way as always, with all of its checks.
 //!

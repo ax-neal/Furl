@@ -375,7 +375,8 @@ fn restore_with(payload: &Payload, g: &Group, which: &Ranges, job: Job, chained:
     let mut memory = Buffer::<u8>::with_size(g.whole() as usize);
     let raw = Sent(memory.mut_ptr());
     let not_counted = AtomicU64::new(0);
-    let ends = Ends { raw: &|| Ok(raw.get()), payload, ready: &|_, _| Ok(()), earlier: &|_, _| Err(Fault::Damaged) };
+    let earlier = |_: u64, _: &mut [u8]| Err(Fault::Damaged);
+    let ends = Ends { raw: &|| Ok(raw.get()), payload, ready: &|_, _| Ok(()), earlier: &earlier, goes_on: false };
     // to ask for no part of a group means all of it, and that can take others
     if !wanted.is_empty() {
         decode_group(g, &wanted, ends, Job { bytes_done: &not_counted, ..job }, chained, None)?;
@@ -555,6 +556,8 @@ pub fn decode_on(c: &Container, items: &[Item], chained: bool, request: Request,
             lending: &lending,
             help: help.as_ref(),
             writers: &writers,
+            // whoever knows of the damage hears of every file that has another checksum
+            goes_on: check && way.groups.is_some(),
         };
         let kept = of_group.decode(chained)?;
         for from in again {
@@ -616,6 +619,8 @@ struct OfGroup<'a> {
     help: Option<&'a Help>,
     /// Made when somebody needs them, see `OfGroup::writers()`.
     writers: &'a OnceLock<Option<Pool>>,
+    /// See `Ends`.
+    goes_on: bool,
 }
 /// How much is still to come of every part of the group, and of every leaf of those that have several.
 struct Left {
@@ -851,7 +856,7 @@ impl OfGroup<'_> {
             }
             let raw = || place().map(|(at, _)| at);
             let earlier = |at: u64, to: &mut [u8]| self.lending.copy(at, to);
-            let ends = Ends { raw: &raw, payload: &payload, ready: &ready, earlier: &earlier };
+            let ends = Ends { raw: &raw, payload: &payload, ready: &ready, earlier: &earlier, goes_on: self.goes_on };
             let kept = std::thread::scope(|scope| -> Res<Option<Kept>> {
                 /// Whatever happens, those who write do not wait for more.
                 struct End<'a, 'b>(&'a Agenda<'b>);

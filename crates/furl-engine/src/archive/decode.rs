@@ -57,6 +57,8 @@ pub struct Ends<'a> {
     pub ready: &'a (dyn Fn(u64, u64) -> Res + Sync),
     /// Brings what lies in earlier groups, by its position among all that groups have.
     pub earlier: &'a (dyn Fn(u64, &mut [u8]) -> Res + Sync),
+    /// Whether to go on if a stream cannot be made again, with zeros in its place. Then somebody has to look at the checksums of all files.
+    pub goes_on: bool,
 }
 
 /// What stands in front of samples: what they are like.
@@ -181,7 +183,8 @@ pub fn decode_group(
 /// Which blocks of a group cannot be restored: those whose bytes are not what they were, and LZ blocks that need one of these. Foretold ones lie in the same stream and need nobody, but others copy from them. Reads all of the group.
 pub fn lost_blocks(group: &Group, payload: &(dyn Fn(usize) -> Res<Buffer<u8>> + Sync), job: Job) -> Res<Vec<bool>> {
     let nothing = || Err(Fault::Damaged);
-    let ends = Ends { raw: &nothing, payload, ready: &|_, _| Ok(()), earlier: &|_, _| Err(Fault::Damaged) };
+    let earlier = |_: u64, _: &mut [u8]| Err(Fault::Damaged);
+    let ends = Ends { raw: &nothing, payload, ready: &|_, _| Ok(()), earlier: &earlier, goes_on: false };
     let d = Decoder {
         group,
         ends,
@@ -796,39 +799,46 @@ impl Decoder<'_> {
             self.job.check()?;
             let _span = trace::span("make again");
             let (x, raw) = (remakes[i], (self.ends.raw)()?);
-            // all of that has been restored, and nobody else writes where this goes
-            let there = |at: u64, n: u64| unsafe { core::slice::from_raw_parts(raw.add(at as usize), n as usize) };
-            let to = |at: u64, n: u64| unsafe { core::slice::from_raw_parts_mut(raw.add(at as usize), n as usize) };
-            let notes = there(x.notes, x.notes_size);
-            let mut lines = Buffer::<u8>::new();
-            let bytes = match &x.picture {
-                None => there(x.from - x.window, x.window + x.content),
-                Some(p) => {
-                    // the lines that have it, with their filters
-                    let _span = trace::span("filter lines");
-                    let begin = (x.from - x.window - p.at) as usize;
-                    let size = (x.window + x.content) as usize;
-                    let some = p.lines.with(begin..begin + size);
-                    let line = p.lines.size + 1;
-                    lines.resize(some.len() * line);
-                    good(lines::redo(there(p.at, p.lines.whole() as u64), &p.lines, some.clone(), &mut lines))?;
-                    &lines[begin - some.start * line..][..size]
+            match self.make_one(x, raw) {
+                Err(e) if self.ends.goes_on && e.is_damage() => {
+                    x.places().for_each(|(at, n)| unsafe { raw.add(at as usize).write_bytes(0, n as usize) });
                 }
-            };
-            if x.slices.is_empty() {
-                good(replay::play(notes, bytes, x.window as usize, to(x.to, x.size)))?;
-            } else {
-                PerThread::with(&SPACE, |space| -> Res {
-                    let whole = &mut space.room.aside;
-                    whole.resize(x.size as usize);
-                    good(replay::play(notes, bytes, x.window as usize, whole))?;
-                    let mut rest = &whole[..];
-                    x.places().for_each(|(at, n)| to(at, n).copy_from_slice(rest.split_off(..n as usize).unwrap()));
-                    Ok(())
-                })?;
+                made => made?,
             }
             self.job.done(x.size);
             x.places().try_for_each(|(at, n)| (self.ends.ready)(at, n))
+        })
+    }
+    fn make_one(&self, x: &Remake, raw: *mut u8) -> Res {
+        // all of that has been restored, and nobody else writes where this goes
+        let there = |at: u64, n: u64| unsafe { core::slice::from_raw_parts(raw.add(at as usize), n as usize) };
+        let to = |at: u64, n: u64| unsafe { core::slice::from_raw_parts_mut(raw.add(at as usize), n as usize) };
+        let notes = there(x.notes, x.notes_size);
+        let mut lines = Buffer::<u8>::new();
+        let bytes = match &x.picture {
+            None => there(x.from - x.window, x.window + x.content),
+            Some(p) => {
+                // the lines that have it, with their filters
+                let _span = trace::span("filter lines");
+                let begin = (x.from - x.window - p.at) as usize;
+                let size = (x.window + x.content) as usize;
+                let some = p.lines.with(begin..begin + size);
+                let line = p.lines.size + 1;
+                lines.resize(some.len() * line);
+                good(lines::redo(there(p.at, p.lines.whole() as u64), &p.lines, some.clone(), &mut lines))?;
+                &lines[begin - some.start * line..][..size]
+            }
+        };
+        if x.slices.is_empty() {
+            return good(replay::play(notes, bytes, x.window as usize, to(x.to, x.size)));
+        }
+        PerThread::with(&SPACE, |space| {
+            let whole = &mut space.room.aside;
+            whole.resize(x.size as usize);
+            good(replay::play(notes, bytes, x.window as usize, whole))?;
+            let mut rest = &whole[..];
+            x.places().for_each(|(at, n)| to(at, n).copy_from_slice(rest.split_off(..n as usize).unwrap()));
+            Ok(())
         })
     }
 

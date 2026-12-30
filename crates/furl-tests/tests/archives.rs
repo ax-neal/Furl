@@ -1958,7 +1958,54 @@ fn what_damage_does_not_reach() {
     }
     assert!(both > 5 && others > 1, "{both} and {others} bad bytes were where they should be");
 }
-/// The same with everything that files can have in common: groups that copy from others, packed files that are made again from their contents, words, long chains of blocks, passwords, versions, and a program in front. Several
+/// Packed files are made again from their contents. If a bit of what is damaged lies in the archive as it is, only the files that it is from are lost, and all others come out at once: nobody has to try them one after
+/// the other, which only goes so far.
+#[test]
+fn damaged_contents_of_packed_files() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("damaged contents"), Content::new("damaged contents"));
+    let (folder, archive, bad_file) = (s.join("in"), s.join("a.furl"), s.join("bad.furl"));
+    for i in 0..24 {
+        // small pictures do not get any smaller if there are only a few, and text around them does
+        let photo = loop {
+            let p = photo(&mut c.rng);
+            if (900..4000).contains(&p.len()) {
+                break p;
+            }
+        };
+        let text = [c.make(Kind::Text, 4000), photo, c.make(Kind::Text, 4000)].concat();
+        let stream = Packer::usual(6).pack(&text, &mut c.rng);
+        save(folder.join(format!("{i:03}.gz")), Wrap::Gzip.around(&stream, &text, &mut c.rng));
+    }
+    for i in 0..300 {
+        let size = 500 + c.rng.below(4000);
+        save(folder.join(format!("{i:03}.txt")), c.make(Kind::Text, size));
+    }
+    let all = files_in(&folder);
+    good(pack(&archive, &folder, &Maximum.options()), "create");
+    let sound = load(&archive);
+    let (at, size) = {
+        let c = Container::open(&archive, "", &never()).unwrap_or_else(|_| panic!("open"));
+        let g = &c.index.groups[0];
+        let stored = g.blocks.iter().filter(|b| b.codec == Codec::Stored);
+        let b = stored.max_by_key(|b| b.pieces.len()).expect("nothing is stored");
+        assert!(g.remakes.len() == 24 && b.pieces.len() >= 10, "only {} pieces are stored", b.pieces.len());
+        ((g.at + b.at) as usize, b.size as usize)
+    };
+    for (n, least, most) in [(1, 1, 1), (1, 1, 1), (3000, 1, 5), (size / 2, 4, 20)] {
+        let mut bad = sound.clone();
+        let from = at + c.rng.below(size - n);
+        bad[from..from + n].iter_mut().for_each(|b| *b ^= 0x55);
+        save(&bad_file, &bad);
+        let what = format!("{n} bytes at {from}, in {size} stored ones from {at} on");
+        let (a, to) = (good(open_with(&bad_file, ""), &what), s.fresh());
+        let lost = all_that_is_left(&*a, &all, &to, false).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!((least..=most).contains(&lost.len()), "{what}: {} files are lost", lost.len());
+        assert!(lost.iter().all(|name| name.ends_with(".gz")), "{what}: {lost:?} are lost");
+        remove_all(&to).unwrap();
+    }
+}
+// The same with everything that files can have in common: groups that copy from others, packed files that are made again from their contents, words, long chains of blocks, passwords, versions, and a program in front. Several
 /// places are bad now and then, and nothing depends on whether files are mapped or how many threads there are.
 #[test]
 fn what_is_left_of_a_damaged_archive() {

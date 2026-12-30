@@ -339,8 +339,14 @@ impl Work<'_> {
             let k = kept.binary_search_by_key(&from, |x| x.0).map_err(|_| Fault::Damaged)?;
             kept[k].1.copy(at, to)
         };
-        let ends =
-            Ends { raw: &|| Ok(raw.get()), payload: &|b| c.read(old, b), ready: &|_, _| Ok(()), earlier: &earlier };
+        let payload = |b: usize| c.read(old, b);
+        let ends = Ends {
+            raw: &|| Ok(raw.get()),
+            payload: &payload,
+            ready: &|_, _| Ok(()),
+            earlier: &earlier,
+            goes_on: false,
+        };
         let stretches: Vec<Stretch> = heap::gather(wanted.iter());
         if !stretches.is_empty() {
             decode_group(old, &stretches, ends, job, false, None)?;
