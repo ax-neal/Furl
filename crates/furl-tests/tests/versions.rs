@@ -2947,6 +2947,34 @@ fn versions_that_nobody_compared_with_the_disk() {
     assert_eq!((shot(), shot()), (45 + 3, 5 + 3));
     is_there();
 }
+/// Whoever adds a folder to a version again and again, and that is all there is in it, has looked at everything each time. So nothing is read again and again, not even if nobody knows what an older Furl has missed. Its archive has
+/// only the second version, and "more.txt" was added to that.
+#[test]
+fn versions_to_which_all_files_were_added() {
+    let _alone = alone();
+    let s = Scratch::new("all-added");
+    let archive = s.join("a.furl");
+    save(&archive, load(Path::new("tests/released/1.6.1-2-added-to.furl")));
+    good(drop_versions(&archive, &[1], &at_level(Level::Fast)), "forget");
+    for name in ["in/a.txt", "in/b.txt", "more.txt"] {
+        save(s.join(name), "12345");
+        io::set_folder_times(&s.join(name), 132_223_104_000_000_000).unwrap(); // 1 January 2020, as in there
+    }
+    let add = |names: &[&str]| {
+        let request = UpdateRequest { add: names.iter().map(|x| s.join(x).into()).collect(), ..Default::default() };
+        good(update(&archive, &request, &at_level(Level::Fast), NO_PROGRESS, &never()), "add");
+        let v = good(open_with(&archive, ""), "open").info().versions.last().unwrap().clone();
+        (v.read, v.created % 2 == 0)
+    };
+    assert!(!add(&["in"]).1, "nobody has looked for the other file");
+    let (read, has_looked) = add(&["in", "more.txt"]);
+    assert!(read >= 10 && has_looked, "{read} bytes");
+    a_moment_later();
+    // what looks like something else that the archive has had is read every time
+    let (read, has_looked) = add(&["in", "more.txt"]);
+    assert!(read <= 10 && has_looked, "{read} bytes");
+    assert!(!add(&["more.txt"]).1, "nobody has looked in the folder");
+}
 /// Furl up to 1.6 did not say whether it had looked at the disk for a version or only added something, and it missed files that had changed but kept their size and date. This archive is one of 1.6.1: a folder with "a.txt" and "b.txt",
 /// and then a version to which only "more.txt" was added. In between, "a.txt" has changed. So what counts is when each file was read, and not when the last version was made. If the first version has gone, nobody knows that, and
 /// every file is read that has changed after it got its date.

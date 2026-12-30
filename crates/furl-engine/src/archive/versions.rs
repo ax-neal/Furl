@@ -1183,6 +1183,8 @@ impl Work<'_> {
         let prints = if written.prints.is_empty() { None } else { older.into_prints() };
 
         let mut items = core::mem::take(&mut sorted.items);
+        // whether there is something in this version that nobody has looked for on the disk
+        let is_unseen = staying.iter().any(|x| !x.folder);
         items.add_each(staying);
         items.add_each(written.items.iter().cloned());
         let in_older = |look: &mut dyn FnMut(&[Item]) -> bool| {
@@ -1219,7 +1221,7 @@ impl Work<'_> {
         let files = items.iter().filter(|x| !x.folder).count() as u32;
         let about = Version {
             // see `has_looked`
-            created: if matches!(self.what, What::Changes(_)) { began | 1 } else { began + began % 2 },
+            created: if is_unseen { began | 1 } else { began + began % 2 },
             comment: match self.what {
                 What::Changes(request) => request.comment.clone().unwrap_or_default(),
                 What::Exactly | What::Made(_) => options.comment.clone(),
