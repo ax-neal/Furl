@@ -45,7 +45,7 @@ pub struct Found {
     pub older: Option<(u64, u64)>,
     /// There is no such file: this is what is read instead.
     pub made: Option<Arc<dyn MadeUp>>,
-    /// Its folder says what it is like, and it could not be asked itself. Whoever wants to know has to read it.
+    /// Its folder says what it is like, and it could not be asked itself. Or nobody can tell whose file the version before has. Whoever wants to know has to read it.
     pub unsure: bool,
 }
 

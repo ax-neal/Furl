@@ -332,8 +332,8 @@ fn when_read(c: &Container) -> Res<HashMap<u64, u64>> {
     }
     Ok(all)
 }
-/// Of several folders with the same name the first one counts, and its date says whose files lie in there. If nobody can look into that one, they are the files of another one, and so it has to be the date of that.
-/// `places`: what is out of reach.
+/// Of several folders with the same name the first one counts, and its date says whose files lie in there. If nobody can look into that one, they are the files of another one, and so it has to be the date of that. Both can have the
+/// same date as well, and then nothing says whose files the version before has. So all that lies in there is read. `places`: what is out of reach.
 fn leave_out_closed(found: &mut Vec<Found>, places: &[(String, PathBuf)]) {
     let mut closed: HashSet<&Path> = HashSet::new();
     for (_, path) in places {
@@ -356,6 +356,11 @@ fn leave_out_closed(found: &mut Vec<Found>, places: &[(String, PathBuf)]) {
         }
     }
     found.retain(|f| !is_closed(f) || !names[&io::key_of(&f.name)]);
+    let mut several = Family::default();
+    names.iter().filter(|x| *x.1).for_each(|(name, _)| several.add(name));
+    if !several.is_empty() {
+        found.iter_mut().filter(|f| !f.folder).for_each(|f| f.unsure |= several.has(&io::key_of(&f.name)));
+    }
 }
 /// What nobody has looked at for a version with these files.
 fn not_seen(list: &[Item]) -> Family {

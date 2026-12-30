@@ -2520,35 +2520,38 @@ fn the_last_copy_among_others() {
 #[test]
 fn a_closed_folder_beside_an_open_one_of_the_same_name() {
     let _alone = alone();
-    let s = Scratch::new("closed-beside-open");
-    let (archive, first, second) = (s.join("a.furl"), s.join("first").join("jobs"), s.join("second").join("jobs"));
-    for (folder, text, date) in [(&first, "of the 1st", YEAR_2020), (&second, "of the 2nd", YEAR_2020 + 20_000_000)] {
-        save(folder.join("sub/item"), text);
-        io::set_folder_times(&folder.join("sub/item"), YEAR_2020).unwrap();
-        if *folder == first {
-            save(folder.join("sub/closed"), "");
+    // both can also have the same date, as folders that were unpacked together
+    for later in [20_000_000, 0] {
+        let s = Scratch::new("closed-beside-open");
+        let (archive, first, second) = (s.join("a.furl"), s.join("first").join("jobs"), s.join("second").join("jobs"));
+        for (folder, text, date) in [(&first, "of the 1st", YEAR_2020), (&second, "of the 2nd", YEAR_2020 + later)] {
+            save(folder.join("sub/item"), text);
+            io::set_folder_times(&folder.join("sub/item"), YEAR_2020).unwrap();
+            if *folder == first {
+                save(folder.join("sub/closed"), "");
+            }
+            io::set_folder_times(&folder.join("sub"), date).unwrap();
+            io::set_folder_times(folder, date).unwrap();
         }
-        io::set_folder_times(&folder.join("sub"), date).unwrap();
-        io::set_folder_times(folder, date).unwrap();
-    }
-    let shot = |inputs: &[&PathBuf], is_closed: bool| {
-        a_moment_later();
-        let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
-        let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(x.to_path_buf())).collect();
-        let closed = is_closed.then(|| BrokenListing::at("closed"));
-        good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), "a version");
-        drop(closed);
-        let to = s.fresh();
-        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
-        let mut texts: Vec<_> = files_in(&to).into_values().filter(|x| !x.is_empty()).collect();
-        texts.sort_unstable();
-        texts.dedup(); // if nobody can tell whose file it was, another copy stays
-        texts
-    };
-    let both = [b"of the 1st".to_vec(), b"of the 2nd".to_vec()];
-    assert_eq!(shot(&[&first], false), both[..1]);
-    for is_closed in [true, true, false, true, false] {
-        assert_eq!(shot(&[&first, &second], is_closed), both, "closed: {is_closed}");
+        let shot = |inputs: &[&PathBuf], is_closed: bool| {
+            a_moment_later();
+            let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
+            let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(x.to_path_buf())).collect();
+            let closed = is_closed.then(|| BrokenListing::at("closed"));
+            good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), "a version");
+            drop(closed);
+            let to = s.fresh();
+            good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+            let mut texts: Vec<_> = files_in(&to).into_values().filter(|x| !x.is_empty()).collect();
+            texts.sort_unstable();
+            texts.dedup(); // if nobody can tell whose file it was, another copy stays
+            texts
+        };
+        let both = [b"of the 1st".to_vec(), b"of the 2nd".to_vec()];
+        assert_eq!(shot(&[&first], false), both[..1]);
+        for is_closed in [true, true, false, true, false] {
+            assert_eq!(shot(&[&first, &second], is_closed), both, "closed: {is_closed}, {later} ticks later");
+        }
     }
 }
 /// Two folders of the same name, such as those on two drives, and one of them is away for a while. What is new in the other one is read once and not for every version, and what changes in the one that is away is
