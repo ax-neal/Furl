@@ -2515,6 +2515,42 @@ fn the_last_copy_among_others() {
     assert_eq!(shot("4.furl", &[a, b]), (false, vec!["A".into()]));
     drop(lock);
 }
+/// Two folders of the same name are given, and nobody can look into one that both of them have. Its date was still that of the first one. So the files of the other one were taken for those that the version before had from the first one,
+/// if they had the same size and date.
+#[test]
+fn a_closed_folder_beside_an_open_one_of_the_same_name() {
+    let _alone = alone();
+    let s = Scratch::new("closed-beside-open");
+    let (archive, first, second) = (s.join("a.furl"), s.join("first").join("jobs"), s.join("second").join("jobs"));
+    for (folder, text, date) in [(&first, "of the 1st", YEAR_2020), (&second, "of the 2nd", YEAR_2020 + 20_000_000)] {
+        save(folder.join("sub/item"), text);
+        io::set_folder_times(&folder.join("sub/item"), YEAR_2020).unwrap();
+        if *folder == first {
+            save(folder.join("sub/closed"), "");
+        }
+        io::set_folder_times(&folder.join("sub"), date).unwrap();
+        io::set_folder_times(folder, date).unwrap();
+    }
+    let shot = |inputs: &[&PathBuf], is_closed: bool| {
+        a_moment_later();
+        let options = CreateOptions { skip_unreadable: true, ..at_level(Level::Fast) };
+        let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(x.to_path_buf())).collect();
+        let closed = is_closed.then(|| BrokenListing::at("closed"));
+        good(snapshot(&archive, &inputs, &options, NO_PROGRESS, &never()), "a version");
+        drop(closed);
+        let to = s.fresh();
+        good(open_with(&archive, "").and_then(|a| a.extract_all(&to)), "extract");
+        let mut texts: Vec<_> = files_in(&to).into_values().filter(|x| !x.is_empty()).collect();
+        texts.sort_unstable();
+        texts.dedup(); // if nobody can tell whose file it was, another copy stays
+        texts
+    };
+    let both = [b"of the 1st".to_vec(), b"of the 2nd".to_vec()];
+    assert_eq!(shot(&[&first], false), both[..1]);
+    for is_closed in [true, true, false, true, false] {
+        assert_eq!(shot(&[&first, &second], is_closed), both, "closed: {is_closed}");
+    }
+}
 /// Two files of the same name that are equally large and have the same date: which name each of them has in the archive depends on what the other inputs have, so by size and date alone one could pass for the other.
 #[test]
 fn the_same_name_size_and_date() {

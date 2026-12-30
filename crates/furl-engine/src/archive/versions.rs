@@ -332,6 +332,31 @@ fn when_read(c: &Container) -> Res<HashMap<u64, u64>> {
     }
     Ok(all)
 }
+/// Of several folders with the same name the first one counts, and its date says whose files lie in there. If nobody can look into that one, they are the files of another one, and so it has to be the date of that.
+/// `places`: what is out of reach.
+fn leave_out_closed(found: &mut Vec<Found>, places: &[(String, PathBuf)]) {
+    let mut closed: HashSet<&Path> = HashSet::new();
+    for (_, path) in places {
+        closed.make_room();
+        closed.insert(path);
+    }
+    let is_closed = |f: &Found| f.folder && closed.contains(f.source.as_path());
+    // whether there is another one of that name
+    let mut names: HashMap<String, bool> = HashMap::new();
+    for f in found.iter().filter(|f| is_closed(f)) {
+        names.make_room();
+        names.insert(io::key_of(&f.name), false);
+    }
+    if names.is_empty() {
+        return;
+    }
+    for f in found.iter().filter(|f| f.folder && !is_closed(f)) {
+        if let Some(other) = names.get_mut(&io::key_of(&f.name)) {
+            *other = true;
+        }
+    }
+    found.retain(|f| !is_closed(f) || !names[&io::key_of(&f.name)]);
+}
 /// What nobody has looked at for a version with these files.
 fn not_seen(list: &[Item]) -> Family {
     let mut all = Family::default();
@@ -816,6 +841,9 @@ impl Work<'_> {
         }
         leave_out_names(&mut found, skipped);
         leave_out_itself(&mut found, target, stays);
+        if inputs.len() > 1 && !unread.places.is_empty() {
+            leave_out_closed(&mut found, &unread.places);
+        }
         let renamed = make_unique(&mut found, taken);
         unread.shared = Shared::of(inputs);
         unread.shared.add(&found, &renamed);
