@@ -34,7 +34,7 @@ LARGER = [
      "Balanced takes its quickest search here, although nobody would notice a better one in so little data. Maximum is level with 7-Zip for most of them"),
     ("Programs for ARM, RISC-V and WebAssembly", ["dll-arm64", "so-arm32", "so-arm64", "so-riscv", "webassembly"], [],
      "ARM64 gets 5 to 7 % smaller [with 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december). Then the calls of RISC-V and WebAssembly, and the row above goes for these as well"),
-    ("Old Office files", ["onenote", "rtf", "word-old"], ["govdocs1-001"], "Maximum makes some of them larger than Balanced does. Find out why, then look at their parts of 512 bytes"),
+    ("Old Office files", ["onenote", "rtf", "word-old"], ["govdocs1-001"], "After 1.6, pictures of a screen in them go the way that is shorter, and Maximum gets a fifth smaller ([why](RESEARCH.md#photographs)). Then look at their parts of 512 bytes"),
     ("Source code in one TAR file", [], ["linux-6.12.tar", "py.tar", "go", "py"], "What its files have in common lies megabytes apart. Something has to find that and spend less than 40 ns on a byte for everything ([tried so far](RESEARCH.md#what-was-still-missing-with-14))"),
     ("Large single texts", [], ["enwik8", "loghub"], "Balanced sorts 2 MB at a time, 7-Zip sees everything. Larger sorts where a file has enough of them for all threads"),
     ("Games", ["bik", "dds", "game-levels", "game-paks", "old-models-maps", "pcx-sgi", "tga", "trackmania", "unity-assets", "unreal-assets", "unreal-maps"], ["freedoom-0.13.0"],

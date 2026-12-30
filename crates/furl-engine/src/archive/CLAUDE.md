@@ -178,6 +178,7 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Nobody copies from bytes that are made again, not even other groups (`Batch::sort_out`, `Index::parse`), as they come into being last. Nor from the notes about packers, which lie behind `notes_begin()`: they
   have to be able to move when a group is packed again.
 - Whoever cuts copies around something leaves crumbs, as little as a single byte. Whatever makes copies shorter counts with that (`keep_in_step`): Furl 1.5.0 to 1.5.2 made some of size -1.
+- Pictures that repeat themselves go to LZ, not to the lane for photos (`photos::leave_to_search`). The quick codec tells what LZ will make of them, first from a sample; what it leaves less than 75 % of is also coded with models, in samples again, because everybody waits for this. Pictures of one file are judged together as well. Small ones stay photos: their bytes would change how their neighbours are judged.
 - No lane sees a photo, and photos see nothing outside of them. Whatever one of them has in common with other data has to be a copy (`photos::leave_to_copies`), or it is
   stored twice.
 - What goes to a lane of its own from the middle of other data leaves a gap of a multiple of 16 bytes (`Part::more`), so that the numbers behind it stay in step with those

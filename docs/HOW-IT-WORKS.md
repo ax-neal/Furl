@@ -262,6 +262,9 @@ another one before it, it is treated as a repeat, because that saves more. The i
 
 While Furl packs a photograph it makes the file again and compares the two. If a single bit is different, the original bytes are stored as they were.
 
+Pictures of a screen are another matter. Where they show areas of one colour or pattern, the packed bytes repeat themselves, and the search for repeats can need less than this method. For such pictures Furl compares both ways on samples, for
+all of them in a file together as well, and takes the better one. Old Word files full of them get a fifth smaller at Maximum that way.
+
 In the source: [`photos.rs`](../crates/furl-engine/src/archive/photos.rs), [`codec/jpeg`](../crates/furl-engine/src/codec/jpeg).
 
 </details>

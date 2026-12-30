@@ -782,6 +782,7 @@ fn variants_of_a_photo() {
             together: true,
             usual: true,
             ones: true,
+            pattern: 0,
         };
         camera.shoot(&mut Rng::from(5))
     };
@@ -799,6 +800,85 @@ fn variants_of_a_photo() {
     for way in WAYS {
         round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
     }
+}
+/// Pictures of a screen, as they stand in documents. Where it shows a pattern, the packed bytes come again and again, and the search for repeats needs less for them than models do that look at every block: an old
+/// Word file full of them came out a tenth larger at Maximum than at Balanced. Photos have nothing of that and stay with the models.
+#[test]
+fn pictures_of_a_screen() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("screen"), Content::new("screen"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    let mut picture = |pattern| {
+        // what comes again in a row is too short to be taken out of the group as a copy, or nobody would ask for photos
+        let (width, height, shape) = (120, 4800, vec![(1, 1)]);
+        let (progressive, together, usual, ones) = (false, true, true, true);
+        let camera =
+            Camera { width, height, shape, detail: 40, restart: 0, progressive, together, usual, ones, pattern };
+        camera.shoot(&mut c.rng)
+    };
+    let (screen, photo) = (picture(5), picture(0));
+    save(folder.join("screen.jpg"), &screen);
+    // as in a document, where they lie one behind the other
+    save(folder.join("both.doc"), [&vec![7; 5000][..], &photo, &[1, 2, 3], &picture(3), &[9; 700]].concat());
+    let mut sizes = BTreeMap::new();
+    for way in WAYS {
+        round_trip(&s, &folder, &way.options(), &format!("{way:?}"));
+        let packed = good(pack(&archive, &folder, &way.options()), "size").bytes_packed;
+        sizes.insert(format!("{way:?}"), packed);
+        let of_photos = ways_in(&archive).get("Photos").copied().unwrap_or(0);
+        let right = if way.level() >= Level::Maximum { photo.len() as u64 / 2..=photo.len() as u64 } else { 0..=0 };
+        assert!(right.contains(&of_photos), "{way:?}: {of_photos} bytes went the way of photos, of {}", photo.len());
+    }
+    assert!(sizes["Maximum"] < sizes["Balanced"], "{sizes:?}");
+}
+
+/// Pictures out of a film, as projects for cutting it have them: hardly any of them repeats itself, but they repeat each other, in stretches too short to be copies. Models see nothing of that.
+#[test]
+fn pictures_like_each_other() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("film"), Content::new("film"));
+    let (folder, archive) = (s.join("in"), s.join("a.furl"));
+    const ROWS: usize = 120;
+    // with a mark behind every row, which so can be moved
+    let mut rows = |pattern| -> (Vec<u8>, Vec<Vec<u8>>) {
+        let (width, height, shape) = (120, 8 * ROWS, vec![(1, 1)]);
+        let (progressive, together, usual, ones) = (false, true, true, true);
+        let camera =
+            Camera { width, height, shape, detail: 40, restart: 15, progressive, together, usual, ones, pattern };
+        let picture = camera.shoot(&mut c.rng);
+        let scan = picture.windows(2).rposition(|x| x == [0xff, 0xda]).unwrap() + 2;
+        let begin = scan + usize::from(u16::from_be_bytes([picture[scan], picture[scan + 1]]));
+        let (mut rows, mut row) = (vec![vec![]], begin);
+        while picture[row..] != [0xff, 0xd9] {
+            match (picture[row], picture[row + 1]) {
+                (0xff, 0xd0..=0xd7) => {
+                    rows.push(vec![]);
+                    row += 1;
+                }
+                (x, _) => rows.last_mut().unwrap().push(x),
+            }
+            row += 1;
+        }
+        assert_eq!(rows.len(), ROWS);
+        (picture[..begin].to_vec(), rows)
+    };
+    let ((head, photo), (_, screen)) = (rows(0), rows(5));
+    let mut film = Vec::new();
+    for _ in 0..12 {
+        film.extend(&head);
+        for i in 0..ROWS {
+            // a few of them are as on a screen, or nobody would look at the picture for repeats
+            let from = if c.rng.one_in(4) { &screen } else { &photo };
+            film.extend(&from[c.rng.below(ROWS)]);
+            film.extend([0xff, if i + 1 == ROWS { 0xd9 } else { 0xd0 + i as u8 % 8 }]);
+        }
+        film.extend([1, 2, 3]);
+    }
+    save(folder.join("film.project"), &film);
+    round_trip(&s, &folder, &Way::Maximum.options(), "a film");
+    good(pack(&archive, &folder, &Way::Maximum.options()), "a film");
+    let ways = ways_in(&archive);
+    assert!(!ways.contains_key("Photos"), "{ways:?}, of {} bytes", film.len());
 }
 /// Programs that record into a pipe do not know how long that is going to take, so the head says that the sound never ends. In an archive or the image of a disc
 /// photos may come behind it. Up to 1.5.5 nobody could have opened such an archive of the highest level again, and Furl refused to make it.
@@ -843,6 +923,7 @@ fn photos_with_previews() {
             together: true,
             usual: true,
             ones: true,
+            pattern: 0,
         };
         let (preview, large) = (camera.shoot(&mut c.rng), Camera::any(&mut c.rng).shoot(&mut c.rng));
         save(folder.join(format!("{i}.jpg")), with_previews(&large, &words, &preview));

@@ -34,7 +34,7 @@ In the order in which it is worked on. A *folder* has a megabyte or two of a sin
 | **Many programs in one folder or file** | vlc-3.0.21 +14.7 %<br>another compiled project +1.6 %<br>ubuntu-24.04.3.tar +1.0 % |  |  | Libraries have code in common, but a block at Balanced only knows itself. Let blocks copy from each other: 4 to 10 % in a first trial |
 | **A few megabytes of programs, databases, fonts and the like** | 47 folders, up to +27.0 % (sqlite-made (2)) | 24 folders, up to +6.6 % (coff-objects) | 2 folders, up to +0.2 % (elf-objects (2)) | Balanced takes its quickest search here, although nobody would notice a better one in so little data. Maximum is level with 7-Zip for most of them |
 | **Programs for ARM, RISC-V and WebAssembly** | 9 folders, up to +38.2 % (so-riscv) | 5 folders, up to +7.0 % (webassembly) | 1 folder, +0.5 % (so-riscv) | ARM64 gets 5 to 7 % smaller [with 1.6](RESEARCH.md#calls-in-programs-for-arm64-27-december). Then the calls of RISC-V and WebAssembly, and the row above goes for these as well |
-| **Old Office files** | 2 folders, up to +9.8 % (word-old) | 2 folders, up to +23.4 % (word-old) | 1 folder, +21.8 % (word-old) | Maximum makes some of them larger than Balanced does. Find out why, then look at their parts of 512 bytes |
+| **Old Office files** | 2 folders, up to +9.8 % (word-old) | 2 folders, up to +23.4 % (word-old) | 1 folder, +21.8 % (word-old) | After 1.6, pictures of a screen in them go the way that is shorter, and Maximum gets a fifth smaller ([why](RESEARCH.md#photographs)). Then look at their parts of 512 bytes |
 | **Source code in one TAR file** | linux-6.12.tar +13.1 %<br>Python as one TAR file +9.7 % |  |  | What its files have in common lies megabytes apart. Something has to find that and spend less than 40 ns on a byte for everything ([tried so far](RESEARCH.md#what-was-still-missing-with-14)) |
 | **Large single texts** | enwik8 +5.1 % |  |  | Balanced sorts 2 MB at a time, 7-Zip sees everything. Larger sorts where a file has enough of them for all threads |
 | **Games** | freedoom-0.13.0 +3.1 %<br>11 folders, up to +12.1 % (dds (2)) | 3 folders, up to +1.0 % (game-levels) | 1 folder, +0.2 % (bik) | Textures: 13 to 25 % smaller at Maximum, 8 to 17 % at Ultra. That works and comes after 1.6. Then pictures and levels in formats of their own |
@@ -198,17 +198,16 @@ So that nobody tries it again without a new idea. The links lead to the numbers.
 In this order: first where others are ahead today, then by how much people have of it, what it saves and what it costs. [Why, and where the numbers come from](RESEARCH.md#what-comes-next-and-why-29-december).
 
 1. **Programs at Balanced.** Libraries that have code in common see each other, and a few megabytes get a better search. First trials: 4 to 10 % smaller, single kinds up to 26 %.
-2. **Old Word files at Maximum.** Find out why they come out larger than at Balanced.
-3. **Source code in one TAR file and large texts at Balanced.** The same cheap search for repeats far away. An earlier trial of it beat sorting for Go, but not for Python.
-4. **Photographs at Balanced,** about 15 % smaller, if a simple coder turns out to be quick enough. 7-Zip and zstd get 2 to 3 % out of them.
-5. **Textures of games, and prices.** 13 to 25 % smaller. It works; times and tests are missing.
-6. **Files that are packed already, at Balanced.** Open more of them in the same time.
-7. **Pictures without losses:** PNG, BMP, TIFF, camera RAW, and video that nobody has packed.
-8. **Numbers written as text:** tables, SQL, 3D models, column by column. First trials go from 24 % smaller to 59 % larger, so every file has to be asked.
-9. **More packed files that nobody opens:** CAB and MSI, fax pictures in PDF, layers in PSD, Snappy in Parquet. And Java classes.
-10. **MP3 at Maximum and Ultra.** Another program makes them 16 % smaller.
+2. **Source code in one TAR file and large texts at Balanced.** The same cheap search for repeats far away. An earlier trial of it beat sorting for Go, but not for Python.
+3. **Photographs at Balanced,** about 15 % smaller, if a simple coder turns out to be quick enough. 7-Zip and zstd get 2 to 3 % out of them.
+4. **Textures of games, and prices.** 13 to 25 % smaller. It works; times and tests are missing.
+5. **Files that are packed already, at Balanced.** Open more of them in the same time.
+6. **Pictures without losses:** PNG, BMP, TIFF, camera RAW, and video that nobody has packed.
+7. **Numbers written as text:** tables, SQL, 3D models, column by column. First trials go from 24 % smaller to 59 % larger, so every file has to be asked.
+8. **More packed files that nobody opens:** CAB and MSI, fax pictures in PDF, layers in PSD, Snappy in Parquet. And Java classes.
+9. **MP3 at Maximum and Ultra.** Another program makes them 16 % smaller.
 
-1 to 3 need no new format. 4 and 5 are the first ones for version 6, and [recipes](#recipes) may do 5, 7 and 8 all at once.
+1 and 2 need no new format. 3 and 4 are the first ones for version 6, and [recipes](#recipes) may do 4, 6 and 7 all at once.
 
 ### Recipes
 

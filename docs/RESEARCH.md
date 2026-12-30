@@ -991,6 +991,18 @@ which nothing was tuned with, 30.12 instead of 37.98 (20.7 %).
   by 12,280 bytes (0.06 %), `go.tar` by 26,263 (0.13 %). The search for repeats knows all of these places already, also those that it leaves to LZ. A photo of which copies fill more than about a fifth
   is left to them now, and the copies are taken: `go` -15,008 bytes against no models for photos at all, `go.tar` -14,160, and `photos2` 74 KB smaller than before. Photos of less than 1 KB are
   left alone; with 3 KB as the limit `go` and `py` lose some kilobytes, with 256 bytes `silesia.tar`.
+- **Pictures of a screen (29 December).** An old Word file with ten of them came out larger at `-3` than at `-2`. Areas of one colour or pattern make the same packed bytes again and again: one picture of 201 KB took 74 KB with models and 44 with the search for repeats. In KB at `-3`:
+
+  | | before | each by itself | up to 13 % behind | up to 20 % behind | **all of a file together** | 7-Zip `-mx9` |
+  |---|---:|---:|---:|---:|---:|---:|
+  | old Word files | 571.7 | 465.4 | 448.5 | 448.5 | **448.5** | 463.3 |
+  | video out of JPEG pictures | 1,129.9 | 1,129.9 | 1,088.9 | 1,062.3 | **1,062.3** | |
+  | OneNote | 2,050.0 | 2,050.0 | 2,054.8 | 2,062.3 | **2,050.0** | |
+
+  How close a picture is by itself says little: what counts is what those of one file have in common. Pictures of less than 8 KB are left out, because one of 2.4 KB saved 270 bytes and changed how the 220 KB around it were judged, which cost 8.5 KB. It is rare: 976 public files, most of them documents (`govdocs1-001`), get 0.02 % smaller, photographs, programs and packages not at all, and nothing gets larger.
+
+  *To try both ways in full* beforehand was right about the sizes and far too slow: a folder with sounds and photographs took 705 instead of 500 ms with 24 threads, as everybody waits for the largest picture in question, and with 4 threads it had not looked like much (1,497 instead of 1,307). Of 438 pictures that repeat themselves at all, the quick
+  codec tells within 3 % what the full search makes of them, and where it left more than 75 %, models were ahead of all 261. So models are only asked about the rest, about 8 parts of 8 KB of each. That decided 2 of 64 other pictures differently, for 14 KB of 6.9 MB. Three sets of photographs now take 0 to 2 % longer with 4, 8 and 24 threads, and the old Word files 142 instead of 101 ms, because their pictures go through the thorough search.
 - **What slows it down.** 350 ns for a block of 2.5 bytes, one third of it in models that are not in the first cache. Four times the memory for the rows above, or half of it, made no
   difference; to swap 16 KB for every unit made it a third slower.
 
