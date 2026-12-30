@@ -65,6 +65,12 @@ For 1.7 wide goes before deep (the owner on 29 December): what helps many kinds 
 - [x] 7z archives that were made with additional codecs for 7-Zip (the owner on 29 December): with Zstandard they open since 1.6, and a method that Furl does not know is no longer called damage. Brotli, LZ4, LZ5, Lizard, Density and ZPAQ are not known yet
 - [x] Tell faulty memory from a damaged archive: a file that comes out wrong is unpacked once more, and if it is right then, Furl says that the memory of the PC may be faulty
 - [x] Archives on a failing disk: everything that can still be read comes out
+- [ ] Incomplete archives, such as interrupted downloads. Cut-off `.tar.gz` files give all their complete files since 1.7. Still open:
+  - Say that the end is missing, and to download or copy the archive again
+  - Half a `log.txt.gz`: keep the part that can still be read, under a name that says so. Furl leaves nothing today, 7-Zip keeps it
+  - Say when more files follow after the end of a TAR archive. Today Furl stops there without a word
+  - In version 6 of the format: get files out of a `.furl` archive without its end. Today the list of files is only there
+- [ ] An archive with versions has a list of fingerprints that helps Furl find what it has already saved. If that list is wrong, for example because of faulty memory, Furl refuses to add another version. It could save one without the list
 - [ ] Repair damaged archives: some percent more in an archive, from which Furl makes damaged places good again
 - [ ] **Full support for ZPAQ archives** (the owner on 29 December), including those made with [zpaqfranz](https://github.com/fcorbelli/zpaqfranz):
   1. Open, list, extract and test `.zpaq` files, with every version in them, multi-part and encrypted archives.
