@@ -2051,6 +2051,31 @@ fn archives_that_are_cut_off() {
     }
 }
 
+/// What is unpacked can come in pieces of any size, and the name of the first file in a TAR archive can look like the beginning of a program.
+#[test]
+fn tar_archives_in_small_pieces() {
+    let s = Scratch::new("pieces");
+    let (one, other) = (entry("MZ-project.txt", "here is the first file"), entry("other.txt", "a second file"));
+    let all = tar(&[one, other]);
+    let members = files([("MZ-project.txt", "here is the first file"), ("other.txt", "a second file")]);
+    let program = [&b"MZ"[..], &[7; 3000]].concat();
+    let how = Lz4 { flags: 0x24, blocks: 4 };
+    type InTwo = fn(&[u8], &[u8], Lz4) -> Vec<u8>;
+    let ways: [(&str, InTwo); 2] =
+        [("gz", |a, b, _| [gzip(a), gzip(b)].concat()), ("lz4", |a, b, how| [lz4(a, how), lz4(b, how)].concat())];
+    for at in [1, 2, 100, 128, 257, 511, 512, 513] {
+        for (ending, in_two) in ways {
+            let p = s.join(format!("a.tar.{ending}"));
+            save(&p, in_two(&all[..at], &all[at..], how));
+            expect(&s, &p, just(&members), &format!("{ending}, a TAR archive cut at {at}"));
+            // a program stays one
+            let p = s.join(format!("setup.exe.{ending}"));
+            save(&p, in_two(&program[..at], &program[at..], how));
+            expect(&s, &p, just(&files([("setup.exe", &program)])), &format!("{ending}, a program cut at {at}"));
+        }
+    }
+}
+
 /// A file that claims to be empty but has a checksum is damaged, however it is packed, and somebody has to say so.
 #[test]
 fn empty_files_with_a_checksum() {

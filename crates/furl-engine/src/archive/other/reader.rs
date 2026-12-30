@@ -17,7 +17,7 @@ use crate::archive::attributes::{HIDDEN, READ_ONLY, SYSTEM, from_mode};
 use crate::archive::index::path_is_plain;
 use crate::archive::io::{HAS_LINKS, HAS_MODES, name_from_outside};
 use crate::archive::tar;
-use crate::base::heap;
+use crate::base::heap::{self, Roomy};
 use crate::base::pool::{attempt, lock, wait};
 use crate::base::system::{encoded, old_code_pages};
 use crate::base::{Fault, Res};
@@ -332,19 +332,28 @@ impl Unpacker for Fetched {
 
 /// Something unpacked whose beginning has been looked at.
 struct Begun {
-    first: Option<Res<Vec<u8>>>,
-    now: Vec<u8>,
+    first: Vec<u8>,
+    is_handed_on: bool,
+    /// How it ended if there was no more than that.
+    ended: Option<Res>,
     rest: Box<dyn Unpacker>,
 }
 impl Begun {
     fn new(mut rest: Box<dyn Unpacker>) -> Self {
-        let first = rest.next().map(heap::copy_of);
-        Self { first: Some(first), now: Vec::new(), rest }
+        let (mut first, mut ended) = (Vec::new(), None);
+        // The pieces can be small, and it takes a whole header to know a TAR archive.
+        while first.len() < tar::BLOCK && ended.is_none() {
+            match rest.next() {
+                Ok([]) => ended = Some(Ok(())),
+                Ok(more) => first.add_all(more),
+                Err(fault) => ended = Some(Err(fault)),
+            }
+        }
+        Self { first, is_handed_on: false, ended, rest }
     }
     /// For Windows or for Linux. A TAR archive begins with the name of its first file, which can be anything.
     fn is_program(&self) -> bool {
-        let is_one = |x: &&Vec<u8>| (x.starts_with(b"MZ") || x.starts_with(b"\x7fELF")) && !tar::begins(x);
-        self.first.iter().flatten().any(|x| is_one(&x))
+        (self.first.starts_with(b"MZ") || self.first.starts_with(b"\x7fELF")) && !tar::begins(&self.first)
     }
 }
 impl Unpacker for Begun {
@@ -352,9 +361,13 @@ impl Unpacker for Begun {
         self.rest.lacks_checksums()
     }
     fn next(&mut self) -> Res<&[u8]> {
-        let Some(first) = self.first.take() else { return self.rest.next() };
-        self.now = first?;
-        Ok(&self.now)
+        if !core::mem::replace(&mut self.is_handed_on, true) && !self.first.is_empty() {
+            return Ok(&self.first);
+        }
+        match &self.ended {
+            Some(ended) => ended.clone().map(|()| &[][..]),
+            None => self.rest.next(),
+        }
     }
     fn position(&self) -> Option<u64> {
         self.rest.position()
