@@ -3173,6 +3173,81 @@ fn files_that_are_the_same_already() {
     }
 }
 
+/// The same size and checksum do not mean the same contents. A file that only looks like the one in the archive is replaced like any other, and somebody is asked about it.
+#[test]
+fn files_that_only_look_the_same() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("look-the-same"), Content::new("look-the-same"));
+    let all = lookalikes(&mut c);
+    let folder = s.join("in");
+    all.iter().for_each(|x| save(folder.join(x.name), &x.first));
+    save(folder.join("the same.bin"), c.make(Kind::Random, 2_500_000));
+    save(folder.join("the same.txt"), "the same");
+    save(folder.join("changed.txt"), "0123456789");
+    save(folder.join("late.bin"), c.make(Kind::Random, 1_200_000));
+    let wanted = files_in(&folder);
+    let mut others = wanted.clone();
+    all.iter().for_each(|x| _ = others.insert(x.name.into(), x.second.clone()));
+    others.insert("changed.txt".into(), b"012345678x".into());
+    let late = c.make(Kind::Random, 1_200_000);
+    for way in [Fast, Balanced, Maximum] {
+        good(pack(s.join("a.furl"), &folder, &way.options()), "pack");
+        let a = good(open_with(s.join("a.furl"), ""), "open");
+        for answer in [None, Some(Conflict::Replace), Some(Conflict::Skip), Some(Conflict::Rename)] {
+            let what = format!("{way:?}, {answer:?}");
+            let to = s.fresh();
+            others.iter().for_each(|(name, data)| save(to.join(name), data));
+            let asked = Mutex::new(Vec::new());
+            let ask = |i: &ConflictInfo| {
+                let mut asked = asked.lock().unwrap();
+                if asked.is_empty() {
+                    // Somebody else writes to one of them. It had been looked at already, and was the same.
+                    save(to.join("late.bin"), &late);
+                }
+                asked.push(i.incoming.path.clone());
+                answer.unwrap()
+            };
+            let on_conflict = answer.map(|_| &ask as &(dyn Fn(&ConflictInfo) -> Conflict + Sync));
+            let options = ExtractOptions { on_conflict, ..Default::default() };
+            let r = good(a.extract(&[], &to, &options, NO_PROGRESS, &never()), &what);
+            assert!(r.skipped.is_empty(), "{what}: {:?}", r.skipped);
+            // "late.bin" is only another one if somebody has been asked
+            let same = 2 + u32::from(answer.is_none());
+            let left_out = if answer == Some(Conflict::Skip) { wanted.len() as u32 - same } else { 0 };
+            assert_eq!((r.files, r.unchanged), (wanted.len() as u32 - left_out, same), "{what}");
+
+            let mut asked = asked.into_inner().unwrap();
+            let count = asked.len();
+            asked.sort();
+            asked.dedup();
+            let expected: Vec<&String> = wanted.keys().filter(|x| !x.starts_with("the same")).collect();
+            assert_eq!(asked.iter().collect::<Vec<_>>(), if answer.is_some() { expected } else { Vec::new() }, "{what}");
+            assert_eq!(count, asked.len(), "{what}: nobody is asked twice");
+
+            let mut before = others.clone();
+            before.insert("late.bin".into(), late.clone());
+            let mut now = files_in(&to);
+            match answer {
+                None | Some(Conflict::Replace) => {}
+                Some(Conflict::Skip) => {
+                    same_files(&now, &before, &what);
+                    continue;
+                }
+                _ => {
+                    // both are there: the one from the archive has a number
+                    for name in &asked {
+                        let (front, end) = name.rsplit_once('.').unwrap();
+                        let new = now.remove(&format!("{front} (2).{end}")).unwrap_or_else(|| panic!("{what}: {name}"));
+                        let old = now.insert(name.clone(), new);
+                        assert!(old.as_ref() == Some(&before[name]), "{what}: {name} was there before");
+                    }
+                }
+            }
+            same_files(&now, &wanted, &what);
+        }
+    }
+}
+
 /// Another job makes files where this one is about to, when it has looked already and found nothing. Nobody has said that these may go, so whoever decides is asked about them as well. The question about the last
 /// file is where the other job comes in: by then the others have been looked at, and nothing has been written.
 #[test]

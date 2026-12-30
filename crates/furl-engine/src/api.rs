@@ -795,10 +795,11 @@ pub struct ConflictInfo<'a> {
 #[derive(Clone)]
 pub struct ExtractOptions<'a> {
     pub threads: u32,
-    /// Asked once per existing file, never concurrently: before anything is written, and in the middle of the work about files that others have made meanwhile. None = replace.
+    /// Asked once per existing file, never concurrently: before anything is written, and in the middle of the work about files that others have made meanwhile, or that only looked like those in the archive. None = replace.
     pub on_conflict: Option<&'a (dyn Fn(&ConflictInfo<'_>) -> Conflict + Sync)>,
     /// A file that is there already with the same contents stays, and nobody is asked about it. It only gets the time and the attributes. That is how somebody goes back to an earlier version of a
-    /// folder, and only what is different is written. Files of the same size are read for that. Only for Furl's own archives, as others do not say enough about the contents.
+    /// folder, and only what is different is written. Files of the same size are read for that, and if their checksum agrees as well, they are compared with what the archive has, byte by byte. Only for
+    /// Furl's own archives, as others do not say enough about the contents.
     pub compare: bool,
     /// A folder that is cut off the paths, for example the one being browsed. What does not lie in it is left out.
     pub strip_prefix: String,

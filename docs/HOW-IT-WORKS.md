@@ -391,6 +391,7 @@ PC goes off in the middle, all earlier versions are still there.
   whose file that was, so it stays beside those that have the names now, with a number in its name. If there are many of these, some are only in the versions before, which stay as well.
 - Changed files are compared with their older selves. Pieces of about 64 KB are also known by a fingerprint (SHA-256), so contents are found again if a file
   has moved or has another name.
+- When you go back to an earlier version, Furl only writes the files that differ. It unpacks that version and compares it with the files on your disk.
 - From the second version on, new files are read back and checked before the version counts, if they have no more than 2 GB together.
 
 In the source: [`versions.rs`](../crates/furl-engine/src/archive/versions.rs), [`ledger.rs`](../crates/furl-engine/src/archive/ledger.rs),

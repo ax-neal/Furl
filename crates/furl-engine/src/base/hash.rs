@@ -1,4 +1,4 @@
-//! Fast 64-bit content hash for finding damage and duplicates (not a cryptographic hash).
+//! Fast 64-bit content hash for finding damage, and what may be a duplicate (not a cryptographic hash, and see `hash_leaf()`).
 //!
 //! Content is hashed in leaves of 1 MB whose results are hashed again, so big files can be hashed by many
 //! threads.
@@ -38,6 +38,10 @@ fn finish(mut h: u64) -> u64 {
 }
 
 /// Hash of one leaf (any size, though normally at most HASH_LEAF).
+///
+/// The same hash does not mean the same contents, even if nobody means any harm. Sixteen pieces of 128 bytes are added up before they are mixed, and a sum does not know their order: if some of them change places within
+/// the same 2 KB, or numbers of 8 bytes that stand at the same place in them, nothing shows. A table with lines of that size does so when it is sorted anew. Damage always shows. So whoever wants to know if two
+/// contents are the same has to compare them. It has to stay like this in the formats up to version 5.
 pub fn hash_leaf(data: &[u8], seed: u64) -> u64 {
     let mut n = data.len();
     let mut p = data.as_ptr();
@@ -63,7 +67,7 @@ pub fn hash_leaf(data: &[u8], seed: u64) -> u64 {
                 n -= 128;
                 since += 1;
                 if since == 16 {
-                    // scramble regularly so that position matters
+                    // scramble regularly, so that it matters which 2 KB they were
                     since = 0;
                     for a in &mut acc {
                         let x = _mm256_xor_si256(*a, _mm256_srli_epi64::<47>(*a));
