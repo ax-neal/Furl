@@ -108,7 +108,7 @@ pub const OLDER_ONES_STAY: &str = "Furl didn't replace existing files, because r
 /// For a file with a password that is not right, in archives that cannot tell these two apart. Others have shown that the password is the right one for them.
 pub const DAMAGED_OR_LOCKED: &str = "This file is damaged, or it has a different password.";
 /// If nothing at all has come out of a damaged archive.
-pub const NOTHING_RECOVERED: &str = "Furl couldn't recover any of the files.";
+pub const NOTHING_RECOVERED: &str = "Furl couldn't recover any of the files. Existing files weren't changed.";
 impl Error {
     /// Whether it is one of these.
     pub fn is_internal(&self) -> bool {

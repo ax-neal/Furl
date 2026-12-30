@@ -1744,7 +1744,7 @@ fn zip_files_with_two_passwords() {
         assert_eq!((r.files, r.skipped.len()), (1, 1), "{password}: {:?}", r.skipped);
         let why = &r.skipped[0];
         assert!(why.path.ends_with(other) && why.reason.leaves_it_open(), "{password}: {why:?}");
-        assert_eq!(why.reason.to_string(), "The password is not correct for this file.");
+        assert_eq!(why.reason.to_string(), DAMAGED_OR_LOCKED);
     }
     // The same if the end is missing, and with it the directory. Files behind the one with another password come out as well.
     if !with_library() {
@@ -1777,7 +1777,7 @@ fn zip_files_with_two_passwords() {
     let r = x.extract(&[named("a.txt"), named("b.txt")], &s.fresh(), &ExtractOptions::default(), NO_PROGRESS, &never());
     let r = good(r, "two of them");
     assert_eq!((r.files, r.skipped.len()), (1, 1), "{:?}", r.skipped);
-    assert_eq!(r.skipped[0].reason.to_string(), "The password is not correct for this file.");
+    assert_eq!(r.skipped[0].reason.to_string(), DAMAGED_OR_LOCKED);
 }
 
 /// A ZIP file that has lost its end, and whose first file is damaged on top of that. The password is right for the others all the same.

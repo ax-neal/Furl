@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use furl_engine::archive::other::crc32;
-use furl_engine::{NOTHING_RECOVERED, OLDER_ONES_STAY};
+use furl_engine::{DAMAGED_OR_LOCKED, NOTHING_RECOVERED, OLDER_ONES_STAY};
 use furl_tests::handmade::{Member, Zip, entry, gzip, member, tar, zip};
 use furl_tests::{
     Content, Kind, Scratch, a_folder, files_in, in_old_letters, load, make, remove_all, same_files, save,
@@ -435,8 +435,8 @@ fn passwords() {
         save(s.join("two.zip"), zip_with_two_passwords(&s));
         for (password, other) in [("first", "b.txt"), ("second", "a.txt")] {
             let (code, _, complaint) = run(&["t", "two.zip", "-p", password]);
-            assert!(code == 1 && !complaint.contains("damaged"), "{password}: {complaint}");
-            let told = format!("not tested: {other}: The password is not correct for this file.");
+            assert!(code == 1 && !complaint.contains("archive is damaged"), "{password}: {complaint}");
+            let told = format!("not tested: {other}: {DAMAGED_OR_LOCKED}");
             assert!(complaint.contains(&told) && complaint.contains("1 files are fine"), "{password}: {complaint}");
         }
     }

@@ -19,7 +19,7 @@ use crate::archive::progress::Status;
 use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, lock, wait};
 use crate::base::{Fault, Res};
-use crate::{Errc, Error, MethodShare, extension_length};
+use crate::{DAMAGED_OR_LOCKED, Errc, Error, MethodShare, extension_length};
 
 /// Which item an entry of the archive belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -257,7 +257,7 @@ impl<'a> Outcome<'a> {
     pub fn refuse(&self, item: u32, mut why: Error) -> Res {
         if why.code == Errc::WrongPassword {
             // the archive is open, so it is right for others
-            why.detail = "The password is not correct for this file.".into();
+            why.detail = DAMAGED_OR_LOCKED.into();
         }
         self.target.refuse(item, why.clone())?;
         self.keep(Error { path: self.path(item).to_path_buf(), ..why });

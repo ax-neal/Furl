@@ -841,8 +841,8 @@ The archive was not changed
 Edit and try again
 修改后重试
 
-Furl couldn't recover any of the files.
-Furl 未能恢复任何文件。
+Furl couldn't recover any of the files. Existing files weren't changed.
+Furl 未能恢复任何文件。现有文件未更改。
 
 Furl didn't replace existing files, because recovered files may be damaged. To get them all, extract to an empty folder.
 恢复的文件可能已损坏，因此 Furl 未替换现有文件。若要获取所有恢复的文件，请解压到空文件夹。
@@ -1437,9 +1437,6 @@ Furl can't open {} as an archive.
 
 This file is damaged, or it has a different password.
 此文件已损坏，或使用了其他密码。
-
-The password is not correct for this file.
-此文件的密码不正确。
 
 The password is not correct.
 密码不正确。

@@ -697,7 +697,6 @@ fn apply_edits(path: &Path, entries: &mut Vec<Entry>) {
 const DAMAGED_FILE: &str = "assets/audio/music/04 Fog signal.flac";
 const FOREIGN: &str = "Furl doesn't support Brotli compression.";
 const LOCKED_FILE: &str = "assets/audio/music/07 Lanterns.flac";
-const OTHER_PASSWORD: &str = "The password is not correct for this file.";
 struct MockArchive {
     path: PathBuf,
     info: ArchiveInfo,
@@ -846,7 +845,7 @@ impl Archive for MockArchive {
                     skip(Errc::Corrupt, "Checksum mismatch.");
                 }
                 if says(&self.path, "mixed") && e.path == LOCKED_FILE {
-                    skip(Errc::WrongPassword, OTHER_PASSWORD);
+                    skip(Errc::WrongPassword, DAMAGED_OR_LOCKED);
                 }
                 if says(&self.path, "foreign") && e.size != 0 {
                     skip(Errc::Unsupported, FOREIGN);
@@ -937,7 +936,7 @@ impl Archive for MockArchive {
         }
         let (is_mixed, is_foreign) = (says(&self.path, "mixed"), says(&self.path, "foreign"));
         if is_mixed && !is_foreign {
-            let reason = error(Errc::WrongPassword, OTHER_PASSWORD, &self.path, 0);
+            let reason = error(Errc::WrongPassword, DAMAGED_OR_LOCKED, &self.path, 0);
             skipped.push(Skipped { path: LOCKED_FILE.into(), reason });
         }
         if is_foreign {
