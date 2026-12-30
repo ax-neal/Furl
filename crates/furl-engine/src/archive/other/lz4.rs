@@ -20,23 +20,24 @@ const fn is_skipped(magic: u32) -> bool {
 /// Of what came before, as far as blocks may look back.
 const WINDOW: usize = 64 << 10;
 
-/// What a file begins with, behind all that is to be skipped. `read_at` returns how much there was.
-pub fn is_lz4(mut read_at: impl FnMut(u64, &mut [u8]) -> Res<usize>) -> Res<bool> {
+/// How much is to be skipped in front of what a file begins with. Zstandard has the same frames for that: pzstd begins every file with one. `read_at` returns how much there was.
+pub fn skipped_in_front(mut read_at: impl FnMut(u64, &mut [u8]) -> Res<usize>) -> Res<u64> {
     let mut at = 0u64;
-    // others have such things as well, but nobody needs many of them
+    // nobody needs many of them
     for _ in 0..16 {
         let mut head = [0; 8];
         let there = read_at(at, &mut head)?;
         let number = |i: usize| u32::from_le_bytes(head[i..i + 4].try_into().unwrap());
-        if there >= 4 && matches!(number(0), FRAME | OLD_FRAME) {
-            return Ok(true);
-        }
         if there < 8 || !is_skipped(number(0)) {
-            return Ok(false);
+            break;
         }
         at += 8 + u64::from(number(4));
     }
-    Ok(false)
+    Ok(at)
+}
+pub fn is_lz4(mut read_at: impl FnMut(u64, &mut [u8]) -> Res<usize>) -> Res<bool> {
+    let (at, mut magic) = (skipped_in_front(&mut read_at)?, [0; 4]);
+    Ok(read_at(at, &mut magic)? == 4 && matches!(u32::from_le_bytes(magic), FRAME | OLD_FRAME))
 }
 
 #[derive(Clone, Copy)]

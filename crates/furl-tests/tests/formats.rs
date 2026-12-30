@@ -1537,6 +1537,33 @@ fn archives_with_archives_in_them() {
         one(name, what, bytes, files);
     }
 }
+/// Files packed with LZ4 or Zstandard can begin with something that is to be skipped, as those of pzstd do. A ZIP file that lies in there as it is does not pass for the whole archive then either.
+#[test]
+fn archives_behind_something_to_skip() {
+    let s = Scratch::new("to-skip");
+    let inner = Zip::default().make(&[member("inside.txt", "INNER")]);
+    let want = files([("before.txt", &b"before"[..]), ("packed.zip", &inner[..])]);
+    let tar = tar(&[entry("before.txt", "before"), entry("packed.zip", &inner)]);
+    // both can store what they are given as it is
+    let head = [0x60, 0x70];
+    let check = (xxh32(&head) >> 8) as u8;
+    let size = tar.len() as u32;
+    let lz4 = join(&[&LZ4.to_le_bytes(), &head, &[check], &(size | 1 << 31).to_le_bytes(), &tar, &[0; 4]]);
+    let zstd = join(&[b"\x28\xb5\x2f\xfd\xa0", &size.to_le_bytes(), &(size << 3 | 1).to_le_bytes()[..3], &tar]);
+    assert!(size < 128 << 10);
+    let skipped = |bytes: usize| join(&[&0x184d_2a50u32.to_le_bytes(), &(bytes as u32).to_le_bytes(), &vec![7; bytes]]);
+    for (name, packed) in [("a.tar.lz4", lz4), ("a.tar.zst", zstd)] {
+        if !can_be_made(name) && name.ends_with(".zst") {
+            continue;
+        }
+        let some = [vec![], skipped(4), skipped(0), [skipped(4), skipped(3000)].concat()];
+        for (i, front) in some.into_iter().enumerate() {
+            let path = s.join(format!("{i}/{name}"));
+            save(&path, join(&[&front, &packed]));
+            expect(&s, &path, just(&want), &format!("{name}, {} bytes in front", front.len()));
+        }
+    }
+}
 /// With one thread: many of these tests run side by side, and the archives are small.
 fn check_alone(a: &dyn Archive) -> Result<()> {
     a.test_with_threads(1, NO_PROGRESS, &never())?.skipped.pop().map_or(Ok(()), |s| Err(s.reason))

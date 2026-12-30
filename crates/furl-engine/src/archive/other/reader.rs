@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 
 use super::Receiver;
 use super::library::*;
-use super::lz4::{Lz4, is_lz4};
+use super::lz4::{Lz4, is_lz4, skipped_in_front};
 use super::seven_zip::SevenZip;
 use super::volumes::{Known, Volumes};
 use super::zip::crc32;
@@ -500,7 +500,7 @@ impl Reader {
     ) -> Res<Self> {
         let (lib, file) = (Library::get()?, Arc::new(file));
         let mut head = [0; 6];
-        let there = file.read(0, &mut head, stop)?;
+        let there = file.read(skipped_in_front(|at, to| file.read(at, to, stop))?, &mut head, stop)?;
         let begins = |with: &[u8]| head[..there].starts_with(with);
         let packed = [&b"\x1f\x8b"[..], b"\x1f\x9d", b"BZh", b"\xfd7zXZ\0", b"\x28\xb5\x2f\xfd", b"LZIP", b"\x5d\0\0"];
         let is_packed = packed.iter().any(|x| begins(x)) || is_lz4(|at, to| file.read(at, to, stop))?;
@@ -771,8 +771,9 @@ impl Reader {
     }
     /// For the contents.
     pub fn has_checksums(&self) -> bool {
-        let mut head = [0; 8];
-        if !matches!(self.source.input.file.read(0, &mut head, &self.source.input.stop), Ok(8)) {
+        let (mut head, input) = ([0; 8], &self.source.input);
+        let read = |at: u64, to: &mut [u8]| input.file.read(at, to, &input.stop);
+        if !skipped_in_front(read).is_ok_and(|at| matches!(read(at, &mut head), Ok(8))) {
             return false;
         }
         match self.filter() {
