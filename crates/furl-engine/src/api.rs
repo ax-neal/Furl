@@ -6,6 +6,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::archive::io::IN_USE;
+use crate::archive::same::Same;
 use crate::base::pool::{lock, wait};
 use crate::base::system::message_of;
 
@@ -634,6 +635,8 @@ pub struct Entry {
     pub attributes: u32,
     /// 64-bit content hash; 0 in archives of other kinds.
     pub checksum: u64,
+    /// Where its contents begin among those of all files, in archives of Furl's own kind. What begins at the same place is the same, but not the other way round: see `Archive::same()`.
+    pub start: u64,
 }
 impl Entry {
     pub fn is_folder(&self) -> bool {
@@ -841,6 +844,10 @@ pub trait Archive: Send + Sync {
     fn test_with_threads(&self, threads: u32, progress: Option<ProgressFn<'_>>, stop: &StopToken) -> Result<Stats>;
     /// Decodes one file into memory, stopping after `limit` bytes. For previews.
     fn read(&self, entry: u32, limit: u64) -> Result<Vec<u8>>;
+    /// Which of these files, all of some version of this archive, have the same contents. Their sizes and checksums alone do not say so.
+    fn same(&self, _files: &[&Entry], _stop: &StopToken) -> Result<Same> {
+        Ok(Same::default())
+    }
 }
 
 #[cfg(test)]

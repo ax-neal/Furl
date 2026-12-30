@@ -1,26 +1,31 @@
-//! What is different from one version of a folder to another. Everything there is to know stands in the two lists, so nothing is read for it.
+//! What is different from one version of a folder to another. The two lists say nearly all of it. Only where files have the same size and checksum, but begin at different places, somebody has to look whether they are the same.
 use std::cmp::Ordering;
-use std::path::Path;
+use std::collections::HashSet;
 
-use crate::base::heap::{self, Roomy};
+use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::attempt;
-use crate::{Change, Difference, Entry, Result};
+use crate::base::{Fault, Res};
+use crate::{Archive, Change, Difference, Entry, Result, Same, StopToken};
 
-/// What has become of the files in `before`, and of folders with nothing in them, in the order of their names. Both are what `Archive::entries()` says of a
-/// version. A file that only has another date is the same.
-pub fn differences(before: &[Entry], after: &[Entry]) -> Result<Vec<Difference>> {
-    attempt(|| Ok(find(before, after))).map_err(|e| e.into_error(Path::new("")))
+/// What has become of the files in one version of an archive, and of folders with nothing in them, in the order of their names. A file that only has another date is the same.
+pub fn differences(before: &dyn Archive, after: &dyn Archive, stop: &StopToken) -> Result<Vec<Difference>> {
+    let same = |files: &[&Entry]| after.same(files, stop).map_err(Fault::from);
+    attempt(|| find(before.entries(), after.entries(), same)).map_err(|e| e.into_error(after.path()))
 }
 
 type Ids = Vec<u32>;
 
-fn find(before: &[Entry], after: &[Entry]) -> Vec<Difference> {
+/// `same`: see `Archive::same()`. Is asked about all files with the same size and checksum of which it matters.
+fn find(before: &[Entry], after: &[Entry], same: impl FnOnce(&[&Entry]) -> Res<Same>) -> Res<Vec<Difference>> {
     let (mut gone, mut added, mut out) = (Ids::new(), Ids::new(), Vec::new());
+    let mut both: Vec<(u32, u32)> = Vec::new();
+    let looks = |x: &Entry| (x.checksum, x.size);
     let (old, new) = (named(before), named(after));
     side_by_side((before, &old), (after, &new), by_path, |a, b| match (a, b) {
         (Some(a), Some(b)) => {
-            if contents(&before[a as usize]) != contents(&after[b as usize]) {
-                out.add(Difference { change: Change::Changed, before: Some(a), after: Some(b) });
+            let (x, y) = (&before[a as usize], &after[b as usize]);
+            if (looks(x), x.start) != (looks(y), y.start) {
+                both.add((a, b));
             }
         }
         (a, b) => {
@@ -29,6 +34,32 @@ fn find(before: &[Entry], after: &[Entry]) -> Vec<Difference> {
             added.add_each(b.filter(|&id| !after[id as usize].is_folder() || is_empty(after, &new, id)));
         }
     });
+
+    let mut alike: Vec<&Entry> = Vec::new();
+    for (x, y) in both.iter().map(|&(a, b)| (&before[a as usize], &after[b as usize])) {
+        alike.add_each([x, y].into_iter().filter(|_| looks(x) == looks(y)));
+    }
+    // what looks like something that is gone here and new there
+    let looks_of = |all: &[Entry], ids: &Ids| {
+        let mut seen = HashSet::new();
+        for &id in ids {
+            seen.make_room();
+            seen.insert(looks(&all[id as usize]));
+        }
+        seen
+    };
+    for (all, ids, others) in [(before, &gone, looks_of(after, &added)), (after, &added, looks_of(before, &gone))] {
+        alike.add_each(ids.iter().map(|&id| &all[id as usize]).filter(|x| others.contains(&looks(x))));
+    }
+    let same = same(&alike)?;
+    let contents = |x: &Entry| (looks(x), same.first(x.start), x.is_folder());
+    let by_contents = |a: &Entry, b: &Entry| contents(a).cmp(&contents(b));
+
+    for (a, b) in both {
+        if by_contents(&before[a as usize], &after[b as usize]).is_ne() {
+            out.add(Difference { change: Change::Changed, before: Some(a), after: Some(b) });
+        }
+    }
     // what is gone here and new there is the same file, first of all if it is still called the same
     let name = |x: &Entry| x.path.rfind('/').map_or(0, |at| at + 1);
     let by_name = |a: &Entry, b: &Entry| by_contents(a, b).then_with(|| a.path[name(a)..].cmp(&b.path[name(b)..]));
@@ -57,14 +88,7 @@ fn find(before: &[Entry], after: &[Entry]) -> Vec<Difference> {
         (i, _) => &before[i.unwrap_or(0) as usize].path,
     };
     out.sort_unstable_by(|a, b| path(a).cmp(path(b)).then(a.after.cmp(&b.after)));
-    out
-}
-
-fn contents(x: &Entry) -> (u64, u64) {
-    (x.checksum, x.size)
-}
-fn by_contents(a: &Entry, b: &Entry) -> Ordering {
-    contents(a).cmp(&contents(b)).then(a.is_folder().cmp(&b.is_folder()))
+    Ok(out)
 }
 
 /// Goes through two sorted lists, and shows what is equal together and the rest one by one.
@@ -126,7 +150,7 @@ mod tests {
             let path = |all: &[Entry], i: Option<u32>| i.map_or(String::new(), |i| all[i as usize].path.clone());
             format!("{:?} {}>{}", d.change, path(&before, d.before), path(&after, d.after))
         };
-        differences(&before, &after).unwrap().iter().map(say).collect()
+        find(&before, &after, |_| Ok(Same::default())).unwrap().iter().map(say).collect()
     }
 
     #[test]

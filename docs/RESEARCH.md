@@ -1134,6 +1134,29 @@ A test that puts links, missing drives, exclusions, retention and cancelling tog
 unpacked to the same place in turns, only the first one was looked at. And folders called `.git` or `__pycache__` were passed over, of which `bigfolder` has one. `tools/alike.py` reads every byte, and has a test that the old way fails in four of six points. All twelve sets at all four levels, and `dev`
 at `-3`, were compared again: 60 of 60 are right.
 
+**Files with the same checksum aren't always identical** (29 December). While searching for a single flipped bit in a damaged page, two different bits both gave the right 64-bit checksum. The cause: the hash adds up sixteen 128-byte blocks before mixing them, so it misses some edits within 2 KB, such as two 8-byte numbers swapped in the same column, or a
+count that moves from one number to another (3 and 4 become 2 and 5). Measured with made-up files of 64 and 256 numbers, 3,000 edits each:
+
+| Edits that the checksum misses | 8-byte integers | doubles | 4-byte integers |
+|---|---:|---:|---:|
+| two numbers swapped | 5-6% | 5% | 0 |
+| a count moves from one number to another | 3% | 1% | 0 |
+
+Packing and unpacking were never affected: the packer compares bytes or keyed 128-bit fingerprints. But four places relied on the checksum to call two files identical:
+
+- Extraction skipped files that already existed (unreleased). This could have left the wrong file in place without a warning.
+- "Changes" missed such edits (unreleased).
+- With several inputs of the same name, two files with the same name, size and date could be mixed up.
+- If one of those files couldn't be read, its last copy could be dropped from the newest version.
+
+All four had tests, but no test data with matching checksums. `lookalikes()` makes such files now, and the randomized version tests make such edits. Within minutes, that found another bug: an unchanged ZIP was listed as changed.
+
+What the comparison costs:
+
+- Extracting 914 MB (14,238 files) over identical files takes 1.3 s. Checksums alone took 0.7 s, writing everything takes 1.6 s.
+- Within an archive, the index usually proves that two files are identical, because repeated data is stored only once. Small text files are the exception: LZ handles their duplicates, so they have to be unpacked. Adding a version of two folders that are copies of each other (2 x 914 MB) takes 2.1 s instead of 0.6 s.
+- If only a few bytes are in doubt, the checksum is enough, because it only misses changes to two numbers in the same column (`would_show`).
+
 **How long the tests take** (27 December). 373 tests took 112 s, with the processor at 100 % but for the last 25 s, in which some long ones were left. The longest ones consist of parts that need nothing of each other (one way to pack, one number of threads), and are a test each now, with the same
 contents. That alone changed nothing, because there was nothing left to be filled: 1,763 s of processor time for the tests, and 1,052 s in the system, with 63 million page faults. Every program had 32 threads, 16 programs ran at a time, and they waited for each other there. With half of the processors for each
 program, in turns, it is 1,516 and 670 s, and the suite takes 85 s. A quarter of the processors: 86 to 93 s. Memory that is kept between the jobs of a test: another 6 s, not worth code of its own.

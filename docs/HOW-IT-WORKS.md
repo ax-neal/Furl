@@ -370,6 +370,8 @@ open, and before 1.5.5 links to files (symbolic links) were packed as empty file
   [DEVELOPMENT.md](DEVELOPMENT.md#testing) explains them.
 - The checksums have 64 bits, of which 32 are kept for blocks. They find damage that happens by accident. Against somebody who changes an archive on purpose
   only a password helps.
+- A matching checksum doesn't prove that two files are identical: swapping two numbers can leave it unchanged. So Furl compares the contents before it treats
+  two files as the same.
 
 </details>
 

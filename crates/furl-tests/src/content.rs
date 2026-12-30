@@ -537,11 +537,29 @@ pub struct Lookalikes {
     pub first: Vec<u8>,
     pub second: Vec<u8>,
 }
+/// Lets two numbers of 8 bytes change places so that the checksum does not show it. False if there are none that would do.
+pub fn swap_unseen(data: &mut [u8], rng: &mut Rng) -> bool {
+    let before = hash_bytes(data);
+    for _ in 0..if data.len() < 256 { 0 } else { 20 } {
+        let a = rng.below(data.len() / 8) * 8;
+        let b = a / 2048 * 2048 + 128 * rng.below(16) + a % 128;
+        // what lies behind the last 128 bytes of a megabyte is not added up
+        let (leaf, size) = (a >> 20 << 20, data.len());
+        let end = leaf + (size - leaf).min(1 << 20) / 128 * 128;
+        if end - leaf >= 256 && a.max(b) + 8 <= end && data[a..a + 8] != data[b..b + 8] {
+            (0..8).for_each(|i| data.swap(a + i, b + i));
+            assert_eq!(hash_bytes(data), before, "{a} and {b} of {size}");
+            return true;
+        }
+    }
+    false
+}
 /// A checksum that sees all of this needs others here, and then whoever has relied on it can do so.
 pub fn lookalikes(c: &mut Content) -> Vec<Lookalikes> {
     // lines of 128 bytes, as many programs write them
     let mut table = |lines: usize| -> Vec<Vec<u8>> {
-        let line = |i: usize| format!("{i:08} {:<106} {:010}\r\n", format!("entry {}", c.rng.below(1 << 20)), i * i % 9973);
+        let line =
+            |i: usize| format!("{i:08} {:<106} {:010}\r\n", format!("entry {}", c.rng.below(1 << 20)), i * i % 9973);
         (0..lines).map(line).map(String::into_bytes).collect()
     };
     let (large, small) = (table(24_000), table(4));
@@ -555,7 +573,11 @@ pub fn lookalikes(c: &mut Content) -> Vec<Lookalikes> {
     (0..8).for_each(|i| numbers.swap(102_440 + i, 102_440 + 3 * 128 + i));
     // how many there are of 64 things: one of these becomes one of those
     let counts = |changed: [u64; 2]| -> Vec<u8> {
-        let count = |i: u64| if i == 5 { changed[0] } else if i == 21 { changed[1] } else { i * i % 90 };
+        let count = |i: u64| match i {
+            5 => changed[0],
+            21 => changed[1],
+            _ => i * i % 90,
+        };
         (0..64).flat_map(|i| count(i).to_le_bytes()).collect()
     };
     let all = [

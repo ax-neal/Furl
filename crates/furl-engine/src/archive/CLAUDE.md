@@ -192,6 +192,9 @@ What old ZIP files are written in, and passwords for them, is ANSI and OEM (`old
 - Those that are kept for later versions (`older.rs`) are of pieces that are their group's own from the first byte to the last. How `cut_by()` cuts must not change: old
   ones would find nothing any more.
 
+- **Never treat two files as identical because size and checksum match.** In files full of numbers, the checksum misses 1-6% of small edits (`hash_leaf()`). For files in an archive use `same.rs`, which mostly gets by with the index. Compare files on the
+  disk with the unpacked data (`There` in `contents.rs`). `lookalikes()` makes test data for this.
+
 **What somebody has already**
 - A file that is going to be replaced stays until the new one is complete and checked: `Place::Beside` in `contents.rs` writes beside it and changes places in one step. Never delete first: a damaged archive,
   a full disk or somebody who cancels must not cost a good file. Kinds whose checksum is at the end say so (`tells_in_the_end`), and their files change places last.

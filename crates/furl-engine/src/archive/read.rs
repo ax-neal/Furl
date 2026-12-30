@@ -12,6 +12,7 @@ use super::index::{Group, Item, LANES, LiveMap, Repeat, group_at};
 use super::io;
 use super::progress::Status;
 use super::salvage;
+use super::same::Content;
 use crate::base::agenda::Agenda;
 use crate::base::aside::Aside;
 use crate::base::hash::{HASH_LEAF, hash_combine, hash_leaf};
@@ -274,11 +275,14 @@ impl Kept {
         })?;
         Ok(Self { places, data })
     }
-    pub fn copy(&self, at: u64, to: &mut [u8]) -> Res {
-        let i = self.places.partition_point(|x| x.0 <= at).checked_sub(1).ok_or(Fault::Damaged)?;
-        let (begin, place) = self.places[i];
+    /// Bytes of one of the stretches. `at`: among all that groups have.
+    pub fn bytes(&self, at: u64, size: usize) -> Option<&[u8]> {
+        let (begin, place) = self.places[self.places.partition_point(|x| x.0 <= at).checked_sub(1)?];
         let from = place + (at - begin) as usize;
-        to.copy_from_slice(self.data.get(from..from + to.len()).ok_or(Fault::Damaged)?);
+        self.data.get(from..from + size)
+    }
+    pub fn copy(&self, at: u64, to: &mut [u8]) -> Res {
+        to.copy_from_slice(self.bytes(at, to.len()).ok_or(Fault::Damaged)?);
         Ok(())
     }
 }
@@ -396,6 +400,9 @@ impl Kind for Own {
     }
     fn decode(&self, list: &Listing, request: Request) -> Res {
         decode_items(&self.c, &list.items, list.info.level >= Level::Maximum, request)
+    }
+    fn same(&self, files: Vec<Content>, stop: &StopToken) -> Res<Same> {
+        self.c.versions.map_or_else(|| Ok(Same::default()), |v| (v.same)(&self.c, files, stop))
     }
     fn may_lack(&self) -> Option<Error> {
         let detail = self.c.book.as_ref().filter(|_| self.whole)?.why_lost()?;

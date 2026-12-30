@@ -24,10 +24,10 @@ use super::progress::{Status, reporting};
 use super::read::{Kept, restore};
 use super::repeats::RepeatFinder;
 use super::versions::refused;
-use crate::base::hash::hash_leaf;
 use crate::base::heap::{self, Roomy};
 use crate::base::memory::Stock;
 use crate::base::pool::{Pool, Priority, attempt};
+use crate::base::sha256::sha256;
 use crate::base::{Buffer, Fault, Res, Sent, trace};
 use crate::*;
 
@@ -115,13 +115,13 @@ fn in_megabytes(s: Stretch) -> impl Iterator<Item = (usize, usize)> {
     let (at, size) = (s.offset as usize, s.size as usize);
     (0..size).step_by(1 << 20).map(move |skip| (at + skip, (size - skip).min(1 << 20)))
 }
-/// Checksums of pieces.
+/// What tells whether pieces are still the same. The checksum of files would not see everything, see `hash_leaf()`.
 fn sums<'x>(
     pool: &Pool, pieces: Vec<(usize, usize)>, bytes: impl Fn(usize, usize) -> &'x [u8] + Sync,
-) -> Res<Vec<u64>> {
-    let mut all: Vec<((usize, usize), u64)> = heap::gather(pieces.into_iter().map(|p| (p, 0)));
+) -> Res<Vec<[u8; 32]>> {
+    let mut all: Vec<((usize, usize), [u8; 32])> = heap::gather(pieces.into_iter().map(|p| (p, [0; 32])));
     pool.each_of(&mut all, Priority::Normal, |_, ((at, n), sum)| {
-        *sum = hash_leaf(bytes(*at, *n), 0);
+        *sum = sha256(bytes(*at, *n));
         Ok(())
     })?;
     Ok(heap::gather(all.into_iter().map(|x| x.1)))
@@ -386,7 +386,7 @@ impl Work<'_> {
         // What has only been restored because something was copied from there is in none of these, so it becomes a hole that nobody copies from.
 
         let bytes = RawBytes::new(memory.ptr(), whole as usize);
-        // what is this group's own, and a checksum of every megabyte of it
+        // what is this group's own, and a fingerprint of every megabyte of it
         let mut own = Ranges::default();
         {
             let mut others: Vec<(u64, u64)> = heap::gather(far.iter().map(|c| (c.to, c.end())));

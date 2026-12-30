@@ -170,6 +170,7 @@ impl Tree {
             modified,
             attributes: 0x20,
             checksum: self.random.next(),
+            ..Default::default()
         });
     }
     /// "quay_loader"
@@ -431,7 +432,7 @@ fn huge() -> Vec<Entry> {
         let size = typical / 2 + random.next() % typical;
         let modified = LATEST - random.next() % (DAY * 600);
         let (kind, attributes, checksum) = (EntryKind::File, 0x20, random.next());
-        Entry { path, kind, size, packed: size * percent / 100, modified, attributes, checksum }
+        Entry { path, kind, size, packed: size * percent / 100, modified, attributes, checksum, start: 0 }
     };
     out.push(folder("frames"));
     for i in 0..500_000 {
@@ -680,6 +681,7 @@ fn apply_edits(path: &Path, entries: &mut Vec<Entry>) {
             modified: LATEST + 5 * DAY,
             attributes: 0x20,
             checksum: 1,
+            ..Default::default()
         });
     }
     entries.sort_by(|a, b| a.path.cmp(&b.path));

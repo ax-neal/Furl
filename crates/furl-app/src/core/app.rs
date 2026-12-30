@@ -531,7 +531,7 @@ impl App {
         let work = move |stop: &StopToken| {
             Some(or_error(|| {
                 let open = |number| engine::open(&file, &secret, Some(number), stop);
-                Changes::between(&*open(first)?, &*open(second)?)
+                Changes::between(&*open(first)?, &*open(second)?, stop)
             }))
         };
         let me = self.me.clone();

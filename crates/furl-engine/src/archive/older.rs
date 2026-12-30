@@ -579,11 +579,7 @@ struct Restored<'a> {
 impl Restored<'_> {
     fn bytes(&self, s: &Segment) -> Option<&[u8]> {
         let i = self.wanted.binary_search_by_key(&s.group, |x| x.0).ok()?;
-        let place = self.groups[s.group].held + s.from;
-        let kept = self.kept[i].as_ref()?;
-        let k = kept.places.partition_point(|x| x.0 <= place).checked_sub(1)?;
-        let begin = kept.places[k].1 + (place - kept.places[k].0) as usize;
-        kept.data.get(begin..begin + s.size as usize)
+        self.kept[i].as_ref()?.bytes(self.groups[s.group].held + s.from, s.size as usize)
     }
     /// Cuts segments into small pieces.
     fn cut(&self, all: &[Segment], knife: &Knife, hands: Hands) -> Res<Vec<Known>> {

@@ -66,6 +66,9 @@ vintage, see "Streams that are made again", as well as pictures of GIF files and
 Checksums are 64 bits, not cryptographic (`base/hash.rs`). Those of the index, the sheets and the pages cover the bytes in the file. That of a block covers what the codec has made, before that is encrypted, and the index
 keeps the lower 32 bits. So damage is noticed before anything is decoded. Files have a second checksum over their contents: hashes of every megabyte, combined with the size.
 
+A matching checksum doesn't prove that two files are identical. The hash adds up sixteen 128-byte blocks before mixing them, and a sum ignores order. So it misses two 8-byte numbers that are swapped within 2 KB, if both are in the same column of those blocks, and a count that moves from one to
+another (3 and 4 become 2 and 5). In files full of such numbers, that affects 1-6% of small edits. Random damage is still detected. Compare the contents before treating two files as identical, as Furl does. In version 6, the hash will include the position of each block.
+
 **Encryption** (optional) covers contents, names, sizes and all other metadata. Every block and the index are sealed on
 their own with AES-256-GCM: 12 random bytes of nonce, ciphertext, 16 bytes of tag. The key comes from the password (UTF-8)
 through PBKDF2-HMAC-SHA512 with the salt and the number of rounds from the header, 210,000 by default.

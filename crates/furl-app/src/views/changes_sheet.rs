@@ -1,7 +1,7 @@
 //! What is different in one version of an archive from another one.
 use std::rc::{Rc, Weak};
 
-use furl_engine::{Archive, Change, Result, Version, differences};
+use furl_engine::{Archive, Change, Result, StopToken, Version, differences};
 
 use crate::base::format;
 use crate::base::geom::*;
@@ -35,7 +35,7 @@ pub struct Changes {
     rows: Vec<Row>,
 }
 impl Changes {
-    pub fn between(before: &dyn Archive, after: &dyn Archive) -> Result<Self> {
+    pub fn between(before: &dyn Archive, after: &dyn Archive, stop: &StopToken) -> Result<Self> {
         let version = |a: &dyn Archive| {
             let i = a.info();
             i.versions.iter().find(|v| v.number == i.version).cloned().unwrap_or_default()
@@ -51,7 +51,7 @@ impl Changes {
             };
             Some(Row { change: d.change, folder: e.is_folder(), path: e.path.clone(), before, size: e.size })
         };
-        let rows = differences(old, new)?.iter().filter_map(row).collect();
+        let rows = differences(before, after, stop)?.iter().filter_map(row).collect();
         Ok(Self { from: version(before), to: version(after), rows })
     }
     /// "4 new, 1 gone"

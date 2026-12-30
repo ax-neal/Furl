@@ -30,6 +30,7 @@ use super::index::{Group, Index, Item, LATEST_VERSION, MOST_RAW, SoFar};
 use super::io::File;
 use super::progress::Status;
 use super::read::read_back;
+use super::same;
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::hash::hash_leaf;
 use crate::base::heap::{self, Roomy};
@@ -627,7 +628,8 @@ pub fn pieces_of(g: &Group, encrypted: bool) -> impl Iterator<Item = PayloadPiec
     begins.zip(ends).map(|((from, at), end)| PayloadPiece { from, at, size: end.saturating_sub(from) })
 }
 
-pub static VERSIONS: Versions = Versions { open: Container::open_book, all_files: Container::all_files };
+pub static VERSIONS: Versions =
+    Versions { open: Container::open_book, all_files: Container::all_files, same: same::among };
 impl Container {
     /// What comes behind the header of an archive that keeps versions: its groups, and the files of one version. `which`: its number,
     /// `None` for the latest one.

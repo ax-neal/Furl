@@ -12,6 +12,7 @@ use super::index::Item;
 use super::io::{self, File, FrontToBack, Mapping, NewFile, Occupant};
 use super::other::other_parts;
 use super::progress::{Status, reporting};
+use super::same::Content;
 use crate::base::hash::{HASH_LEAF, hash_combine, hash_leaf};
 use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, attempt, lock};
@@ -88,6 +89,8 @@ impl Listing {
                 modified: f.modified,
                 attributes: f.attributes,
                 checksum: f.checksum,
+                // empty ones are all the same
+                start: if f.size == 0 { 0 } else { f.start },
             });
             info.files += u32::from(!f.folder);
             info.folders += u32::from(f.folder);
@@ -124,6 +127,10 @@ pub trait Kind: Send + Sync {
     /// Whether the checksums of the files are those of `hash_combine()`.
     fn has_hashes(&self) -> bool {
         false
+    }
+    /// See `Archive::same()`.
+    fn same(&self, _files: Vec<Content>, _stop: &StopToken) -> Res<Same> {
+        Ok(Same::default())
     }
     /// The files that a test looks at, if there are others than those in the list. An error if it is clear without looking that something
     /// is missing.
@@ -217,6 +224,10 @@ impl<K: Kind> Archive for Contents<K> {
     }
     fn read(&self, entry: u32, limit: u64) -> Result<Vec<u8>> {
         attempt(|| self.read_file(entry, limit)).map_err(|e| e.into_error(&self.list.path))
+    }
+    fn same(&self, files: &[&Entry], stop: &StopToken) -> Result<Same> {
+        let files = files.iter().map(|x| Content { size: x.size, checksum: x.checksum, start: x.start });
+        attempt(|| self.kind.same(heap::gather(files), stop)).map_err(|e| e.into_error(&self.list.path))
     }
 }
 
@@ -502,31 +513,41 @@ impl<K: Kind> Contents<K> {
     }
 
     fn read_file(&self, entry: u32, limit: u64) -> Res<Vec<u8>> {
-        struct Memory(Handed<Vec<u8>>, u64);
-        impl Target for Memory {
-            unsafe fn write(&self, _: u32, offset: u64, data: &[u8]) -> Res {
-                assert!(offset <= self.1 && data.len() as u64 <= self.1 - offset);
-                // stretches do not overlap
-                let to = self.0.see().as_ptr().cast_mut().add(offset as usize);
-                core::ptr::copy_nonoverlapping(data.as_ptr(), to, data.len());
-                Ok(())
-            }
-            fn close(&self, _: u32, _: bool) -> Res {
-                Ok(())
-            }
-        }
         let list = &self.list;
         let e = list.entries.get(entry as usize).filter(|e| !e.is_folder()).ok_or(Errc::InvalidArgument)?;
         let n = e.size.min(limit);
         let size = usize::try_from(n).map_err(|_| Fault::NoMemory)?;
-        let memory = Memory(Handed::new(heap::filled(0, size)), n);
+        let memory = Memory::new(size);
         let (pool, stop) = (Pool::new(thread_count(0))?, StopToken::new());
         let status = Status::new(Phase::Extracting, &stop);
         let job = Job { pool: &pool, stop: &stop, bytes_done: &status.bytes_done };
         let items = vec![list.order[entry as usize]];
         let limit = (n < e.size).then_some(n);
         self.kind.decode(list, Request { items, target: &memory, job, status: &status, limit })?;
-        Ok(core::mem::take(unsafe { memory.0.get() }))
+        Ok(memory.take())
+    }
+}
+/// For a single item.
+pub struct Memory(Handed<Vec<u8>>, u64);
+impl Memory {
+    pub fn new(size: usize) -> Self {
+        Self(Handed::new(heap::filled(0, size)), size as u64)
+    }
+    pub fn take(self) -> Vec<u8> {
+        // nobody else has it any more
+        core::mem::take(unsafe { self.0.get() })
+    }
+}
+impl Target for Memory {
+    unsafe fn write(&self, _: u32, offset: u64, data: &[u8]) -> Res {
+        assert!(offset <= self.1 && data.len() as u64 <= self.1 - offset);
+        // stretches do not overlap
+        let to = self.0.see().as_ptr().cast_mut().add(offset as usize);
+        core::ptr::copy_nonoverlapping(data.as_ptr(), to, data.len());
+        Ok(())
+    }
+    fn close(&self, _: u32, _: bool) -> Res {
+        Ok(())
     }
 }
 

@@ -21,6 +21,7 @@ use super::index::{FIRST_VERSION, Group, Index, Item, LATEST_VERSION, Vintage, W
 use super::io::{File, IN_USE, error_of};
 use super::ledger::{Book, VERSIONS, copy_of_header, is_book, pieces_of};
 use super::program::archive_behind;
+use super::same::{Content, Same};
 use crate::base::bytes::{ByteReader, ByteWriter};
 use crate::base::hash::hash_leaf;
 use crate::base::{Buffer, Fault, Res};
@@ -158,6 +159,8 @@ pub struct Versions {
     pub open: fn(&mut Container, Option<u32>) -> Res,
     /// `Container::all_files`
     pub all_files: fn(&Container) -> Res<Vec<Item>>,
+    /// `same::among`
+    pub same: fn(&Container, Vec<Content>, &StopToken) -> Res<Same>,
 }
 
 /// An archive file opened for reading.

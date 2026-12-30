@@ -3221,7 +3221,11 @@ fn files_that_only_look_the_same() {
             asked.sort();
             asked.dedup();
             let expected: Vec<&String> = wanted.keys().filter(|x| !x.starts_with("the same")).collect();
-            assert_eq!(asked.iter().collect::<Vec<_>>(), if answer.is_some() { expected } else { Vec::new() }, "{what}");
+            assert_eq!(
+                asked.iter().collect::<Vec<_>>(),
+                if answer.is_some() { expected } else { Vec::new() },
+                "{what}"
+            );
             assert_eq!(count, asked.len(), "{what}: nobody is asked twice");
 
             let mut before = others.clone();
@@ -3246,6 +3250,20 @@ fn files_that_only_look_the_same() {
             same_files(&now, &wanted, &what);
         }
     }
+    // If something in the archive is damaged, nobody can tell whether the file on the disk is the same. It stays as it is, and is named.
+    good(pack(s.join("a.furl"), &folder, &Store.options()), "pack");
+    let mut bad = load(s.join("a.furl"));
+    let same = &wanted["the same.bin"];
+    let at = bad.windows(64).position(|x| x == &same[2_000_000..2_000_064]).unwrap();
+    bad[at..at + 64].fill(7);
+    save(s.join("a.furl"), &bad);
+    let to = s.fresh();
+    wanted.iter().for_each(|(name, data)| save(to.join(name), data));
+    let r = good(good(open_with(s.join("a.furl"), ""), "open").extract_all(&to), "a damaged archive");
+    let named: Vec<_> = r.skipped.iter().map(|x| (x.path.clone(), x.reason.code)).collect();
+    assert_eq!(named, [(to.join("the same.bin"), Errc::Corrupt)]);
+    assert_eq!((r.files, r.unchanged), (wanted.len() as u32 - 1, wanted.len() as u32 - 1));
+    same_files(&files_in(&to), &wanted, "a damaged archive");
 }
 
 /// Another job makes files where this one is about to, when it has looked already and found nothing. Nobody has said that these may go, so whoever decides is asked about them as well. The question about the last

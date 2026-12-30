@@ -14,6 +14,7 @@ use super::io::{self, File, Found, Original, Scanned, There};
 use super::ledger::{Book, Edition, FIRST_DATA, Fresh, Scribe, Undo, VERSIONS, begin, put_in_order, settle, turn_page};
 use super::older::{Older, Prints, write_prints};
 use super::progress::{Status, reporting};
+use super::same::{self, Content};
 use super::writer::{Place, Writer, Written};
 use crate::base::heap::{self, Roomy, RoomyTable};
 use crate::base::pool::{Pool, Priority, attempt};
@@ -85,8 +86,9 @@ struct Looks {
 struct Look {
     then: usize,
     now: usize,
-    /// Of the contents then, and whether there were others as well.
-    checksum: u64,
+    /// The contents that they had then, and whether some had others.
+    first: Content,
+    more: Vec<Content>,
     differs: bool,
 }
 struct Candidate {
@@ -131,21 +133,28 @@ impl Shared {
         let own = || self.inputs.get(key).is_some_and(|n| *n > 1).then(|| key.to_string());
         if self.any { self.wanted_by_several(key).or_else(own) } else { None }
     }
-    /// What the files of a version look like, and those of now, by the names that they share but for a number.
-    fn looks(&self, list: &[Item], before: &HashMap<String, usize>) -> HashMap<String, Looks> {
+    /// What the files of a version look like, and those of now, by the names that they share but for a number. `same`: finds out which of these have the same contents.
+    fn looks(
+        &self, list: &[Item], before: &HashMap<String, usize>, same: impl FnOnce(Vec<Content>) -> Res<Same>,
+    ) -> Res<HashMap<String, Looks>> {
         let mut all: HashMap<String, Looks> = HashMap::new();
         if !self.any {
-            return all;
+            return Ok(all);
         }
+        let mut alike: Vec<Content> = Vec::new();
         for (key, x) in before.iter().map(|(key, &i)| (key, &list[i])) {
             all.make_room();
             let looks = all.entry(without_number(key).unwrap_or_else(|| key.clone())).or_default();
             looks.seen.make_room();
+            let now = Content::of(x);
             let look =
-                looks.seen.entry((x.size, x.modified)).or_insert(Look { checksum: x.checksum, ..Default::default() });
+                looks.seen.entry((x.size, x.modified)).or_insert_with(|| Look { first: now, ..Default::default() });
             look.then += 1;
             looks.went |= !self.files.contains_key(key);
-            look.differs |= look.checksum != x.checksum;
+            if now != look.first {
+                look.more.add(now);
+                alike.add_each([look.first, now]);
+            }
         }
         for (key, file) in &self.files {
             all.make_room();
@@ -154,7 +163,13 @@ impl Shared {
             looks.seen.make_room();
             looks.seen.entry((file.size, file.modified)).or_default().now += 1;
         }
-        all
+        if !alike.is_empty() {
+            let same = same(alike)?;
+            for look in all.values_mut().flat_map(|looks| looks.seen.values_mut()) {
+                look.differs = look.more.iter().any(|x| !same.are(x, &look.first));
+            }
+        }
+        Ok(all)
     }
     /// Whether a file is as the version before has it, if size and date say so. In that version its name may have been that of another input's file, and files that come from the same place often have the same date. So
     /// that is only certain if all copies that look like this have the same contents, if there are no more files now that do, and if no numbers have moved.
@@ -174,7 +189,8 @@ impl Shared {
                     return false;
                 }
                 if let Some(look) = looks.seen.get(&(x.size, x.modified)) {
-                    if look.differs || (look.then != 0 && look.checksum != x.checksum) {
+                    let x = Content::of(x);
+                    if look.differs || (look.then != 0 && look.first != x && !look.more.contains(&x)) {
                         return false;
                     }
                     (then, now) = (then + look.then, now + look.now);
@@ -236,9 +252,10 @@ struct Staying<'a> {
     first: Option<String>,
     /// For files that cannot be read and of which the version before has nothing: all names that they can have had.
     without: Vec<Vec<String>>,
+    same: &'a Same,
 }
 impl<'a> Staying<'a> {
-    fn new(items: &'a mut Vec<Item>) -> Self {
+    fn new(items: &'a mut Vec<Item>, same: &'a Same) -> Self {
         let (mut there, mut starts) = (HashMap::new(), HashSet::new());
         for (i, x) in items.iter().enumerate() {
             there.make_room();
@@ -249,7 +266,7 @@ impl<'a> Staying<'a> {
             }
         }
         let new = items.len();
-        Self { items, there, starts, new, first: None, without: Vec::new() }
+        Self { items, there, starts, new, first: None, without: Vec::new(), same }
     }
     /// `why`: the name of what is out of reach. The name must be free. If another file has these very contents, that is all that can be had, but the versions before stay.
     fn add(&mut self, path: &str, x: &Item, why: &str) {
@@ -264,7 +281,7 @@ impl<'a> Staying<'a> {
     }
     fn is_the_same(&self, i: usize, x: &Item) -> bool {
         let new = &self.items[i];
-        !new.folder && (new.size, new.checksum) == (x.size, x.checksum)
+        !new.folder && self.same.are(&Content::of(new), &Content::of(x))
     }
     /// Under the first of these names that is free, unless one of them has the same contents. `files`: how many can have wanted this name. If twice as many have stayed already that are not there otherwise,
     /// this is what some file was before it changed, which is no loss, and there would be more of them every time.
@@ -452,15 +469,15 @@ impl Unread {
 
     /// The open index has the latest contents, also when an ordinary archive becomes version 1.
     /// The base chosen to store the differences may be much older. Returns the first of what the new version has from there.
-    /// `older`: calls the function for the lists of all other versions, until it says yes.
+    /// `same`: what is known about the contents of all files whose names several inputs have. `older`: calls the function for the lists of all other versions, until it says yes.
     fn keep_unread(
-        &self, previous: &[Item], items: &mut Vec<Item>, exclude: &[String],
+        &self, previous: &[Item], items: &mut Vec<Item>, exclude: &[String], same: &Same,
         older: &dyn Fn(&mut dyn FnMut(&[Item]) -> bool) -> bool,
     ) -> Option<String> {
         if self.places.is_empty() {
             return None;
         }
-        let mut new = Staying::new(items);
+        let mut new = Staying::new(items, same);
         // where something is out of reach, by its name
         let mut places: HashMap<String, Vec<&Path>> = HashMap::new();
         for (name, path) in self.places.iter().filter(|_| self.shared.any) {
@@ -688,7 +705,7 @@ impl Work<'_> {
     /// Finds out which files are as some version has them. Those with the same size and date are, unless they have changed while that
     /// version was being made: then the date does not tell. `proven`: see `Edition`, for the new version.
     fn sort_out(
-        &self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared, proven: bool,
+        &self, found: Vec<Found>, c: Option<&Container>, older: &mut Older, shared: &Shared, proven: bool, pool: &Pool,
     ) -> Res<Sorted> {
         let _span = trace::span("(sort out)");
         let mut out = Sorted::default();
@@ -722,7 +739,8 @@ impl Work<'_> {
                 by_path.insert(io::key_of(&x.path), i);
                 older.knows(x);
             }
-            let looks = shared.looks(&list, &by_path);
+            let looks =
+                shared.looks(&list, &by_path, |files| same::find(c, &c.index.groups, files, pool, self.stop))?;
             let (mut rest, mut hits) = (Vec::new(), 0);
             for mut f in open {
                 let key = io::key_of(&f.name);
@@ -865,7 +883,7 @@ impl Work<'_> {
         // read, it does as well: that may be one that is always open.
         let latest = book.and_then(|b| b.versions.last());
         let proven = latest.is_none_or(|v| v.proven) || unread.shared.any && !unread.has_shared();
-        let mut sorted = self.sort_out(found, there.as_ref(), &mut older, &unread.shared, proven)?;
+        let mut sorted = self.sort_out(found, there.as_ref(), &mut older, &unread.shared, proven, &pool)?;
         let changed = core::mem::take(&mut sorted.changed);
         let (mut w, kept) = match (&there, end) {
             (Some(c), Some(end)) => {
@@ -907,7 +925,15 @@ impl Work<'_> {
             // what cannot be read may have it
             (0..book.versions.len()).rev().any(|k| c.items_of(k).is_ok_and(|list| look(&list)))
         };
-        if let Some(key) = unread.keep_unread(previous, &mut items, &options.exclude, &in_older)
+        let mut same = Same::default();
+        if let Some(c) = there.as_ref().filter(|_| unread.shared.any && !unread.places.is_empty()) {
+            // what is new lies in the same file behind the rest, unless an ordinary archive begins to keep versions: then nobody finds it, and it counts as different
+            let groups = c.index.groups.iter().chain(&written.groups[kept..]).map(Group::copy);
+            let of_several = |x: &&Item| !x.folder && unread.shared.has(&io::key_of(&x.path));
+            let files = previous.iter().chain(&items).filter(of_several).map(Content::of);
+            same = same::find(c, &heap::gather(groups), heap::gather(files), &pool, stop)?;
+        }
+        if let Some(key) = unread.keep_unread(previous, &mut items, &options.exclude, &same, &in_older)
             && stats.stale.is_none()
         {
             stats.stale = unread.reason_of(&key).map(|(_, path)| path.clone());

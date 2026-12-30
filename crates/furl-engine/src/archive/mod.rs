@@ -35,6 +35,7 @@ pub mod progress;
 pub mod read;
 pub mod repeats;
 pub mod salvage;
+pub mod same;
 pub mod sounds;
 pub mod tar;
 pub mod thorough;

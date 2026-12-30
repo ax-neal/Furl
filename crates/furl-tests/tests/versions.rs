@@ -82,7 +82,7 @@ impl Desk {
     fn work(&mut self) -> String {
         let files = self.files();
         let old = if files.is_empty() { None } else { Some(self.c.rng.pick(&files).clone()) };
-        let (how, new) = (self.c.rng.below(12), self.new_path());
+        let (how, new) = (self.c.rng.below(13), self.new_path());
         let name = |p: &Path| p.strip_prefix(&self.folder).unwrap().display().to_string();
         let (what, Some(old)) = (name(&new), old) else { return String::new() };
         let from = name(&old);
@@ -127,6 +127,14 @@ impl Desk {
             10 => {
                 self.touch(&old);
                 format!("{from} has another date")
+            }
+            11 => {
+                let mut data = load(&old);
+                if !swap_unseen(&mut data, &mut self.c.rng) {
+                    return String::new();
+                }
+                self.write(&old, data);
+                format!("two numbers in {from} have changed places")
             }
             _ => {
                 let other = load(self.c.rng.pick(&files));
@@ -196,8 +204,21 @@ fn live_with_it(name: &str, options: impl Fn(usize) -> CreateOptions, rounds: us
         good(a.check(), what);
         drop(a);
         let some = *trees.keys().nth(desk.c.rng.below(trees.len())).unwrap();
-        for n in [some, *trees.keys().last().unwrap()] {
+        let last = *trees.keys().last().unwrap();
+        for n in [some, last] {
             is_as_it_was(&s, &archive, n, &o.password, &trees[&n], what);
+        }
+        changes_are_right(&archive, &o.password, [some, last], &trees, what);
+        if desk.c.rng.one_in(3) {
+            story += &format!("; back to version {some}");
+            let (a, now) = (good(open_at(&archive, some, &o.password), &story), files_in(&desk.folder));
+            let r = good(a.extract_all(&desk.folder), &story);
+            let wanted = contents_of(&trees[&some]);
+            let same = wanted.iter().filter(|(name, data)| now.get(*name) == Some(*data)).count();
+            assert_eq!((r.files as usize, r.unchanged as usize), (wanted.len(), same), "{story}");
+            // what this version does not have stays where it is
+            let expected: Files = now.into_iter().chain(wanted).collect();
+            same_files(&files_in(&desk.folder), &expected, &story);
         }
     }
     let password = options(1).password;
@@ -221,6 +242,42 @@ fn live_with_it(name: &str, options: impl Fn(usize) -> CreateOptions, rounds: us
     assert!(!one_level || size < 2 * best + 5000, "{name}: {size} bytes are left of it, and {best} would do{story}");
 }
 
+/// Everything that `differences()` says about two versions, and nothing else, is different.
+#[track_caller]
+fn changes_are_right(archive: &Path, password: &str, versions: [u32; 2], trees: &BTreeMap<u32, Tree>, what: &str) {
+    let what = format!("{what}, versions {versions:?}");
+    let [old, new] = versions.map(|n| good(open_at(archive, n, password), &what));
+    let [before, after] = versions.map(|n| contents_of(&trees[&n]));
+    let names = |a: &Files, b: &Files| a.keys().filter(|x| !b.contains_key(*x)).cloned().collect::<BTreeSet<String>>();
+    let (mut gone, mut added) = (names(&before, &after), names(&after, &before));
+    let mut changed: BTreeSet<&String> =
+        before.iter().filter(|(x, data)| after.get(*x).is_some_and(|now| now != *data)).map(|x| x.0).collect();
+    let (mut lost, mut fresh) = (BTreeSet::new(), Vec::new());
+    for d in good(differences(&*old, &*new, &never()), &what) {
+        let of = |a: &dyn Archive, i: Option<u32>| i.map(|i| a.entries()[i as usize].clone());
+        let (x, y) = (of(&*old, d.before), of(&*new, d.after));
+        if x.iter().chain(&y).any(|e| e.is_folder()) {
+            continue;
+        }
+        let (x, y) = (x.map_or(String::new(), |e| e.path), y.map_or(String::new(), |e| e.path));
+        let is_right = match d.change {
+            Change::Changed => x == y && changed.remove(&x),
+            Change::Moved => gone.remove(&x) && added.remove(&y) && before[&x] == after[&y] && !after[&y].is_empty(),
+            Change::Gone => {
+                lost.insert(&before[&x]);
+                gone.remove(&x)
+            }
+            Change::New => {
+                fresh.push(y.clone());
+                added.remove(&y)
+            }
+        };
+        assert!(is_right, "{what}: {:?} {x} {y}", d.change);
+    }
+    assert!(gone.is_empty() && added.is_empty() && changed.is_empty(), "{what}: {gone:?} {added:?} {changed:?}");
+    let moved = fresh.iter().find(|y| !after[*y].is_empty() && lost.contains(&after[*y]));
+    assert!(moved.is_none(), "{what}: {moved:?} is only called differently now");
+}
 #[test]
 fn versions_at_the_usual_level() {
     let _alone = alone();
@@ -476,6 +533,75 @@ fn ordinary_archives_begin_to_keep_versions() {
         assert_eq!(a.info().versions[0].comment, "the old one");
         assert!(a.info().comment.is_empty() && a.info().encrypted != password.is_empty());
     }
+}
+
+/// Contents can change without another size or checksum, see `lookalikes()`. Every version has its own, whoever goes back to one gets it, and what has changed is told. The same contents are the same wherever they lie in the archive.
+#[test]
+fn contents_that_only_look_unchanged() {
+    let _alone = alone();
+    let (s, mut c) = (Scratch::new("look-unchanged"), Content::new("look-unchanged"));
+    let all = lookalikes(&mut c);
+    let text = c.make(Kind::Text, 100_000);
+    let docs = Packer::any(&mut c.rng).pack(&text, &mut c.rng);
+    for level in [Level::Fast, Level::Balanced, Level::Maximum] {
+        let archive = s.join(format!("{level:?}.furl"));
+        let mut desk = Desk::new(s.join(format!("{level:?}")), "look-unchanged");
+        let folder = desk.folder.clone();
+        // files that nobody touches, and copies of them: large, small, tiny and with something packed in them
+        for (name, data) in
+            [("text.txt", &text[..]), ("small.txt", &text[..900]), ("tiny.txt", &text[..20]), ("packed.gz", &docs)]
+        {
+            desk.write(&folder.join("stay").join(name), data);
+            desk.write(&folder.join("copies").join(name), data);
+        }
+        desk.write(&folder.join("stay/empty.txt"), "");
+        let mut trees = Vec::new();
+        for k in 0..4 {
+            for x in &all {
+                desk.write(&folder.join(x.name), if k % 2 == 0 { &x.first } else { &x.second });
+            }
+            if k == 3 {
+                fs::rename(folder.join("copies"), folder.join("moved")).unwrap();
+            }
+            trees.push(desk.settle());
+            good(keep(&archive, &folder, &at_level(level)), "a version");
+        }
+        for (k, tree) in trees.iter().enumerate() {
+            is_as_it_was(&s, &archive, k as u32 + 1, "", tree, &format!("{level:?}"));
+        }
+        let changes = |a: u32, b: u32| {
+            let (before, after) = (open_at(&archive, a, "").unwrap(), open_at(&archive, b, "").unwrap());
+            let path =
+                |a: &dyn Archive, i: Option<u32>| i.map_or(String::new(), |i| a.entries()[i as usize].path.clone());
+            let say =
+                |d: &Difference| format!("{:?} {}>{}", d.change, path(&*before, d.before), path(&*after, d.after));
+            let all = good(differences(&*before, &*after, &never()), "the differences");
+            all.iter().map(say).collect::<BTreeSet<_>>()
+        };
+        let changed: BTreeSet<String> = all.iter().map(|x| format!("Changed {0}>{0}", x.name)).collect();
+        let names = ["text.txt", "small.txt", "tiny.txt", "packed.gz"];
+        let moved: BTreeSet<String> = names.iter().map(|x| format!("Moved copies/{x}>moved/{x}")).collect();
+        assert_eq!(changes(1, 2), changed, "{level:?}");
+        assert_eq!(changes(1, 3), BTreeSet::new(), "{level:?}: as before");
+        assert_eq!(changes(3, 4), changed.union(&moved).cloned().collect(), "{level:?}");
+        assert_eq!(changes(2, 4), moved, "{level:?}");
+        // back to an earlier one, over what is there
+        for k in [0, 1, 2] {
+            let a = good(open_at(&archive, k + 1, ""), "open");
+            let r = good(a.extract_all(&folder), "go back");
+            assert!(r.skipped.is_empty(), "{level:?}: {:?}", r.skipped);
+            // the copies have been moved away, and come back the first time
+            let same = if k == 0 { 5 } else { 9 };
+            assert_eq!(r.unchanged, same, "{level:?}, version {}", k + 1);
+            if k == 0 {
+                remove_all(&folder.join("moved")).unwrap();
+            }
+            same_files(&files_in(&folder), &contents_of(&trees[k as usize]), &format!("{level:?}, version {}", k + 1));
+        }
+    }
+}
+fn contents_of(tree: &Tree) -> Files {
+    tree.iter().filter(|(_, x)| !x.folder).map(|(name, x)| (name.clone(), x.data.clone())).collect()
 }
 
 /// Who adds something to such an archive or takes something out makes another version.
@@ -1987,6 +2113,68 @@ fn the_same_size_and_date_among_others() {
     assert!(shot("2.furl", ["D/jobs", "C/jobs"]).is_superset(&these(&["alpha", "delta and more"])));
     drop(lock);
     assert_eq!(shot("2.furl", ["D/jobs", "C/jobs"]), these(&["alpha", "delta", "delta and more"]));
+}
+/// The same with contents that have the same checksum as well, see `lookalikes()`.
+#[test]
+fn the_same_size_date_and_checksum_among_others() {
+    let _alone = alone();
+    let s = Scratch::new("checksums-among");
+    let write = |name: &str, data: &[u8], date: u64| {
+        save(s.join(name), data);
+        let date = SystemTime::UNIX_EPOCH + Duration::from_secs(date);
+        fs::File::options().write(true).open(s.join(name)).unwrap().set_modified(date).unwrap();
+    };
+    let shot = |archive: &str, inputs: &[&str]| {
+        let inputs: Vec<Input> = inputs.iter().map(|x| Input::from(s.join(x))).collect();
+        let r = snapshot(&s.join(archive), &inputs, &at_level(Level::Fast), NO_PROGRESS, &never());
+        let stale = good(r, archive).stale.is_some();
+        let to = s.fresh();
+        good(open_with(s.join(archive), "").and_then(|a| a.extract_all(&to)), archive);
+        (files_in(&to), stale)
+    };
+    for (i, x) in lookalikes(&mut Content::new("checksums-among")).iter().enumerate() {
+        let archive = |k: usize| format!("{i} {k}.furl");
+        let is = |(files, stale): (Files, bool), all: &[(&str, &[u8])], away: bool, what: &str| {
+            same_files(&files, &furl_tests::files(all.iter().copied()), &format!("{}, {what}", x.name));
+            assert_eq!(stale, away, "{}, {what}", x.name);
+        };
+        let (first, second) = (&x.first[..], &x.second[..]);
+        let both: [(&str, &[u8]); 2] = [("item", first), ("item (2)", second)];
+        let jobs: [(&str, &[u8]); 2] = [("jobs/item", first), ("jobs/item (2)", second)];
+        // the inputs come in another order, and then one of them is gone
+        ["A", "B"].iter().for_each(|folder| fs::create_dir_all(s.join(folder).join("jobs")).unwrap());
+        write("A/jobs/item", first, 1_600_000_000);
+        write("B/jobs/item", second, 1_600_000_000);
+        is(shot(&archive(1), &["A/jobs", "B/jobs"]), &jobs, false, "both");
+        is(shot(&archive(1), &["A/jobs", "B/jobs"]), &jobs, false, "both once more");
+        let other_way = [("jobs/item", second), ("jobs/item (2)", first)];
+        is(shot(&archive(1), &["B/jobs", "A/jobs"]), &other_way, false, "turned round");
+        is(shot(&archive(2), &["A/jobs", "B/jobs"]), &jobs, false, "both");
+        fs::remove_file(s.join("A/jobs/item")).unwrap();
+        is(shot(&archive(2), &["A/jobs", "B/jobs"]), &other_way[..1], false, "one is gone");
+
+        // One is out of reach, and the other one gets its name. So the last copy of the first one stays beside it.
+        write("A/jobs/item", first, 1_500_000_000);
+        is(shot(&archive(3), &["A/jobs/item", "B/jobs/item"]), &both, false, "both");
+        fs::rename(s.join("A"), s.join("away")).unwrap();
+        for _ in 0..2 {
+            let (files, stale) = shot(&archive(3), &["A/jobs/item", "B/jobs/item"]);
+            let mut now: Vec<&[u8]> = files.values().map(|x| &x[..]).collect();
+            now.sort_unstable();
+            let mut expected = [first, second];
+            expected.sort_unstable();
+            assert!(stale && now == expected, "{}: {:?}", x.name, files.keys());
+        }
+        fs::rename(s.join("away"), s.join("A")).unwrap();
+        // but if the other one has just the same contents, one of them is enough
+        write("B/jobs/item", first, 1_550_000_000);
+        is(shot(&archive(4), &["A/jobs/item", "B/jobs/item"]), &[both[0], ("item (2)", first)], false, "twins");
+        fs::rename(s.join("A"), s.join("away")).unwrap();
+        for _ in 0..2 {
+            is(shot(&archive(4), &["A/jobs/item", "B/jobs/item"]), &both[..1], true, "one of the twins is away");
+        }
+        fs::rename(s.join("away"), s.join("A")).unwrap();
+    }
 }
 /// What becomes of the last copy of a file that is an input itself and shares its name with others, if these come and go meanwhile.
 #[test]

@@ -595,11 +595,11 @@ fn changes(o: &Options, a: &dyn Archive) -> Code {
         (Ok(before), Ok(after)) => (before, after),
         (Err(e), _) | (_, Err(e)) => return fail(e),
     };
-    let (before, after) = (before.entries(), after.entries());
-    let all = match differences(before, after) {
+    let all = match differences(&*before, &*after, stop()) {
         Ok(all) => all,
         Err(e) => return fail(e),
     };
+    let (before, after) = (before.entries(), after.entries());
     let count = |what: Change| all.iter().filter(|d| d.change == what).count();
     let kinds = [(Change::New, "new"), (Change::Changed, "changed"), (Change::Moved, "moved"), (Change::Gone, "gone")];
     let counts: Vec<String> =
